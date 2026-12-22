@@ -82,13 +82,18 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 |---|---|---|---|
 | `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 29, one layout | idle walk run attack hit die jump swing aim shoot crouch |
 | `arms` | `arms_first_person` | the biped layout | idle, aim |
-| `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 22 to 27 | idle walk run attack hit die |
-| `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 | idle walk run attack hit die |
+| `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |
+| `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 blur_0..3 | idle walk run attack hit die |
 
 - Biped bones: hips spine chest neck head, and with `_l` or `_r`: shoulder upper_arm lower_arm hand
   fingers_a fingers_b thumb grip upper_leg lower_leg foot toe.
 - Beast bones: root hips spine chest neck head jaw tail tail_tip, and front_, back_ (crawler also
-  mid_) upper, lower, foot with `_l` or `_r`. The wolf has ears too.
+  mid_) upper, lower, foot with `_l` or `_r`. All but the crawler also have a toe per leg, ear_l and ear_r.
+- The `blur_` bones of a drone carry the streaks of its rotors and drop far below once the motors stand.
+- `char_scavenger_b`, `char_scavenger_c` and `char_scavenger_heavy_b` are other looks of the same
+  creatures. The game picks one per creature and falls back to the plain name.
+- Walk and run are made for the creature's `speed` and `run_speed`, the survivor's for 1.6 and 5 m/s.
+  The game blends them by the real speed and advances them by the ground covered.
 - idle, walk, run, aim and crouch loop. The clips do not move the model, that is up to the game.
 
 ## Orientation
@@ -98,6 +103,8 @@ the origin facing -z, their right is +x. Standing devices, furniture and buildin
 conveyors carry towards -z.
 
 ## Textures
+- Bodies, clothes and hulls are painted by the asset tool (`body:<piece>:<map>` keys). Faces are 2k,
+  what is seen near 1k, small things 512.
 - Ground layers: beach sand, cracked dust, dry grass, forest floor, rock, snow, mud, rubble.
 - `noise_texture` (tileable, linear): r soft fractal noise, g foam cells, b fine noise.
 - `grass_texture`, `grass_normal_texture`: tufts for `eng_grass_set`, eight variants side by side in
