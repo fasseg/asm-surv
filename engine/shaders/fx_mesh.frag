@@ -23,22 +23,27 @@ vec3 rgb444(uint bits) {
     return c * c;
 }
 
-// Dirt and worn edges from the vertex paint, broken up by the noise texture
+// Dirt and worn edges from the vertex paint, broken up by the noise texture. Without ambient occlusion
+// (the cheapest setting) the paint is taken as it is.
 void paintSurface(Fx fx, uint flags, inout Surface s) {
-    const vec3 n = abs(cross(dFdx(localPos), dFdy(localPos)));
-    const bool flat_ = n.y > max(n.x, n.z);
-    const vec2 p = flat_ ? localPos.xz : n.x > n.z ? localPos.zy : localPos.xy;
-    #define NOISE_TEX(q) texture(sampler2D(textures[fx.noiseTex], samplers[1]), q, fx.gfx.mipBias)
-    const vec3 broad = NOISE_TEX(p * 0.21).rgb, fine = NOISE_TEX(p * 1.9).rgb;
-    const float streak = flat_ ? broad.r : NOISE_TEX(p * vec2(0.9, 0.07)).r;    // water runs down walls
-    const float chip = fine.r * 0.65 + broad.b * 0.35;
-    const float worn = smoothstep(chip - 0.09, chip + 0.09, paint.z * 1.15) * min(paint.z * 6.0, 1.0);
-    s.albedo = mix(s.albedo, rgb444(flags >> 8) * (0.7 + 0.6 * fine.b), worn);
+    float worn = smoothstep(0.42, 0.62, paint.z), dirt = paint.y * 0.7, fineR = 0.5, fineB = 0.5;
+    if (fx.gfx.ao != 0) {
+        const vec3 n = abs(cross(dFdx(localPos), dFdy(localPos)));
+        const bool flat_ = n.y > max(n.x, n.z);
+        const vec2 p = flat_ ? localPos.xz : n.x > n.z ? localPos.zy : localPos.xy;
+        #define NOISE_TEX(q) texture(sampler2D(textures[fx.noiseTex], samplers[1]), q, fx.gfx.mipBias)
+        const vec3 broad = NOISE_TEX(p * 0.21).rgb, fine = NOISE_TEX(p * 1.9).rgb;
+        const float streak = flat_ ? broad.r : NOISE_TEX(p * vec2(1.1, 0.06)).r;    // water runs down walls
+        const float chip = fine.r * 0.65 + broad.b * 0.35;
+        worn = smoothstep(chip - 0.09, chip + 0.09, paint.z * 1.15) * min(paint.z * 6.0, 1.0);
+        const float patch_ = broad.r * 0.25 + streak * 0.5 + fine.r * 0.25;
+        dirt = smoothstep(patch_ - 0.38, patch_ + 0.38, paint.y) * min(paint.y * 5.0, 1.0) * 0.85;
+        fineR = fine.r; fineB = fine.b;
+    }
+    s.albedo = mix(s.albedo, rgb444(flags >> 8) * (0.7 + 0.6 * fineB), worn);
     s.metallic = mix(s.metallic, float(flags >> 7 & 1u), worn);
     s.roughness = mix(s.roughness, (flags & 128u) != 0 ? 0.42 : 0.9, worn);
-    const float patch_ = broad.r * 0.3 + streak * 0.45 + fine.r * 0.25;
-    const float dirt = smoothstep(patch_ - 0.3, patch_ + 0.3, paint.y) * min(paint.y * 5.0, 1.0) * 0.9;
-    s.albedo = mix(s.albedo, rgb444(flags >> 20) * (0.55 + 0.9 * fine.r), dirt);
+    s.albedo = mix(s.albedo, rgb444(flags >> 20) * (0.55 + 0.9 * fineR), dirt);
     s.metallic *= 1.0 - dirt;
     s.roughness = mix(s.roughness, 0.95, dirt);
     s.ao *= 1.0 - paint.x;
