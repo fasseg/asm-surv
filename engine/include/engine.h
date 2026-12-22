@@ -201,6 +201,8 @@ void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, fl
 /* Tufts between the blades of grass, 8 columns of variants in rows: dry, green, undergrowth, wet ground.
  * Alpha masked, roots at the bottom. UINT32_MAX for none, the default. */
 void eng_grass_set(uint32_t texture, uint32_t normal_texture);
+/* Tiling linear noise in rgb that breaks up the dirt and wear of painted materials. UINT32_MAX for none, the default: no dirt or wear. */
+void eng_noise_set(uint32_t texture);
 /* These keep the pointer: the arrays must stay valid until the next frame has been drawn. */
 void eng_sprites_set(const eng_sprite *s, uint32_t count);  /* sort back to front */
 void eng_lines_set(const eng_line *l, uint32_t count);

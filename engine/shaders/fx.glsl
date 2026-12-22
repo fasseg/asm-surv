@@ -69,6 +69,7 @@ layout(buffer_reference, scalar) readonly buffer Fx {
     float prevTime;
     uint reset;          // history is useless: first frame, resize or camera cut
     uint grassTex, grassNormalTex;   // tufts, NO_TEXTURE for blades alone
+    uint noiseTex, unused;           // tiling noise, NO_TEXTURE for no weathering
     Floats roof;   // 32x32 wrapping cells of 0.75 m: height below which it stays dry
 };
 

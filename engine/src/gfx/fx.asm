@@ -139,6 +139,7 @@ proc fx_init, 0, rbx, r12
   mov [rel g_fx + fx_params.blades], rcx
   mov dword [rel g_fx + fx_params.reset], 1
   mov dword [rel g_fx + fx_params.grass_tex], -1
+  mov dword [rel g_fx + fx_params.noise_tex], -1
   return
 endproc
 
@@ -626,6 +627,12 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov [rel g_fx + fx_params.heights], rax
   add rax, r13
   mov [rel g_fx + fx_params.splat], rax
+  return
+endproc
+
+; void eng_noise_set(u32 texture)
+proc eng_noise_set
+  mov [rel g_fx + fx_params.noise_tex], edi
   return
 endproc
 

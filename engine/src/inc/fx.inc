@@ -68,9 +68,10 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .reset           resd 1
   .grass_tex       resd 1
   .grass_normal    resd 1
+  .noise_tex       resd 2                ; and padding
   .roof            resq 1
 endstruc
-%if fx_params_size != 696
+%if fx_params_size != 704
   %error fx_params does not match the shader
 %endif
 
