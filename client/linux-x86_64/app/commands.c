@@ -331,7 +331,7 @@ void commands_init(void) {
     cmd_register("crowd", "[count]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
-    cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | chat | key | error <n> [playing]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
+    cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | crowd <n> | chat | host | key | error <n> [playing]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
     #undef C
     cmd_register("inspect", "", "what is under the crosshair", 0, c_inspect, 0);
     cmd_register("net.dump", "", "every device and its networks", 0, c_net_dump, 0);

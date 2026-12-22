@@ -30,6 +30,7 @@ void online_demo_command(int argc, const char **argv) {
     else if (!strcmp(what, "servers")) { online_demo_now.on = 1; online_demo_now.servers = clampi(n, 0, 64); }
     else if (!strcmp(what, "crowd")) { online_demo_now.on = 1; crowd = clampi(n, 0, MAX_PLAYERS); scene_crowd(crowd); }
     else if (!strcmp(what, "chat")) talk();
+    else if (!strcmp(what, "host")) online_host_save("");
     else if (!strcmp(what, "nochat")) no_chat = 1;
     else if (!strcmp(what, "hush")) online_hushed((float)n);
     else if (!strcmp(what, "error")) { online_open(); g.win = WIN_ONLINE; online_show_failure(n, argc > 3, argc > 4 ? argv[4] : ""); }

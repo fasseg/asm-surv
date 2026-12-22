@@ -69,7 +69,7 @@ static void padlock(float x, float y, color c) {
     ui_arc(x + 7, y + 5, 5.5f, 2, 0, 1, c);
     ui_box((rect){ x, y + 7, 14, 11 }, c, 2);
 }
-static void star(float x, float y, color c) { ui_text(x, y, 17, c, LEFT, "\u2605"); }
+static void badge(float x, float y, float a) { ui_text(x, y, 13, fade(C_ACCENT, a), LEFT, "admin"); }
 static color ping_color(int ms) { return ms < 90 ? C_GOOD : ms < 180 ? C_TEXT : ms < 320 ? C_ACCENT : C_BAD; }
 static void section(float x, float y, float w, const char *title, const char *right) {
     const float used = ui_head(x, y, 21, 0.08f, RGBA(214, 190, 156, 255), LEFT, title), more = right[0] ? ui_width(right, 15) + 16 : 0;
@@ -413,7 +413,8 @@ static void host_page(rect r) {
         else save_name_for(host_save, g.save_name, sizeof g.save_name);
         book.host.port = probe.port;
         book_write();
-        trying.active = 0; focus = F_NONE; save_count = -1;
+        trying.active = 0; trying.address[0] = 0; focus = F_NONE; save_count = -1;
+        snprintf(trying.name, sizeof trying.name, "%s", name);
         const online_options o = { .host = 1, .port = probe.port, .seed = seed, .name = online_player_name(), .server_name = name, .password = host_password, .slots = book.host.slots,
             .pvp = book.host.pvp, .raze = book.host.raze, .save = is_new || game_save_path(path, sizeof path, host_save) ? 0 : path };
         game_online(&o);
@@ -608,7 +609,7 @@ void online_loading(void) {
     const float x = 116, bottom = ui.h - 150;
     float y = bottom - 316;
     ui_head(x - 2, y, 62, 0.04f, C_TEXT, LEFT, now == ONLINE_STOPPING ? "STOPPING" : hosting ? "OPENING YOUR GAME" : "JOINING");
-    ui_fit(x, y + 82, ui.w - 2 * x, 21, RGBA(214, 190, 156, 255), hosting ? book.host.name[0] ? book.host.name : g.save_name : trying.active ? trying.name : "");
+    ui_fit(x, y + 82, ui.w - 2 * x, 21, RGBA(214, 190, 156, 255), trying.active || (hosting && trying.name[0]) ? trying.name : hosting ? g.save_name : "");
     y += 136;
     for (int i = 0; i < 3; i++, y += 40) {
         const int done = i < step, on = i == step;
@@ -745,7 +746,7 @@ static void who_draw(void) {
     const int rows = maxi((int)((ui.h - 330) / line_h), 4);
     int cols = clampi((n + rows - 1) / rows, 1, maxi((int)(most_w / 320), 1));
     const int lines = mini((n + cols - 1) / cols, rows), shown = lines * cols;
-    const float cw = cols == 1 ? 620 : minf((most_w - 60) / (float)cols, 440), w = cw * (float)cols + 60, h = (float)lines * line_h + 126;
+    const float cw = cols == 1 ? 620 : minf((most_w - 60) / (float)cols, 440), w = cw * (float)cols + 60, h = (float)lines * line_h + (n > shown || n == 1 ? 126 : 100);
     const rect r = { (ui.w - w) * 0.5f, maxf((ui.h - 90 - h) * 0.45f, 96), w, h };
     static int first;
     if (n <= shown) first = 0;
@@ -770,15 +771,15 @@ static void who_draw(void) {
             const online_person *p = &online_now.people[who];
             const float y = y0 + 26 + (float)i * line_h, name_w = (crews ? crew_x : ping_x - 50) - x - 12;
             if (who == g.me) ui_box((rect){ x - 8, y - 2, in + 16, line_h - 1 }, fade(C_ACCENT, 0.06f * a), 2);
-            const float used = ui_fit(x, y, name_w - (p->admin ? 20 : 0), 16, fade(person_color(who), a * (book_muted(&book, p->id, p->name) ? 0.45f : 1)), name_of(who));
-            if (p->admin) star(x + used + 6, y - 1, fade(C_ACCENT, a));
+            const float used = ui_fit(x, y, name_w - (p->admin ? 42 : 0), 16, fade(person_color(who), a * (book_muted(&book, p->id, p->name) ? 0.45f : 1)), name_of(who));
+            if (p->admin) badge(x + used + 7, y + 3, a);
             if (p->crew_name[0]) ui_fit(crew_x, y, ping_x - 50 - crew_x, 15, fade(p->crew == online_now.people[g.me].crew ? C_CREW : C_DIM, a), p->crew_name);
             if (p->ping_ms) ui_textf(ping_x, y, 15, fade(ping_color(p->ping_ms), a), RIGHT, "%u", p->ping_ms);
         }
     }
     if (n > shown) ui_textf(r.x + w * 0.5f, r.y + h - 30, 14, fade(C_DIM, a), CENTER, "%d to %d of %d, turn the wheel for the others", first + 1, mini(first + shown, n), n);
     else if (n == 1) ui_text(r.x + 30, r.y + h - 32, 15, fade(C_DIM, a), LEFT, "Nobody else is here.");
-    else for (int i = 0; i < n; i++) if (online_now.people[order[i]].admin) { star(r.x + 30, r.y + h - 32, fade(C_ACCENT, a)); ui_text(r.x + 50, r.y + h - 31, 14, fade(C_DIM, a), LEFT, "runs this server"); break; }
+   
 }
 
 void online_players_page(rect r) {
@@ -808,8 +809,8 @@ void online_players_page(rect r) {
         const u32 who = order[i];
         const online_person *p = &online_now.people[who];
         const float right = x + w - 14, buttons = 3 * 90 + 8, middle = x + (w - buttons) * 0.5f;
-        const float used = ui_fit(x + 16, y + 11, middle - x - 50, 18, person_color(who), name_of(who));
-        if (p->admin) star(x + 16 + used + 8, y + 10, C_ACCENT);
+        const float used = ui_fit(x + 16, y + 11, middle - x - 72, 18, person_color(who), name_of(who));
+        if (p->admin) badge(x + 16 + used + 8, y + 16, 1);
         if (p->crew_name[0]) ui_fit(middle, y + 12, right - buttons - 80 - middle, 16, C_DIM, p->crew_name);
         if (p->ping_ms) ui_textf(right - buttons - 14, y + 12, 16, ping_color(p->ping_ms), RIGHT, "%u ms", p->ping_ms);
         if (who == g.me) { ui_text(right - 16, y + 12, 16, C_DIM, RIGHT, "you"); continue; }
