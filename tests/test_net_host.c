@@ -320,6 +320,46 @@ static void test_crowd(void) {
     net_sim_destroy(g_world);
 }
 
+/* The last message of a handshake only counts from the address that began it */
+static void test_other_address(void) {
+    static peer server;
+    host_totals n;
+    net_addr to, who;
+    u8 pkt[NET_MAX_PACKET], finish[SEC_FINISH_SIZE], seed[32] = { 99 };
+    sec_client cl;
+    sec_session s;
+    sec_identity id;
+    world(8, 5);
+    const host_config sc = config(&server, 1, "10.0.0.1:7777", 1);
+    start(&server, &sc);
+    net_addr_parse(&to, "10.0.0.1:7777", 0);
+    net_socket *const raw = net_sim_open(g_world, "10.6.6.6:66", 0, 0), *const other = net_sim_open(g_world, "10.7.7.7:77", 0, 0);
+    sec_identity_from_seed(&id, seed);
+    sec_client_start(&cl, &id, g_app, 0, 0);
+    sec_client_hello(&cl, pkt);
+    net_send(raw, &to, pkt, SEC_HELLO_SIZE);
+    run(20);
+    int len = net_recv(raw, &who, pkt, sizeof pkt, 0);
+    CHECK(len == SEC_COOKIE_SIZE && sec_client_receive(&cl, pkt, len) == SEC_HELLO);
+    sec_client_hello(&cl, pkt);
+    net_send(raw, &to, pkt, SEC_HELLO_SIZE);
+    run(20);
+    len = net_recv(raw, &who, pkt, sizeof pkt, 0);
+    CHECK(len == SEC_ACCEPT_SIZE && sec_client_receive(&cl, pkt, len) == SEC_FINISH);
+    CHECK(sec_client_finish(&cl, finish, &s) == SEC_FINISH_SIZE);
+    net_send(other, &to, finish, SEC_FINISH_SIZE);
+    run(50);
+    host_get_totals(server.h, &n);
+    CHECK(n.joined == 0 && host_count(server.h) == 0 && server.connected == 0 && net_recv(other, &who, pkt, sizeof pkt, 0) <= 0);
+    net_send(raw, &to, finish, SEC_FINISH_SIZE);
+    run(50);
+    host_get_totals(server.h, &n);
+    CHECK(n.joined == 1 && host_count(server.h) == 1 && server.connected == 1 && !memcmp(host_key(server.h, server.last), id.pk, SEC_KEY));
+    net_close(raw); net_close(other);
+    end(&server);
+    net_sim_destroy(g_world);
+}
+
 /* --- strangers --- */
 
 enum { ASKS = 1 << 16 };
@@ -443,10 +483,17 @@ static void test_strangers(void) {
 
 /* --- limits and moving --- */
 
-static struct { net_addr server, spoof; int on, busy, probes, probe_max, too_big; } g_mirror;
+static struct { net_addr server, spoof, client; int on, busy, probes, probe_max, too_big, pass_on, passed; } g_mirror;
 static int mirror(void *ctx, const net_addr *from, const net_addr *to, u8 *data, int *len) {
     (void)ctx;
-    if (net_addr_same(to, &g_mirror.spoof)) { g_mirror.probes++; if (*len > g_mirror.probe_max) g_mirror.probe_max = *len; return 1; }
+    if (net_addr_same(to, &g_mirror.spoof)) {
+        g_mirror.probes++;
+        if (*len > g_mirror.probe_max) g_mirror.probe_max = *len;
+        /* ...and hands the server's question on to the real client, which answers it, from where it really is */
+        if (g_mirror.pass_on) { g_mirror.passed++; net_sim_inject(g_world, from, &g_mirror.client, data, *len); }
+        return 1;
+    }
+    if (g_mirror.pass_on && g_mirror.passed) return 1;          /* from then on it only watches: the answer travels alone */
     if (!g_mirror.on || g_mirror.busy || !net_addr_same(to, &g_mirror.server) || net_addr_same(from, &g_mirror.spoof)) return 1;
     /* Somebody on the path copies every packet of the client and gets the copy to the server first, from another address */
     g_mirror.busy = 1;
@@ -494,6 +541,16 @@ static void test_limits_and_moving(void) {
     CHECK(g_mirror.probes >= 2 && g_mirror.probes <= 10 && g_mirror.probe_max == SEC_OVERHEAD + 12 && st.chan.replayed >= 8 && st.chan.replayed <= 20);   /* past its allowance the copies are not even looked at */
     char text[64];
     CHECK(!strcmp(net_addr_text(host_addr(server.h, on_server), text, sizeof text), "10.0.4.1:1000"));
+
+    /* One copy, and the server's question about it is passed on to the client: the answer is right, but it comes from the
+     * old address, and that proves nothing about the new one */
+    net_addr_parse(&g_mirror.client, "10.0.4.1:1000", 0);
+    g_mirror.on = g_mirror.pass_on = 1;
+    for (u32 i = 40; i < 60; i++) { CHECK(!say(&a, a.conn, 2, i - 40, 300)); run(50); }
+    g_mirror.on = g_mirror.pass_on = 0;
+    run(500);
+    host_get_stats(server.h, on_server, &st);
+    CHECK(g_mirror.passed == 1 && server.in[2] == 20 && st.moved == 0 && !strcmp(net_addr_text(host_addr(server.h, on_server), text, sizeof text), "10.0.4.1:1000"));
 
     /* The client's router gives it a new address: after one question and its answer the server follows */
     net_sim_move(host_socket(a.h), "10.0.4.200:2345");
@@ -715,6 +772,7 @@ int main(void) {
     test_join();
     test_full_and_work();
     test_crowd();
+    test_other_address();
     test_strangers();
     test_limits_and_moving();
     test_lan();

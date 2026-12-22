@@ -14,7 +14,8 @@ Single-player survival crafting after a climate collapse. Game rules in C23, hot
 ## Build and run
 
 Needs `../engine-asm` on branch `game-features`, `nasm`, `gcc`, `glslc`, `cargo`, and the headers of
-Vulkan, Wayland, xkbcommon, PipeWire and libvorbis. `ffmpeg` and `bsdtar` prepare the assets.
+Vulkan, Wayland, xkbcommon, PipeWire, libvorbis and libsodium (the network code in `src/net`, see
+`docs/net_protocol.md`). `ffmpeg` and `bsdtar` prepare the assets.
 
 ```
 make assets      # once, downloads about 1.4 GB of pinned CC0 sources
