@@ -407,12 +407,15 @@ static void outcrops(builder *b) {
         const float yaw = atan2f(n.x, n.z) + turn, hx = kinds[kind].hx * grow, hz = kinds[kind].hz * grow;     /* the face looks downhill */
         const solid s = { x, z, hx, hz, sinf(yaw), cosf(yaw) };
         if (on_mask(b, &s, MASK_ROAD | MASK_BUILT | MASK_THING)) continue;
+        float foot = h;                                        /* sits on its lowest corner, so no edge hangs in the air */
+        for (int j = 0; j < 4; j++) { const vec3 c = yaw_rotate(v3(j & 1 ? hx : -hx, 0, j & 2 ? hz : -hz), yaw); foot = minf(foot, terrain_height(b->t, x + c.x * 0.8f, z + c.z * 0.8f)); }
+        if (h - foot > minf(kinds[kind].tall * grow * 0.45f, 2.6f)) continue;
         int free_ = 1;
         for (int j = 0; j < o->node_count && free_; j++) free_ = fabsf(o->nodes[j].pos.x - x) > hx + 2.5f || fabsf(o->nodes[j].pos.z - z) > hx + 2.5f;
         for (int j = 0; j < o->loot_count && free_; j++) free_ = fabsf(o->loot[j].pos.x - x) > hx + 3 || fabsf(o->loot[j].pos.z - z) > hx + 3;
         if (!free_) continue;
         mark(b, &s, 1.5f, MASK_BUILT);
-        prop_at(b, kinds[kind].id, (place){ v3(x, h - (1 - n.y) * hz * 2.2f - 0.25f, z), yaw }, grow);
+        prop_at(b, kinds[kind].id, (place){ v3(x, foot - 0.25f, z), yaw }, grow);
     }
 }
 

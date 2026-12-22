@@ -31,9 +31,18 @@ void vis_reset(void) {
 
 u32 vis_used(void) { return used; }
 
+static void slots_free(u32 base, u32 n);
 static u32 slots_alloc(u32 n) {
     if (free_count[n]) { used += n; return free_list[n][--free_count[n]]; }
-    if (top + n > scene->capacity) return NONE32;
+    if (top + n > scene->capacity) {                           /* full: cut a longer free block in two */
+        for (u32 k = n + 1; k <= MAX_PARTS; k++) if (free_count[k]) {
+            const u32 base = free_list[k][--free_count[k]];
+            used += k;
+            slots_free(base + n, k - n);
+            return base;
+        }
+        return NONE32;
+    }
     const u32 base = top;
     top += n;
     used += n;
@@ -208,11 +217,12 @@ typedef enum static_kind { STATIC_PROP, STATIC_NODE, STATIC_KINDS } static_kind;
 enum { RINGS = 3 };                                            /* by size: small things disappear sooner */
 static const float ring_reach[RINGS] = { 0.16f, 0.5f, 1.0f };  /* share of the view distance */
 
-enum { DECOR_SETS = 2, DECOR_MAX = 384 };                      /* young trees and bushes, small things */
+enum { DECOR_SETS = 2, DECOR_MAX = 384, DECOR_SLOTS = 36000 };                      /* young trees and bushes, small things */
 typedef struct spot { float x, z; } spot;
 typedef struct decor_cell { u8 loaded; u16 count; vis *v; spot *at; } decor_cell;
 static decor_cell decor_cells[DECOR_SETS][CELL_COUNT];
 static int decor_model[DECOR_COUNT], ivy_model;
+static u32 decor_used;                                         /* instances, bounded so that decoration never crowds out the game */
 static u32 *cell_first[STATIC_KINDS][RINGS];                   /* CELL_COUNT + 1 starts into cell_items */
 static u32 *cell_items[STATIC_KINDS][RINGS];
 static u8 loaded[RINGS][CELL_COUNT];
@@ -257,6 +267,7 @@ void stream_reset(const sim *s) {
     world = s;
     memset(loaded, 0, sizeof loaded);
     for (int k = 0; k < DECOR_SETS; k++) for (int i = 0; i < CELL_COUNT; i++) { decor_cell *d = &decor_cells[k][i]; free(d->v); free(d->at); *d = (decor_cell){ 0 }; }
+    decor_used = 0;
     for (int i = 0; s && i < DECOR_COUNT; i++) decor_model[i] = content_find_model(s->c, decor_models[i]);
     ivy_model = s ? content_find_model(s->c, "deco_ivy") : -1;
     if (!node_vis) {
@@ -333,7 +344,7 @@ static void decor_set(int set, int cell, int on) {
     decor_cell *d = &decor_cells[set][cell];
     d->loaded = (u8)on;
     if (!on) {
-        for (int i = 0; i < d->count; i++) vis_free(&d->v[i]);
+        for (int i = 0; i < d->count; i++) { decor_used -= d->v[i].count; vis_free(&d->v[i]); }
         free(d->v); free(d->at);
         d->v = 0; d->at = 0; d->count = 0;
         return;
@@ -365,6 +376,7 @@ static void decor_set(int set, int cell, int on) {
     memcpy(d->v, v, (size_t)n * sizeof *v);
     memcpy(d->at, at, (size_t)n * sizeof *at);
     d->count = (u16)n;
+    for (int i = 0; i < n; i++) decor_used += v[i].count;
 }
 
 void stream_clear(vec3 pos, float radius) {
@@ -373,7 +385,7 @@ void stream_clear(vec3 pos, float radius) {
         decor_cell *d = &decor_cells[set][cell_of(v3(pos.x + (k & 1 ? radius : -radius), 0, pos.z + (k & 2 ? radius : -radius)))];
         for (int i = 0; i < d->count; i++) {
             const float dx = d->at[i].x - pos.x, dz = d->at[i].z - pos.z;
-            if (dx * dx + dz * dz < radius * radius) vis_free(&d->v[i]);
+            if (dx * dx + dz * dz < radius * radius) { decor_used -= d->v[i].count; vis_free(&d->v[i]); }
         }
     }
 }
@@ -381,30 +393,21 @@ void stream_clear(vec3 pos, float radius) {
 void stream_update(const sim *s, vec3 eye, float distance, int everything) {
     if (world != s) return;
     int budget = everything ? 1 << 30 : 24;
-    for (int ring = 0; ring < RINGS; ring++) {
-        const float reach = distance * ring_reach[ring];
-        for (int z = 0; z < CELLS; z++) for (int x = 0; x < CELLS; x++) {
-            const float x0 = (float)x * CELL_SIZE - WORLD_HALF, z0 = (float)z * CELL_SIZE - WORLD_HALF;
-            const float dx = maxf(maxf(x0 - eye.x, eye.x - x0 - CELL_SIZE), 0), dz = maxf(maxf(z0 - eye.z, eye.z - z0 - CELL_SIZE), 0);
-            const float d2 = dx * dx + dz * dz;
-            const int cell = z * CELLS + x, is = loaded[ring][cell];
-            /* Some slack, or walking along a border would load and drop the same cells */
-            const int want = d2 < reach * reach || (is && d2 < (reach + 32) * (reach + 32));
-            if (want == is) continue;
-            if (budget-- <= 0) return;
-            cell_set(ring, cell, want);
-        }
-    }
-    for (int k = 0; k < DECOR_SETS; k++) {
-        const float reach = k ? distance * 0.13f : minf(distance, 950);
+    /* What is left behind goes first, or a long journey would need room for both ends */
+    for (int on = 0; on < 2; on++) for (int k = 0; k < RINGS + DECOR_SETS; k++) {
+        const int set = k < RINGS ? -1 : RINGS + DECOR_SETS - 1 - k;                 /* small things first */
+        const float reach = set < 0 ? distance * ring_reach[k] : set ? distance * 0.13f : minf(distance, 560);
         for (int cell = 0; cell < CELL_COUNT; cell++) {
             const float x0 = (float)(cell % CELLS) * CELL_SIZE - WORLD_HALF, z0 = (float)(cell / CELLS) * CELL_SIZE - WORLD_HALF;
             const float dx = maxf(maxf(x0 - eye.x, eye.x - x0 - CELL_SIZE), 0), dz = maxf(maxf(z0 - eye.z, eye.z - z0 - CELL_SIZE), 0);
             const float d2 = dx * dx + dz * dz;
-            const int is = decor_cells[k][cell].loaded, want = d2 < reach * reach || (is && d2 < (reach + 32) * (reach + 32));
-            if (want == is) continue;
+            const int is = set < 0 ? loaded[k][cell] : decor_cells[set][cell].loaded;
+            /* Some slack, or walking along a border would load and drop the same cells */
+            const int want = d2 < reach * reach || (is && d2 < (reach + 32) * (reach + 32));
+            if (want == is || want != on) continue;
+            if (set == 0 && on && decor_used > DECOR_SLOTS) break;
             if (budget-- <= 0) return;
-            decor_set(k, cell, want);
+            if (set < 0) cell_set(k, cell, want); else decor_set(set, cell, want);
         }
     }
 }

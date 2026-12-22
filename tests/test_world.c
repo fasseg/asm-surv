@@ -238,6 +238,27 @@ static void test_weather(void) {
     }
 }
 
+/* Decoration: the same on every visit, on dry land, off roads and yards */
+static void test_decor(void) {
+    static terrain t; static decor a[384], b[384];
+    terrain_generate(&t, 1);
+    int total = 0;
+    for (int near = 0; near < 2; near++) for (float z = -WORLD_HALF; z < WORLD_HALF; z += 64) for (float x = -WORLD_HALF; x < WORLD_HALF; x += 64) {
+        const int n = world_decor(&t, x, z, 64, near, a, 384), m = world_decor(&t, x, z, 64, near, b, 384);
+        CHECK(n == m && !memcmp(a, b, (size_t)n * sizeof *a), "cell %g %g changes", (double)x, (double)z);
+        CHECK(n < 384, "cell %g %g is full", (double)x, (double)z);
+        for (int i = 0; i < n; i++) {
+            const int cx = (int)((a[i].pos.x + WORLD_HALF) / TERRAIN_STEP + 0.5f), cz = (int)((a[i].pos.z + WORLD_HALF) / TERRAIN_STEP + 0.5f);
+            CHECK(a[i].kind < DECOR_COUNT && a[i].scale > 0 && terrain_height(&t, a[i].pos.x, a[i].pos.z) > 0.3f, "decoration %d", a[i].kind);
+            CHECK(t.splat[cz * TERRAIN_N + cx] >> 28 <= 2, "decoration on rubble");
+        }
+        total += n;
+    }
+    for (int i = 0; i < DECOR_COUNT; i++) CHECK(content_find_model(&con, decor_models[i]) >= 0, "no model %s", decor_models[i]);
+    CHECK(total > 10000, "only %d decorations", total);
+    printf("%d decorations\n", total);
+}
+
 int main(int argc, char **argv) {
     if (content_load(&con, "data")) { printf("content: %s\n", con.error); return 1; }
     test_weather();
@@ -245,7 +266,7 @@ int main(int argc, char **argv) {
     else {
         const u32 a = check_world(1, 1), b = check_world(1, 0), c = check_world(2, 0);
         CHECK(a == b, "not deterministic"); CHECK(a != c, "seeds do not matter");
-        test_rows(); test_empty_content();
+        test_decor(); test_rows(); test_empty_content();
     }
     printf("test_world: %d failures\n", failures);
     return failures != 0;
