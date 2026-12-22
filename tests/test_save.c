@@ -146,6 +146,24 @@ static void test_rare_state(sim *a, sim *b) {
     CHECK(b->players[0].bag[7].charge == 77 && b->players[0].bag[7].parts[1].item == 6 && b->projectiles[3].thrown.quality == 33 && b->players[0].craft[0].count == 3);
 }
 
+/* What a server saves from: a copy of the state, taken between two ticks. The file is the same, byte for byte */
+static void test_copy(sim *s) {
+    sim *copy = malloc(sizeof *copy);
+    memset(copy, 0xa5, sizeof *copy);                        /* what is not copied is not read either */
+    sim_copy_state(s, copy);
+    CHECK(sim_hash(copy) == sim_hash(s));
+    const u64 then = sim_hash(s);
+    play(s, 40, 77);                                         /* the game goes on, the copy is what it was */
+    CHECK(sim_hash(s) != then && sim_hash(copy) == then);
+    sim_copy_state(s, copy);
+    size_t size_a, size_b;
+    CHECK(sim_save(s, PATH) == 0 && sim_save(copy, "build/tests/save/copy.sav") == 0);
+    u8 *a = read_all(PATH, &size_a), *b = read_all("build/tests/save/copy.sav", &size_b);
+    CHECK(a && b && size_a == size_b && !memcmp(a, b, size_a));
+    free(a); free(b); free(copy);
+    remove("build/tests/save/copy.sav");
+}
+
 static void test_refusal(sim *s) {
     char error[128];
     const u64 before = sim_hash(s);
@@ -262,6 +280,7 @@ int main(void) {
     count_state(a);
     test_round_trip(a, b);
     test_rare_state(a, b);
+    test_copy(a);
     test_refusal(a);
     test_backups(a);
     test_changed_content(a);

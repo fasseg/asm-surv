@@ -441,6 +441,21 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     stamps_tick(s); LAP(PART_STAMPS);
 }
 
+void sim_copy_state(const sim *s, sim *into) {
+    /* Devices and containers are four fifths of the state. Their slots above the highest used one are read by nobody who
+     * saves or hashes, and stay in the copy as they were. */
+    static_assert(offsetof(sim, devices) < offsetof(sim, containers), "the order the copy goes in");
+    const size_t devices = offsetof(sim, devices) + sizeof(device) * (size_t)s->device_top, after_devices = offsetof(sim, devices) + sizeof s->devices;
+    const size_t containers = offsetof(sim, containers) + sizeof(container) * (size_t)s->container_top, after_containers = offsetof(sim, containers) + sizeof s->containers;
+    const char *from = (const char *)s;
+    char *to = (char *)into;
+    memcpy(to, from, devices);
+    memcpy(to + after_devices, from + after_devices, containers - after_devices);
+    memcpy(to + after_containers, from + after_containers, sizeof *s - after_containers);
+    into->phys = 0; into->ground = 0; into->base_cells = 0;
+    into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stamps = 0;
+}
+
 /* --- hash --- */
 
 #define MIX(field) h = hash_bytes(&(field), sizeof(field), h)

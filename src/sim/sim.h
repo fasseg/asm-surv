@@ -252,6 +252,11 @@ typedef enum tick_part { PART_COMMANDS, PART_PLAYERS, PART_SURVIVAL, PART_CRAFT,
                          PART_ITEMS, PART_STAMPS, PART_COUNT } tick_part;
 extern u64 *sim_lap;
 u64 sim_hash(const sim *s);                                /* of the saved state */
+/* The state as it is now, to save from while the game goes on (a server does that on another thread). `into` is the
+ * caller's, sizeof(sim) bytes, best written to once before so that the machine has the memory at hand; it has nothing of
+ * what is derived, shares the content and the layout, which nobody changes while a game runs, and is good for sim_save
+ * and sim_hash and nothing else: slots of devices and containers above their tops are not copied. Never sim_destroy it. */
+void sim_copy_state(const sim *s, sim *into);
 sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value);            /* to whoever is near. Never null */
 sim_event *sim_emit_by(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* same, about that player */
 sim_event *sim_emit_to(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* for that player alone */
