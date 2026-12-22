@@ -6,9 +6,12 @@
 #include "sim/sim.h"
 
 enum {
-    PROTO_VERSION = 1,
+    PROTO_VERSION = 2,
     PROTO_PORT = 24642,             /* UDP, unless the server's owner says otherwise */
     PROTO_NAME = 24,
+    PROTO_CHAT = 200,               /* bytes of one line, with its end */
+    PROTO_TITLE = 48,               /* the server's name */
+    PROTO_NOTE = 160,               /* what the server tells whoever comes in */
     PROTO_REPEAT = 6,               /* inputs per packet: the new one and the five before it, so each travels three times */
     PROTO_SNAP_TICKS = 3,           /* a snapshot every third tick: 20 a second */
     PROTO_INPUT_TICKS = 2,          /* inputs leave every second tick: 30 packets a second */
@@ -29,8 +32,11 @@ typedef enum proto_msg {
     PM_EVENTS,       /* down, events */
     PM_PIECES,       /* down, state */
     PM_ROSTER,       /* down, control: who is here */
-    PM_CHAT,         /* both ways. Kept free for N7 */
-    PM_OWN,          /* down, state: bag and the like. Kept free for N5 */
+    PM_CHAT,         /* both ways, control: a line to everybody or to the crew; down also the server's own notices */
+    PM_OWN,          /* down, state: bag and the like */
+    PM_INFO,         /* down, control: the server's name, rules and places, and the receiver's role. Again when they change */
+    PM_PINGS,        /* down, control: everybody's round trip, every few seconds */
+    PM_ADMIN,        /* up, control: a console line for the server. Taken from admins only; the answer comes as CHAT_SERVER */
     PM_COUNT
 } proto_msg;
 
@@ -38,7 +44,13 @@ typedef struct proto_hello { u32 version; u64 content; char name[PROTO_NAME]; } 
 typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; } proto_welcome;
 typedef struct proto_ready { u64 terrain, layout; } proto_ready;
 typedef struct proto_enter { u32 slot, tick; double time; } proto_enter;
-typedef struct proto_roster { u32 slot; u8 here; char name[PROTO_NAME]; } proto_roster;
+/* One player of the list. crew: 0 for none (N6). role: 0 player, 1 admin, 2 warden. Sent again when any of it changes. */
+typedef struct proto_roster { u32 slot; u8 here, role; u16 crew, ping_ms; char name[PROTO_NAME]; } proto_roster;
+enum { CHAT_ALL, CHAT_CREW, CHAT_SERVER /* from the server itself, to this client or to all: `from` is MAX_PLAYERS */, CHAT_KINDS };
+typedef struct proto_chat { u32 from; u8 kind; char text[PROTO_CHAT]; } proto_chat;          /* from: the speaker's slot. Up it is not looked at */
+typedef struct proto_info { char name[PROTO_TITLE], note[PROTO_NOTE]; u16 slots, players; sim_rules rules; u8 locked /* asks a password */, role /* the receiver's */; } proto_info;
+typedef struct proto_pings { u32 count; u8 slot[MAX_PLAYERS]; u16 ms[MAX_PLAYERS]; } proto_pings;
+typedef struct proto_admin { char line[PROTO_CHAT]; } proto_admin;
 
 /* in[0] belongs to tick `seq` of the client's own count, in[1] to the one before. view: the server tick the picture
  * showed when in[0] was sampled, so that the server can look at its world as the player saw it. */
@@ -84,6 +96,10 @@ void proto_welcome_x(bitio *b, proto_welcome *m);
 void proto_ready_x(bitio *b, proto_ready *m);
 void proto_enter_x(bitio *b, proto_enter *m);
 void proto_roster_x(bitio *b, proto_roster *m);
+void proto_chat_x(bitio *b, proto_chat *m);
+void proto_info_x(bitio *b, proto_info *m);
+void proto_pings_x(bitio *b, proto_pings *m);
+void proto_admin_x(bitio *b, proto_admin *m);
 void proto_input_x(bitio *b, proto_input *m);
 void proto_self_x(bitio *b, proto_self *m);
 void proto_body_x(bitio *b, proto_body *m, const content *c);

@@ -33,6 +33,7 @@ typedef struct session {
     float rtt_ms, jitter_ms;
     u32 other_bytes;                /* events and pieces sent since the last snapshot: it is that much smaller */
     u32 ctop;                       /* the server's, and past its decoy */
+    u8 role; u16 ping_told;
     u64 since; u32 errors;          /* before it plays: when it connected, and what it sent that made no sense */
 } session;
 
@@ -43,6 +44,7 @@ struct server {
     session *sess;
     u16 by_host[4096];
     i16 of_player[MAX_PLAYERS];
+    char note[PROTO_NOTE];
     snap_cache cache;
     vec3 (*past_player)[MAX_PLAYERS], (*past_creature)[MAX_CREATURES], kept_player[MAX_PLAYERS], kept_creature[MAX_CREATURES];
     u32 piece_rev[MAX_PIECES], piece_hash[MAX_PIECES];
@@ -75,15 +77,62 @@ static int out(server *sv, session *x, int stream, const void *data, u32 len, u3
 }
 static void say(server *sv, session *x, int stream, const bitio *b) { if (!b->bad) out(sv, x, stream, b->data, (u32)bits_size(b), 0); }
 
+/* N6 brings crews into the simulation; until then nobody has one */
+static u16 crew_of(const server *sv, u32 slot) { (void)sv; (void)slot; return 0; }
+
 static void roster(server *sv, session *to, const session *about, int here) {
     u8 buf[64];
     bitio b = bits_writer(buf, sizeof buf);
     u32 type = PM_ROSTER;
-    proto_roster m = { .slot = about->slot, .here = (u8)here };
+    proto_roster m = { .slot = about->slot, .here = (u8)here, .role = about->role, .crew = crew_of(sv, about->slot), .ping_ms = (u16)clampf(about->rtt_ms, 0, 4095) };
     snprintf(m.name, sizeof m.name, "%s", about->name);
     bits_uint(&b, &type, 0, 255);
     proto_roster_x(&b, &m);
     say(sv, to, PS_CONTROL, &b);
+}
+
+/* A line of talk to one session */
+static void line_to(server *sv, session *to, u32 from, int kind, const char *text) {
+    u8 buf[PROTO_CHAT + 16];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_CHAT;
+    proto_chat m = { .from = from, .kind = (u8)kind };
+    snprintf(m.text, sizeof m.text, "%s", text);
+    bits_uint(&b, &type, 0, 255);
+    proto_chat_x(&b, &m);
+    say(sv, to, PS_CONTROL, &b);
+}
+void server_notice(server *sv, u32 who, const char *text) {
+    for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && (who >= MAX_PLAYERS || sv->sess[i].slot == who)) line_to(sv, &sv->sess[i], MAX_PLAYERS, CHAT_SERVER, text);
+}
+static void info_to(server *sv, session *to) {
+    u8 buf[PROTO_TITLE + PROTO_NOTE + 32];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_INFO;
+    proto_info m = { .slots = (u16)mini(sv->cfg.host.max_conns, MAX_PLAYERS), .rules = sv->s->rules, .locked = sv->cfg.host.password && sv->cfg.host.password[0], .role = to->role };
+    for (int i = 0; i < MAX_PLAYERS; i++) m.players += sv->of_player[i] >= 0;
+    snprintf(m.name, sizeof m.name, "%s", sv->cfg.host.name ? sv->cfg.host.name : "");
+    snprintf(m.note, sizeof m.note, "%s", sv->note);
+    bits_uint(&b, &type, 0, 255);
+    proto_info_x(&b, &m);
+    say(sv, to, PS_CONTROL, &b);
+}
+/* Round trips for the list: only those that moved by more than a few milliseconds */
+static void pings(server *sv) {
+    proto_pings m = { 0 };
+    for (int i = 0; i < SV_SESSIONS; i++) {
+        session *const x = &sv->sess[i];
+        const u16 ms = (u16)clampf(x->rtt_ms, 0, 4095);
+        if (x->state != S_PLAYING || abs((int)ms - (int)x->ping_told) < 5) continue;
+        m.slot[m.count] = (u8)x->slot; m.ms[m.count++] = x->ping_told = ms;
+    }
+    if (!m.count) return;
+    u8 buf[MAX_PLAYERS * 3 + 16];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_PINGS;
+    bits_uint(&b, &type, 0, 255);
+    proto_pings_x(&b, &m);
+    for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING) say(sv, &sv->sess[i], PS_CONTROL, &b);
 }
 
 /* --- coming and going --- */
@@ -121,7 +170,9 @@ static void enter(server *sv, session *x) {
     sv->of_player[slot] = (i16)(x - sv->sess);
     s->hold[slot] = 1;                       /* from now on this body moves when its owner's inputs say so */
     const int role = host_role(sv->h, x->conn);
-    guard_join(sv->g, (u32)slot, x->key, role == ROLE_ADMIN || role == ROLE_WARDEN ? (guard_role)role : ROLE_PLAYER);
+    x->role = role == ROLE_ADMIN || role == ROLE_WARDEN ? (u8)role : ROLE_PLAYER;
+    if (sv->cfg.owner && !memcmp(sv->cfg.owner, x->key, SEC_KEY)) x->role = ROLE_ADMIN;      /* whoever hosts is admin of it */
+    guard_join(sv->g, (u32)slot, x->key, (guard_role)x->role);
 
     u8 buf[64];
     bitio b = bits_writer(buf, sizeof buf);
@@ -130,6 +181,7 @@ static void enter(server *sv, session *x) {
     bits_uint(&b, &type, 0, 255);
     proto_enter_x(&b, &m);
     say(sv, x, PS_CONTROL, &b);
+    info_to(sv, x);
     for (int i = 0; i < SV_SESSIONS; i++) {
         session *o = &sv->sess[i];
         if (o->state != S_PLAYING) continue;
@@ -140,6 +192,14 @@ static void enter(server *sv, session *x) {
 }
 
 /* --- what clients say --- */
+
+/* An admin's console line, carried out here on the real world */
+static void admin_line(server *sv, session *x, const char *line) {
+    char reply[PROTO_CHAT];
+    snprintf(reply, sizeof reply, "Unknown: %s", line);
+    line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, reply);
+    sv->n.admin++;
+}
 
 static rate_class class_of(u32 kind) {
     switch (kind) {
@@ -194,6 +254,33 @@ static int message(server *sv, session *x, const host_event *e) {
         if (b.bad || x->state != S_WELCOMED || e->stream != PS_CONTROL) return 0;
         if (m.terrain != sv->terrain_hash || m.layout != sv->layout_hash) { host_kick(sv->h, x->conn, NET_CONTENT, "the world came out differently on this machine"); return 1; }
         enter(sv, x);
+        return 1;
+    }
+    case PM_CHAT: {
+        proto_chat m = { 0 };
+        proto_chat_x(&b, &m);
+        if (b.bad || x->state != S_PLAYING || e->stream != PS_CONTROL || m.kind > CHAT_CREW) return 0;
+        /* talk is rationed like everything else; a line too many is dropped, and said so */
+        if (!m.text[0]) return 1;
+        if (!guard_take_command(sv->g, x->slot, RATE_CHAT)) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Not so fast."); return 1; }
+        const u16 crew = crew_of(sv, x->slot);
+        for (int i = 0; i < SV_SESSIONS; i++) {
+            session *const o = &sv->sess[i];
+            if (o->state != S_PLAYING) continue;
+            if (m.kind == CHAT_CREW && o != x && (!crew || crew_of(sv, o->slot) != crew)) continue;
+            line_to(sv, o, x->slot, m.kind, m.text);
+        }
+        sv->n.chat++;
+        if (!sv->cfg.quiet) log_msg("chat: %s%s: %s", x->name, m.kind == CHAT_CREW ? " (crew)" : "", m.text);
+        return 1;
+    }
+    case PM_ADMIN: {
+        proto_admin m = { 0 };
+        proto_admin_x(&b, &m);
+        if (b.bad || x->state != S_PLAYING || e->stream != PS_CONTROL) return 0;
+        if (!guard_take_command(sv->g, x->slot, RATE_CHAT)) return 1;
+        if (x->role != ROLE_ADMIN) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Only the server's admins can do that."); sv->n.admin_refused++; return 1; }
+        admin_line(sv, x, m.line);
         return 1;
     }
     case PM_COMMAND: {
@@ -575,6 +662,7 @@ void server_tick(server *sv) {
     sim *const s = sv->s;
     network_in(sv);
     guard_tick(sv->g);
+    if (sv->s->tick % (5 * SIM_HZ) == 0) pings(sv);
     sim_tick(s, 0, 0, sv->cmds, sv->cmd_count);
     sv->cmd_count = 0;
     inputs(sv);
@@ -593,6 +681,8 @@ server *server_create(const server_config *cfg) {
     if (!sv) die("out of memory");
     sv->cfg = *cfg;
     sv->cfg.host.listen = 1;
+    snprintf(sv->note, sizeof sv->note, "%s", cfg->note ? cfg->note : "");
+    sv->cfg.note = 0;
     proto_app_hash(cfg->c, sv->cfg.host.app_hash);
     sv->h = host_create(&sv->cfg.host);
     if (!sv->h) { free(sv); return 0; }

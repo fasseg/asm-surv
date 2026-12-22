@@ -20,6 +20,12 @@ static struct {
 
 int online_active(void) { return o.on; }
 const char *online_name(u32 who) { return o.cl ? client_name(o.cl, who) : ""; }
+const proto_roster *online_player(u32 who) { return o.cl ? client_player(o.cl, who) : 0; }
+const proto_info *online_info(void) { return o.cl ? client_info(o.cl) : 0; }
+u32 online_me(void) { return o.cl ? client_me(o.cl) : 0; }
+int online_say(int kind, const char *text) { return o.cl ? client_say(o.cl, kind, text) : -1; }
+int online_chat(proto_chat *out) { return o.cl ? client_chat_next(o.cl, out) : 0; }
+int online_admin(const char *line) { return o.cl ? client_admin(o.cl, line) : -1; }
 int online_aiming(u32 who) { return o.cl && (client_acts(o.cl, who) & ACT_AIM) != 0; }
 const char *online_text(void) {
     if (!o.cl) return o.hosting ? "Drowning the coast, burning the woods" : "Looking for the server";

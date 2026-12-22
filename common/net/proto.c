@@ -34,7 +34,21 @@ void proto_welcome_x(bitio *b, proto_welcome *m) {
 }
 void proto_ready_x(bitio *b, proto_ready *m) { u64_x(b, &m->terrain); u64_x(b, &m->layout); }
 void proto_enter_x(bitio *b, proto_enter *m) { bits_uint(b, &m->slot, 0, MAX_PLAYERS - 1); bits_uint(b, &m->tick, 0, ~0u); double_x(b, &m->time); }
-void proto_roster_x(bitio *b, proto_roster *m) { bits_uint(b, &m->slot, 0, MAX_PLAYERS - 1); BITS_FLAG(b, m->here); bits_string(b, m->name, sizeof m->name); }
+static void rules_x(bitio *b, sim_rules *r) { BITS_FLAG(b, r->online); BITS_FLAG(b, r->pvp); BITS_FLAG(b, r->raze); }
+void proto_roster_x(bitio *b, proto_roster *m) {
+    bits_uint(b, &m->slot, 0, MAX_PLAYERS - 1); BITS_FLAG(b, m->here); BITS_UINT(b, m->role, 0, 3);
+    BITS_UINT(b, m->crew, 0, 65535); BITS_UINT(b, m->ping_ms, 0, 4095); bits_string(b, m->name, sizeof m->name);
+}
+void proto_chat_x(bitio *b, proto_chat *m) { bits_uint(b, &m->from, 0, MAX_PLAYERS); BITS_UINT(b, m->kind, 0, CHAT_KINDS - 1); bits_string(b, m->text, sizeof m->text); }
+void proto_info_x(bitio *b, proto_info *m) {
+    bits_string(b, m->name, sizeof m->name); bits_string(b, m->note, sizeof m->note);
+    BITS_UINT(b, m->slots, 0, MAX_PLAYERS); BITS_UINT(b, m->players, 0, MAX_PLAYERS); rules_x(b, &m->rules); BITS_FLAG(b, m->locked); BITS_UINT(b, m->role, 0, 3);
+}
+void proto_pings_x(bitio *b, proto_pings *m) {
+    bits_uint(b, &m->count, 0, MAX_PLAYERS);
+    for (u32 i = 0; i < m->count && !b->bad; i++) { BITS_UINT(b, m->slot[i], 0, MAX_PLAYERS - 1); BITS_UINT(b, m->ms[i], 0, 4095); }
+}
+void proto_admin_x(bitio *b, proto_admin *m) { bits_string(b, m->line, sizeof m->line); }
 
 /* Sideways and forward in 127 steps each way, so that "nothing" and "all the way" are exact */
 static void axis_x(bitio *b, float *v) {

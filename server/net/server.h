@@ -17,6 +17,7 @@ typedef struct server_config {
     guard_rules guard;
     const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
     int quiet;
+    const char *note;               /* shown to whoever comes in */
     /* tests */
     int no_rewind;                  /* attacks meet the others where they are now, not where the attacker saw them */
     u64 secret;                     /* 0: drawn from the system. Otherwise the dice and the guard start from this */
@@ -26,6 +27,7 @@ typedef struct server_config {
 
 typedef struct server_stats {
     u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, piece_bytes, rewinds, rays;
+    u64 chat, admin, admin_refused;
     int players;
     float rewind_ms_max;
 } server_stats;
@@ -41,4 +43,5 @@ void server_get_stats(const server *sv, server_stats *out);
 host_conn server_conn(const server *sv, u32 player);                /* 0 when that player is not connected */
 const interest *server_interest(const server *sv, u32 player);     /* whom that player is told about, 0 when not connected */
 const char *server_name(const server *sv, u32 player);
+void server_notice(server *sv, u32 player, const char *text);       /* a line from the server itself; NOBODY: to everybody */
 void server_command(server *sv, const sim_cmd *cmd);                /* the owner's console: carried out with the next tick */

@@ -425,6 +425,47 @@ static void test_loss(void) {
     stop();
 }
 
+/* --- the list, the server's card and the talk, as the menus get them --- */
+static void test_talk(void) {
+    start(40, 0, (server_config){ .note = "Be kind." });
+    proto_chat line;
+    const proto_info *info = client_info(O.cl[B]);
+    CHECK(!strcmp(info->note, "Be kind.") && info->slots > 0 && info->rules.online && !info->rules.pvp && info->role == ROLE_PLAYER, "the card: \"%s\", %d places", info->note, info->slots);
+    const proto_roster *ada = client_player(O.cl[B], pa), *bob = client_player(O.cl[B], pb);
+    CHECK(ada && bob && !strcmp(ada->name, "Ada") && !strcmp(bob->name, "Bob") && !client_player(O.cl[B], 77), "the list");
+    online_run(&O, 6 * SIM_HZ);
+    CHECK(ada->ping_ms > 60 && ada->ping_ms < 140, "her round trip over 2 x 40 ms shows as %d ms", ada->ping_ms);
+    while (client_chat_next(O.cl[A], &line) || client_chat_next(O.cl[B], &line)) {}
+    CHECK(!client_say(O.cl[A], CHAT_ALL, "Wer hat mein \x07Öl?\n"), "said");
+    online_run(&O, 30);
+    CHECK(client_chat_next(O.cl[B], &line) && line.from == pa && line.kind == CHAT_ALL && !strcmp(line.text, "Wer hat mein Öl?"), "Bob hears her, without the bell: \"%s\"", line.text);
+    CHECK(client_chat_next(O.cl[A], &line) && line.from == pa && !client_chat_next(O.cl[A], &line), "and she herself, once");
+    /* no crews yet: a line to the crew comes back to the speaker alone */
+    client_say(O.cl[A], CHAT_CREW, "psst");
+    online_run(&O, 30);
+    CHECK(client_chat_next(O.cl[A], &line) && line.kind == CHAT_CREW && !client_chat_next(O.cl[B], &line), "crew talk stays in the crew");
+    /* a flood: some get through, the rest is answered by the server, and Bob is not drowned */
+    for (int i = 0; i < 40; i++) client_say(O.cl[A], CHAT_ALL, "buy gold");
+    online_run(&O, 60);
+    int heard = 0, told_off = 0;
+    while (client_chat_next(O.cl[B], &line)) heard += line.from == pa;
+    while (client_chat_next(O.cl[A], &line)) told_off += line.kind == CHAT_SERVER && line.from == MAX_PLAYERS;
+    CHECK(heard >= 1 && heard < 12 && told_off > 0, "of 40 lines Bob heard %d, Ada was told off %d times", heard, told_off);
+    /* the console of the server is not hers */
+    client_admin(O.cl[B], "give plasma_rifle 1");
+    online_run(&O, 30);
+    server_stats st;
+    server_get_stats(O.sv, &st);
+    CHECK(client_chat_next(O.cl[B], &line) && line.kind == CHAT_SERVER && st.admin == 0 && st.admin_refused == 1, "an admin line from a player: \"%s\"", line.text);
+    server_notice(O.sv, NOBODY, "Restart in five minutes.");
+    online_run(&O, 30);
+    CHECK(client_chat_next(O.cl[A], &line) && client_chat_next(O.cl[B], &line) && line.kind == CHAT_SERVER && !strcmp(line.text, "Restart in five minutes."), "the server speaks");
+    online_drop(&O, A);
+    online_run(&O, 60);
+    CHECK(!client_player(O.cl[B], pa) && client_player(O.cl[B], pb), "who left is off the list");
+    stop();
+}
+
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_copies();
@@ -434,6 +475,7 @@ int main(void) {
     test_rewind();
     test_decoy();
     test_loss();
+    test_talk();
     if (g_fails) printf("%d failed\n", g_fails); else printf("online world ok\n");
     return g_fails != 0;
 }

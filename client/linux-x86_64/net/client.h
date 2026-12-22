@@ -49,6 +49,12 @@ u32 client_me(const client *cl);
 u32 client_render_tick(const client *cl);                         /* the server tick the others are shown at */
 int client_reason(const client *cl, const char **text);
 const char *client_name(const client *cl, u32 player);
+/* The list, the server and the talk, for the menus. All of it is the server's word. */
+const proto_roster *client_player(const client *cl, u32 player);   /* 0 when nobody has that place */
+const proto_info *client_info(const client *cl);                   /* name "" until it came */
+int client_say(client *cl, int kind, const char *text);            /* CHAT_ALL or CHAT_CREW. 0 sent; the server limits how often */
+int client_chat_next(client *cl, proto_chat *out);                 /* 1: a line was taken out. The last 32 unread are kept */
+int client_admin(client *cl, const char *line);                    /* a console line for the server; the answer comes as chat of kind CHAT_SERVER */
 host *client_host(client *cl);
 host_conn client_conn(const client *cl);
 const predict *client_predict(const client *cl);

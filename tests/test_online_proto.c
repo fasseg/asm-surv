@@ -6,9 +6,10 @@
 typedef union any {
     proto_hello hello; proto_welcome welcome; proto_ready ready; proto_enter enter; proto_roster roster; proto_input input;
     proto_self self; proto_body body; proto_world world; net_actor actor; net_piece piece; sim_cmd cmd; sim_event event;
+    proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
 } any;
-enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_PIECE, K_CMD, K_EVENT, KINDS };
-static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "piece", "command", "event" };
+enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_PIECE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN, KINDS };
+static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "piece", "command", "event", "chat", "info", "pings", "admin" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -25,6 +26,10 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_CREATURE: proto_actor_x(b, &m->actor, NK_CREATURE, AG_ALL, c); break;
     case K_PIECE: proto_piece_x(b, &m->piece, c); break;
     case K_CMD: proto_cmd_x(b, &m->cmd); break;
+    case K_CHAT: proto_chat_x(b, &m->chat); break;
+    case K_INFO: proto_info_x(b, &m->info); break;
+    case K_PINGS: proto_pings_x(b, &m->pings); break;
+    case K_ADMIN: proto_admin_x(b, &m->admin); break;
     default: proto_event_x(b, &m->event); break;
     }
 }
@@ -47,7 +52,12 @@ static void make(rng *r, int kind, any *m) {
     case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1 } }; break;
     case K_READY: m->ready = (proto_ready){ (u64)rng_u32(r) << 32 | rng_u32(r), (u64)rng_u32(r) << 32 | rng_u32(r) }; break;
     case K_ENTER: m->enter = (proto_enter){ rng_u32(r) % MAX_PLAYERS, rng_u32(r), (double)some(r, 0, 1e7f) }; break;
-    case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1 }; some_name(r, m->roster.name, sizeof m->roster.name); break;
+    case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3), .crew = (u16)rng_u32(r), .ping_ms = (u16)(rng_u32(r) % 4096) }; some_name(r, m->roster.name, sizeof m->roster.name); break;
+    case K_CHAT: m->chat = (proto_chat){ .from = rng_u32(r) % (MAX_PLAYERS + 1), .kind = (u8)(rng_u32(r) % CHAT_KINDS) }; snprintf(m->chat.text, sizeof m->chat.text, "%s", rng_u32(r) % 2 ? "Wer hat mein Öl? 油" : ""); break;
+    case K_INFO: m->info = (proto_info){ .slots = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .players = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .rules = { .online = 1, .pvp = rng_u32(r) & 1 }, .locked = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3) };
+        some_name(r, m->info.name, sizeof m->info.name); snprintf(m->info.note, sizeof m->info.note, "%s", rng_u32(r) % 2 ? "Be kind. Raids at night." : ""); break;
+    case K_PINGS: m->pings.count = rng_u32(r) % (MAX_PLAYERS + 1); for (u32 i = 0; i < m->pings.count; i++) { m->pings.slot[i] = (u8)(rng_u32(r) % MAX_PLAYERS); m->pings.ms[i] = (u16)(rng_u32(r) % 4096); } break;
+    case K_ADMIN: snprintf(m->admin.line, sizeof m->admin.line, "%s", rng_u32(r) % 2 ? "give plank 20" : "time 12"); break;
     case K_INPUT:
         m->input = (proto_input){ .seq = rng_u32(r), .count = 1 + rng_u32(r) % PROTO_REPEAT, .view = rng_u32(r) };
         for (u32 i = 0; i < m->input.count; i++) m->input.in[i] = i && rng_u32(r) % 2 ? m->input.in[i - 1] : some_input(r);
@@ -239,6 +249,10 @@ static void test_fuzz(int rounds) {
         if (kind == K_ENTER) CHECK(back.enter.slot < MAX_PLAYERS && isfinite(back.enter.time));
         if (kind == K_ROSTER) CHECK(back.roster.slot < MAX_PLAYERS && memchr(back.roster.name, 0, sizeof back.roster.name));
         if (kind == K_HELLO) CHECK(memchr(back.hello.name, 0, sizeof back.hello.name) != 0);
+        if (kind == K_CHAT) { CHECK(back.chat.from <= MAX_PLAYERS && back.chat.kind < CHAT_KINDS && memchr(back.chat.text, 0, sizeof back.chat.text)); for (const char *t = back.chat.text; *t; t++) CHECK((u8)*t >= 32 && *t != 127, "a control character in a line of talk"); }
+        if (kind == K_INFO) CHECK(back.info.slots <= MAX_PLAYERS && memchr(back.info.name, 0, sizeof back.info.name) && memchr(back.info.note, 0, sizeof back.info.note));
+        if (kind == K_PINGS) { CHECK(back.pings.count <= MAX_PLAYERS); for (u32 i = 0; i < back.pings.count; i++) CHECK(back.pings.slot[i] < MAX_PLAYERS); }
+        if (kind == K_ADMIN) CHECK(memchr(back.admin.line, 0, sizeof back.admin.line) != 0);
         if (kind == K_INPUT) { CHECK(back.input.count >= 1 && back.input.count <= PROTO_REPEAT); for (u32 i = 0; i < back.input.count; i++) CHECK(!sim_input_clean(&back.input.in[i])); }
         if (kind == K_SELF) CHECK(isfinite(back.self.pos.x + back.self.pos.y + back.self.pos.z + back.self.vel.x + back.self.vel.y + back.self.vel.z + back.self.stamina) && back.self.hotbar < HOTBAR);
         if (kind == K_BODY) { CHECK(back.body.held == NONE16 || back.body.held < C.item_count); for (int i = 0; i < WEAR_COUNT; i++) CHECK(back.body.worn[i] == NONE16 || back.body.worn[i] < C.item_count); }

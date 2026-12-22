@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+enum { CHAT_KEPT = 32 };
 enum { SAMPLES = 6, DELAY = 6 /* ticks the others are shown in the past: 100 ms */, DELAY_MAX = 14, AHEAD_MAX = 15 /* ticks a body is guessed ahead */,
        INBOX = 256, CLOCK_WINDOW = 4 * SIM_HZ };
 #define MOVING 0.3f                 /* m/s */
@@ -33,7 +34,9 @@ struct client {
     player blank;
     actor players[MAX_PLAYERS], creatures[MAX_CREATURES];
     sim_event inbox[INBOX]; int inbox_count;
-    char names[MAX_PLAYERS][PROTO_NAME];
+    proto_roster who[MAX_PLAYERS];
+    proto_info info;
+    proto_chat said[CHAT_KEPT]; u32 said_in, said_out;      /* lines that came and were not read yet */
     client_stats n;
 };
 
@@ -41,7 +44,14 @@ client_state client_state_of(const client *cl) { return cl->state; }
 u64 client_seed(const client *cl) { return cl->seed; }
 u32 client_me(const client *cl) { return cl->me; }
 int client_reason(const client *cl, const char **text) { if (text) *text = cl->text; return cl->reason; }
-const char *client_name(const client *cl, u32 who) { return who < MAX_PLAYERS ? cl->names[who] : ""; }
+const char *client_name(const client *cl, u32 who) { return who < MAX_PLAYERS && cl->who[who].here ? cl->who[who].name : ""; }
+const proto_roster *client_player(const client *cl, u32 who) { return who < MAX_PLAYERS && cl->who[who].here ? &cl->who[who] : 0; }
+const proto_info *client_info(const client *cl) { return &cl->info; }
+int client_chat_next(client *cl, proto_chat *out) {
+    if (cl->said_out == cl->said_in) return 0;
+    *out = cl->said[cl->said_out++ % CHAT_KEPT];
+    return 1;
+}
 host *client_host(client *cl) { return cl->h; }
 host_conn client_conn(const client *cl) { return cl->conn; }
 const predict *client_predict(const client *cl) { return &cl->pr; }
@@ -63,6 +73,34 @@ int client_shown(const client *cl, int kind, u32 index, vec3 *pos) {
 }
 
 static void say(client *cl, int stream, const bitio *b) { if (!b->bad) host_send(cl->h, cl->conn, stream, b->data, (u32)bits_size(b)); }
+/* What the keyboard may have slipped in: the other side refuses control characters */
+static void clean_line(char *out, size_t cap, const char *in) {
+    size_t n = 0;
+    for (; *in && n + 1 < cap; in++) if ((u8)*in >= 32 && *in != 127) out[n++] = *in;
+    out[n] = 0;
+}
+int client_say(client *cl, int kind, const char *text) {
+    u8 buf[PROTO_CHAT + 16];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_CHAT;
+    proto_chat m = { .kind = (u8)clampi(kind, CHAT_ALL, CHAT_CREW) };
+    if (cl->state != CL_PLAYING || !text || !text[0]) return -1;
+    clean_line(m.text, sizeof m.text, text);
+    bits_uint(&b, &type, 0, 255);
+    proto_chat_x(&b, &m);
+    return b.bad ? -1 : host_send(cl->h, cl->conn, PS_CONTROL, buf, (u32)bits_size(&b));
+}
+int client_admin(client *cl, const char *line) {
+    u8 buf[PROTO_CHAT + 16];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_ADMIN;
+    proto_admin m = { 0 };
+    if (cl->state != CL_PLAYING || !line || !line[0]) return -1;
+    clean_line(m.line, sizeof m.line, line);
+    bits_uint(&b, &type, 0, 255);
+    proto_admin_x(&b, &m);
+    return b.bad ? -1 : host_send(cl->h, cl->conn, PS_CONTROL, buf, (u32)bits_size(&b));
+}
 static void end(client *cl, int reason, const char *text) {
     cl->state = CL_ENDED; cl->reason = reason;
     snprintf(cl->text, sizeof cl->text, "%s", text && text[0] ? text : net_reason_text(reason));
@@ -351,7 +389,29 @@ static void message(client *cl, const host_event *e) {
         proto_roster m = { 0 };
         proto_roster_x(&b, &m);
         if (b.bad) break;
-        snprintf(cl->names[m.slot], PROTO_NAME, "%s", m.here ? m.name : "");
+        if (m.here) cl->who[m.slot] = m; else cl->who[m.slot] = (proto_roster){ .slot = m.slot };
+        return;
+    }
+    case PM_INFO: {
+        proto_info m = { 0 };
+        proto_info_x(&b, &m);
+        if (b.bad) break;
+        cl->info = m;
+        return;
+    }
+    case PM_PINGS: {
+        proto_pings m = { 0 };
+        proto_pings_x(&b, &m);
+        if (b.bad) break;
+        for (u32 i = 0; i < m.count; i++) cl->who[m.slot[i]].ping_ms = m.ms[i];
+        return;
+    }
+    case PM_CHAT: {
+        proto_chat m = { 0 };
+        proto_chat_x(&b, &m);
+        if (b.bad) break;
+        if (cl->said_in - cl->said_out == CHAT_KEPT) cl->said_out++;        /* nobody reads: the oldest goes */
+        cl->said[cl->said_in++ % CHAT_KEPT] = m;
         return;
     }
     case PM_EVENTS:
