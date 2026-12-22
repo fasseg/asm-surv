@@ -1,9 +1,11 @@
 /* AUDIO_DUMP=dir also writes every sound as a WAV file, to look at with ffmpeg. */
 #include "audio/audio.h"
+#include "audio/stream.h"
 #include "audio/synth.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <time.h>
 
 static int g_fails;
@@ -40,13 +42,14 @@ static void test_kernels(void) {
     rng r = rng_seed(1);
     for (size_t i = 0; i < COUNT(src); i++) src[i] = (i16)rng_u32(&r);
     float worst = 0;
+    mix_tables_init();
     for (int round = 0; round < 400; round++) {
         float a[2 * N + 16], b[2 * N + 16];
         const u64 step = (u64)(rng_range(&r, 0.01f, 7.9f) * 0x1p32f), pos = (u64)rng_below(&r, 2000) << 32 | rng_u32(&r);
         const int n = 8 * (1 + (int)rng_below(&r, N / 8));
-        mix_resample_mono(a, src + GUARD_BEFORE, pos, step, n); mix_ref_resample_mono(b, src + GUARD_BEFORE, pos, step, n);
+        mix_resample_mono(a, src + GUARD_BEFORE, pos, step, n, mix_table(step)); mix_ref_resample_mono(b, src + GUARD_BEFORE, pos, step, n, mix_table(step));
         for (int i = 0; i < n; i++) worst = maxf(worst, fabsf(a[i] - b[i]));
-        mix_resample_stereo(a, src + 2 * GUARD_BEFORE, pos, step, n); mix_ref_resample_stereo(b, src + 2 * GUARD_BEFORE, pos, step, n);
+        mix_resample_stereo(a, src + 2 * GUARD_BEFORE, pos, step, n, mix_table(step)); mix_ref_resample_stereo(b, src + 2 * GUARD_BEFORE, pos, step, n, mix_table(step));
         for (int i = 0; i < 2 * n; i++) worst = maxf(worst, fabsf(a[i] - b[i]));
         const int ch = 1 + round % 2;
         const float c = rng_f(&r);
@@ -65,10 +68,28 @@ static void test_kernels(void) {
     CHECK(worst < 3e-6f);
     float out[2 * N + 16];
     double t0 = seconds();
-    for (int i = 0; i < 20000; i++) mix_resample_mono(out, src + GUARD_BEFORE, 77, 0x110000000ull, N);
+    for (int i = 0; i < 20000; i++) mix_resample_mono(out, src + GUARD_BEFORE, 77, 0x110000000ull, N, mix_table(0x110000000ull));
     double t1 = seconds();
-    for (int i = 0; i < 20000; i++) mix_ref_resample_mono(out, src + GUARD_BEFORE, 77, 0x110000000ull, N);
+    for (int i = 0; i < 20000; i++) mix_ref_resample_mono(out, src + GUARD_BEFORE, 77, 0x110000000ull, N, mix_table(0x110000000ull));
     printf("resampling: asm %.2f ns, C %.2f ns per frame\n", (t1 - t0) / 20000 / N * 1e9, (seconds() - t1) / 20000 / N * 1e9);
+}
+
+/* No offset, no clipping, quiet ends, and a seam like any other place in a loop */
+static void check_sound(const char *name, const sound_data *s) {
+    const u32 n = s->frames, ch = s->channels;
+    double sum = 0;
+    int clipped = 0;
+    for (u32 j = 0; j < n * ch; j++) { sum += s->data[j]; clipped += abs(s->data[j]) >= 32767; }
+    if (fabs(sum / n / ch) > 300) { printf("%s has a DC offset of %g\n", name, sum / n / ch); g_fails++; }
+    if (clipped > 8) { printf("%s clips %d times\n", name, clipped); g_fails++; }
+    if (!(s->gain > 0.001f && s->gain < 1.01f)) { printf("%s gain %g\n", name, (double)s->gain); g_fails++; }
+    if (!s->loop) { if (abs(s->data[0]) > 1500 || abs(s->data[(n - 1) * ch]) > 200) { printf("%s starts or ends with a click\n", name); g_fails++; } }
+    else for (u32 c = 0; c < ch; c++) { /* the seam's step compared with ordinary steps */
+        double steps = 0, largest = 0;
+        for (u32 j = 1; j < n; j++) { const double d = abs(s->data[j * ch + c] - s->data[(j - 1) * ch + c]); steps += d * d; largest = fmax(largest, d); }
+        const double seam = abs(s->data[c] - s->data[(n - 1) * ch + c]);
+        if (seam > 5 * sqrt(steps / n) + 2 && seam > largest * 0.5) { printf("%s: seam step %g, usual %g\n", name, seam, sqrt(steps / n)); g_fails++; }
+    }
 }
 
 static void test_sounds(void) {
@@ -88,19 +109,7 @@ static void test_sounds(void) {
         if (!s->data) continue;
         const u32 n = s->frames, ch = s->channels;
         bytes += n * ch * 2;
-        double sum = 0;
-        int clipped = 0;
-        for (u32 j = 0; j < n * ch; j++) { sum += s->data[j]; clipped += abs(s->data[j]) >= 32767; }
-        if (fabs(sum / n / ch) > 300) { printf("%s has a DC offset of %g\n", name, sum / n / ch); g_fails++; }
-        if (clipped > 8) { printf("%s clips %d times\n", name, clipped); g_fails++; }
-        if (!(s->gain > 0.001f && s->gain < 1.01f)) { printf("%s gain %g\n", name, (double)s->gain); g_fails++; }
-        if (!s->loop) { if (abs(s->data[0]) > 1500 || abs(s->data[(n - 1) * ch]) > 200) { printf("%s starts or ends with a click\n", name); g_fails++; } }
-        else for (u32 c = 0; c < ch; c++) { /* the seam's step compared with ordinary steps */
-            double steps = 0, largest = 0;
-            for (u32 j = 1; j < n; j++) { const double d = abs(s->data[j * ch + c] - s->data[(j - 1) * ch + c]); steps += d * d; largest = fmax(largest, d); }
-            const double seam = abs(s->data[c] - s->data[(n - 1) * ch + c]);
-            if (seam > 5 * sqrt(steps / n) + 2 && seam > largest * 0.5) { printf("%s: seam step %g, usual %g\n", name, seam, sqrt(steps / n)); g_fails++; }
-        }
+        check_sound(name, s);
         if (dump) {
             char path[512];
             snprintf(path, sizeof path, v ? "%s/%s_%d.wav" : "%s/%s.wav", dump, name, v + 1);
@@ -121,6 +130,10 @@ static void level(int frames, float *left, float *right) {
     *right = (float)sqrt(r / frames);
 }
 static float peak(int frames) { float p = 0; for (int i = 0; i < 2 * frames; i++) p = maxf(p, fabsf(g_out[i])); return p; }
+/* Lets echoes die away */
+static void settle(void) { for (int k = 0; k < 6; k++) audio_render(g_out, 48000); }
+/* Largest bend of the curve: smooth sounds have little of it, a click a lot */
+static float bend(int frames) { float m = 0; for (int i = 2; i < frames; i++) for (int c = 0; c < 2; c++) m = maxf(m, fabsf(g_out[2 * i + c] - 2 * g_out[2 * i - 2 + c] + g_out[2 * i - 4 + c])); return m; }
 /* Energy of the differences: grows with treble */
 static float treble(int frames) { double d = 0, e = 1e-12; for (int i = 1; i < frames; i++) { const double x = g_out[2 * i] - g_out[2 * i - 2]; d += x * x; e += g_out[2 * i] * g_out[2 * i]; } return (float)(d / e); }
 
@@ -148,16 +161,16 @@ static void test_mixer(void) {
     CHECK(l2 < l * 0.4f && l2 > 0 && treble(48000) < bright * 0.7f);
     audio_voice_set(v, v3(0, 0, 3), 1, 1); level(4800, &l2, &r2); level(48000, &l2, &r2);
     CHECK(treble(48000) < bright * 0.9f);
-    audio_voice_set(v, v3(0, 0, -60), 1, 1); level(4800, &l, &r); level(4800, &l, &r); CHECK(l == 0);
+    audio_voice_set(v, v3(0, 0, -60), 1, 1); settle(); level(4800, &l, &r); CHECK(l < 1e-5f);
     audio_voice_set(v, v3(0, 0, -3), 1, 1); level(4800, &l, &r); level(4800, &l, &r); CHECK(l > 0);
-    audio_stop(v, 0.1f); level(9600, &l, &r); level(4800, &l, &r); CHECK(l < 1e-6f);
-    audio_voice_set(v, v3(0, 0, 0), 1, 1); audio_stop(v, 0); level(4800, &l, &r); CHECK(l < 1e-6f);
+    audio_stop(v, 0.1f); settle(); level(4800, &l, &r); CHECK(l < 1e-5f);
+    audio_voice_set(v, v3(0, 0, 0), 1, 1); audio_stop(v, 0); settle(); level(4800, &l, &r); CHECK(l < 1e-5f);
     /* Buses and muffling */
     v = audio_loop(rain, BUS_AMBIENT, 1, 1);
     level(9600, &l, &r); level(48000, &l, &r);
     const float open = treble(48000);
     audio_muffle(1); level(9600, &l2, &r2); level(48000, &l2, &r2); CHECK(treble(48000) < open * 0.1f && l2 < l);
-    audio_muffle(0); audio_volume(BUS_AMBIENT, 0); level(4800, &l, &r); level(4800, &l, &r); CHECK(l < 1e-6f);
+    audio_muffle(0); audio_volume(BUS_AMBIENT, 0); settle(); level(4800, &l, &r); CHECK(l < 1e-5f);
     audio_volume(BUS_AMBIENT, 0.5f); audio_master(0.5f); level(9600, &l2, &r2); CHECK(l2 > 0);
     audio_volume(BUS_AMBIENT, 1); audio_master(1);
     /* No clicks when a loop starts, changes volume or stops */
@@ -172,18 +185,20 @@ static void test_mixer(void) {
     for (int i = 0; i < 300; i++) audio_play(shot, BUS_SFX, 1, 0.9f + 0.001f * (float)i);
     level(48000, &l, &r);
     printf("300 shots: peak %g\n", (double)peak(48000));
+    printf("level %g\n", (double)l);
     CHECK(peak(48000) <= 0.99f && l > 0.05f);
     for (int k = 0; k < 6; k++) audio_render(g_out, 48000);
     level(48000, &l, &r); CHECK(l > 0.001f);
-    audio_stop(song, 0); level(9600, &l, &r); level(4800, &l, &r); CHECK(l < 1e-6f);
+    CHECK(audio_playing(song));
+    audio_stop(song, 0); settle(); level(4800, &l, &r); CHECK(l < 1e-5f && !audio_playing(song));
     /* A full ring loses sounds, but never a stop */
     v = audio_loop(rain, BUS_SFX, 1, 1);
     level(4800, &l, &r); CHECK(l > 0);
     int accepted = 0;
     for (int i = 0; i < 9000; i++) accepted += audio_play(audio_sound("ui_hover"), BUS_UI, 0.1f, 1) != 0;
     CHECK(accepted == 4096);
-    audio_stop(v, 0); audio_render(g_out, 48000); audio_listener(v3(0, 0, 0), 0); audio_render(g_out, 48000); level(4800, &l, &r);
-    CHECK(l < 1e-6f);
+    audio_stop(v, 0); audio_render(g_out, 48000); audio_listener(v3(0, 0, 0), 0); settle(); level(4800, &l, &r);
+    CHECK(l < 1e-5f);
     /* Extreme arguments, odd block sizes */
     rng rnd = rng_seed(3);
     for (int i = 0; i < 3000; i++) {
@@ -220,8 +235,8 @@ static void test_files(void) {
     CHECK(audio_init_offline("build/tests/sounds") == 0);
     CHECK(audio_sound("chop") >= 0 && audio_sound("chop_1") == -1 && audio_sound("custom") >= 0 && audio_sound("custom_2") >= 0 && audio_sound("broken") == -1 && audio_sound("mine") >= 0);
     float l, r;
-    audio_play(audio_sound("chop"), BUS_SFX, 1, 1);
-    level(3000, &l, &r); CHECK(fabsf(l - 0.5f * 0.7071f) < 0.03f);
+    audio_play(audio_sound("chop"), BUS_UI, 0.25f, 1); /* quiet enough for the compressor */
+    level(256, &l, &r); level(3000, &l, &r); CHECK(fabsf(l - 0.125f * 0.7071f) < 0.004f);
     /* Damaged files must not crash the loader */
     u8 file[600];
     f = fopen("build/tests/sounds/custom_1.wav", "rb");
@@ -238,6 +253,80 @@ static void test_files(void) {
         fclose(f);
         sound_data s;
         if (!sound_load_wav(&s, "build/tests/bad.wav", i % 2)) free(s.mem);
+    }
+    audio_shutdown();
+}
+
+/* A pure tone shows every step: nothing the mixer does may bend it more than its fades have to */
+static void test_clicks(void) {
+    static i16 tone[48000];
+    for (int i = 0; i < 48000; i++) tone[i] = (i16)(16384 * sin(i * 2 * M_PI * 200 / 48000));
+    write_wav("build/tests/sounds/tone_loop.wav", tone, 48000, 1, 48000);
+    CHECK(audio_init_offline("build/tests/sounds") == 0);
+    const int id = audio_sound("tone");
+    CHECK(id >= 0 && id == audio_sound("tone_loop"));
+    audio_listener(v3(0, 0, 0), 0);
+    float worst[7] = { 0 };
+    enum { STEADY, START, SEAM, MOVE, MUFFLE, STOP, STEAL };
+    for (int round = 0; round < 12; round++) {
+        const float pitch = 1 + 0.07f * (float)round;
+        audio_render(g_out, 4800 + 37 * round);
+        const u32 v = audio_play_at(id, BUS_AMBIENT, v3(2, 0, -2), 0.3f, pitch, 60);
+        audio_render(g_out, 12000); worst[START] = maxf(worst[START], bend(12000));
+        audio_render(g_out, 9000); worst[STEADY] = maxf(worst[STEADY], bend(9000));
+        audio_render(g_out, 48000); worst[SEAM] = maxf(worst[SEAM], bend(48000));
+        for (int k = 0; k < 6; k++) {
+            audio_voice_set(v, k % 2 ? v3(-3, 0, 1) : v3(20, 0, 15), k % 2 ? 0.3f : 0.05f, pitch);
+            audio_render(g_out, 6000); worst[MOVE] = maxf(worst[MOVE], bend(6000));
+        }
+        audio_muffle(1); audio_render(g_out, 9000); worst[MUFFLE] = maxf(worst[MUFFLE], bend(9000));
+        audio_muffle(0); audio_render(g_out, 9000); worst[MUFFLE] = maxf(worst[MUFFLE], bend(9000));
+        audio_stop(v, 0); audio_render(g_out, 9000); worst[STOP] = maxf(worst[STOP], bend(9000));
+        CHECK(!audio_playing(v));
+    }
+    settle();
+    for (int i = 0; i < 64; i++) audio_loop(id, BUS_MUSIC, 0.004f, 1);
+    audio_render(g_out, 24000);
+    for (int i = 0; i < 40; i++) { audio_loop(id, BUS_MUSIC, 0.3f / 64, 1.02f); audio_render(g_out, 1000); worst[STEAL] = maxf(worst[STEAL], bend(1000)); }
+    printf("bend of a tone: steady %.5f start %.5f seam %.5f move %.5f muffle %.5f stop %.5f steal %.5f\n", (double)worst[0], (double)worst[1], (double)worst[2], (double)worst[3], (double)worst[4], (double)worst[5], (double)worst[6]);
+    for (int i = 0; i < 7; i++) CHECK(worst[i] < 0.002f);
+    audio_shutdown();
+}
+
+/* The recordings, once "make assets" has built them */
+static void test_recordings(void) {
+    const char *dir = "build/assets/sounds";
+    if (access(dir, R_OK)) { puts("recordings: not built"); return; }
+    double t = seconds();
+    CHECK(audio_init_offline(dir) == 0);
+    printf("recordings load in %.2f s\n", seconds() - t);
+    audio_listener(v3(0, 0, 0), 0);
+    for (size_t i = 0; i < COUNT(needed); i++) {
+        char path[256];
+        const int bare = (int)strlen(needed[i]) - (strstr(needed[i], "_loop") ? 5 : 0);
+        int found = 0;
+        static const char *const ends[] = { ".wav", "_1.wav", "_loop.ogg", ".ogg", "_1.ogg" };
+        for (size_t k = 0; k < COUNT(ends); k++) {
+            snprintf(path, sizeof path, "%s/%.*s%s", dir, bare, needed[i], ends[k]);
+            if (access(path, R_OK)) continue;
+            found = 1;
+            sound_data s = { 0 };
+            if (!strncmp(needed[i], "music_", 6)) CHECK(!stream_probe(&s, path) && s.frames > 60 * s.rate);
+            else {
+                CHECK(!(strstr(path, ".ogg") ? sound_load_ogg(&s, path, 1) : sound_load_wav(&s, path, 0)) && s.data);
+                if (s.data) check_sound(path, &s);
+            }
+            free(s.mem);
+            break;
+        }
+        if (!found) { printf("no recording for %s\n", needed[i]); g_fails++; }
+        const u32 v = audio_play(audio_sound(needed[i]), BUS_SFX, 1, 1);
+        float l, r;
+        level(48000, &l, &r);
+        if (!v || l < 1e-4f || peak(48000) > 0.99f) { printf("%s plays at %g, peak %g\n", needed[i], (double)l, (double)peak(48000)); g_fails++; }
+        audio_stop(v, 0);
+        level(24000, &l, &r);
+        CHECK(!audio_playing(v));
     }
     audio_shutdown();
 }
@@ -265,6 +354,8 @@ int main(void) {
     test_sounds();
     test_mixer();
     test_files();
+    test_clicks();
+    test_recordings();
     test_server();
     printf("audio: %s\n", g_fails ? "FAILED" : "ok");
     return g_fails != 0;

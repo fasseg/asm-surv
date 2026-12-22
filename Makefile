@@ -7,8 +7,8 @@ WARN    := -Wall -Wextra -Wshadow -Wno-missing-field-initializers -Werror=implic
 CFLAGS  := -std=c23 -O2 -g -march=x86-64-v3 -ffp-contract=off $(WARN) -Isrc -I$(ENGINE)/include -D_GNU_SOURCE
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 ASFLAGS := -f elf64 -g -F dwarf -w+all -w-reloc-rel-dword -w-reloc-abs-qword -I$(ENGINE)/src/inc/ -I$(ENGINE)/include/
-PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3)
-PW_LIBS := $(shell pkg-config --libs libpipewire-0.3)
+PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3 vorbisfile vorbis)
+PW_LIBS := $(shell pkg-config --libs libpipewire-0.3 vorbisfile vorbis)
 
 # Engine-free code: everything the tests link
 CORE_SRC := $(wildcard src/core/*.c src/world/*.c src/phys/*.c src/sim/*.c)
@@ -58,12 +58,18 @@ test: $(TESTS:%=test-%)
 # Content checks alone: ids, cycles, unreachable things
 check-data: test-content
 
-# game.pak from data/models.def, generators and the CC0 downloads (fetch.sh asks the network once)
-assets: $(BUILD)/assets/game.pak
+# game.pak and the sounds, from data/models.def, generators and the CC0 downloads (fetch.sh asks the network once)
+assets: $(BUILD)/assets/game.pak $(BUILD)/assets/sounds/.built
+ASSET_TOOL := cargo run --release --locked --manifest-path tools/assets/Cargo.toml --
+$(BUILD)/assets/sounds/.built: assets/sounds.def assets/sources.txt tools/assets/src/sounds.rs | $(BUILD)/assets/game.pak
+	assets/fetch.sh
+	rm -rf $(@D)
+	$(ASSET_TOOL) sounds $(@D)
+	touch $@
 $(BUILD)/assets/game.pak: data/models.def assets/sources.txt $(shell find tools/assets/src $(ENGINE)/tools/cooker/src -name '*.rs' 2>/dev/null)
 	assets/fetch.sh
 	@mkdir -p $(@D)
-	cargo run --release --locked --manifest-path tools/assets/Cargo.toml -- build $@
+	$(ASSET_TOOL) build $@
 
 run: all
 	$(BUILD)/asm-surv
@@ -73,6 +79,7 @@ install:
 	install -Dm755 $(BUILD)/asm-surv $(DESTDIR)$(PREFIX)/bin/asm-surv
 	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
 	install -Dm644 data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
+	install -Dm644 $(BUILD)/assets/sounds/*.wav $(BUILD)/assets/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
 	install -Dm644 assets/CREDITS.md README.md docs/content.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
 
