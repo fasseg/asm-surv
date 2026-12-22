@@ -26,7 +26,7 @@ static dialog_id dialog;
 static struct { char address[ADDRESS_TEXT], name[SERVER_NAME], password[PASSWORD_SIZE]; int keep, wrong, active; } trying;
 static struct { int reason, playing; char said[160]; } failed;
 static struct { u8 old_key[32], new_key[32]; int known, sure; } change;
-static struct { u32 slot; u64 id; char name[PLAYER_NAME]; } person;
+static struct { u32 slot; u64 id; char name[PLAYER_NAME]; } asked;
 
 social_book *online_book(void) { return &book; }
 const char *online_player_name(void) { return session_name[0] ? session_name : book.me[0] ? book.me : "Survivor"; }
@@ -533,18 +533,18 @@ static void entry_dialog(void) {
 }
 
 static int same_person(void) {
-    const online_person *p = &online_now.people[person.slot];
-    return person.slot < MAX_PLAYERS && p->here && p->id == person.id && !strcmp(p->name, person.name);
+    const online_person *p = &online_now.people[asked.slot];
+    return asked.slot < MAX_PLAYERS && p->here && p->id == asked.id && !strcmp(p->name, asked.name);
 }
 static void person_dialog(void) {
     const int ban = dialog == DLG_BAN;
     if (!same_person()) { dialog = DLG_NONE; return; }                 /* gone meanwhile; somebody else may have the place */
     const rect r = dialog_box(560, 256, ban ? C_BAD : C_ACCENT, ban ? "BAN THIS PLAYER?" : "SEND THIS PLAYER OUT?");
     const float x = r.x + 36, w = r.w - 72, by = r.y + r.h - 66;
-    ui_fit(x, r.y + 82, w, 22, C_TEXT, person.name);
+    ui_fit(x, r.y + 82, w, 22, C_TEXT, asked.name);
     ui_wrap(x, r.y + 116, w, 16, C_DIM, ban ? "They have to leave and can't come back until you lift the ban, under this name or another." : "They have to leave, but can join again at once.");
     if (main_button((rect){ x, by, 160, 42 }, ban ? "Ban" : "Send out", 1)) {
-        const int bad = ban ? online_ban_player(person.slot) : online_kick(person.slot, "");
+        const int bad = ban ? online_ban_player(asked.slot) : online_kick(asked.slot, "");
         if (bad) ui_beep(2);
         dialog = DLG_NONE;
         return;
@@ -823,7 +823,7 @@ void online_players_page(rect r) {
         if (online_now.can_kick && ui_button((rect){ bx, y + 6, 84, 32 }, "Kick", 1)) ask = DLG_KICK;
         bx += 90 * (float)(online_now.can_kick != 0);
         if (online_now.can_ban && ui_button((rect){ bx, y + 6, 84, 32 }, "Ban", 1)) ask = DLG_BAN;
-        if (ask) { dialog = ask; person.slot = who; person.id = p->id; snprintf(person.name, sizeof person.name, "%s", p->name); }
+        if (ask) { dialog = ask; asked.slot = who; asked.id = p->id; snprintf(asked.name, sizeof asked.name, "%s", p->name); }
     }
     ui_scroll_end();
     if (banned && !n) ui_text(x + 2, view.y, 17, C_DIM, LEFT, "Nobody is banned.");
@@ -869,8 +869,8 @@ static void tags(const sim *s) {
     for (int i = 0; i < n; i++) {
         const u32 who = near[i].who;
         const online_person *p = &online_now.people[who];
-        const int crew = mine && p->crew == mine;
-        const float reach = (crew ? 90.0f : 34.0f) * minf(zoom, 4), size = lerpf(19, 15, clampf(near[i].d / 25, 0, 1)), w = ui_width(p->name, size);
+        const int ours = mine && p->crew == mine;
+        const float reach = (ours ? 90.0f : 34.0f) * minf(zoom, 4), size = lerpf(19, 15, clampf(near[i].d / 25, 0, 1)), w = ui_width(p->name, size);
         const rect plate = { near[i].x - w * 0.5f - 7, near[i].y - size * 1.5f, w + 14, size * 1.42f };
         int free = tag_free[who];
         for (int k = 0; k < used; k++) free &= plate.x > taken[k].x + taken[k].w || plate.x + plate.w < taken[k].x || plate.y > taken[k].y + taken[k].h || plate.y + plate.h < taken[k].y;
@@ -880,7 +880,7 @@ static void tags(const sim *s) {
         if (a < 0.02f) continue;
         ui_box(plate, RGBA(8, 10, 11, (u32)(120 * a)), 3);
         ui_text(near[i].x + 1, plate.y + size * 0.08f + 1, size, RGBA(0, 0, 0, (u32)(200 * a)), CENTER, p->name);
-        ui_text(near[i].x, plate.y + size * 0.08f, size, fade(crew ? C_CREW : RGBA(240, 236, 226, 255), a), CENTER, p->name);
+        ui_text(near[i].x, plate.y + size * 0.08f, size, fade(ours ? C_CREW : RGBA(240, 236, 226, 255), a), CENTER, p->name);
     }
 }
 
