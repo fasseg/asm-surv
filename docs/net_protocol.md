@@ -858,9 +858,10 @@ have got, at a place never in her sight; the other client is told nothing).
 
 ## 24. Weak points and open ends
 
-1. **The full game against a server with crews has only been run by tests without graphics.** The crew window, the
-   lock under the crosshair and the players screen read the tables the network fills (`tests/online_compare.h` checks
-   those against the server), but nobody has clicked through them on a real server in this state.
+1. **The screens for crews, locks and bans have hardly been used on a real server.** They read the tables the network
+   fills, and `tests/online_compare.h` checks those against the server without graphics. With graphics, one game
+   joined a dedicated server on the same machine and showed the crew window with its own name in it; nobody has
+   clicked through founding, inviting, locking, kicking and banning between two real games.
 2. **Rights are known a moment late.** A lock or a crew that changes reaches the other clients within about half a
    second. Until then a copy may say yes where the server says no; the simulation counts such a refusal as late for
    5 s (`sim_rights_fresh`), so it is no evidence. A client that asks a third time after 5 s is not honest.
@@ -925,7 +926,7 @@ shared with other work:
 |---|---|
 | tick | 3.18 ms on average, 3.79 at p99, 4.36 at p99.9, 6.36 at worst (goal 6 / 14) |
 | down, to each | 6.83 kB/s: positions 5.52, things 0.52, events 0.68, what flies 0.08, own 0.01, who is who 0.012 |
-| orders | 67,139 sent, all carried out or refused by the rules, none held back by the limits |
+| orders | 67,139 sent, all of them judged by the simulation, none held back by the limits |
 | the guard | no evidence against anybody, score 0.0, nobody put out |
 | all 128 in their own bodies | 4.3 s of game time after the first knocked |
 
