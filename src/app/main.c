@@ -517,7 +517,8 @@ static int find_data(const char *given) {
         snprintf(app_data_dir, sizeof app_data_dir, "%.480s/data", tries[i]);
         snprintf(probe, sizeof probe, "%s/items.def", app_data_dir);
         if (access(probe, R_OK)) continue;
-        snprintf(sound_dir, sizeof sound_dir, "%s/sounds", tries[i]);
+        snprintf(sound_dir, sizeof sound_dir, "%s/build/assets/sounds", tries[i]);
+        if (access(sound_dir, R_OK)) snprintf(sound_dir, sizeof sound_dir, "%s/sounds", tries[i]);
         snprintf(pak_path, sizeof pak_path, "%s/build/assets/game.pak", tries[i]);
         if (access(pak_path, R_OK)) snprintf(pak_path, sizeof pak_path, "%s/game.pak", tries[i]);
         return 0;
@@ -527,7 +528,7 @@ static int find_data(const char *given) {
 
 static void usage(void) {
     puts("asm-surv [options]\n"
-         "  --data DIR       folder holding data/ and game.pak\n"
+         "  --data DIR       folder holding data/, game.pak and sounds/\n"
          "  --seed N         start a new game right away\n"
          "  --load NAME      load a save right away\n"
          "  --exec FILE      run console commands, also understands `wait <frames>` and `ready`\n"

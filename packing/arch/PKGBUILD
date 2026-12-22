@@ -4,15 +4,15 @@ pkgrel=1
 pkgdesc="Survival crafting game after a climate collapse, on the engine-asm Vulkan engine"
 arch=('x86_64')
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
-depends=('glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire')
-makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl')
+depends=('glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis')
+makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl' 'libarchive' 'ffmpeg')
 options=('!lto')
 _engine_branch=game-features
 source=("$pkgname::git+file://$(realpath "$startdir/../..")"
         "engine-asm::git+file://$(realpath "$startdir/../../../engine-asm")#branch=$_engine_branch")
 sha256sums=('SKIP' 'SKIP')
 
-# Set ASSETS=/path/to/assets/download to skip fetching about 1 GB of pinned CC0 sources
+# Set ASSETS=/path/to/assets/download to skip fetching about 1.4 GB of pinned CC0 sources
 prepare() {
   cd "$pkgname"
   [[ -n ${ASSETS:-} ]] && ln -sfn "$ASSETS" assets/download

@@ -38,11 +38,13 @@ static sim *attached;
 /* --- sound --- */
 enum { AMB_WIND, AMB_STORM, AMB_RAIN, AMB_RAIN_ROOF, AMB_DUST, AMB_BLIZZARD, AMB_SEA, AMB_DAY, AMB_NIGHT, AMB_MARSH, AMB_CAVE, AMB_COUNT };
 static const char *const amb_names[AMB_COUNT] = { "wind", "storm", "rain", "rain_roof", "dust", "blizzard", "sea", "day", "night", "marsh", "cave" };
-static const char *const music_names[] = { "music_menu_loop", "music_day_loop", "music_night_loop", "music_danger_loop" };
+enum { MOOD_MENU, MOOD_DAY, MOOD_NIGHT, MOOD_DANGER };
+static const char *const music_names[] = { "music_menu", "music_day", "music_night", "music_danger" };
 static const char *const loop_names[] = { "campfire", "forge", "machine", "generator", "wind_turbine", "pump", "electric_hum", "alarm", "drone_hum" };
 enum { LOOP_FIRE, LOOP_FORGE, LOOP_MACHINE, LOOP_GENERATOR, LOOP_TURBINE, LOOP_PUMP, LOOP_HUM, LOOP_ALARM, LOOP_DRONE, LOOP_COUNT };
-static u32 amb_voice[AMB_COUNT], music_voice[4], loop_voice[LOOP_COUNT];
-static float amb_level[AMB_COUNT], music_level[4], loop_level[LOOP_COUNT];
+static u32 amb_voice[AMB_COUNT], music_voice, loop_voice[LOOP_COUNT];
+static float amb_level[AMB_COUNT], loop_level[LOOP_COUNT], music_pause = 1.5f;
+static int music_mood;
 static vec3 loop_pos[LOOP_COUNT]; static float loop_near[LOOP_COUNT];
 static float danger;
 
@@ -56,8 +58,44 @@ static void loop_want(int kind, vec3 pos) {
     if (d < loop_near[kind]) { loop_near[kind] = d; loop_pos[kind] = pos; }
 }
 
+/* One piece at a time with minutes of silence between them. Danger cuts in, day and night wait for the end. */
+static void music_frame(int mood, float dt) {
+    static rng dice = { 77 };
+    if (mood != music_mood && (mood == MOOD_DANGER || music_mood == MOOD_DANGER || mood == MOOD_MENU || music_mood == MOOD_MENU)) {
+        audio_stop(music_voice, mood == MOOD_DANGER ? 3 : 7);
+        music_voice = 0;
+        music_pause = mood == MOOD_DANGER ? 0.5f : mood == MOOD_MENU ? 2 : rng_range(&dice, 40, 90);
+    }
+    music_mood = mood;
+    if (music_voice) {
+        if (audio_playing(music_voice)) return;
+        music_voice = 0;
+        music_pause = mood == MOOD_DANGER ? 4 : mood == MOOD_MENU ? 15 : rng_range(&dice, 150, 360);
+    }
+    if ((music_pause -= dt) > 0) return;
+    music_voice = audio_play(audio_sound(music_names[mood]), BUS_MUSIC, 1, 1);
+    music_pause = 5;                                           /* when it could not start */
+}
+
+/* What the body says when it is in trouble */
+static void body_sounds(const player *p, float dt) {
+    static float beat, breath, cough, tick, dose, drawn;
+    static rng dice = { 31 };
+    const survival *l = &p->life;
+    beat -= dt; breath -= dt; cough -= dt; tick -= dt;
+    if (l->dead) return;
+    if (l->health < 25 && beat <= 0) { sound("heartbeat", BUS_SFX, 1 - l->health / 50); beat = 0.75f + l->health * 0.012f; }
+    if (l->body_temp < 35 && breath <= 0) { sound("breath_cold", BUS_SFX, 1); breath = rng_range(&dice, 4, 8); }
+    if (l->toxicity > 40 && cough <= 0) { sound("cough", BUS_SFX, 0.7f); cough = rng_range(&dice, 9, 22); }
+    if (l->radiation > dose && tick <= 0) { sound("geiger", BUS_SFX, 0.8f); tick = rng_range(&dice, 0.15f, 0.7f); }
+    dose = l->radiation;
+    if (p->draw > 0 && drawn <= 0) sound("bow_draw", BUS_SFX, 1);
+    drawn = p->draw;
+}
+
 static void sounds_frame(const sim *s, float dt) {
-    float want[AMB_COUNT] = { 0 }, tune[4] = { 0 };
+    int mood = MOOD_MENU;
+    float want[AMB_COUNT] = { 0 };
     if (s) {
         const weather *w = &s->weather;
         const vec3 p = s->player.body.pos;
@@ -75,27 +113,22 @@ static void sounds_frame(const sim *s, float dt) {
         want[AMB_MARSH] = b == BIOME_MARSH ? 0.8f * open : 0;
         want[AMB_CAVE] = 0.25f * roof;
         danger = maxf(danger - dt / 14, s->raid_active ? 1 : 0);
-        const float calm = 1 - smoothf(0.2f, 0.7f, danger);
-        tune[3] = 1 - calm;
-        tune[1] = calm * smoothf(-0.05f, 0.1f, sun);
-        tune[2] = calm - tune[1];
+        mood = danger > 0.45f ? MOOD_DANGER : sun > 0 ? MOOD_DAY : MOOD_NIGHT;
         audio_muffle(roof);
-    } else { want[AMB_SEA] = 0.6f; want[AMB_WIND] = 0.3f; tune[0] = 1; audio_muffle(0); }
+        body_sounds(&s->player, dt);
+    } else { want[AMB_SEA] = 0.6f; want[AMB_WIND] = 0.3f; audio_muffle(0); }
+    music_frame(mood, dt);
     for (int i = 0; i < AMB_COUNT; i++) {
         amb_level[i] += (want[i] - amb_level[i]) * minf(dt * 0.9f, 1);
         if (!amb_voice[i] && amb_level[i] > 0.01f) amb_voice[i] = audio_loop(audio_sound(amb_names[i]), BUS_AMBIENT, amb_level[i], 1);
         audio_voice_set(amb_voice[i], v3(0, 0, 0), amb_level[i], 1);
     }
-    for (int i = 0; i < 4; i++) {
-        music_level[i] += clampf(tune[i] - music_level[i], -dt * 0.3f, dt * 0.3f);
-        if (!music_voice[i] && music_level[i] > 0.01f) music_voice[i] = audio_loop(audio_sound(music_names[i]), BUS_MUSIC, music_level[i], 1);
-        audio_voice_set(music_voice[i], v3(0, 0, 0), music_level[i], 1);
-    }
     for (int i = 0; i < LOOP_COUNT; i++) {
-        const float near = loop_near[i], target = near < 40 ? 1 / (1 + near * near * 0.03f) : 0;
-        loop_level[i] += (target - loop_level[i]) * minf(dt * 5, 1);
-        if (!loop_voice[i] && loop_level[i] > 0.02f) loop_voice[i] = audio_loop(audio_sound(loop_names[i]), BUS_SFX, loop_level[i], 1);
-        audio_voice_set(loop_voice[i], v3(0, 0, 0), loop_level[i], 1);
+        const float target = loop_near[i] < 45 ? 1 : 0;
+        loop_level[i] += clampf(target - loop_level[i], -dt * 1.5f, dt * 1.5f);
+        if (!loop_voice[i] && target > 0) loop_voice[i] = audio_play_at(audio_sound(loop_names[i]), BUS_SFX, loop_pos[i], loop_level[i], 1, 45);
+        audio_voice_set(loop_voice[i], loop_pos[i], loop_level[i], 1);
+        if (loop_voice[i] && loop_level[i] <= 0) { audio_stop(loop_voice[i], 0.1f); loop_voice[i] = 0; }
         loop_near[i] = 1e9f;
     }
 }
