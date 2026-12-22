@@ -328,6 +328,14 @@ proc targets_create, 0, rbx, r12
   bsr ecx, eax
   shl edx, cl
   mov [rel g_pyramid_h], edx
+  ; 1024 across are enough to tell what is hidden, more only costs
+  cmp dword [rel g_pyramid_w], 1024
+  jbe .pyramid_sized
+  shr dword [rel g_pyramid_w], 1
+  shr dword [rel g_pyramid_h], 1
+  dec r9d
+  dec ecx
+.pyramid_sized:
   cmp r9d, ecx
   cmovb r9d, ecx
   inc r9d
