@@ -1,0 +1,246 @@
+# Player manual
+
+You wake up at an old camp in a dead forest with one torch. Somewhere in the highland stands a climate station that can still be repaired. Your job is to stay alive long enough to build the five parts it needs.
+
+One game day lasts 24 real minutes, so one game hour is one real minute. The sun is up from about 06:00 to 18:00.
+
+## The first ten minutes
+
+You start at about 08:00. It gets dark roughly ten real minutes later. That is just enough for this list.
+
+1. **Search the camp.** Four containers stand around the tents. Open them with E.
+2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre.
+3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. Drag the hatchet onto the hotbar (Tab) and pick it with 1 to 8.
+4. **Fell two or three trees.** Hold the left mouse button. A Dead tree gives about 16 logs. Split logs into planks at C (1 log makes 2 planks).
+5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20.
+6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Press 4 Wild roots (from ferns) into Dirty water at C, then boil it at the campfire into Clean water. Berries, roots and coconuts also contain water.
+7. **A hut for the night.** The table shows a small one with two modules. No research needed.
+8. **Sleep.** Place a Bedroll (24 plant fibre, 4 sticks) and use it with E after about 17:15. It is also where you come back after death.
+
+| Hut piece | Count | Cost in total |
+|---|---|---|
+| Wooden foundation | 2 | 10 logs, 12 stones |
+| Wooden wall | 5 | 30 planks |
+| Wooden doorway and Wooden door | 1 each | 9 planks, 1 rope |
+| Wooden floor, used as a flat roof | 2 | 12 planks |
+
+That is 36 logs with the planks. Build as you go, because 36 logs weigh more than you can carry. Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
+
+The inventory, crafting and building windows do **not** pause the game. The Esc menu does.
+
+## Your body
+
+| Problem | Comes from | Harm | What helps |
+|---|---|---|---|
+| Hunger | Time. A full bar lasts two idle days, less when you run or freeze | Slow health loss at 0 | Food. Cooked meat 32, Hunter's stew 55 |
+| Thirst | Time. A full bar lasts one idle day, less in heat | Faster health loss at 0 | Clean water 40, Herbal tea 35 |
+| Cold | Air, wind, wet clothes | Health loss below 35 °C body temperature | Fire within 5 m, warm clothes, a closed room, hot food |
+| Heat | Desert, Scorch season, heat waves, too warm clothes | Health loss above 39 °C | Shade does not help. Take off fur, wear light cloth, use an Air cooler |
+| Wetness | Rain, deep water | Up to 10 °C colder | Roof, fire, Rubber raincoat |
+| Toxins | Marsh air, acid rain, dust storms, dirty water | Health loss above 50 | Mask, Charcoal tablets, Antitoxin. The body removes a little by itself |
+| Radiation | The marsh, a trace in the desert | Health loss above 30 | Leave. Iodine tablets, Chelation injector, Hazmat suit |
+| Bleeding | Bites, claws, bullets | Steady health loss, may turn into an infection | Fibre bandage, Sterile bandage |
+| Infection | Bites, open wounds, pond water, raw or stale food | Fever above 40, health loss above 50 | Herbal poultice, Antiseptic, Antibiotics |
+| Broken leg | Falls from about 6.5 m and more | Half speed, no running | Splint. Without one about a day |
+
+- Health comes back by itself while food and water are above 25, you do not bleed, you are not too cold or hot, and infection (25), toxins (50) and radiation (50) stay below these limits.
+- An infection below 25 heals by itself if food and water are above 40 and toxins below 30. Above that it only grows. Treat it early.
+- Without clothes you are comfortable between about 15 and 33 °C. **Every point of cold protection moves the lower limit down by one degree**, heat protection moves the upper one up. Example: the four pieces Fur hood, Fur coat, Hide trousers and Hide boots give about 26, so they hold to about -11 °C while you are dry and out of the wind.
+- Food spoils, shown by a small bar. Stale food may infect you. A powered Refrigerator stops the clock.
+- You can carry 40 kg, more with a pack: Back basket 10, Hide pack 18, Large backpack 30. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run.
+
+**Sleep** works only at night, in a bed, when no enemy is hunting you and you are not too cold. Time then runs 40 times faster. You wake at about 06:30 or when something is wrong.
+
+## Crafting
+
+C shows what your hands can make. For the rest, build a station and open it with E. Ingredients must be in your bag. The result lies in the station.
+
+**Materials matter.** Many recipes accept a class, for example "any metal". The ingredient marked as setting the material decides what you get. Click a stack to choose it and compare the preview.
+
+| Property | Good for | Examples from low to high |
+|---|---|---|
+| Hardness | Blades, tool power, armour, durability | Copper 3, stone 4, bronze 4.5, flint 5, iron 5.5, steel 7, titanium 8 |
+| Flexibility | Bows, hafts, grips | Wood 4, leather 7, plant fibre 8 |
+| Density | Blunt weapons. Also makes things slow and heavy | Wood 1.2, aluminium 2.4, iron 6.2, copper 7 |
+| Conductivity | Energy weapons | Iron 5, aluminium 8, copper 9.5 |
+
+**Quality** runs from 0 to 100. At 0 an item reaches 70 % of its values, at 100 it reaches 140 %. Good ingredients, your skill and a better station raise it. Things you gather have 50.
+
+**Skills** are crafting, smithing, chemistry, electronics, cooking, gathering, combat and building. They grow by doing.
+
+**Parts.** Metal tools and guns are made of parts such as head, haft, grip, barrel and optic. Drag a better part onto the tool in your bag to swap it.
+
+**Repair** is a button in the inventory. It costs 1 to 3 pieces of the item's material and a little quality each time. A tool that reaches zero is gone, so repair early. Worn clothes stay, but stop protecting.
+
+**Dismantle** is next to it. You get part of the ingredients back, and insight the first time you take apart a kind of item. The button stays grey for raw materials, food and other things without parts to return. At present that includes Old books and Lab notes, although their texts promise insight.
+
+| Station | Built from | For |
+|---|---|---|
+| Campfire | 6 sticks, 5 stones | Cooking, water, charcoal |
+| Workbench | 4 logs, 6 planks, 4 stones | Tools, clothes, medicine |
+| Tanning rack | 12 sticks, 4 ropes | Leather from hide with salt or fat |
+| Kiln | 12 clay, 16 stones, 6 sticks | Bricks, pots, glass, copper, bronze |
+| Loom | 10 planks, 4 ropes, 6 sticks | Cloth |
+| Forge | 16 bricks, 12 stones, 3 leather, 3 copper ingots | Iron, steel, plates, pipes, nails |
+| Ore crusher | 6 metal plates, 6 gears, 8 iron ingots | Three times as much metal from the same ore. Needs 210 W |
+
+Later stations need power: Chemistry lab, Machine shop, Arc furnace, Electronics bench, Fabricator, Assembler.
+
+## Research and the five eras
+
+Press N. Research costs insight. You earn it by dismantling kinds of items you have not taken apart before. Make one of everything cheap: Rope, Stone hatchet, Stone pickaxe, Flint knife, Stone hammer, Torch, Wooden club, Hand wraps and Bandana need only sticks, stone and fibre and give 3 insight each, 27 together. A Data drive gives 60, a Drone brain 40.
+
+Blueprints make one research free. Right-click them to study. Nine researches, such as Scatterguns or Night vision, need their blueprint. Look in safes, military crates and on dead enemies.
+
+Stone research works anywhere. For each later era open the right bench with E, then the Research tab.
+
+| Era | Bench | Insight per find | On the way to the next era |
+|---|---|---|---|
+| Stone | none | 3 | Charcoal burning, Digging tools, Pottery and Tanning. Build a Kiln and a Research table (8 planks, 6 sticks, 2 stones) |
+| Scrap | Research table | 6 | Copper smelting, Metal tools, Iron smelting, Glassmaking, Generators. Build a Forge and a Drafting desk |
+| Industrial | Drafting desk | 10 | Ore crushing comes first, then Steelmaking, Machining, Petrochemistry, Batteries. Build an Analysis console (60 W) |
+| Electronic | Analysis console | 16 | Silicon refining, Electronics, Sensors and servos, Advanced computing. Build a Research terminal (100 W) |
+| Fusion | Research terminal | 24 | Superalloys, Fabrication, Isotope separation, Fusion power |
+
+**Tools open ores.** A stone pickaxe breaks rock, copper and coal. Iron, quartz and lithium need a Metal pickaxe. You can cast its head from copper or bronze in the kiln, so you do not need iron to get iron. Titanium and uranium need a Rock drill or a good steel pickaxe. Clay, sand and salt need a shovel, scrap heaps and wrecks a hammer.
+
+The Resource scanner has no function yet. Do not spend your sensors on it.
+
+## Building
+
+B opens the list. The left button places, the wheel turns by 15 degrees, R by 90. **Q switches the tool**: place, power line, water pipe, item belt, repair, upgrade, remove. A module is 3 x 3 m, a storey 3 m high.
+
+- Foundations need fairly flat ground (up to 1.5 m difference) without trees and rocks.
+- Walls, doorways and windows stand on foundations, floors or the wall below.
+- Floors and roofs rest on walls or pillars, or hang on the floor next to them.
+- Doors need a doorway. They open away from you.
+- Whatever loses its support falls. About a third of its cost lies on the ground.
+
+**Stability** is shown while you build. Going up costs little, reaching out sideways costs a lot. Counted from the wall that carries it, a floor reaches 3 modules in wood, 4 in scrap or concrete and 10 in composite. Put a pillar or wall under anything wider.
+
+| Tier | Wall hit points | Weather resistance | Research |
+|---|---|---|---|
+| Wood | 250 | 35 % | none |
+| Scrap | 550 | 55 % | Scrap building |
+| Concrete | 1500 | 90 % | Concrete building |
+| Composite | 3200 | 100 % | Composite building |
+
+Upgrading costs the full price of the better piece and makes it whole again. Repairing costs at most 60 % of the price. Removing returns half of it, less if the piece is damaged. Acid rain, dust and storms wear down everything without a roof above it, machines included.
+
+## Power, water and item networks
+
+Choose the line tool with Q, click one device, then the other. A link is at most 25 m long.
+
+**Power.** The network uses sun and wind first, then generators, then batteries. If there is too little, everybody gets the same smaller share. A Fuel generator gives 1500 W and burns only what is needed. A Wind turbine gives up to 600 W, a Solar panel up to 250 W and nothing at night. A Battery stores 1000 Wh. Power units are quick: 100 Wh run a 100 W device for one real minute.
+
+**Water.** Pumps and rain collectors deliver dirty water. A Water purifier cleans it. Never connect dirty water behind the purifier.
+
+**Items.** Between two boxes you need a Conveyor or Sorter. They move two items a second from the first to the second.
+
+**Example: clean water on tap.** You need the research Pumps and purifiers.
+
+1. Build a Water pump at the shore, at most about 6 m from the water, with a Fuel generator and a Water purifier near it.
+2. Power line: generator to pump (150 W), generator to purifier (100 W). Put coal or logs in the generator.
+3. Water pipe: click the pump, then the purifier.
+4. Water pipe: click the purifier, then a Water tank (500 litres). Drink from the tank with E, or take filled bottles out of the purifier.
+
+## Airtight rooms
+
+A room is airtight when every wall, window, roof and door is concrete or composite and the door is shut. Foundations of any tier are tight. One wooden wall or an open door makes it leak.
+
+An airtight room holds heat four times better. An **Air filter** (120 W) cleans about 12 modules. Without a filter the poison still gets in. Heaters and coolers (600 W) stop by themselves at a pleasant temperature.
+
+## Farming
+
+A Raised bed needs the research of the same name, 8 planks, 4 clay and 2 bones. Put in one plant that you can pick by hand, such as berries, mushrooms, red herb, aloe or fibre, and you get 5 back. It needs light, water and 14 to 32 °C. Rain waters an open bed. Indoors use a lamp and a pipe. With perfect light all day it takes one game day, in practice longer. Leave a plant inside and it sows itself again.
+
+## Creatures, people and raids
+
+- **Deer** flee. **Boars** and **bears** warn you when you come within 14 m. Back off and they calm down.
+- **Wolves**, **Marsh crawlers** and **Mutants** hunt you, more boldly in groups and at night. Badly hurt ones run.
+- **Scavengers** guard camps and ruins, shoot, and call others. **Heavy scavengers** wear armour and hit twice as hard. Avoid them early on.
+- **Scout drones** watch for about 3 seconds, then call combat drones. Hide in time. They see in the dark.
+
+Crouching nearly halves the distance from which you are seen, and darkness helps too. A torch in your hand cancels the darkness. Running is heard at 16 m, walking at 7, crouching at 2. A pipe pistol is heard at 90 m, a bow at 6.
+
+Search bodies within 5 minutes. Spears of 2.5 m reach and more can be thrown: hold right, then hold and release left.
+
+**Raids.** Your base slowly draws attention. A wooden piece counts 1 point, scrap 3, concrete 5, composite 7, every device 6 more. Running machines, fires and loud shots add to it. A quiet base below about 50 points is left alone. The first raid comes on day 3 at the earliest, and only while you are within 150 m of your base. You get a 30 second warning, 90 with a powered Motion alarm. Up to five waves follow. After 7 minutes the raiders give up.
+
+Raiders go for turrets, closed doors, storage and generators first. Sharpened stakes, strong walls and a Gun turret with rifle rounds and 60 W are a good start.
+
+## Regions
+
+| Region | Worth going for | Watch out for |
+|---|---|---|
+| Dead Forest | Wood, food, resin. You start here | Wolves, bears, scavengers |
+| Drowned Coast | Coconuts, kelp, flooded houses to loot | Marsh crawlers, floods. The water is too salty to drink |
+| Dust Desert | Lithium, copper, iron, cactus fruit | Hot days, cold nights, dust storms, Heavy scavengers, Assault drones |
+| Frozen Highland | Most ore, titanium, the climate station | Down to -30 °C in Frost, bears, mutants, Heavy scavengers, Assault drones |
+| Toxic Marsh | Clay, mangroves, reeds | Poison in the low places, radiation, crawlers, mutants |
+
+In the marsh poison starts to hurt after about 7 minutes without protection. A Gas mask, Rubber raincoat and Rubber boots together keep it harmless. Radiation takes a bit over 20 minutes. High ground has clean air.
+
+Hospitals hold medicine, factories machine parts, bunkers weapons, radio towers electronics. The map (M) shows them all.
+
+## Weather, seasons and night
+
+A season lasts 6 days: Thaw, Scorch, Storm, Frost.
+
+| Typical air temperature in °C | Thaw | Scorch | Storm | Frost |
+|---|---|---|---|---|
+| Dead Forest | 8 | 25 | 11 | -9 |
+| Drowned Coast | 10 | 27 | 14 | -2 |
+| Dust Desert | 20 | 30 | 21 | 2 |
+| Frozen Highland | -5 | 8 | -4 | -22 |
+| Toxic Marsh | 11 | 28 | 15 | -3 |
+
+Nights are 3 to 8 degrees colder than this, in the desert 10 to 14. Make fur clothes before day 19, when the first Frost begins.
+
+Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (poison the lungs) and **blizzards** (9 degrees colder with strong wind). A **flood** raises the sea by 1.7 m, so do not build at the waterline.
+
+## Death
+
+All you carried and wore stays in "Your remains" where you died. It does not vanish. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
+
+## The climate station
+
+The blue marker on the compass and the map leads to it. The core takes five parts in a fixed order, one from each era. Each has its own research. Carry one in your bag and press E at the core to build it in. The map window lists what is still missing.
+
+1. Woven intake lining, 6 kg
+2. Condenser coil, 10 kg
+3. Pressure regulator, 14 kg
+4. Control matrix, 8 kg
+5. Atmospheric fusion core, 20 kg
+
+You can bring the first in the Stone era. The station is guarded by drones, so prepare for cold and a fight. After the fifth part you may keep playing.
+
+## Saving
+
+The game saves every 5 minutes (Settings, Game) and when you leave. F5 saves at once, F9 loads the newest save. You cannot save while dead.
+
+## Console and cheats
+
+The key left of 1 opens the console. `help` lists all commands, Tab completes them.
+Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` or `tp`.
+`build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
+
+## Keys
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| W A S D | Move | Tab or I | Inventory |
+| Shift | Run | C | Crafting |
+| Ctrl | Crouch, dive | B | Building |
+| Space | Jump, swim up | N | Research |
+| Left mouse | Hit, shoot, draw a bow | M | Map |
+| Right mouse | Aim | V | Third person |
+| R | Reload | Esc | Close, pause |
+| E | Take, open, use | F5, F9 | Save, load |
+| F | Eat or use the held item | F11 | Fullscreen |
+| 1 to 8, wheel | Hotbar | F12 | Screenshot |
+| G | Drop one, with Shift all | Key left of 1 | Console |
+
+In the inventory: drag moves, Ctrl-drag takes half, Shift-click moves over, right click uses or wears, G drops the stack, 1 to 8 puts it on the hotbar.
+
+In build mode: Q next tool, wheel and R turn, R cuts links with a line tool, right click leaves.
