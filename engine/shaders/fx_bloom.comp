@@ -19,7 +19,7 @@ void main() {
         }
         const float average = exp2(sum / total);
         // Night stays darker than day
-        const float key = mix(0.05, 0.17, smoothstep(-6.0, -1.0, log2(average)));
+        const float key = mix(0.06, 0.2, smoothstep(-6.5, -1.5, log2(average)));
         const float wanted = clamp(key / average, 0.04, 22.0);
         const float old = fx.state.v[ST_EXPOSURE];
         const float speed = wanted < old ? 2.6 : 1.1;

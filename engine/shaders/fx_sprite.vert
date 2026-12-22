@@ -51,7 +51,8 @@ void main() {
         const float size = rain ? 0.006 : snow ? 0.012 + 0.012 * d : 0.01 + 0.02 * d;
         if (rain) p = q + normalize(cross(vel, g.camPos - q)) * c.x * size + normalize(vel) * c.y * 0.28;
         else p = q + (right * c.x + down * c.y) * size;
-        // Nothing falls under a roof: the shadow of a light straight above would be needed, so use the terrain only
+        const ivec2 cell = ivec2(floor(q.xz / 0.75)) & 31;
+        if (q.y < fx.roof.v[cell.y * 32 + cell.x]) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
         if (q.y < terrainHeight(fx, q.xz)) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
         color.a *= smoothstep(0.4, 1.5, distance(q, g.camPos));
     } else {

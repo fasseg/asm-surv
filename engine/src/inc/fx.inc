@@ -67,8 +67,9 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .reset           resd 1
   .noise_tex       resd 1
   .blade_tex       resd 1
+  .roof            resq 1
 endstruc
-%if fx_params_size != 688
+%if fx_params_size != 696
   %error fx_params does not match the shader
 %endif
 
@@ -88,7 +89,8 @@ endstruc
 %define FXF_QUADS     (FXF_LINES + MAX_LINES * eng_line_size)
 %define FXF_JOBS      (FXF_QUADS + MAX_QUADS * eng_quad_size)
 %define FXF_BONES     (FXF_JOBS + MAX_SKIN_JOBS * skin_job_size)
-%define FXF_SIZE      (FXF_BONES + MAX_BONES * 48)
+%define FXF_ROOF      (FXF_BONES + MAX_BONES * 48)
+%define FXF_SIZE      (FXF_ROOF + 4096)
 
 ; GPU-only buffer
 %define FXG_STATE     0

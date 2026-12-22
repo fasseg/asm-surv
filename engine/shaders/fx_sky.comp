@@ -71,8 +71,8 @@ void main() {
     vec3 color = light * 22.0;
     // Night: a faint blue glow and the moon's haze
     const float night = smoothstep(0.05, -0.2, sun.y);
-    color += night * vec3(0.0035, 0.0052, 0.0105) * (1.4 - d.y);
-    color += night * vec3(0.02, 0.025, 0.035) * pow(max(dot(d, g.sunDir), 0.0), 24.0);
+    color += night * vec3(0.016, 0.023, 0.038) * (1.4 - d.y);
+    color += night * vec3(0.05, 0.06, 0.08) * pow(max(dot(d, g.sunDir), 0.0), 24.0);
     // Overcast skies turn grey, storms brown or dark
     const float grey = dot(color, vec3(0.3, 0.5, 0.2));
     color = mix(color, vec3(grey) * mix(1.0, 0.45, fx.env.cloudDark) * (0.75 + 0.5 * max(d.y, 0.0)), fx.env.cloudCover * 0.85);

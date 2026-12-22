@@ -35,6 +35,7 @@ alignb 32
 g_env:            resb eng_env_size
 g_skin_jobs:      resb MAX_SKIN_JOBS * skin_job_size
 bones:            resb MAX_BONES * 48
+roof:             resd 1024
 dyn_info:         resd DYN_MESHES * 4    ; src vertex, dst vertex, count, first skin vertex
 
 section .rodata
@@ -456,6 +457,8 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   mov [r13 + fx_params.skin_jobs], rcx
   lea rcx, [rax + FXF_BONES]
   mov [r13 + fx_params.bones], rcx
+  add rcx, FXF_ROOF - FXF_BONES
+  mov [r13 + fx_params.roof], rcx
   mov ecx, [rel g_skin_job_count]
   mov [r13 + fx_params.skin_count], ecx
 
@@ -478,6 +481,8 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   upload rax, [rel g_skin_job_count], skin_job_size, FXF_JOBS
   lea rax, [rel bones]
   upload rax, [rel bone_count], 48, FXF_BONES
+  lea rax, [rel roof]
+  upload rax, 1024, 4, FXF_ROOF
   mov dword [rel bone_count], 0          ; g_skin_job_count is cleared once recorded
 
   mov rdi, rdx
@@ -501,6 +506,12 @@ proc fx_prepare, 16, rbx, r12, r13, r14
 endproc
 
 ; --- public API ---
+
+; float *eng_roof_get(void)
+proc eng_roof_get
+  lea rax, [rel roof]
+  return
+endproc
 
 proc eng_env_get
   lea rax, [rel g_env]
@@ -569,10 +580,14 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov r13d, edx
   mov r14, rcx
   vmovss [rel g_fx + fx_params.terrain_step], xmm0
-  cmp dword [rel g_terrain_n], 0
-  je .first
-  panic "eng_terrain_set: only once"
-.first:
+  mov eax, [rel g_terrain_n]
+  mov [rsp], eax
+  test eax, eax
+  jz .size_ok
+  cmp eax, edx
+  je .size_ok
+  panic "eng_terrain_set: the size cannot change"
+.size_ok:
   mov [rel g_terrain_n], edx
   mov [rel g_fx + fx_params.terrain_n], edx
   mov rsi, r14
@@ -581,9 +596,15 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   rep movsd
   imul r13, r13
   shl r13, 2                             ; bytes in one layer
+  cmp dword [rsp], 0
+  jne .replace
   lea rdi, [rel terrain_buffer]
   lea rsi, [r13 * 2]
   call buffer_create
+  jmp .copy
+.replace:
+  call gfx_idle
+.copy:
   mov rdi, [rel terrain_buffer + gpu_buffer.mapped]
   mov rsi, rbx
   mov rcx, r13

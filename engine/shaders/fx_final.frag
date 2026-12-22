@@ -57,6 +57,6 @@ void main() {
     c = mix(c, c * e.tint, e.tintStrength);
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, e.saturation);
     c = agx(max(c, vec3(0.0)));
-    c += (hashf(uint(gl_FragCoord.x) * 1973u + uint(gl_FragCoord.y) * 9277u + fx.frame * 26699u) - 0.5) * (e.grain * 0.03 + 0.004);
+    c += (hashf(uint(gl_FragCoord.x) * 1973u + uint(gl_FragCoord.y) * 9277u + fx.frame * 26699u) - 0.5) * (e.grain * 0.05 * sqrt(max(c, vec3(0.0))) + 0.0025);   // grain sits in the light, not in the blacks
     outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }

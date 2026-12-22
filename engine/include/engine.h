@@ -190,9 +190,13 @@ typedef struct eng_skin_vertex { uint8_t bones[4], weights[4]; } eng_skin_vertex
 typedef struct eng_pass_time { char name[8]; float ms; } eng_pass_time;
 
 eng_env *eng_env_get(void);          /* writable, used by the next frame */
+/* Keeps rain and snow out of buildings: 32 x 32 cells of 0.75 m, wrapping: cell (floor(x / 0.75) & 31) + 32 * (floor(z / 0.75) & 31).
+ * Nothing falls below the height stored there. Writable, read every frame. */
+float *eng_roof_get(void);
 void eng_gfx_set(const eng_gfx *g);
 void eng_gfx_reset_history(void);    /* after a camera cut */
-/* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied. Once. */
+/* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied.
+ * May be called again with the same n, which waits for the GPU. */
 void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, float step, const eng_ground ground[8]);
 /* These keep the pointer: the arrays must stay valid until the next frame has been drawn. */
 void eng_sprites_set(const eng_sprite *s, uint32_t count);  /* sort back to front */
