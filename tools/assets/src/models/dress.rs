@@ -152,14 +152,19 @@ fn combine(under: &mut Image, over: &Picture) {
 }
 
 pub fn material(name: &str) -> MatId {
-    let key = |map: &str| format!("body:{name}:{map}");
+    // Painted large, shipped small: faces keep their pores, small things need little.
+    let limit = match name {
+        "skin_survivor" | "skin_raider" => 2048,
+        "beanie" | "wraps" | "gloves" | "growths" | "knit_mask" | "rig" | "bag" | "suit_rags" | "hull_scout" => 512,
+        _ => 1024,
+    };
+    let key = |map: &str| format!("body:{name}:{map}#s{}", if map == "base" { limit } else { limit.min(1024) });
     let metal = matches!(name, "armor_heavy" | "helmet_heavy" | "hull_scout" | "hull_assault");
     Mat::register(Mat {
         name: format!("own_{name}"),
         base: Some(key("base")),
         mr: Some(key("mr")),
-        // The relief of clothes is soft.
-        normal: Some(if name.starts_with("suit_") { key("nor#s1024") } else { key("nor") }),
+        normal: Some(key("nor")),
         metallic: if metal { 1.0 } else { 0.0 },
         rough: 1.0,
         ..Mat::default()

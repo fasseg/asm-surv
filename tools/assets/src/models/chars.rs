@@ -219,7 +219,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "hood", 4200);
-            dress::put(b, "gloves", 1500);
+            dress::put(b, "gloves", 1200);
             dress::put(b, "bag", 2600);
             dress::respirator(b, h);
             dress::bag_straps(b, h, 0.032);
@@ -233,9 +233,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             eyes(&mut o, b, "brown");
             o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 6000);
-            dress::put(b, "beanie", 3800);
-            dress::put(b, "rig", 4200);
-            dress::put(b, "gloves", 1500);
+            dress::put(b, "beanie", 2400);
+            dress::put(b, "rig", 3000);
+            dress::put(b, "gloves", 1200);
             dress::beard(b);
             dress::goggles(b, h);
             dress::belt(b, h, 0.022);
@@ -251,7 +251,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             dress::put(b, "knit_mask", 2600);
             dress::put(b, "wraps", 3600);
             dress::put_at(b, "bag", 2600, vec3(0.0, 0.0, -0.028));
-            dress::put(b, "gloves", 1500);
+            dress::put(b, "gloves", 1200);
             dress::bag_straps(b, h, 0.02);
             dress::belt(b, h, 0.03);
         }

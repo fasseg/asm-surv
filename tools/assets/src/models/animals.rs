@@ -873,7 +873,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
     let Some(i) = NAMES.iter().position(|n| *n == name) else { return false };
     b.skeleton = Some(first + i);
     let (beast, skin) = (&BEASTS[i], skin(i));
-    let key = |map: &str| format!("body:{name}:{map}");
+    let key = |map: &str| format!("body:{name}:{map}#s1024");
     b.mat_id(painted(&format!("coat_{name}"), key("base"), Some(key("mr")), Some(key("nor")), 1.0, 0.0));
     b.add_raw(skin.mesh.clone());
     if !skin.cards.idx.is_empty() {

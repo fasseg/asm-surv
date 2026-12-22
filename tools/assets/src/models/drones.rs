@@ -95,7 +95,7 @@ pub fn drone(b: &mut B, kind: usize) {
     let big = kind == 1;
     let k = if big { 2.0f32 } else { 1.0 };
     let r = if big { 0.23 } else { 0.115 };
-    let (hull, triangles) = if big { ("hull_assault", 6500) } else { ("hull_scout", 4600) };
+    let (hull, triangles) = if big { ("hull_assault", 4800) } else { ("hull_scout", 4600) };
     b.bone(Some(1));
     dress::put(b, hull, triangles);
     for (i, c) in rotors(big).into_iter().enumerate() {
@@ -136,7 +136,7 @@ pub fn drone(b: &mut B, kind: usize) {
         if big {
             // Duct with stator vanes
             b.mat("paint_black").vary().at(t(c.x, c.y, c.z), |b| {
-                b.lathe(&[(r * 1.05, -0.02 * k), (r * 1.1, -0.021 * k), (r * 1.13, -0.008 * k), (r * 1.125, 0.013 * k), (r * 1.08, 0.019 * k), (r * 1.045, 0.013 * k), (r * 1.05, -0.02 * k)], 40, TAU);
+                b.lathe(&[(r * 1.05, -0.02 * k), (r * 1.1, -0.021 * k), (r * 1.13, -0.008 * k), (r * 1.125, 0.013 * k), (r * 1.08, 0.019 * k), (r * 1.045, 0.013 * k), (r * 1.05, -0.02 * k)], 30, TAU);
             });
             b.mat("steel_dark");
             for v in 0..4 {
@@ -240,7 +240,7 @@ pub fn drone(b: &mut B, kind: usize) {
             b.pipe(p - Vec3::Z * 0.115, p - Vec3::Z * 0.34, 0.0145, 0.006, 18);
             // Perforated shroud and muzzle brake
             for i in 0..6 {
-                b.mat("steel_dark").torus(p - Vec3::Z * (0.14 + 0.022 * i as f32), Vec3::Z, 0.0185, 0.0036, 18, 6);
+                b.mat("steel_dark").torus(p - Vec3::Z * (0.14 + 0.022 * i as f32), Vec3::Z, 0.0185, 0.0036, 12, 5);
             }
             b.mat("steel_dark").pipe(p - Vec3::Z * 0.325, p - Vec3::Z * 0.365, 0.0205, 0.007, 18);
             b.mat("glow_red").cyl(p - Vec3::Z * 0.318, p - Vec3::Z * 0.32, 0.0085, 0.0085, 12);
