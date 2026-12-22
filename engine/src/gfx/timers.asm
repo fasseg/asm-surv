@@ -4,6 +4,8 @@
 %include "gfx.inc"
 
 %define INTERVALS      (MARKS - 1)
+%define BUCKETS        1024            ; CPU frame times in steps of 10 us, the last takes the rest
+%define BUCKET_NS      10000
 %define SPACE          37              ; glyph index
 %define REFRESH_MASK   15              ; overlay text changes every 16 frames
 
@@ -20,6 +22,7 @@ samples:       resq 1
 ticks:         resq MARKS
 totals:        resq INTERVALS          ; ns
 averages:      resq INTERVALS          ; ns, exponential
+histogram:     resd BUCKETS
 used:          resd FRAMES_IN_FLIGHT
 first_query:   resd 1
 g_overlay:     resd 1
@@ -156,6 +159,16 @@ proc accumulate, 0, rbx, r12
   mov rdx, rax
   sub rax, [rel last_cpu_ns]
   mov [rel last_cpu_ns], rdx
+  mov r8, rax
+  xor edx, edx
+  mov ecx, BUCKET_NS
+  div rcx
+  mov ecx, BUCKETS - 1
+  cmp rax, rcx
+  cmova rax, rcx
+  lea rcx, [rel histogram]
+  inc dword [rcx + rax * 4]
+  mov rax, r8
   smooth [rel cpu_average]
   mov rax, [rel samples]
   inc qword [rel samples]
@@ -287,8 +300,38 @@ proc timers_report, 0, rbx, r12
   cmp ebx, INTERVALS
   jb .interval
   log 10
+  log "engine: cpu us: median "
+  mov rdi, r12
+  shr rdi, 1
+  call .percentile
+  log ", 99th percentile "
+  imul rax, r12, 99
+  xor edx, edx
+  mov ecx, 100
+  div rcx
+  mov rdi, rax
+  call .percentile
+  log 10
 .done:
   return
+.percentile:                           ; rdi = rank, prints the bucket's lower bound in us
+  sub rsp, 8
+  lea rdx, [rel histogram]
+  xor eax, eax
+  xor ecx, ecx
+.bucket:
+  mov esi, [rdx + rcx * 4]
+  add rax, rsi
+  cmp rax, rdi
+  ja .found
+  inc ecx
+  cmp ecx, BUCKETS - 1
+  jb .bucket
+.found:
+  imul edi, ecx, BUCKET_NS / 1000
+  call log_u64
+  add rsp, 8
+  ret
 .average:                              ; rax = total ns
   sub rsp, 8
   xor edx, edx
