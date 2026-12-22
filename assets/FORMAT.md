@@ -81,7 +81,8 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 | Skeleton | Used by | Bones | Clips |
 |---|---|---|---|
 | `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 29, one layout | idle walk run attack hit die jump swing aim shoot crouch |
-| `arms` | `arms_first_person` | the biped layout | idle, aim |
+| `arms` | all `arms_*` | root, upper_arm lower_arm twist hand grip, thumb1..3 index1..3 middle1..3 ring1..3 little1..3, each with `_l` or `_r` | grip_*, idle, aim |
+| `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum | none |
 | `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |
 | `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 blur_0..3 | idle walk run attack hit die |
 
@@ -95,6 +96,16 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 - Walk and run are made for the creature's `speed` and `run_speed`, the survivor's for 1.6 and 5 m/s.
   The game blends them by the real speed and advances them by the ground covered.
 - idle, walk, run, aim and crouch loop. The clips do not move the model, that is up to the game.
+
+### First person
+`arms_first_person` is the skin, `arms_gloves`, `arms_gauntlets` and `arms_sleeve_*` go over it in the
+same pose. Each `grip_*` clip is one way to hold something, both hands at once: haft, thick, pistol,
+fore (under a barrel), bow, string, wide, fist, open, palm. The key of `grip_r` or `grip_l` is where the
+item's origin lies in that hand and how it is turned. `src/app/hands.c` places the hands, bends the
+elbows and moves the bones of `held` for reloading, recoil and drawing; a part that is out of sight is
+scaled down. Models without moving parts have no skeleton.
+
+`item_*` models lie on the ground around the origin, y = 0 is the ground.
 
 ## Orientation
 Metres, y up, right-handed. Handhelds have the grip at the origin and point to -z, creatures stand at
@@ -113,4 +124,7 @@ conveyors carry towards -z.
 - Fonts: signed distance in rgb, alpha 1, linear (BC7 UNORM). 0.5 is the outline, larger is inside.
   One em covers `atlas_px` texels, the value changes by 0.5 over `spread_px` texels:
   `coverage = clamp((d - 0.5) * 2 * spread_px * pixels_per_em / atlas_px + 0.5, 0, 1)`.
+- `worn:<model>` in the asset tool is a texture set of the model's own: unwrapped, then painted with worn
+  edges, dirt, engravings and occlusion (`tools/assets/src/worn.rs`). Held weapons have 1024 px, small and
+  rare things 512.
 - Icons: sRGB with straight alpha, 128 x 128 px each.

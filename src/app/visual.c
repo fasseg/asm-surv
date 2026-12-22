@@ -307,7 +307,7 @@ void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, floa
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) {
     if (!r->v.count) return;
     const int skeleton = g_assets.models[r->v.model].skeleton;
-    if (skeleton >= 0) { pose_global(skeleton, local, r->global); rig_pose(r, skeleton, r->global); }
+    if (skeleton >= 0) { pose_global(skeleton, local, 0, r->global); rig_pose(r, skeleton, r->global); }
     rig_place(r, pos, rot, scale);
 }
 
