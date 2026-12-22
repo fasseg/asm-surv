@@ -165,7 +165,7 @@ proc draw_phase, 0, rbx, r12, r13, r14
   imul r14, r13
   imul r14, r14, COMMAND_SIZE
   add r14, [rel g_commands_offset]
-  mov r13d, [rel g_opaque_bins]
+  mov r13d, [rel g_dyn_bin]            ; the slots skinned copies have not taken yet are left out
   test r13d, r13d
   jz .masked
   mov rdi, rbx
@@ -179,7 +179,8 @@ proc draw_phase, 0, rbx, r12, r13, r14
   mov r8d, COMMAND_SIZE
   vkcall vkCmdDrawIndexedIndirect
 .masked:
-  mov eax, [rel g_bin_count]
+  mov r13d, [rel g_opaque_bins]
+  mov eax, [rel g_dyn_bin + 4]
   sub eax, r13d
   jz .done
   imul r13, r13, COMMAND_SIZE

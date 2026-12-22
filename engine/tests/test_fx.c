@@ -8,14 +8,16 @@
 
 enum { N = 513, SETTLE = 40 };
 static const char *pak, *dir;
-static uint32_t skinned;
+static uint32_t skinned, clothes;
+static uint64_t figure;
+static int unseen_wrong;
 static float heights[N * N];
 static uint32_t splat[N * N];
 
 static const eng_gfx presets[] = {
     { 1, 1, 2048, 120, 2, 1, 1, 1, 2, 2, 12, 40, 1, 0.3f, 0, 0, 2, 0, 1, 0, 2, 0 },
     { 0.6f, 1, 2048, 120, 1, 1, 1, 1, 1, 1, 8, 30, 1, 0.5f, 0.5f, 0, 1, 0, 1, 0, 1, 0 },
-    { 0.5f, 0, 1024, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0.5f, 0, 0, 1, 0, 1, 1, 0 },
+    { 0.5f, 0, 1024, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0.5f, 0, 0, 1, 0, 1, 1, 0, 1, 0 },
     { 1, 1, 4096, 200, 3, 2, 1, 1, 2, 2, 20, 60, 1, 0.3f, 1, 0, 3, 0, 1, 0, 2, 0 },
 };
 enum { PRESETS = sizeof presets / sizeof *presets };
@@ -46,12 +48,18 @@ static void on_init(void *user) {
     for (int i = 0; i < 65536; i++) skin[i] = (eng_skin_vertex){ { 0, 1, 0, 0 }, { 128, 127, 0, 0 } };
     eng_skin_vertices_set(skin, 65536);
     skinned = eng_skin_create(0, 0, 1024);
-    if (skinned == ENG_NO_MESH) eng_panic("test_fx: no skinned mesh");
-    const uint64_t k = s->count++;
-    s->px[k] = 0; s->py[k] = 2; s->pz[k] = 30;
-    s->qx[k] = s->qy[k] = s->qz[k] = 0; s->qw[k] = 1; s->scale[k] = 1; s->mesh[k] = skinned; s->tint[k] = 0x80ffffff;
-    s->mesh[s->count++] = ENG_NO_MESH;
-    eng_scene_touch(k, 2, 0);
+    clothes = eng_skin_create(0, 0, 1024);
+    if (skinned == ENG_NO_MESH || clothes == ENG_NO_MESH) eng_panic("test_fx: no skinned mesh");
+    const uint64_t k = figure = s->count;
+    for (int i = 0; i < 2; i++) {
+        s->px[k + i] = (float)i * 3; s->py[k + i] = 2; s->pz[k + i] = 30;
+        s->qx[k + i] = s->qy[k + i] = s->qz[k + i] = 0; s->qw[k + i] = 1; s->scale[k + i] = 1; s->mesh[k + i] = i ? clothes : skinned; s->tint[k + i] = 0x80ffffff;
+    }
+    s->px[k + 2] = 0; s->py[k + 2] = 14; s->pz[k + 2] = 80;    /* a cube behind the first camera */
+    s->qx[k + 2] = s->qy[k + 2] = s->qz[k + 2] = 0; s->qw[k + 2] = 1; s->scale[k + 2] = 1; s->mesh[k + 2] = 2; s->tint[k + 2] = 0x80ffffff;
+    s->mesh[k + 3] = ENG_NO_MESH;
+    s->count += 4;
+    eng_scene_touch(k, 4, 0);
 
     eng_env *e = eng_env_get();
     *e = (eng_env){
@@ -93,7 +101,9 @@ static void on_update(void *user, const eng_frame *f) {
     const float bend = sinf((float)f->time);
     const float bones[24] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, bend, 0, 1, 0, 0, 0, 0, 1, 0 };
     eng_skin_pose(&skinned, 1, bones, 2);
+    eng_skin_pose(&clothes, 1, 0, 0);                            /* the same bones */
     if (frame % SETTLE == SETTLE - 1) {
+        if (shot % POSES == 0 && (!eng_seen(figure, 2) || eng_seen(figure + 2, 1))) { printf("shot %d: eng_seen is wrong\n", shot); unseen_wrong = 1; }
         static char path[512];
         snprintf(path, sizeof path, "%s/fx%02d.ppm", dir, shot);
         eng_screenshot(path);
@@ -115,7 +125,7 @@ int main(int argc, char **argv) {
         .flags = ENG_FX | ENG_HEADLESS | (argc > 3 && !strcmp(argv[3], "--validate") ? ENG_VALIDATION : 0),
         .init = on_init, .update = on_update,
     };
-    const int rc = eng_run(&desc);
+    const int rc = eng_run(&desc) || unseen_wrong;
     printf("fx test: %s\n", rc ? "FAIL" : "ok");
     return rc;
 }

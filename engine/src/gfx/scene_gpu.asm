@@ -66,7 +66,7 @@ g_mesh_table_gpu: resq 1               ; mapped
 g_dyn_vertex:    resd 1                ; free vertices for skinned copies
 g_dyn_vertex_end: resd 1
 g_dyn_mesh_end:  resd 1
-g_dyn_bin:       resd 2                ; free draw slots: opaque, cut-out
+g_dyn_bin:       resd 2                ; free draw slots: opaque, cut-out. Nothing is drawn from there on
 g_dyn_bin_end:   resd 2
 alignb 8
 counts:          resq 1                ; u32 instances per mesh
@@ -584,10 +584,10 @@ proc assign_bins, 8, rbx, r12, r13
   dec ecx
   jnz .mesh
   ; Slots for skinned copies at the end of each class
-  test dword [rel g_flags], ENG_FX
-  jz .no_dynamic
   lea rdi, [rel g_dyn_bin]
   mov [rdi + r9 * 4], edx
+  test dword [rel g_flags], ENG_FX
+  jz .no_dynamic
   mov eax, DYN_MESHES * LODS
   mov ecx, DYN_MASKED * LODS
   test r9d, r9d
@@ -1239,6 +1239,28 @@ proc load_textures, 8, rbx, r12, r13, r14, r15
   return
 .corrupt:
   panic "corrupt texture table in pak"
+endproc
+
+; int eng_seen(u64 first, u64 count)
+; Whether one of these instances was in view, behind nothing, when the GPU last looked. Shadows do not count.
+global eng_seen
+proc eng_seen
+  mov eax, 1
+  mov rdx, [rel g_cull_buffer + gpu_buffer.mapped]
+  test rdx, rdx
+  jz .done
+  lea rcx, [rdi + rsi]
+  cmp rcx, [rel g_scene + eng_scene.capacity]
+  ja .done
+  xor eax, eax
+.next:
+  cmp rdi, rcx
+  jae .done
+  or eax, [rdx + rdi * 4]
+  inc rdi
+  jmp .next
+.done:
+  return
 endproc
 
 ; scene_gpu_changed(u32 STALE_* bits): every in-flight copy is out of date

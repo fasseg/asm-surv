@@ -17,9 +17,9 @@
 %define STALE_COMMANDS 4               ; only some chunks have new meshes
 %define SCENE_CHUNK      1024
 %define MAX_CHUNKS       128
-%define DYN_MESHES       1024             ; ENG_FX: skinned copies
-%define DYN_MASKED       128              ; of those, with cut-out materials
-%define DYN_VERTICES     2097152
+%define DYN_MESHES       4096             ; ENG_FX: skinned copies
+%define DYN_MASKED       512              ; of those, with cut-out materials
+%define DYN_VERTICES     4194304
 %define DEPTH_FORMAT     VK_FORMAT_D32_SFLOAT
 
 struc gpu_buffer         ; device-local and persistently mapped
@@ -138,6 +138,6 @@ extern g_pipe_depth, g_pipe_color, g_pipe_shadow, g_pipe_tonemap
 extern g_pipe_cull, g_pipe_pyramid, g_pipe_clusters
 extern g_hdr, g_shadow, g_shadow_views, g_image_layers, g_props, g_mem_kind, g_has_budget, mem_budget
 extern g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels
-extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins
+extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins, g_dyn_bin
 extern buffer_create, buffer_destroy, image_create, image_destroy
 %endif

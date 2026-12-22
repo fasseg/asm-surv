@@ -15,7 +15,7 @@
 
 %define STALE_MOVED    1                ; as in gfx.inc
 %define STALE_ALL      3
-%define FX_MESHES      1024             ; DYN_MESHES in gfx.inc
+%define FX_MESHES      4096             ; DYN_MESHES in gfx.inc
 
 extern scene_gpu_load, scene_gpu_changed, scene_gpu_touch, g_flags, log_u64
 

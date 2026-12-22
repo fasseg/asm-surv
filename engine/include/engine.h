@@ -210,7 +210,7 @@ typedef struct eng_quad {
     float radius, border, p0, p1;
 } eng_quad;
 enum { ENG_QUAD_BOX, ENG_QUAD_IMAGE, ENG_QUAD_GLYPH, ENG_QUAD_ARC, ENG_QUAD_LINE };
-enum { ENG_MAX_SPRITES = 8192, ENG_MAX_LINES = 8192, ENG_MAX_QUADS = 16384, ENG_MAX_BONES = 8192, ENG_MAX_SKIN_JOBS = 512 };
+enum { ENG_MAX_SPRITES = 8192, ENG_MAX_LINES = 8192, ENG_MAX_QUADS = 16384, ENG_MAX_BONES = 16384, ENG_MAX_SKIN_JOBS = 4096 };
 typedef struct eng_skin_vertex { uint8_t bones[4], weights[4]; } eng_skin_vertex;
 typedef struct eng_pass_time { char name[8]; float ms; } eng_pass_time;
 
@@ -241,7 +241,12 @@ void eng_quads_set(const eng_quad *q, uint32_t count);
  * then pose it whenever it moves. bones: row-major 3x4 matrices, mesh space to mesh space. */
 void eng_skin_vertices_set(const eng_skin_vertex *v, uint32_t count);
 uint32_t eng_skin_create(uint32_t mesh, uint32_t skin_first, uint32_t vertex_count); /* new mesh id, or ENG_NO_MESH when full */
+/* bones 0: the bones of the call before, for clothes on the same skeleton as the body. Without a call the mesh keeps
+ * its last pose, which is how far or unseen figures are animated less often. */
 void eng_skin_pose(const uint32_t *meshes, uint32_t mesh_count, const float *bones, uint32_t bone_count);
+/* Whether one of these instances was in view with nothing in front of it when the GPU last looked, a frame or two ago.
+ * Shadows do not count. 1 before the first frame. */
+int eng_seen(uint64_t first, uint64_t count);
 uint32_t eng_pass_times(eng_pass_time *out, uint32_t max);  /* smoothed, "CPU" first */
 
 #ifdef __cplusplus
