@@ -14,7 +14,7 @@ SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
 SUITES  := core math jobs
-.PHONY: all test test-window $(SUITES:%=test-%) bench shaders run run-debug vk clean
+.PHONY: all assets test test-window test-render $(SUITES:%=test-%) bench shaders run run-debug vk clean
 all: $(BUILD)/bin/demo
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
@@ -25,7 +25,7 @@ shaders: $(SPV)
 
 $(BUILD)/shaders/%.spv: shaders/% $(wildcard shaders/*.glsl)
 	@mkdir -p $(@D)
-	glslc --target-env=vulkan1.3 -O -o $@ $<
+	glslc --target-env=vulkan1.3 -Werror -O -o $@ $<
 	spirv-val --target-env vulkan1.3 $@
 
 $(BUILD)/%.o: %.asm | $(SPV)
@@ -60,19 +60,40 @@ $(BUILD)/bin/test_window: tests/test_window.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS)
 
+COOKER := $(BUILD)/cooker/release/cooker
+$(COOKER): $(wildcard tools/cooker/src/*.rs) tools/cooker/Cargo.toml
+	cd tools/cooker && cargo build --release --locked
+	touch $@
+
+assets: $(BUILD)/assets/demo.pak
+$(BUILD)/assets/demo.pak: $(COOKER)
+	@mkdir -p $(@D)
+	$< --procedural $@
+	$< --check $@
+
 test: $(SUITES:%=test-%)
 $(SUITES:%=test-%): test-%: $(BUILD)/bin/test_core
 	$< $*
+
+$(BUILD)/bin/test_render: tests/test_render.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
+# Culled and unculled frames must be identical. Opens a window.
+PAK ?= $(BUILD)/assets/demo.pak
+test-render: $(BUILD)/bin/test_render $(PAK)
+	@mkdir -p $(BUILD)/shots
+	$< $(PAK) $(BUILD)/shots
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window
 	$<
 
-run: $(BUILD)/bin/demo
+run: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
 	$<
 
 # Exits non-zero if the validation layer reports any error
-run-debug: $(BUILD)/bin/demo
+run-debug: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
 	$< --validate
 
 clean:

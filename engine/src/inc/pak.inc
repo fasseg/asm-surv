@@ -38,7 +38,7 @@ struc pak_mesh
   .vertex_offset   resd 1
   .material        resd 1
   .lod_count       resd 1
-  .zero            resd 1
+  .first_bin       resd 1               ; zero in the file, set at load time
   .lods            resb 4 * pak_lod_size
 endstruc
 
@@ -53,4 +53,5 @@ endstruc
 
 %define PAK_VERTEX_SIZE    32
 %define PAK_MATERIAL_SIZE  64
+%define PAK_MATERIAL_FLAGS 44
 %endif

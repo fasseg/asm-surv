@@ -2,13 +2,13 @@
 %include "engine.inc"
 %include "gfx.inc"
 
+extern targets_create, targets_destroy
+
 %define MAX_FORMATS  64
 %define MAX_MODES    16
 
 section .bss
 alignb 8
-global g_depth
-g_depth:       resb gpu_image_size
 global g_swapchain, g_sc_images, g_sc_w, g_sc_h, g_sc_format, g_sc_dirty
 g_swapchain:   resq 1
 g_sc_images:   resb MAX_SC_IMAGES * sc_image_size
@@ -26,7 +26,7 @@ modes:         resd MAX_MODES
 section .data
 vkstruct swapchain_ci, VkSwapchainCreateInfoKHR, VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR
   vkf imageArrayLayers, 1
-  vkf imageUsage, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+  vkf imageUsage, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
   vkf imageSharingMode, VK_SHARING_MODE_EXCLUSIVE
   vkf compositeAlpha, VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
   vkf presentMode, VK_PRESENT_MODE_FIFO_KHR
@@ -194,13 +194,7 @@ proc swapchain_create, 0, rbx, r12, r13
   inc ebx
   cmp ebx, [rel image_count]
   jb .image
-  lea rdi, [rel g_depth]
-  mov esi, DEPTH_FORMAT
-  mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-  mov ecx, [rel g_sc_w]
-  mov r8d, [rel g_sc_h]
-  mov r9d, 1
-  call image_create
+  call targets_create
   mov dword [rel g_sc_dirty], 0
   return
 endproc
@@ -220,8 +214,7 @@ proc destroy_images, 0, rbx, r12
   add rbx, sc_image_size
   dec r12d
   jnz .next
-  lea rdi, [rel g_depth]
-  call image_destroy
+  call targets_destroy
   return
 endproc
 

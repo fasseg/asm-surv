@@ -7,17 +7,25 @@
 %define MAX_MIPS         16
 %define TRANSFORM_GRAIN  1024          ; objects per job, keeps chunks 32-byte aligned
 
-extern g_camera, g_sun, upload_begin, upload_end
+extern g_camera, g_sun, upload_begin, upload_end, g_scene_arena, g_debug
 
 section .bss
 alignb 32
-global g_globals, g_scene_buffer, g_index_offset, g_mesh_table, g_set, g_set_layout
+global g_globals, g_scene_buffer, g_index_offset, g_set, g_set_layout
+global g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins
 g_globals:       resb globals_size     ; CPU copy, uploaded every frame
 alignb 8
 g_scene_buffer:  resb gpu_buffer_size  ; vertices, indices, meshes, materials
 staging:         resb gpu_buffer_size
 g_index_offset:  resq 1
-g_mesh_table:    resq 1                ; CPU-visible mesh structs
+g_cull_buffer:   resb gpu_buffer_size  ; GPU-written: visibility, draw commands, remap
+g_commands_offset: resq 1              ; in g_cull_buffer
+g_template_offset: resq 1              ; blank draw commands in the per-frame buffer
+meshes:          resq 1                ; CPU copy of the mesh table
+counts:          resq 1                ; u32 instances per mesh
+g_bin_count:     resd 1                ; meshes * LODS
+g_opaque_bins:   resd 1                ; these come first
+alignb 8
 textures:        resb MAX_TEXTURES * gpu_image_size
 texture_count:   resd 1
 alignb 8
@@ -29,6 +37,7 @@ regions:         resb MAX_MIPS * VkBufferImageCopy_sizeof
 
 section .rodata
 align 4
+f_half:          dd 0.5
 binding_flags:   dd 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
 pool_sizes:      dd VK_DESCRIPTOR_TYPE_SAMPLER, 1
                  dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TEXTURES
@@ -191,18 +200,20 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   mov ecx, [rbx + pak_header.index_count]
   shl rcx, 2
   copy_section r13, indices_off
+  mov rdi, rbx
+  call assign_bins
   mov ecx, [rbx + pak_header.mesh_count]
   imul rcx, rcx, pak_mesh_size
-  copy_section r14, meshes_off
+  mov rdi, [rel g_scene_buffer + gpu_buffer.mapped]
+  add rdi, r14
+  mov rsi, [rel meshes]
+  rep movsb
   mov ecx, [rbx + pak_header.material_count]
   shl rcx, 6
   copy_section r15, materials_off
   sfence
 
   mov [rel g_index_offset], r13
-  mov rax, [rel g_scene_buffer + gpu_buffer.mapped]
-  add rax, r14
-  mov [rel g_mesh_table], rax
   mov rax, [rel g_scene_buffer + gpu_buffer.address]
   mov [rel g_globals + globals.vertices], rax
   add r14, rax
@@ -214,19 +225,162 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   mov rsi, [rsp]
   call load_textures
 
-  ; Per-frame data: globals, transforms, mesh ids
+  ; Shared GPU-only data. The remap needs room for every instance in each LOD, twice.
+  mov r12, [rel g_scene + eng_scene.capacity]
+  mov ecx, [rel g_bin_count]
+  mov [rel g_globals + globals.bin_count], ecx
+  lea rsi, [r12 * 4]                   ; visibility, capacity is a multiple of 16
+  mov [rel g_commands_offset], rsi
+  imul r13, rcx, 2 * COMMAND_SIZE
+  lea r13, [rsi + r13 + 63]
+  and r13, -64                         ; remap offset
+  imul rsi, r12, LODS * 4 * 2
+  add rsi, r13
+  lea rdi, [rel g_cull_buffer]
+  call buffer_create
+  mov rax, [rel g_cull_buffer + gpu_buffer.address]
+  mov [rel g_globals + globals.visible], rax
+  add r13, rax
+  mov [rel g_globals + globals.remap], r13
+  add rax, [rel g_commands_offset]
+  mov [rel g_globals + globals.commands], rax
+  lea eax, [r12 * LODS]
+  mov [rel g_globals + globals.remap_stride], eax
+  mov rdi, [rel g_cull_buffer + gpu_buffer.mapped]
+  mov rcx, r12
+  xor eax, eax
+  rep stosd                            ; nothing was visible last frame
+
+  ; Per-frame data: globals, transforms, mesh ids, blank draw commands
+  imul r13, r12, 48 + 4
+  add r13, FRAME_GLOBALS_SPACE
+  mov [rel g_template_offset], r13
+  mov eax, [rel g_bin_count]
+  imul rax, rax, COMMAND_SIZE
+  add r13, rax
   lea rbx, [rel g_frames]
   mov r12d, FRAMES_IN_FLIGHT
 .frame:
   lea rdi, [rbx + frame_ctx.data]
-  imul rsi, [rel g_scene + eng_scene.capacity], 48 + 4
-  add rsi, FRAME_GLOBALS_SPACE
+  mov rsi, r13
   call buffer_create
-  mov qword [rbx + frame_ctx.stale], 1
+  mov qword [rbx + frame_ctx.stale], STALE_MOVED | STALE_MESHES
   add rbx, frame_ctx_size
   dec r12d
   jnz .frame
   return
+endproc
+
+; assign_bins(const pak_header *)
+; Copies the mesh table and gives each mesh LODS consecutive draw slots. Plain opaque
+; meshes come first so each material class is one contiguous indirect draw.
+proc assign_bins, 8, rbx, r12, r13
+  mov rbx, rdi
+  mov r12d, [rbx + pak_header.mesh_count]
+  lea rdi, [rel g_scene_arena]
+  imul rsi, r12, pak_mesh_size
+  mov edx, 64
+  call eng_arena_alloc
+  mov [rel meshes], rax
+  mov r13, rax
+  mov rdi, rax
+  mov rsi, [rbx + pak_header.meshes_off]
+  add rsi, rbx
+  imul rcx, r12, pak_mesh_size
+  rep movsb
+  lea rdi, [rel g_scene_arena]
+  lea rsi, [r12 * 4]
+  mov edx, 64
+  call eng_arena_alloc
+  mov [rel counts], rax
+
+  mov r8, [rbx + pak_header.materials_off]
+  add r8, rbx
+  xor edx, edx                         ; next bin
+  xor r9d, r9d                         ; class: 0 opaque, 1 the rest
+.class:
+  mov rdi, r13
+  mov ecx, r12d
+.mesh:
+  mov eax, [rdi + pak_mesh.material]
+  cmp eax, [rbx + pak_header.material_count]
+  jae .corrupt
+  shl rax, 6
+  xor r10d, r10d
+  cmp dword [r8 + rax + PAK_MATERIAL_FLAGS], 0
+  setne r10b
+  cmp r10d, r9d
+  jne .next
+  mov [rdi + pak_mesh.first_bin], edx
+  add edx, LODS
+.next:
+  add rdi, pak_mesh_size
+  dec ecx
+  jnz .mesh
+  test r9d, r9d
+  jnz .done
+  mov [rel g_opaque_bins], edx
+  inc r9d
+  jmp .class
+.done:
+  mov [rel g_bin_count], edx
+  return
+.corrupt:
+  panic "corrupt mesh table in pak"
+endproc
+
+; write_commands(void *mapped_template)
+; Counts instances per mesh and lays out the remap ranges. instanceCount starts at 0.
+proc write_commands, 0, rbx, r12, r13, r14
+  mov rbx, rdi
+  mov r12, [rel counts]
+  mov r13d, [rel g_scene + eng_scene.mesh_count]
+  mov rdi, r12
+  mov ecx, r13d
+  xor eax, eax
+  rep stosd
+  mov rsi, [rel g_scene + eng_scene.mesh]
+  mov rcx, [rel g_scene + eng_scene.count]
+  lea rsi, [rsi + rcx * 4]
+  neg rcx
+  jz .counted
+.count:
+  mov eax, [rsi + rcx * 4]
+  cmp eax, r13d
+  jae .bad_mesh
+  inc dword [r12 + rax * 4]
+  inc rcx
+  jnz .count
+.counted:
+  mov rsi, [rel meshes]
+  xor ecx, ecx                         ; mesh
+  xor r8d, r8d                         ; remap cursor
+.mesh:
+  mov eax, [rsi + pak_mesh.first_bin]
+  imul rdi, rax, COMMAND_SIZE
+  add rdi, rbx
+  mov r9d, [r12 + rcx * 4]
+  %assign lod 0
+  %rep LODS
+    mov eax, [rsi + pak_mesh.lods + lod * pak_lod_size + pak_lod.index_count]
+    mov [rdi + VkDrawIndexedIndirectCommand.indexCount], eax
+    mov dword [rdi + VkDrawIndexedIndirectCommand.instanceCount], 0
+    mov eax, [rsi + pak_mesh.lods + lod * pak_lod_size + pak_lod.first_index]
+    mov [rdi + VkDrawIndexedIndirectCommand.firstIndex], eax
+    mov eax, [rsi + pak_mesh.vertex_offset]
+    mov [rdi + VkDrawIndexedIndirectCommand.vertexOffset], eax
+    mov [rdi + VkDrawIndexedIndirectCommand.firstInstance], r8d
+    add r8d, r9d
+    add rdi, COMMAND_SIZE
+    %assign lod lod + 1
+  %endrep
+  add rsi, pak_mesh_size
+  inc ecx
+  cmp ecx, r13d
+  jb .mesh
+  return
+.bad_mesh:
+  panic "instance refers to a mesh that does not exist"
 endproc
 
 ; load_textures(const pak_header *, u64 file_size)
@@ -365,12 +519,13 @@ proc load_textures, 24, rbx, r12, r13, r14, r15
   panic "corrupt texture table in pak"
 endproc
 
-; Every in-flight copy of the instance data is out of date
+; scene_gpu_changed(u32 STALE_* bits): every in-flight copy is out of date
 proc scene_gpu_changed
+  mov edi, edi
   lea rax, [rel g_frames]
   %assign i 0
   %rep FRAMES_IN_FLIGHT
-    mov qword [rax + i * frame_ctx_size + frame_ctx.stale], 1
+    or [rax + i * frame_ctx_size + frame_ctx.stale], rdi
     %assign i i + 1
   %endrep
   return
@@ -386,8 +541,9 @@ job_transforms:
 
 ; scene_gpu_frame(frame_ctx *, const eng_frame *, float aspect)
 ; Writes globals and, if needed, instances into this frame's buffer.
-proc scene_gpu_frame, 0, rbx, r12, r13
+proc scene_gpu_frame, 16, rbx, r12, r13, r14
   mov rbx, rdi
+  vmovss [rsp], xmm0
   mov rax, [rsi + eng_frame.time]
   vmovq xmm1, rax
   vcvtsd2ss xmm1, xmm1, xmm1
@@ -395,6 +551,29 @@ proc scene_gpu_frame, 0, rbx, r12, r13
   lea rdi, [rel g_camera]
   lea rsi, [rel g_globals + globals.view_proj]
   call eng_camera_matrix
+  vmovss xmm0, [rel g_camera + eng_camera.fov_y]
+  vmulss xmm0, xmm0, [rel f_half]
+  vmovss [rsp + 4], xmm0
+  lea rdi, [rsp + 4]
+  lea rsi, [rsp + 8]
+  lea rdx, [rsp + 12]
+  mov ecx, 1
+  call eng_sincos
+  vmovss xmm0, [rsp + 12]
+  vdivss xmm0, xmm0, [rsp + 8]         ; 1 / tan(fov / 2)
+  vdivss xmm1, xmm0, [rsp]
+  vmovss [rel g_globals + globals.proj], xmm1
+  vmovss [rel g_globals + globals.proj + 4], xmm0
+  mov eax, [rel g_sc_h]
+  vxorps xmm1, xmm1, xmm1
+  vcvtsi2ss xmm1, xmm1, eax
+  vmulss xmm1, xmm1, [rel f_half]
+  vmulss xmm0, xmm0, xmm1
+  vmovss [rel g_globals + globals.lod_scale], xmm0
+  mov eax, [rel g_camera + eng_camera.near]
+  mov [rel g_globals + globals.near], eax
+  mov eax, [rel g_debug]
+  mov [rel g_globals + globals.debug], eax
   lea rdi, [rel g_globals + globals.view_proj]
   lea rsi, [rel g_globals + globals.planes]
   call eng_frustum_planes
@@ -415,20 +594,27 @@ proc scene_gpu_frame, 0, rbx, r12, r13
   add rax, r13
   mov [rel g_globals + globals.mesh_ids], rax
 
-  cmp qword [rbx + frame_ctx.stale], 0
-  je .globals
+  mov r14, [rbx + frame_ctx.stale]
   mov qword [rbx + frame_ctx.stale], 0
+  test r14d, STALE_MOVED
+  jz .meshes
   lea rdi, [rel job_transforms]
   mov rsi, [rbx + frame_ctx.data + gpu_buffer.mapped]
   add rsi, FRAME_GLOBALS_SPACE
-  add r13, rsi
   mov rdx, r12
   mov ecx, TRANSFORM_GRAIN
   call eng_parallel_for
-  mov rdi, r13
+.meshes:
+  test r14d, STALE_MESHES
+  jz .globals
+  mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
+  lea rdi, [rdi + r13 + FRAME_GLOBALS_SPACE]
   mov rsi, [rel g_scene + eng_scene.mesh]
   mov rcx, r12
   rep movsd
+  mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
+  add rdi, [rel g_template_offset]
+  call write_commands
 .globals:
   mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
   lea rsi, [rel g_globals]
@@ -451,6 +637,8 @@ proc scene_gpu_shutdown, 0, rbx, r12
   jmp .texture
 .textures_done:
   lea rdi, [rel g_scene_buffer]
+  call buffer_destroy
+  lea rdi, [rel g_cull_buffer]
   call buffer_destroy
   lea rbx, [rel g_frames]
   mov r12d, FRAMES_IN_FLIGHT

@@ -18,6 +18,10 @@ endstruc
 %define ENG_VALIDATION 1   ; Vulkan validation layer, eng_run returns 3 on any error
 %define ENG_VSYNC      2
 
+%define ENG_DEBUG_NO_OCCLUSION 1
+%define ENG_DEBUG_NO_CULLING   2
+%define ENG_DEBUG_NO_LOD       4
+
 struc eng_frame
   .index       resq 1
   .time        resq 1      ; f64 seconds since start
@@ -97,7 +101,8 @@ endstruc
 %ifndef ENGINE_IMPL
 extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
 extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
-extern eng_scene_load, eng_scene_get, eng_scene_changed, eng_camera_set, eng_sun_set
+extern eng_scene_load, eng_scene_get, eng_scene_changed, eng_scene_moved, eng_camera_set, eng_sun_set
+extern eng_screenshot, eng_debug_set
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes

@@ -1,0 +1,68 @@
+#version 460
+// Frustum, occlusion and LOD per instance, appending to one instanced draw per mesh LOD.
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(set = 1, binding = 1) uniform texture2D pyramid;
+
+// Screen bounds of a sphere (Mara and McGuire 2013). c.z is the distance along the view axis.
+vec4 projectSphere(vec3 c, float r, vec2 proj) {
+    const vec3 cr = c * r;
+    const float czr2 = c.z * c.z - r * r;
+    const float vx = sqrt(c.x * c.x + czr2);
+    const float vy = sqrt(c.y * c.y + czr2);
+    const vec4 ndc = vec4((vx * c.x - cr.z) / (vx * c.z + cr.x), (vy * c.y - cr.z) / (vy * c.z + cr.y),
+                          (vx * c.x + cr.z) / (vx * c.z - cr.x), (vy * c.y + cr.z) / (vy * c.z - cr.y)) * proj.xyxy;
+    return ndc * 0.5 + 0.5;
+}
+
+bool occluded(Globals g, vec3 center, float radius) {
+    const vec4 clip = g.viewProj * vec4(center, 1.0);
+    const vec3 view = vec3(clip.xy / g.proj, clip.w);
+    if (view.z - radius <= g.near) return false;
+    const vec4 uv = clamp(projectSphere(view, radius, g.proj), 0.0, 1.0);
+
+    // The level where the box is at most one texel wide touches at most 2x2 texels
+    const vec2 texels = (uv.zw - uv.xy) * vec2(textureSize(pyramid, 0));
+    const int level = clamp(int(ceil(log2(max(max(texels.x, texels.y), 1.0)))), 0, textureQueryLevels(pyramid) - 1);
+    const ivec2 size = textureSize(pyramid, level);
+    const ivec2 a = min(ivec2(uv.xy * vec2(size)), size - 1);
+    const ivec2 b = min(ivec2(uv.zw * vec2(size)), size - 1);
+    const float farthest = min(min(texelFetch(pyramid, a, level).r, texelFetch(pyramid, ivec2(b.x, a.y), level).r),
+                               min(texelFetch(pyramid, ivec2(a.x, b.y), level).r, texelFetch(pyramid, b, level).r));
+    return g.near / (view.z - radius) < farthest;  // reverse-Z: bigger is closer
+}
+
+void main() {
+    Globals g = pc.g;
+    const uint id = gl_GlobalInvocationID.x;
+    if (id >= g.instanceCount) return;
+    const bool drawnEarly = g.visible.v[id] != 0;
+    if (pc.phase == 0 && !drawnEarly) return;
+
+    const Transform t = g.transforms.v[id];
+    const Mesh mesh = g.meshes.v[g.meshIds.v[id]];
+    const vec3 center = toWorld(t, vec4(mesh.sphere.xyz, 1.0));
+    const float scale = length(t.row[0].xyz);
+    const float radius = mesh.sphere.w * scale;
+
+    bool visible = true;
+    if ((g.debug & DEBUG_NO_CULLING) == 0) {
+        for (int i = 0; i < 5; i++) visible = visible && dot(g.planes[i], vec4(center, 1.0)) >= -radius;
+        if (pc.phase == 1 && visible && (g.debug & DEBUG_NO_OCCLUSION) == 0) visible = !occluded(g, center, radius);
+    }
+    if (pc.phase == 1) {
+        // Drawn early implies it passed the same frustum test there
+        g.visible.v[id] = uint(visible);
+        if (drawnEarly) return;
+    }
+    if (!visible) return;
+
+    const float dist = max(distance(center, g.camPos) - radius, g.near);
+    uint lod = 0;
+    if ((g.debug & DEBUG_NO_LOD) == 0) {
+        while (lod + 1 < mesh.lodCount && mesh.lods[lod + 1].error * scale * g.lodScale <= dist) lod++;
+    }
+    const uint bin = pc.phase * g.binCount + mesh.firstBin + lod;
+    const uint slot = atomicAdd(g.commands.v[bin].instanceCount, 1);
+    g.remap.v[pc.phase * g.remapStride + g.commands.v[bin].firstInstance + slot] = id;
+}

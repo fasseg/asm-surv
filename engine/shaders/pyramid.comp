@@ -1,0 +1,29 @@
+#version 460
+// Farthest-depth pyramid. Level 0 is the depth buffer shrunk to a power of two, taking
+// every texel it covers, so no level ever claims more occlusion than there is.
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0) uniform texture2D depth;
+layout(set = 1, binding = 2, r32f) uniform image2D levels[];
+
+void main() {
+    const uint level = pc.param;
+    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(levels[level]);
+    if (any(greaterThanEqual(p, size))) return;
+    float farthest = 1.0;
+    if (level == 0) {
+        const ivec2 from = textureSize(depth, 0);
+        const ivec2 lo = p * from / size;
+        const ivec2 hi = min(((p + 1) * from + size - 1) / size, from);
+        for (int y = lo.y; y < hi.y; y++) {
+            for (int x = lo.x; x < hi.x; x++) farthest = min(farthest, texelFetch(depth, ivec2(x, y), 0).r);
+        }
+    } else {
+        const ivec2 last = imageSize(levels[level - 1]) - 1;
+        for (int i = 0; i < 4; i++) {
+            farthest = min(farthest, imageLoad(levels[level - 1], min(p * 2 + ivec2(i & 1, i >> 1), last)).r);
+        }
+    }
+    imageStore(levels[level], p, vec4(farthest));
+}

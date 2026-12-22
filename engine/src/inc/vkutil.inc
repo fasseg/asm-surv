@@ -37,6 +37,46 @@
   times (__vs + %[__vt]_sizeof - $) db 0
 %endmacro
 
+; membar label, src stage, src access, dst stage, dst access
+%macro membar 5
+  vkstruct %1_b, VkMemoryBarrier2, VK_STRUCTURE_TYPE_MEMORY_BARRIER_2
+    vkf srcStageMask, %2
+    vkf srcAccessMask, %3
+    vkf dstStageMask, %4
+    vkf dstAccessMask, %5
+  endvk
+  vkstruct %1, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
+    vkf memoryBarrierCount, 1
+    vkf pMemoryBarriers, %1_b
+  endvk
+%endmacro
+
+; imgbar label, aspect, src stage, src access, dst stage, dst access, old layout, new layout
+; Set the image through [label_b + VkImageMemoryBarrier2.image].
+%macro imgbar 8
+  vkstruct %1_b, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2
+    vkf srcStageMask, %3
+    vkf srcAccessMask, %4
+    vkf dstStageMask, %5
+    vkf dstAccessMask, %6
+    vkf oldLayout, %7
+    vkf newLayout, %8
+    vkf_at subresourceRange
+    dd %2, 0, VK_REMAINING_MIP_LEVELS, 0, 1
+  endvk
+  vkstruct %1, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
+    vkf imageMemoryBarrierCount, 1
+    vkf pImageMemoryBarriers, %1_b
+  endvk
+%endmacro
+
+; barrier command buffer register, label
+%macro barrier 2
+  mov rdi, %1
+  lea rsi, [rel %2]
+  vkcall vkCmdPipelineBarrier2
+%endmacro
+
 %macro vkcall 1
   call [rel p_%1]
 %endmacro

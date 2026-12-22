@@ -73,6 +73,7 @@ vkstruct features10, VkPhysicalDeviceFeatures
   vkf drawIndirectFirstInstance, 1
   vkf samplerAnisotropy, 1
   vkf textureCompressionBC, 1
+  vkf shaderStorageImageArrayDynamicIndexing, 1
 endvk
 
 vkstruct features13, VkPhysicalDeviceVulkan13Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES

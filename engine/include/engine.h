@@ -92,8 +92,14 @@ uint64_t eng_parse_u64(const char *s);
 int eng_scene_load(const char *path, uint64_t extra);
 eng_scene *eng_scene_get(void);
 void eng_scene_changed(void);
+void eng_scene_moved(void); /* cheaper, when only transforms changed */
 void eng_camera_set(const eng_camera *c);
 void eng_sun_set(const float to_sun[3]); /* unit vector */
+
+/* Saves the next rendered frame as a PPM. Stalls, for tests and bug reports. */
+void eng_screenshot(const char *path);
+enum { ENG_DEBUG_NO_OCCLUSION = 1, ENG_DEBUG_NO_CULLING = 2, ENG_DEBUG_NO_LOD = 4 };
+void eng_debug_set(uint32_t flags);
 
 /* Jobs. eng_run starts and stops them itself. Workers: performance + efficiency cores. */
 typedef void (*eng_job_fn)(void *ctx, uint64_t begin, uint64_t end, uint32_t worker);

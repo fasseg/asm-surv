@@ -2,14 +2,14 @@
 %include "abi.inc"
 %include "engine.inc"
 %include "gfx.inc"
-%include "pak.inc"
 
 %define ACQUIRE_TIMEOUT_NS  100000000   ; a hidden window may never release an image
 
 extern binary_sem_ci
 extern vk_init, vk_shutdown, swapchain_init, swapchain_create, swapchain_shutdown
 extern pipelines_init, pipelines_shutdown, memory_init, bindless_init
-extern scene_gpu_frame, scene_gpu_shutdown
+extern scene_gpu_frame, scene_gpu_shutdown, targets_init, targets_shutdown
+extern render_depth, render_color, screenshot_record, screenshot_save, g_shot_path
 
 section .bss
 alignb 8
@@ -48,7 +48,6 @@ vkstruct begin_info, VkCommandBufferBeginInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_
   vkf flags, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT
 endvk
 
-barriers_begin:
 vkstruct to_color, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2
   vkf srcStageMask, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
   vkf dstStageMask, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -57,16 +56,6 @@ vkstruct to_color, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER
   vkf newLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
   vkf_at subresourceRange
   dd VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1
-endvk
-vkstruct to_depth, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2
-  vkf srcStageMask, VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-  vkf srcAccessMask, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-  vkf dstStageMask, VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
-  vkf dstAccessMask, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
-  vkf oldLayout, VK_IMAGE_LAYOUT_UNDEFINED
-  vkf newLayout, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-  vkf_at subresourceRange
-  dd VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1
 endvk
 vkstruct to_present, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2
   vkf srcStageMask, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT
@@ -77,8 +66,8 @@ vkstruct to_present, VkImageMemoryBarrier2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRI
   dd VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1
 endvk
 vkstruct dep_to_color, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
-  vkf imageMemoryBarrierCount, 2
-  vkf pImageMemoryBarriers, barriers_begin
+  vkf imageMemoryBarrierCount, 1
+  vkf pImageMemoryBarriers, to_color
 endvk
 vkstruct dep_to_present, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
   vkf imageMemoryBarrierCount, 1
@@ -93,17 +82,17 @@ vkstruct color_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTAC
   dd 0.01, 0.012, 0.02, 1.0
 endvk
 vkstruct depth_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-  vkf imageLayout, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
-  vkf loadOp, VK_ATTACHMENT_LOAD_OP_CLEAR           ; to 0, the far end in reverse-Z
-  vkf storeOp, VK_ATTACHMENT_STORE_OP_DONT_CARE
+  vkf imageLayout, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
+  vkf loadOp, VK_ATTACHMENT_LOAD_OP_LOAD
+  vkf storeOp, VK_ATTACHMENT_STORE_OP_NONE
 endvk
 vkstruct rendering_info, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO
   vkf layerCount, 1
   vkf colorAttachmentCount, 1
   vkf pColorAttachments, color_att
-  vkf pDepthAttachment, depth_att
 endvk
 
+global viewport, scissor
 vkstruct viewport, VkViewport
   vkf maxDepth, 1.0
 endvk
@@ -149,6 +138,7 @@ proc gfx_init, 0, rbx, r12
   call vk_init
   call memory_init
   call bindless_init
+  call targets_init
   call swapchain_init
   call pipelines_init
 
@@ -293,6 +283,11 @@ proc gfx_frame, 0, rbx, r12, r13
   xor ecx, ecx
   vkcall vkQueueSubmit2
   vkcheck "vkQueueSubmit2"
+  cmp qword [rel g_shot_path], 0
+  je .show
+  call gfx_idle
+  call screenshot_save
+.show:
 
   mov rdi, [rel g_queue]
   lea rsi, [rel present_info]
@@ -325,8 +320,6 @@ proc record, 8, rbx, r12, r13
   mov [rel to_present + VkImageMemoryBarrier2.image], rax
   mov rax, [r12 + sc_image.view]
   mov [rel color_att + VkRenderingAttachmentInfo.imageView], rax
-  mov rax, [rel g_depth + gpu_image.image]
-  mov [rel to_depth + VkImageMemoryBarrier2.image], rax
   mov rax, [rel g_depth + gpu_image.view]
   mov [rel depth_att + VkRenderingAttachmentInfo.imageView], rax
 
@@ -346,6 +339,13 @@ proc record, 8, rbx, r12, r13
   lea rsi, [rel begin_info]
   vkcall vkBeginCommandBuffer
   vkcheck "vkBeginCommandBuffer"
+  cmp dword [rel g_scene_loaded], 0
+  je .color
+  lea rax, [rel depth_att]
+  mov [rel rendering_info + VkRenderingInfo.pDepthAttachment], rax
+  mov rdi, r13
+  call render_depth
+.color:
   mov rdi, rbx
   lea rsi, [rel dep_to_color]
   vkcall vkCmdPipelineBarrier2
@@ -354,78 +354,25 @@ proc record, 8, rbx, r12, r13
   vkcall vkCmdBeginRendering
   cmp dword [rel g_scene_loaded], 0
   je .end
-  mov rdi, rbx
-  mov rsi, r13
-  call draw_scene
+  mov rdi, r13
+  call render_color
 .end:
   mov rdi, rbx
   vkcall vkCmdEndRendering
+  cmp qword [rel g_shot_path], 0
+  je .present
+  mov rdi, rbx
+  mov rsi, [r12 + sc_image.image]
+  call screenshot_record               ; leaves the image ready to present
+  jmp .finish
+.present:
   mov rdi, rbx
   lea rsi, [rel dep_to_present]
   vkcall vkCmdPipelineBarrier2
+.finish:
   mov rdi, rbx
   vkcall vkEndCommandBuffer
   vkcheck "vkEndCommandBuffer"
-  return
-endproc
-
-; draw_scene(VkCommandBuffer, frame_ctx *)
-proc draw_scene, 24, rbx, r12, r13, r14
-  mov rbx, rdi
-  mov r12, rsi
-  xor esi, esi                         ; VK_PIPELINE_BIND_POINT_GRAPHICS
-  mov rdx, [rel g_mesh_pipeline]
-  vkcall vkCmdBindPipeline
-  mov rdi, rbx
-  xor esi, esi
-  mov edx, 1
-  lea rcx, [rel viewport]
-  vkcall vkCmdSetViewport
-  mov rdi, rbx
-  xor esi, esi
-  mov edx, 1
-  lea rcx, [rel scissor]
-  vkcall vkCmdSetScissor
-  mov qword [rsp], 0
-  mov qword [rsp + 8], 0
-  mov rdi, rbx
-  xor esi, esi
-  mov rdx, [rel g_layout]
-  xor ecx, ecx
-  mov r8d, 1
-  lea r9, [rel g_set]
-  vkcall vkCmdBindDescriptorSets
-  mov rdi, rbx
-  mov rsi, [rel g_layout]
-  mov edx, PUSH_STAGES
-  xor ecx, ecx
-  mov r8d, PUSH_SIZE
-  lea r9, [r12 + frame_ctx.data + gpu_buffer.address]
-  vkcall vkCmdPushConstants
-  mov rdi, rbx
-  mov rsi, [rel g_scene_buffer + gpu_buffer.buffer]
-  mov rdx, [rel g_index_offset]
-  mov ecx, VK_INDEX_TYPE_UINT32
-  vkcall vkCmdBindIndexBuffer
-  mov r13, [rel g_scene + eng_scene.count]
-  xor r14d, r14d
-.instance:
-  cmp r14, r13
-  jae .done
-  mov rax, [rel g_scene + eng_scene.mesh]
-  mov eax, [rax + r14 * 4]
-  imul rax, rax, pak_mesh_size
-  add rax, [rel g_mesh_table]
-  mov rdi, rbx
-  mov esi, [rax + pak_mesh.lods + pak_lod.index_count]
-  mov edx, 1
-  mov ecx, [rax + pak_mesh.lods + pak_lod.first_index]
-  mov r8d, [rax + pak_mesh.vertex_offset]
-  mov r9d, r14d
-  vkcall vkCmdDrawIndexed
-  inc r14
-  jmp .instance
-.done:
   return
 endproc
 
@@ -496,6 +443,7 @@ proc gfx_shutdown, 0, rbx, r12
   vkcall vkDestroyCommandPool
   call pipelines_shutdown
   call scene_gpu_shutdown
+  call targets_shutdown
   call swapchain_shutdown
   call vk_shutdown
   mov eax, [rel g_vk_errors]

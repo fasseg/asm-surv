@@ -1,16 +1,33 @@
 ; Fly-through demo.
 ; Options: --scene FILE, --validate, --vsync, --frames N
+;   --pos X Y Z YAW PITCH   start pose, integers in 1/100 units and degrees
+;   --stress N              N extra spinning instances
+;   --shot FILE             save frame 30 and quit
 ; Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, Esc quits
 %include "abi.inc"
 %include "engine.inc"
 
+%define SHOT_FRAME 30
+
 section .rodata
+align 32
+iota:          dd 0, 1, 2, 3, 4, 5, 6, 7
+phase_mask:    times 8 dd 1023         ; keeps angles small and exact
 title:         db "engine-asm demo", 0
 default_scene: db "build/assets/demo.pak", 0
 align 4
 look_speed:    dd 0.002
 move_speed:    dd 4.0
 shift_factor:  dd 5.0
+one:           dd 1.0
+pose_scale:    dd 0.01, 0.01, 0.01, 0.017453293, 0.017453293
+field_size:    dd 200.0
+field_min:     dd -100.0
+field_height:  dd 12.0
+field_floor:   dd 0.5
+size_range:    dd 0.4
+size_min:      dd 0.1
+phase_step:    dd 0.37
 max_pitch:     dd 1.55
 min_pitch:     dd -1.55
 
@@ -34,7 +51,14 @@ istruc eng_camera
   at .near,   dd 0.05
 iend
 
+seed:          dd 0x2545f491
+
 section .bss
+alignb 8
+shot_path:     resq 1
+stress:        resq 1
+first_extra:   resq 1
+spin_time:     resd 1
 fullscreen:    resd 1
 captured:      resd 1
 
@@ -68,7 +92,7 @@ _start:
 %endmacro
 
 ; parse_args(argc, argv). argv is NULL terminated.
-proc parse_args, 0, rbx
+proc parse_args, 0, rbx, r12, r13, r14
   lea rbx, [rsi + 8]
 .next:
   cmp qword [rbx], 0
@@ -88,27 +112,193 @@ proc parse_args, 0, rbx
   mov [rel desc + eng_desc.max_frames], rax
   jmp .next
 .scene:
-  option "--scene", .bad
+  option "--scene", .shot
   value
   mov [rel scene_path], rdi
   jmp .next
+.shot:
+  option "--shot", .stress
+  value
+  mov [rel shot_path], rdi
+  jmp .next
+.stress:
+  option "--stress", .pos
+  value
+  call eng_parse_u64
+  mov [rel stress], rax
+  jmp .next
+.pos:
+  option "--pos", .bad
+  lea r12, [rel camera]
+  lea r13, [rel pose_scale]
+  mov r14d, 5
+.number:
+  value
+  call parse_signed
+  vxorps xmm0, xmm0, xmm0
+  vcvtsi2ss xmm0, xmm0, rax
+  vmulss xmm0, xmm0, [r13]
+  vmovss [r12], xmm0
+  add r12, 4                           ; pos, yaw and pitch are consecutive
+  add r13, 4
+  dec r14d
+  jnz .number
+  jmp .next
 .bad:
-  panic "usage: demo [--scene FILE] [--validate] [--vsync] [--frames N]"
+  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--shot FILE] [--validate] [--vsync] [--frames N]"
 .done:
   return
 endproc
 
+; i64 parse_signed(const char *)
+proc parse_signed, 0, rbx, r12
+  xor ebx, ebx
+  cmp byte [rdi], '-'
+  jne .digits
+  inc rdi
+  dec rbx
+.digits:
+  call eng_parse_u64
+  xor rax, rbx
+  sub rax, rbx
+  return
+endproc
+
 ; void init(void *user)
-proc init
+proc init, 0, rbx
   mov rdi, [rel scene_path]
-  xor esi, esi
+  mov rsi, [rel stress]
   call eng_scene_load
   test eax, eax
   jz .ok
   panic "cannot load the scene. Build one with: make assets"
 .ok:
+  call eng_scene_get
+  mov rbx, rax
+  mov rax, [rbx + eng_scene.count]
+  mov [rel first_extra], rax
+  call scatter
   lea rdi, [rel camera]
   call eng_camera_set
+  return
+endproc
+
+; uniform float in [0, 1) into xmm0
+random:
+  mov eax, [rel seed]
+  mov edx, eax
+  shl edx, 13
+  xor eax, edx
+  mov edx, eax
+  shr edx, 17
+  xor eax, edx
+  mov edx, eax
+  shl edx, 5
+  xor eax, edx
+  mov [rel seed], eax
+  shr eax, 9
+  or eax, 0x3f800000
+  vmovd xmm0, eax
+  vsubss xmm0, xmm0, [rel one]
+  ret
+
+; Append the --stress instances. rbx = scene.
+%macro random_to 3                     ; stream, scale, offset
+  call random
+  vmulss xmm0, xmm0, [rel %2]
+  vaddss xmm0, xmm0, [rel %3]
+  mov rax, [rbx + eng_scene.transforms + eng_transforms.%1]
+  vmovss [rax + r12 * 4], xmm0
+%endmacro
+proc scatter, 0, rbx, r12, r13
+  mov r12, [rbx + eng_scene.count]
+  mov r13, [rel stress]
+  test r13, r13
+  jz .done
+  add r13, r12
+.next:
+  random_to px, field_size, field_min
+  random_to py, field_height, field_floor
+  random_to pz, field_size, field_min
+  random_to scale, size_range, size_min
+  xor ecx, ecx
+  mov rax, [rbx + eng_scene.transforms + eng_transforms.qx]
+  mov [rax + r12 * 4], ecx
+  mov rax, [rbx + eng_scene.transforms + eng_transforms.qz]
+  mov [rax + r12 * 4], ecx
+  mov eax, r12d                        ; every mesh but the first, the ground
+  mov ecx, [rbx + eng_scene.mesh_count]
+  dec ecx
+  mov edx, 1
+  cmovz ecx, edx
+  xor edx, edx
+  div ecx
+  inc edx
+  cmp edx, [rbx + eng_scene.mesh_count]
+  jb .mesh_ok
+  xor edx, edx
+.mesh_ok:
+  mov rax, [rbx + eng_scene.mesh]
+  mov [rax + r12 * 4], edx
+  inc r12
+  cmp r12, r13
+  jb .next
+  mov [rbx + eng_scene.count], r12
+  vxorps xmm0, xmm0, xmm0
+  call spin
+  call eng_scene_changed
+.done:
+  return
+endproc
+
+; spin(float seconds): turn the --stress instances about y, each with its own phase
+proc spin
+  vmovss [rel spin_time], xmm0
+  mov rdx, [rel stress]
+  test rdx, rdx
+  jz .done
+  lea rdi, [rel spin_job]
+  xor esi, esi
+  mov ecx, 1024
+  call eng_parallel_for
+.done:
+  return
+endproc
+
+; job: (ctx, begin, end, worker) over stress instances
+proc spin_job, 40, rbx, r12, r13, r14, r15
+  mov r12, rsi
+  mov r13, rdx
+  call eng_scene_get
+  mov r14, [rax + eng_scene.transforms + eng_transforms.qy]
+  mov r15, [rax + eng_scene.transforms + eng_transforms.qw]
+  mov rax, [rel first_extra]
+  lea r14, [r14 + rax * 4]
+  lea r15, [r15 + rax * 4]
+.batch:                                ; 8 angles: index * 0.37 + time
+  vmovd xmm0, r12d
+  vpbroadcastd ymm0, xmm0
+  vpaddd ymm0, ymm0, [rel iota]
+  vpand ymm0, ymm0, [rel phase_mask]
+  vcvtdq2ps ymm0, ymm0
+  vbroadcastss ymm1, [rel phase_step]
+  vbroadcastss ymm2, [rel spin_time]
+  vfmadd213ps ymm0, ymm1, ymm2
+  vmovups [rsp], ymm0
+  mov rcx, r13
+  sub rcx, r12
+  mov eax, 8
+  cmp rcx, rax
+  cmova rcx, rax
+  mov rbx, rcx
+  mov rdi, rsp
+  lea rsi, [r14 + r12 * 4]
+  lea rdx, [r15 + r12 * 4]
+  call eng_sincos
+  add r12, rbx
+  cmp r12, r13
+  jb .batch
+  vzeroupper
   return
 endproc
 
@@ -143,6 +333,25 @@ proc update, 0, rbx, r12
   call fly
   lea rdi, [rel camera]
   call eng_camera_set
+  cmp qword [rel stress], 0
+  je .shot
+  vmovsd xmm0, [r12 + eng_frame.time]
+  vcvtsd2ss xmm0, xmm0, xmm0
+  call spin
+  call eng_scene_moved
+.shot:
+  mov rdi, [rel shot_path]
+  test rdi, rdi
+  jz .done
+  mov rax, [r12 + eng_frame.index]
+  cmp rax, SHOT_FRAME
+  jb .done
+  je .save
+  call eng_quit
+  jmp .done
+.save:
+  call eng_screenshot
+.done:
   return
 endproc
 

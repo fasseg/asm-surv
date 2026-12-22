@@ -1,6 +1,5 @@
 #version 460
 #include "common.glsl"
-layout(push_constant, scalar) uniform Push { Globals g; } pc;
 layout(set = 0, binding = 0) uniform sampler smp;
 layout(set = 0, binding = 1) uniform texture2D textures[];
 
@@ -11,13 +10,15 @@ layout(location = 3) in vec2 uv;
 layout(location = 4) flat in uint material;
 layout(location = 0) out vec4 outColor;
 
+// Alpha masking already happened in the depth pass
+layout(early_fragment_tests) in;
+
 vec4 tex(uint i) { return texture(sampler2D(textures[nonuniformEXT(i)], smp), uv); }
 
 void main() {
     const Material m = pc.g.materials.v[material];
     vec4 base = m.baseColor;
     if (m.baseTex != NO_TEXTURE) base *= tex(m.baseTex);
-    if (base.a < m.alphaCutoff) discard;
 
     vec3 n = normalize(normal);
     if (m.normalTex != NO_TEXTURE) {

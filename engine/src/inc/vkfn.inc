@@ -59,7 +59,11 @@
   %1 vkCmdPushConstants
   %1 vkCmdBindDescriptorSets
   %1 vkCmdBindIndexBuffer
-  %1 vkCmdDrawIndexed
+  %1 vkCmdDrawIndexedIndirect
+  %1 vkCmdDispatch
+  %1 vkCmdCopyBuffer
+  %1 vkCmdCopyImageToBuffer
+  %1 vkCreateComputePipelines
   %1 vkCmdCopyBufferToImage
   %1 vkCreateBuffer
   %1 vkDestroyBuffer

@@ -10,16 +10,20 @@
 %define PROT_READ      1
 %define MAP_PRIVATE_POPULATE 0x8002
 
+%define STALE_MOVED    1                ; as in gfx.inc
+%define STALE_ALL      3
+
 extern scene_gpu_load, scene_gpu_changed
 
 section .bss
 alignb 32
-global g_scene, g_scene_loaded, g_camera
+global g_scene, g_scene_loaded, g_camera, g_scene_arena, g_debug
 g_scene:         resb eng_scene_size
 alignb 8
-arena:           resb eng_arena_size
+g_scene_arena:   resb eng_arena_size
 g_camera:        resb eng_camera_size
 g_scene_loaded:  resd 1
+g_debug:         resd 1
 
 section .data
 align 4
@@ -118,21 +122,24 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   test eax, eax
   jz .unmap_fail
 
-  ; Instance arrays: 9 streams of `capacity` elements, each 64-byte aligned
+  ; Nine instance streams of `capacity` elements, then the mesh table and its counts
   mov ecx, [rbx + pak_header.instance_count]
   mov [rel g_scene + eng_scene.count], rcx
   add r14, rcx
   add r14, 15
   and r14, -16
   mov [rel g_scene + eng_scene.capacity], r14
-  lea rdi, [rel arena]
+  lea rdi, [rel g_scene_arena]
   imul rsi, r14, 9 * 4
+  mov eax, [rbx + pak_header.mesh_count]
+  imul rax, rax, pak_mesh_size + 4
+  lea rsi, [rsi + rax + 128]
   call eng_arena_init
   test eax, eax
   js .unmap_fail
   xor r13d, r13d
 .array:
-  lea rdi, [rel arena]
+  lea rdi, [rel g_scene_arena]
   lea rsi, [r14 * 4]
   mov edx, 64
   call eng_arena_alloc
@@ -180,14 +187,29 @@ proc eng_scene_get
   return
 endproc
 
+; Transforms, mesh ids or count changed
 proc eng_scene_changed
   mov rax, [rel g_scene + eng_scene.count]
   cmp rax, [rel g_scene + eng_scene.capacity]
   ja .too_many
+  mov edi, STALE_ALL
   call scene_gpu_changed
   return
 .too_many:
   panic "eng_scene.count is larger than its capacity"
+endproc
+
+; Only transforms changed. Cheaper.
+proc eng_scene_moved
+  mov edi, STALE_MOVED
+  call scene_gpu_changed
+  return
+endproc
+
+; void eng_debug_set(u32 ENG_DEBUG_* bits)
+proc eng_debug_set
+  mov [rel g_debug], edi
+  return
 endproc
 
 ; void eng_camera_set(const eng_camera *c)
