@@ -42,7 +42,9 @@ endproc
 ; lighting_frame(globals *). Camera matrix, position, projection and sun are already set.
 ; Each cascade is an orthographic box around the bounding sphere of its view slice. The
 ; sphere's size never changes and its centre snaps to texels, so shadow edges don't shimmer.
-proc lighting_frame
+; All cascades share the last one's depth range. A caster inside a smaller cascade's square
+; then never matters to a larger one, and culling skips it there.
+proc lighting_frame, 16
   ; Camera forward is row 3 of the matrix
   vmovss xmm8, [rdi + globals.matrices + 12]
   vinsertps xmm8, xmm8, [rdi + globals.matrices + 28], 0x10
@@ -80,11 +82,11 @@ proc lighting_frame
 
   vmovups xmm13, [rdi + globals.cam_pos]
   vandps xmm13, xmm13, [rel xyz_mask]
-  lea rsi, [rdi + globals.matrices + 64]
-  lea rdx, [rdi + globals.planes + 96]
-  lea r8, [rdi + globals.cascade_texel]
-  lea r9, [rel splits]
-  mov ecx, CASCADES
+  lea rsi, [rdi + globals.matrices + 64 * CASCADES]
+  lea rdx, [rdi + globals.planes + 96 * CASCADES]
+  lea r8, [rdi + globals.cascade_texel + 4 * (CASCADES - 1)]
+  lea r9, [rel splits + 4 * (CASCADES - 1)]
+  mov ecx, CASCADES                    ; largest first
 .cascade:
   ; Smallest sphere around the slice [n, f]: centre at distance xmm4, radius xmm5
   vmovss xmm0, [r9]                    ; n
@@ -143,9 +145,15 @@ proc lighting_frame
   vaddss xmm14, xmm5, xmm1
   vinsertps xmm3, xmm3, xmm14, 0x30
   vmovups [rdx + 48], xmm3
+  cmp ecx, CASCADES
+  jne .have_range
   vsubss xmm14, xmm5, xmm2
-  vinsertps xmm3, xmm10, xmm14, 0x30
-  vmovups [rdx + 64], xmm3
+  vinsertps xmm15, xmm10, xmm14, 0x30  ; (s, radius - cs) of the largest
+  vaddss xmm14, xmm5, xmm5
+  vbroadcastss xmm14, xmm14
+  vmovaps [rsp], xmm14
+.have_range:
+  vmovups [rdx + 64], xmm15
   vmovups [rdx + 80], xmm7
 
   ; Rows: (r, -cx) / radius, (u, -cy) / radius, (s, radius - cs) / 2 radius, (0 0 0 1)
@@ -156,9 +164,7 @@ proc lighting_frame
   vsubss xmm1, xmm7, xmm1
   vinsertps xmm1, xmm12, xmm1, 0x30
   vdivps xmm1, xmm1, xmm5
-  vaddps xmm3, xmm5, xmm5
-  vinsertps xmm2, xmm10, xmm14, 0x30
-  vdivps xmm2, xmm2, xmm3
+  vdivps xmm2, xmm15, [rsp]
   vmovaps xmm3, [rel last_row]
   vunpcklps xmm4, xmm0, xmm1
   vunpckhps xmm5, xmm0, xmm1
@@ -172,10 +178,10 @@ proc lighting_frame
   vmovups [rsi + 16], xmm1
   vmovups [rsi + 32], xmm2
   vmovups [rsi + 48], xmm3
-  add rsi, 64
-  add rdx, 96
-  add r8, 4
-  add r9, 4
+  sub rsi, 64
+  sub rdx, 96
+  sub r8, 4
+  sub r9, 4
   dec ecx
   jnz .cascade
   return

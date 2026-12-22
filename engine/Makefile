@@ -83,11 +83,11 @@ $(BUILD)/bin/test_render: tests/test_render.c $(LIB) include/engine.h
 PAK ?= $(BUILD)/assets/demo.pak
 test-render: $(BUILD)/bin/test_render $(PAK)
 	@mkdir -p $(BUILD)/shots
-	$< $(PAK) $(BUILD)/shots
+	tests/on_display.sh $< $(PAK) $(BUILD)/shots
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window
-	$<
+	tests/on_display.sh $<
 
 run: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
 	$<

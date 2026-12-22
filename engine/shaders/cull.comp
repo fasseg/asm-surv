@@ -49,6 +49,13 @@ void main() {
     if ((g.debug & DEBUG_NO_CULLING) == 0) {
         const uint set = pc.phase < 2 ? 0 : (pc.phase - 1) * 6;
         for (uint i = 0; i < 5; i++) visible = visible && dot(g.planes[set + i], vec4(center, 1.0)) >= -radius;
+        if (pc.phase > 2 && visible) {
+            // Shadows of casters well inside the previous cascade are only ever read from there
+            const float margin = 4.0 * (g.cascadeTexel[pc.phase - 2] + g.cascadeTexel[pc.phase - 3]);
+            bool inner = true;
+            for (uint i = 0; i < 4; i++) inner = inner && dot(g.planes[set - 6 + i], vec4(center, 1.0)) >= radius + margin;
+            visible = !inner;
+        }
         if (pc.phase == 1 && visible && (g.debug & DEBUG_NO_OCCLUSION) == 0) visible = !occluded(g, center, radius);
     }
     if (pc.phase == 1) {
@@ -58,10 +65,17 @@ void main() {
     }
     if (!visible) return;
 
+    // Shadows may also drop detail below a shadow texel, and whole casters that small
+    float allowed = 0.0;
+    if (pc.phase >= 2) {
+        allowed = g.cascadeTexel[pc.phase - 2];
+        if (radius < allowed) return;
+    }
     const float dist = max(distance(center, g.camPos) - radius, g.near);
     uint lod = 0;
     if ((g.debug & DEBUG_NO_LOD) == 0) {
-        while (lod + 1 < mesh.lodCount && mesh.lods[lod + 1].error * scale * g.lodScale <= dist) lod++;
+        const float error = max(dist / g.lodScale, allowed) / scale;
+        while (lod + 1 < mesh.lodCount && mesh.lods[lod + 1].error <= error) lod++;
     }
     const uint bin = pc.phase * g.binCount + mesh.firstBin + lod;
     const uint slot = atomicAdd(g.commands.v[bin].instanceCount, 1);

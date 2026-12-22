@@ -1,14 +1,15 @@
-/* GPU culling must never change the image: compares frames with and without it. */
+/* GPU culling must never change the image: compares frames with and without it.
+ * Surfaces at exactly the same depth are drawn in no fixed order, so their pixels vary even
+ * without culling. Several unculled frames find those pixels. Everything else must match. */
 #include "engine.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { EXTRA = 20000, WARMUP = 20, SETTLE = 4, STEPS = 3 };
+enum { EXTRA = 20000, WARMUP = 20, SETTLE = 4, REFS = 8, MAX_TIES = 16 };
 static const char *pak, *dir;
 static int failures;
-static char names[2][512];
 
 /* Each pose is a teleport, so nearly everything on screen was hidden the frame before */
 static const eng_camera poses[] = {
@@ -38,46 +39,54 @@ static void on_init(void *user) {
     eng_scene_changed();
 }
 
-static long same_files(const char *a, const char *b) {
-    FILE *f = fopen(a, "rb"), *g = fopen(b, "rb");
-    if (!f || !g) return -1;
-    static unsigned char x[1 << 16], y[1 << 16];
-    long diff = 0;
-    for (;;) {
-        const size_t n = fread(x, 1, sizeof x, f), m = fread(y, 1, sizeof y, g);
-        if (n != m) return -1;
-        if (!n) break;
-        for (size_t i = 0; i < n; i++) diff += x[i] != y[i];
+typedef struct { unsigned w, h; unsigned char *rgb; } image;
+static image first, settled, refs[REFS];
+
+static void load(image *im, const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f || fscanf(f, "P6 %u %u 255", &im->w, &im->h) != 2) eng_panic("test_render: bad screenshot");
+    fgetc(f);
+    const size_t size = (size_t)im->w * im->h * 3;
+    im->rgb = realloc(im->rgb, size);
+    if (!im->rgb || fread(im->rgb, 1, size, f) != size) eng_panic("test_render: short screenshot");
+    fclose(f);
+}
+
+static void compare(int pose) {
+    const unsigned w = refs[0].w, h = refs[0].h;
+    int resized = first.w != w || first.h != h || settled.w != w || settled.h != h;
+    for (int r = 1; r < REFS; r++) resized |= refs[r].w != w || refs[r].h != h;
+    if (resized) { printf("pose %d: the window was resized\n", pose); failures++; return; }
+    long ties = 0, bad_first = 0, bad_settled = 0;
+    for (size_t i = 0; i < (size_t)w * h * 3; i += 3) {
+        int tie = 0;
+        for (int r = 1; r < REFS; r++) tie |= memcmp(refs[0].rgb + i, refs[r].rgb + i, 3) != 0;
+        if (tie) { ties++; continue; }
+        bad_first += memcmp(refs[0].rgb + i, first.rgb + i, 3) != 0;
+        bad_settled += memcmp(refs[0].rgb + i, settled.rgb + i, 3) != 0;
     }
-    fclose(f); fclose(g);
-    return diff;
+    printf("pose %d: wrong pixels: %ld in the first frame, %ld settled (%ld depth ties)\n", pose, bad_first, bad_settled, ties);
+    failures += bad_first || bad_settled || ties > MAX_TIES;
 }
 
 /* Per pose: jump, shoot the very first frame, shoot after settling, shoot without culling */
 static void on_update(void *user, const eng_frame *f) {
     (void)user; (void)f;
-    static int frame = -WARMUP;
+    static int frame = -WARMUP, pose;
+    static char path[512];
     if (frame < 0) { frame++; return; } /* let the compositor settle on a window size */
-    const int pose = frame / (SETTLE * STEPS), step = frame % (SETTLE * STEPS);
-    if (step == 0 && pose > 0) {
-        char first[512];
-        snprintf(first, sizeof first, "%s/first.ppm", dir);
-        const long a = same_files(first, names[1]), b = same_files(names[0], names[1]);
-        printf("pose %d: first frame differs in %ld bytes, settled in %ld\n", pose - 1, a, b);
-        failures += a != 0 || b != 0;
+    snprintf(path, sizeof path, "%s/shot.ppm", dir);
+    if (frame == 1) load(&first, path);
+    if (frame == SETTLE + 1) load(&settled, path);
+    if (frame > SETTLE + 1) load(&refs[frame - SETTLE - 2], path);
+    if (frame == SETTLE + 1 + REFS) {
+        compare(pose++);
+        frame = 0;
+        if (pose == POSES) { eng_quit(); return; }
     }
-    if (pose == POSES) { eng_quit(); return; }
-    if (step == 0) {
-        static char first[512];
-        snprintf(first, sizeof first, "%s/first.ppm", dir);
-        snprintf(names[0], sizeof names[0], "%s/pose%d_culled.ppm", dir, pose);
-        snprintf(names[1], sizeof names[1], "%s/pose%d_all.ppm", dir, pose);
-        eng_debug_set(0);
-        eng_camera_set(&poses[pose]);
-        eng_screenshot(first);
-    }
-    if (step == SETTLE) eng_screenshot(names[0]);
-    if (step == 2 * SETTLE) { eng_debug_set(ENG_DEBUG_NO_CULLING); eng_screenshot(names[1]); }
+    if (frame == 0) { eng_debug_set(0); eng_camera_set(&poses[pose]); }
+    if (frame == SETTLE + 1) eng_debug_set(ENG_DEBUG_NO_CULLING);
+    if (frame == 0 || frame >= SETTLE) eng_screenshot(path);
     frame++;
 }
 
