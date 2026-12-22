@@ -892,14 +892,19 @@ have got, at a place never in her sight; the other client is told nothing).
 |---|---|
 | `test_online_proto` | round trips, exact values, ranges, canonical inputs, fuzz of every decoder |
 | `test_online_join` | join, walk at three link qualities with the numbers of section 17, leaving |
-| `test_online_world` | copies against the server's truth (pieces, bodies, creatures, clock, sky, own numbers, events once); hiding; secrets; corrections; look back; decoy; 30% loss |
-| `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing |
+| `test_online_world` | copies against the server's truth (things, bodies, creatures, clock, sky, own numbers, events once, who is who and every right asked on both sides); what flies; chests, crafting, sleep, death; hiding; secrets; corrections; look back; decoy; 30% loss; talk; the admin's console; joining a world of 30,000 pieces |
+| `test_online_people` | crews, invitations, locks and claims asked on the copies; crew talk and crew positions to the crew alone; the body that stays and coming back into it; kick, ban, unban, the ban file; cases to admins and wardens; new keys per address; the world saved, loaded and joined again |
+| `test_online_play` | the play bot's game through a client, the guard and the server's door; the copy compared on the way |
+| `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing, also on a bad line |
 | `test_online_fuzz` | section 23 |
+| `build/plain/bench_sim online` | a town of 30,000 pieces on a server, 128 clients at 150 ms each way and 5% loss playing by the rules (not part of `make test`) |
 
 **Do the tests notice a broken rule?** Removed or broken one at a time: health leaked into the hit counter
 (caught by two checks), the margin lines of hiding (caught), resending after loss (caught, after `test_loss` was
 added for it), "only the owner may break a piece" (caught). Not a mutation but a control: with fights allowed the
-insider's blows do hurt.
+insider's blows do hurt. For protocol 4: crew talk passed to everybody, no body left standing, bans not asked at the
+door, owners' names not told, one's invitation not told, everybody's record told to everybody (each caught);
+absent crew members not told (not caught at first: `test_online_people` now joins with a mate away).
 
 **Bandwidth** per player, 128 players, bytes on the wire including IPv4 and UDP headers (`test_online_crowd`):
 
@@ -908,7 +913,23 @@ insider's blows do hurt.
 | evening: 8 camps of 8, 8 bands of 4, 32 alone | 4.6 kB/s (payload) | 8.1 kB/s | 3.58 kB/s | 6.7 others | 20.5 /s |
 | all within 30 m of one point | 22.7 kB/s (payload) | 24.4 kB/s | 3.58 kB/s | 127 others | 11.5 /s |
 
-**Server tick** with 128 players, optimised build, one thread (`ONLINE_TIME=1 build/plain/test_online_crowd`):
-0.84 ms on average and 1.2 ms at worst spread out, 1.80 ms and 2.2 ms all in one spot, of 16.7 ms available
-(a flat test world with few creatures; a world full of them has not been measured through the network yet). The
-machine was shared with other work; one run each. A real server with two real clients: 0.10 ms on average.
+**Server tick** with 128 players, optimised build, one thread (`ONLINE_TIME=1 build/plain/test_online_crowd`, a flat
+test world): about 1.0 ms on average spread out, 1.9 ms all in one spot, of 16.7 ms available.
+
+**A town on a server** (`ONLINE_TIME=1 build/plain/bench_sim online`): the generated world with 30,000 pieces, 3,000
+machines and 500 creatures, 128 clients at 150 ms each way, 10 ms jitter and 5% loss, every one sending the orders
+and held keys of the test driver, every fourth hunting. Ten minutes of game time, one run, on a machine that was
+shared with other work:
+
+| | |
+|---|---|
+| tick | 3.18 ms on average, 3.79 at p99, 4.36 at p99.9, 6.36 at worst (goal 6 / 14) |
+| down, to each | 6.83 kB/s: positions 5.52, things 0.52, events 0.68, what flies 0.08, own 0.01, who is who 0.012 |
+| orders | 67,139 sent, all carried out or refused by the rules, none held back by the limits |
+| the guard | no evidence against anybody, score 0.0, nobody put out |
+| all 128 in their own bodies | 4.3 s of game time after the first knocked |
+
+**Joining a world of 30,000 pieces** that sixteen people own (`test_big_join`): over 20 Mbit/s and 30 ms playing after
+0.72 s, everything there after 2.9 s; over 2 Mbit/s after 5.2 s. 934 kB of things (31 bytes a piece with owner, lock
+and base). Copying such a world to save from takes 1.0 ms inside a tick; writing the 1.6 MB takes 24 ms on the other
+thread (`build/plain/bench_sim load`).

@@ -208,8 +208,15 @@ static void test_people(void) {
     CHECK(!sim_load(again, world, error, sizeof error) && sim_hash(again) == was, "and read again: %s", error);
     online_start(&O, again, &wire, cfg);
     S = server_sim(O.sv);
-    for (int c = 0; c < PEOPLE; c++) online_join(&O, 1, names[c]);
-    CHECK(in(ADA) && in(BOB) && in(WY), "they are let in again");
+    /* Ada and the warden first. Bob is not in the world: his crew knows him all the same, a stranger has no use for him */
+    O.count = PEOPLE;
+    online_connect(&O, ADA, 1, names[ADA]); online_connect(&O, WY, 1, names[WY]);
+    CHECK(in(ADA) && in(WY), "they are let in again");
+    run(60);
+    CHECK(copy[ADA]->people[him].used && !strcmp(copy[ADA]->people[him].name, "Bob") && copy[ADA]->people[him].crew == k && person_slot(copy[ADA], him) == NOBODY && same(ADA, "with Bob away"), "Ada knows her crew's Bob while he is away");
+    CHECK(!copy[WY]->people[him].used && !copy[WY]->people[cy].used && copy[WY]->people[her].used && copy[WY]->crews[k - 1].count == 2, "the warden knows who is here, and the crews; not the people who are away");
+    online_connect(&O, BOB, 1, names[BOB]); online_connect(&O, CY, 1, names[CY]);
+    CHECK(in(BOB), "Bob too");
     for (int t = 0; t < 10 * SIM_HZ && !out_why(CY); t++) run(1);
     CHECK(out_why(CY) == NET_BANNED, "Cy is still banned: %d", out_why(CY));
     CHECK(S->tick > tick && person_of(S, slot[ADA]) == her && person_of(S, slot[BOB]) == him && S->people[her].crew == k && S->crews[k - 1].count == 2 && S->people[her].pieces == pieces && !strcmp(S->crews[k - 1].name, "Night Shift"),
