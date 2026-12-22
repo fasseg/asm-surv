@@ -10,9 +10,6 @@ enum { SV_SESSIONS = MAX_PLAYERS + 32, SV_QUEUE = 32, SV_HISTORY = 16, SV_CMDS =
 static_assert(SV_HISTORY * 1000 / SIM_HZ >= GUARD_REWIND_MS, "the past kept must cover the furthest look back");
 static_assert((int)MAX_PLAYERS <= (int)GUARD_SLOTS && (int)MAX_PLAYERS <= (int)NK_INDEX && (int)MAX_CREATURES <= (int)NK_INDEX + 1, "numbering");
 
-/* rev: the revision told. x, z: where that piece stood, in eighths of a metre; NO_PIECE in x when it was told that there is none */
-typedef struct piece_known { u32 rev; i16 x, z; } piece_known;
-#define NO_PIECE INT16_MIN
 
 typedef struct session {
     u8 state, decoy_on, aim, any_input;
@@ -27,7 +24,9 @@ typedef struct session {
     int silent, backlog_hits;
     snap_client snap;
     interest see;
-    piece_known *piece_seen;        /* what this client was last told of each piece */
+    things_seen things;             /* up to where it knows each square of the map */
+    own_seen own;                   /* what it was told of its own bag and the like */
+    u8 catching, settled;           /* a square new to it is on its way; it was told once that all is there */
     snap_wire decoy; u32 decoy_index; vec3 decoy_prev;
     u64 malformed;
     float rtt_ms, jitter_ms;
@@ -47,8 +46,7 @@ struct server {
     char note[PROTO_NOTE];
     snap_cache cache;
     vec3 (*past_player)[MAX_PLAYERS], (*past_creature)[MAX_CREATURES], kept_player[MAX_PLAYERS], kept_creature[MAX_CREATURES];
-    u32 piece_rev[MAX_PIECES], piece_hash[MAX_PIECES];
-    int piece_top;
+    things *th;
     u8 hurt[MAX_PLAYERS], moved[MAX_CREATURES];
     u32 ctop;                       /* the most creature slots the world ever used: nobody looks further */
     sim_cmd cmds[SV_CMDS]; int cmd_count;
@@ -60,6 +58,7 @@ host *server_host(server *sv) { return sv->h; }
 guard *server_guard(server *sv) { return sv->g; }
 static session *of(const server *sv, u32 who) { return who < MAX_PLAYERS && sv->of_player[who] >= 0 ? &sv->sess[sv->of_player[who]] : 0; }
 host_conn server_conn(const server *sv, u32 who) { const session *x = of(sv, who); return x ? x->conn : 0; }
+u32 server_input_done(const server *sv, u32 who) { const session *x = of(sv, who); return x ? x->done_seq : 0; }
 const interest *server_interest(const server *sv, u32 who) { const session *x = of(sv, who); return x ? &x->see : 0; }
 const char *server_name(const server *sv, u32 who) { const session *x = of(sv, who); return x ? x->name : ""; }
 void server_get_stats(const server *sv, server_stats *out) { *out = sv->n; out->players = 0; for (int i = 0; i < MAX_PLAYERS; i++) out->players += sv->of_player[i] >= 0; }
@@ -148,7 +147,6 @@ static void leave(server *sv, session *x) {
         if (!sv->cfg.quiet) log_msg("server: %s left", x->name);
     }
     sv->by_host[x->conn & 4095] = 0;
-    free(x->piece_seen);
     memset(x, 0, sizeof *x);
 }
 
@@ -165,8 +163,6 @@ static void enter(server *sv, session *x) {
     memcpy(s->players[slot].id, x->key, SEC_KEY);
     x->slot = (u32)slot;
     x->state = S_PLAYING;
-    x->piece_seen = calloc(MAX_PIECES, sizeof *x->piece_seen);
-    if (!x->piece_seen) die("out of memory");
     sv->of_player[slot] = (i16)(x - sv->sess);
     s->hold[slot] = 1;                       /* from now on this body moves when its owner's inputs say so */
     const int role = host_role(sv->h, x->conn);
@@ -538,57 +534,15 @@ static void events_out(server *sv) {
     }
 }
 
-static u32 piece_hash(const piece *p) {
-    if (!p->used) return 1;
-    u64 h = hash_bytes(&p->pos, sizeof p->pos, p->def);
-    h = hash_bytes(&p->yaw, sizeof p->yaw, h); h = hash_bytes(&p->hp, sizeof p->hp, h);
-    const u32 rest = (u32)p->open | (u32)p->on << 8 | (u32)p->owner << 16 | (u32)(p->stability * 16) << 24;
-    return (u32)hash_bytes(&rest, sizeof rest, h) | 2;
-}
-
-/* News of pieces goes to those within INTEREST_PIECES of them, also the news that one is gone: who is far away learns
- * it on coming back, by where the piece stood that he was told of. */
-static void pieces_out(server *sv, session *x) {
-    sim *const s = sv->s;
-    const vec3 here = s->players[x->slot].body.pos;
-    u8 buf[1100];
-    bitio b = { 0 };
-    u32 count = 0, bytes = 0;
-    piece_known was[PROTO_PIECES]; u16 which[PROTO_PIECES];
-    u64 count_at = 0;
-    for (int i = 0; i <= sv->piece_top && bytes < 65536; i++) {
-        const piece *p = i < sv->piece_top ? &s->pieces[i] : 0;
-        piece_known *const k = p ? &x->piece_seen[i] : 0;
-        int tell_piece = 0, gone = 0;
-        if (p) {
-            if (k->rev == sv->piece_rev[i]) continue;
-            const float old = k->rev && k->x != NO_PIECE ? hypotf((float)k->x / 8 - here.x, (float)k->z / 8 - here.z) : 1e9f;
-            tell_piece = p->used && hypotf(p->pos.x - here.x, p->pos.z - here.z) <= INTEREST_PIECES;
-            gone = !tell_piece && old <= INTEREST_PIECES;       /* the one it knows is no more; what took its number is far away or nothing */
-            if (!tell_piece && !gone) continue;
-        }
-        if (count && (!p || count == PROTO_PIECES)) {
-            const bitio end = b;
-            b.at = count_at; bits_uint(&b, &count, 0, 255); b.at = end.at;
-            if (b.bad || out(sv, x, PS_STATE, b.data, (u32)bits_size(&b), 0)) {
-                /* its queue is full: these stay untold and come with the next round */
-                for (u32 n = 0; n < count; n++) x->piece_seen[which[n]] = was[n];
-                return;
-            }
-            bytes += (u32)bits_size(&b); sv->n.piece_bytes += bits_size(&b);
-            count = 0;
-        }
-        if (!p) break;
-        if (!count) { u32 type = PM_PIECES, one = 1; b = bits_writer(buf, sizeof buf); bits_uint(&b, &type, 0, 255); count_at = b.at; bits_uint(&b, &one, 0, 255); }
-        net_piece m = { .index = (u32)i };
-        if (tell_piece) m = (net_piece){ .index = (u32)i, .used = 1, .open = p->open, .on = p->on, .owner = (u8)mini(p->owner, 255), .def = p->def, .pos = p->pos, .yaw = p->yaw, .hp = p->hp, .stability = p->stability };
-        proto_piece_x(&b, &m, 0);
-        which[count] = (u16)i; was[count] = *k;
-        /* reliable: once handed over it arrives, or the connection ends */
-        *k = tell_piece ? (piece_known){ sv->piece_rev[i], (i16)lroundf(clampf(p->pos.x, -4000, 4000) * 8), (i16)lroundf(clampf(p->pos.z, -4000, 4000) * 8) }
-                        : (piece_known){ p->used ? 0 : sv->piece_rev[i], NO_PIECE, 0 };
-        count++;
-    }
+/* The things of the world go down the bulk stream, square by square */
+typedef struct thing_out { server *sv; session *x; } thing_out;
+static int thing_send(void *ctx, const u8 *data, u32 len) {
+    const thing_out *const o = ctx;
+    const u32 before = o->x->other_bytes;
+    const int refused = out(o->sv, o->x, PS_BULK, data, len, 0);
+    /* a square that is new to it is a download: the line's own pace holds it, the snapshots keep their share */
+    if (o->x->catching) o->x->other_bytes = before;
+    return refused;
 }
 
 static void tell(server *sv) {
@@ -613,19 +567,36 @@ static void tell(server *sv) {
         snap_actor_of_creature(s, i, &a);
         snap_wire_make(&sv->cache.creatures[i], &a, NK_CREATURE);
     }
-    if (now % 6 == 0) {
-        sv->piece_top = maxi(sv->piece_top, s->piece_top);
-        for (int i = 0; i < sv->piece_top; i++) {
-            const u32 h = piece_hash(&s->pieces[i]);
-            if (h != sv->piece_hash[i]) { sv->piece_hash[i] = h; if (!++sv->piece_rev[i]) sv->piece_rev[i] = 1; }
-        }
-    }
     for (int i = 0; i < SV_SESSIONS; i++) {
         session *const x = &sv->sess[i];
         /* Its first input shows that it knows which body is its own. Until then it would throw away what we send,
          * while the transport reports it delivered. */
         if (x->state != S_PLAYING || !x->any_input || !player_active(s, x->slot)) continue;
-        if ((now + x->slot * 7) % 30 == 0) pieces_out(sv, x);
+        if ((now + x->slot) % 3 == 1) {
+            static own_seen next;
+            u8 msg[8192];
+            const u32 len = own_make(s, x->slot, &x->own, &next, msg, sizeof msg);
+            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < 7; k++) sv->n.own_parts[k] += ((msg[1] & 127u) + 1) >> k & 1; }
+            else if (!len) x->own = next;
+        }
+        if (x->catching || (now + x->slot * 7) % 6 == 0) {
+            int more = 0, budget = 6000;
+            thing_out o = { sv, x };
+            if (x->catching) {
+                /* a download: as much as the line carries, and no more waiting in the queue than it sends in a moment */
+                host_stats line;
+                budget = host_get_stats(sv->h, x->conn, &line) ? 0 : maxi((int)line.chan.cwnd, 64 << 10) - (int)line.chan.queued[PS_BULK];
+                if (budget < 8 << 10) budget = 0;
+            }
+            if (budget) {
+                sv->n.thing_bytes += (u64)things_tell(sv->th, s, &x->things, s->players[x->slot].body.pos, budget, thing_send, &o, &more);
+                if (!more && (x->catching || !x->settled)) {
+                    const u8 done = PM_SETTLED;
+                    if (!out(sv, x, PS_BULK, &done, 1, 0)) x->settled = 1; else more = 1;
+                }
+                x->catching = (u8)more;
+            }
+        }
         if ((now + x->slot) % PROTO_SNAP_TICKS) continue;
         x->ctop = (u32)maxi((int)x->ctop, (int)sv->ctop);
         if ((now + x->slot) % (2 * PROTO_SNAP_TICKS) == 0) { const u64 before = x->see.rays; interest_update(&x->see, s, x->slot, now, RAY_TARGETS, x->ctop); sv->n.rays += x->see.rays - before; }
@@ -664,6 +635,7 @@ void server_tick(server *sv) {
     guard_tick(sv->g);
     if (sv->s->tick % (5 * SIM_HZ) == 0) pings(sv);
     sim_tick(s, 0, 0, sv->cmds, sv->cmd_count);
+    things_tick(sv->th, s);
     sv->cmd_count = 0;
     inputs(sv);
     const u32 now = (u32)s->tick;
@@ -696,6 +668,7 @@ server *server_create(const server_config *cfg) {
     sim_set_secret(s, secret[0]);
     s->rules.pvp = cfg->rules.pvp; s->rules.raze = cfg->rules.raze;
     sv->g = guard_create(secret[1], cfg->guard);
+    sv->th = things_create(s);
     /* The character the world was made with waits for its owner */
     if (cfg->owner) memcpy(s->players[0].id, cfg->owner, SEC_KEY);
     for (u32 i = 0; i < MAX_PLAYERS; i++) { sim_player_leave(s, i); sv->of_player[i] = -1; }
@@ -711,7 +684,7 @@ server *server_create(const server_config *cfg) {
 
 void server_destroy(server *sv) {
     if (!sv) return;
-    for (int i = 0; i < SV_SESSIONS; i++) free(sv->sess[i].piece_seen);
+    things_destroy(sv->th);
     host_destroy(sv->h);
     guard_destroy(sv->g);
     sim_destroy(sv->s);

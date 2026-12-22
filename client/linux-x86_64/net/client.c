@@ -26,7 +26,7 @@ struct client {
     u64 seed, terrain, layout;
     sim_rules rules;
     u32 me, tick;
-    u8 attached, clocked, any_snap, any_body, any_world;
+    u8 attached, clocked, any_snap, any_body, any_world, own_parts, god, settled;
     i32 offset, offset_old, offset_new;     /* server tick minus ours, by the fastest packet of late */
     i32 late, late_old, late_new;           /* and how much later than that the slowest came */
     u32 clock_turn, snap_tick, body_tick, world_tick;
@@ -34,6 +34,7 @@ struct client {
     player blank;
     actor players[MAX_PLAYERS], creatures[MAX_CREATURES];
     sim_event inbox[INBOX]; int inbox_count;
+    u8 dev_out[MAX_DEVICES];                /* how each device looks from outside, as last told: see device_outside */
     proto_roster who[MAX_PLAYERS];
     proto_info info;
     proto_chat said[CHAT_KEPT]; u32 said_in, said_out;      /* lines that came and were not read yet */
@@ -43,6 +44,7 @@ struct client {
 client_state client_state_of(const client *cl) { return cl->state; }
 u64 client_seed(const client *cl) { return cl->seed; }
 u32 client_me(const client *cl) { return cl->me; }
+int client_settled(const client *cl) { return cl->settled && (cl->own_parts & OWN_BAG); }
 int client_reason(const client *cl, const char **text) { if (text) *text = cl->text; return cl->reason; }
 const char *client_name(const client *cl, u32 who) { return who < MAX_PLAYERS && cl->who[who].here ? cl->who[who].name : ""; }
 const proto_roster *client_player(const client *cl, u32 who) { return who < MAX_PLAYERS && cl->who[who].here ? &cl->who[who] : 0; }
@@ -239,24 +241,210 @@ static void show(client *cl) {
 
 /* --- what the server says --- */
 
-static void piece_apply(client *cl, const net_piece *m) {
+/* --- the things of the world, as the server tells them square by square --- */
+
+static void piece_body(sim *s, u32 i) {
+    piece *const p = &s->pieces[i];
+    if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
+    p->body = PHYS_NONE;
+    if (!p->used) return;
+    const piece_def *const d = &s->c->pieces[p->def];
+    if (d->model >= s->c->model_count || !s->c->models[d->model].box_count) return;
+    vec3 pos; float yaw;
+    piece_pose(p, d, &pos, &yaw);
+    p->body = phys_add(s->phys, BODY_PIECE, i, pos, yaw, 1, s->c->boxes + s->c->models[d->model].box_first, s->c->models[d->model].box_count);
+}
+/* What lies there to be looked at and opened: the same low boxes the server has (survival.c, creatures.c) */
+static void box_body(sim *s, u32 i) {
+    static const box left = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } }, carcass = { { 0, 0.25f, 0 }, { 0.5f, 0.25f, 0.5f } };
+    container *const k = &s->containers[i];
+    if (i < (u32)s->layout->loot_count) return;                 /* the world's crates stand as the seed put them */
+    if (k->body != PHYS_NONE) phys_remove(s->phys, k->body);
+    k->body = PHYS_NONE;
+    if (!k->used || k->kind != 2) return;
+    const creature *const c = k->owner < MAX_CREATURES && s->creatures[k->owner].used ? &s->creatures[k->owner] : 0;
+    if (k->owner == NONE32) k->body = phys_add(s->phys, BODY_LOOT, i, k->pos, 0, 1, &left, 1);
+    else k->body = phys_add(s->phys, BODY_LOOT, i, k->pos, c ? c->yaw : 0, c ? clampf(s->c->creatures[c->def].radius * 1.6f, 0.6f, 1.8f) : 1, &carcass, 1);
+}
+static void node_body(sim *s, u32 i, int gone) {
+    node_state *const n = &s->nodes[i];
+    if ((int)n->gone == gone) return;
+    if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
+    n->gone = (u8)gone;
+    node_add_body(s, i);
+}
+static void device_blank(device *d) {
+    *d = (device){ .container = NONE16, .power_net = NONE16, .water_net = NONE16, .filter = NONE16, .target = NONE32 };
+    for (int q = 0; q < QUEUE_LEN; q++) { d->queue[q].recipe = NONE16; d->queue[q].who = NOBODY; for (int k = 0; k < 6; k++) d->queue[q].inputs[k] = EMPTY_STACK; }
+}
+
+/* A device has two tellers: its square says how it looks from outside, PM_OWN what its panel shows while we have it
+ * open. They travel on different streams. So the outside is kept, and stands again when the panel shuts. */
+static void device_outside(client *cl, u32 i) {
+    device *const d = &cl->s->devices[i];
+    const u8 o = cl->dev_out[i];
+    if (!d->used || cl->s->players[cl->me].open_device == i) return;
+    d->satisfied = (float)(o & 15) / 8;
+    d->fuel = o & 16 ? maxf(d->fuel, 1) : 0;
+    d->queue[0].count = o & 32 ? (u16)maxi(d->queue[0].count, 1) : 0;
+}
+
+static void thing_apply(client *cl, int kind, const net_thing *m) {
     sim *const s = cl->s;
-    cl->n.pieces++;
+    const u32 i = m->index;
+    cl->n.things++;
     if (!s) return;
-    piece *const p = &s->pieces[m->index];
-    const u16 dev = p->used && m->used && p->def == m->def ? p->device : NONE16;
-    if (p->used && p->body != PHYS_NONE) phys_remove(s->phys, p->body);
-    *p = (piece){ .def = NONE16, .device = NONE16, .owner = NONE16, .base = NONE16, .body = PHYS_NONE };
-    if (!m->used) return;
-    *p = (piece){ .def = m->def, .used = 1, .open = m->open, .on = m->on, .device = dev, .owner = m->owner == 255 ? NOBODY : m->owner, .base = NONE16,
-                  .pos = m->pos, .yaw = m->yaw, .hp = m->hp, .stability = m->stability, .body = PHYS_NONE };
-    const piece_def *const d = &s->c->pieces[m->def];
-    if (d->model < s->c->model_count && s->c->models[d->model].box_count) {
-        vec3 pos; float yaw;
-        piece_pose(p, d, &pos, &yaw);
-        p->body = phys_add(s->phys, BODY_PIECE, m->index, pos, yaw, 1, s->c->boxes + s->c->models[d->model].box_first, s->c->models[d->model].box_count);
+    switch (kind) {
+    case TK_PIECE: {
+        piece *const p = &s->pieces[i];
+        const u32 body = p->body;
+        const int moved = !p->used || !m->used || p->def != m->piece.def || p->open != m->piece.open || memcmp(&p->pos, &m->piece.pos, sizeof p->pos) || p->yaw != m->piece.yaw;
+        cl->n.pieces++;
+        if (m->used) { *p = m->piece; p->body = body; }
+        else *p = (piece){ .def = NONE16, .device = NONE16, .owner = NONE16, .base = NONE16, .body = body };
+        if (moved) piece_body(s, i);                    /* a blow that only took health leaves the body alone */
+        if (m->used) s->piece_top = maxi(s->piece_top, (int)i + 1);
+        else while (s->piece_top > 0 && !s->pieces[s->piece_top - 1].used) s->piece_top--;
+        break;
     }
-    s->piece_top = maxi(s->piece_top, (int)m->index + 1);
+    case TK_DEVICE: {
+        device *const d = &s->devices[i];
+        if (!m->used) { device_blank(d); while (s->device_top > 0 && !s->devices[s->device_top - 1].used) s->device_top--; break; }
+        const device *const n = &m->device;
+        if (!d->used || d->kind != n->kind || d->piece != n->piece) device_blank(d);
+        d->used = 1; d->kind = n->kind; d->active = n->active; d->starved = n->starved; d->piece = n->piece; d->container = n->container; d->filter = n->filter;
+        d->aim_yaw = n->aim_yaw; d->aim_pitch = n->aim_pitch; d->target = n->target;
+        cl->dev_out[i] = (u8)((u32)(clampf(n->satisfied, 0, 1) * 8) | (n->fuel > 0 ? 16u : 0) | (n->queue[0].count ? 32u : 0));
+        device_outside(cl, i);
+        s->device_top = maxi(s->device_top, (int)i + 1);
+        break;
+    }
+    case TK_LINK:
+        s->links[i] = m->used ? m->link : (link){ 0 };
+        if (m->used) s->link_top = maxi(s->link_top, (int)i + 1);
+        else while (s->link_top > 0 && !s->links[s->link_top - 1].used) s->link_top--;
+        break;
+    case TK_BOX: {
+        container *const k = &s->containers[i];
+        const int loot = i < (u32)s->layout->loot_count;
+        if (!m->used) {
+            if (loot) { k->looted = 0; break; }         /* as the seed made it */
+            const u32 body = k->body;
+            *k = (container){ .body = body };
+            box_body(s, i);
+            while (s->container_top > s->layout->loot_count && !s->containers[s->container_top - 1].used) s->container_top--;
+            break;
+        }
+        const int fresh = !k->used || k->kind != m->box.kind || k->owner != m->box.owner;
+        if (fresh) for (int q = 0; q < CONTAINER_SLOTS; q++) k->slot[q] = EMPTY_STACK;      /* another's leftovers are not in this one */
+        const int moved = fresh || memcmp(&k->pos, &m->box.pos, sizeof k->pos) != 0;
+        if (!k->used) k->body = PHYS_NONE;
+        k->used = 1; k->slots = m->box.slots; k->looted = m->box.looted; k->kind = m->box.kind; k->owner = m->box.owner; k->player = m->box.player; k->pos = m->box.pos;
+        if (moved) box_body(s, i);
+        s->container_top = maxi(s->container_top, (int)i + 1);
+        break;
+    }
+    case TK_DROP:
+        s->drops[i] = m->used ? (drop){ .used = 1, .stack = m->drop.stack, .pos = m->drop.pos } : (drop){ .stack = EMPTY_STACK };
+        if (m->used) s->drop_top = maxi(s->drop_top, (int)i + 1);
+        else while (s->drop_top > 0 && !s->drops[s->drop_top - 1].used) s->drop_top--;
+        break;
+    default: {
+        if (i >= (u32)s->layout->node_count) break;
+        const node_spawn *const at = &s->layout->nodes[i];
+        node_body(s, i, m->used && m->node.gone);
+        s->nodes[i].hp = m->used ? m->node.hp : maxf(s->c->nodes[at->type].hp * at->scale, 0.1f);
+        break;
+    }
+    }
+}
+
+/* The server starts a square over: whatever we believe to be in it is not */
+static void things_forget(client *cl, int kind, u32 cell) {
+    sim *const s = cl->s;
+    if (!s) return;
+    const int top = kind == TK_PIECE ? s->piece_top : kind == TK_DEVICE ? s->device_top : kind == TK_LINK ? s->link_top : kind == TK_BOX ? s->container_top
+                  : kind == TK_DROP ? s->drop_top : s->layout->node_count;
+    for (int i = top - 1; i >= 0; i--) {
+        vec3 pos;
+        if (!proto_thing_at(s, kind, (u32)i, &pos) || thing_cell(pos) != cell) continue;
+        const net_thing gone = { .index = (u32)i };
+        thing_apply(cl, kind, &gone);
+        cl->n.things--;
+    }
+}
+
+static int things_in(client *cl, bitio *b) {
+    proto_things head = { 0 };
+    proto_things_x(b, &head);
+    if (b->bad) return -1;
+    /* everything is read once before anything of it is believed */
+    const bitio start = *b;
+    for (int pass = 0; pass < 2; pass++) {
+        *b = start;
+        if (pass && head.reset) things_forget(cl, (int)head.kind, head.cell);
+        for (u32 i = 0; i < head.count; i++) {
+            net_thing m = { 0 };
+            proto_thing_x(b, (int)head.kind, &m, cl->cfg.c);
+            if (b->bad) return -1;
+            if (pass) thing_apply(cl, (int)head.kind, &m);
+        }
+    }
+    return 0;
+}
+
+/* --- what is ours alone --- */
+
+static int own_in(client *cl, bitio *b) {
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; } m;
+    const content *const c = cl->cfg.c;
+    sim *const s = cl->s;
+    u32 parts = 0;
+    bits_uint(b, &parts, 1, 127);
+    memset(&m, 0, sizeof m);
+    if (parts & OWN_BAG) proto_own_bag_x(b, &m.bag, c);
+    if (parts & OWN_CRAFT) proto_own_craft_x(b, &m.craft, c);
+    if (parts & OWN_KNOW) proto_own_know_x(b, &m.know, c);
+    if (parts & OWN_SKILL) proto_own_skill_x(b, m.skill);
+    if (parts & OWN_MISC) proto_own_misc_x(b, &m.misc);
+    if (parts & OWN_BOX) proto_own_box_x(b, &m.box, c);
+    if (parts & OWN_PANEL) proto_own_panel_x(b, &m.panel, c);
+    if (b->bad || bits_left(b) >= 1) return -1;
+    cl->n.own++;
+    cl->own_parts |= (u8)parts;
+    if (!s) return 0;
+    player *const p = &s->players[cl->me];
+    if (parts & OWN_BAG) for (int i = 0; i < OWN_SLOTS; i++) if (m.bag.mask >> i & 1) *(i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS]) = m.bag.slot[i];
+    if (parts & OWN_CRAFT) for (int i = 0; i < QUEUE_LEN; i++) {
+        p->craft[i].recipe = m.craft.q[i].recipe; p->craft[i].count = m.craft.q[i].count; p->craft[i].progress = m.craft.q[i].progress;
+        memcpy(p->craft[i].inputs, m.craft.q[i].inputs, sizeof p->craft[i].inputs);
+    }
+    if (parts & OWN_KNOW) { memcpy(p->known, m.know.known, sizeof p->known); memcpy(p->studied, m.know.studied, sizeof p->studied); p->insight = m.know.insight; }
+    if (parts & OWN_SKILL) memcpy(p->skill, m.skill, sizeof p->skill);
+    if (parts & OWN_MISC) {
+        const u32 was = p->open_device;
+        p->bed_piece = m.misc.bed_piece; p->open_container = m.misc.open_container; p->open_device = m.misc.open_device; p->stats = m.misc.stats;
+        if (was != p->open_device && was < MAX_DEVICES) device_outside(cl, was);
+        /* god stays on here whatever the server allows: what hurts is the server's to say */
+        p->cheats.noclip = m.misc.cheats.noclip; p->cheats.build_free = m.misc.cheats.build_free; p->cheats.craft_free = m.misc.cheats.craft_free;
+        cl->god = m.misc.cheats.god;
+    }
+    if (parts & OWN_BOX) {
+        container *const k = &s->containers[m.box.index];
+        /* It may not have been told as a thing yet; what is in it is ours to see all the same */
+        for (u32 i = 0; i < m.box.slots; i++) if (m.box.mask >> i & 1) k->slot[i] = m.box.slot[i];
+        if (k->used) k->slots = (u8)m.box.slots;
+    }
+    if (parts & OWN_PANEL) {
+        device *const d = &s->devices[m.panel.index];
+        d->stored = m.panel.stored; d->water_stored = m.panel.water_stored; d->temperature = m.panel.temperature; d->fuel = m.panel.fuel;
+        d->satisfied = m.panel.satisfied; d->progress = m.panel.progress; d->timer = m.panel.timer;
+        for (int i = 0; i < QUEUE_LEN; i++) {
+            d->queue[i].recipe = m.panel.q[i].count ? m.panel.q[i].recipe : NONE16; d->queue[i].count = m.panel.q[i].count; d->queue[i].who = m.panel.q[i].who;
+            memcpy(d->queue[i].inputs, m.panel.q[i].inputs, sizeof d->queue[i].inputs);
+        }
+    }
+    return 0;
 }
 
 static void clock_in(client *cl, u32 tick) {
@@ -301,9 +489,6 @@ static void snapshot(client *cl, bitio *b) {
             p->life = body.life;
             p->life.stamina = keep.stamina; p->life.dead = keep.dead; p->life.sleeping = keep.sleeping;
             p->carry_weight = body.carry_weight; p->carry_max = body.carry_max; p->spawn = body.spawn;
-            for (int k = 0; k < WEAR_COUNT; k++) if ((stack_empty(&p->worn[k]) ? NONE16 : p->worn[k].item) != body.worn[k]) p->worn[k] = stack_of(s->c, body.worn[k]);
-            item_stack *const h = &p->bag[p->hotbar % HOTBAR];
-            if ((stack_empty(h) ? NONE16 : h->item) != body.held) *h = stack_of(s->c, body.held);
         }
     }
     if (has_world && (!cl->any_world || (i32)(tick - cl->world_tick) > 0)) {
@@ -427,16 +612,15 @@ static void message(client *cl, const host_event *e) {
         }
         if (!b.bad) return;
         break;
-    case PM_PIECES:
-        bits_uint(&b, &count, 0, 255);
-        if (!count || count > PROTO_PIECES) break;
-        for (u32 i = 0; i < count && !b.bad; i++) {
-            net_piece m = { 0 };
-            proto_piece_x(&b, &m, cl->cfg.c);
-            if (!b.bad) piece_apply(cl, &m);
-        }
-        if (!b.bad) return;
+    case PM_THINGS:
+        if (!things_in(cl, &b)) return;
         break;
+    case PM_OWN:
+        if (!own_in(cl, &b)) return;
+        break;
+    case PM_SETTLED:
+        cl->settled = 1;
+        return;
     default: break;
     }
     cl->n.malformed++;

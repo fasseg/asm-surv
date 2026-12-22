@@ -24,7 +24,7 @@ typedef struct client_config {
 } client_config;
 
 typedef struct client_stats {
-    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces;
+    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces, things, own;
     u64 shown_ticks;                /* moving players shown, summed over ticks ... */
     u64 gap_ticks;                  /* ... of which had to be guessed ahead of the newest state */
     u64 frozen_ticks;               /* ... and of which stood still because the guess had run out */
@@ -46,6 +46,7 @@ void client_attach_bare(client *cl, u64 terrain, u64 layout);      /* no world: 
  * everybody else is put where they were a moment ago, and s->events holds what there is to hear. */
 void client_tick(client *cl, const sim_input *held, const sim_cmd *cmds, int count);
 u32 client_me(const client *cl);
+int client_settled(const client *cl);                              /* the surroundings and the own bag have arrived: the world can be shown */
 u32 client_render_tick(const client *cl);                         /* the server tick the others are shown at */
 int client_reason(const client *cl, const char **text);
 const char *client_name(const client *cl, u32 player);

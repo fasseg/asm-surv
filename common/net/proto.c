@@ -129,14 +129,151 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
     }
 }
 
-void proto_piece_x(bitio *b, net_piece *p, const content *c) {
-    bits_uint(b, &p->index, 0, MAX_PIECES - 1);
-    BITS_FLAG(b, p->used);
-    if (!p->used) return;
-    BITS_UINT(b, p->def, 0, MAX_PIECES_DEF - 1);
-    if (!b->writing && c && p->def >= c->piece_count) { b->bad = 1; p->def = 0; }
-    vec_x(b, &p->pos); F(p->yaw); F(p->hp); Q(p->stability, 0, 1, 8);
-    BITS_UINT(b, p->open, 0, 2); BITS_FLAG(b, p->on); BITS_UINT(b, p->owner, 0, 255);
+/* Any index that may be "none": sent one higher, none as 0 */
+static void opt_x(bitio *b, u32 *v, u32 limit, u32 none) {
+    u32 w = *v == none || *v >= limit ? 0 : *v + 1;
+    bits_uint(b, &w, 0, limit);
+    *v = w ? w - 1 : none;
+}
+#define OPT16(field, limit) do { u32 v_ = (field) == NONE16 ? NONE32 : (field); opt_x(b, &v_, limit, NONE32); (field) = v_ == NONE32 ? NONE16 : (u16)v_; } while (0)
+
+void proto_stack_x(bitio *b, item_stack *s, const content *c) {
+    u32 there = !stack_empty(s), parts = 0;
+    bits_flag(b, &there);
+    if (!there) { if (!b->writing) *s = EMPTY_STACK; return; }
+    if (!b->writing) *s = EMPTY_STACK;
+    item_x(b, &s->item, c);
+    BITS_VARINT(b, s->count); BITS_VARINT(b, s->durability); BITS_VARINT(b, s->charge);
+    BITS_UINT(b, s->quality, 0, 255); BITS_UINT(b, s->material, 0, 255); BITS_UINT(b, s->flags, 0, 255);
+    for (int i = 0; i < STACK_PARTS; i++) parts |= (u32)(s->parts[i].item != NONE16) << i;
+    bits_uint(b, &parts, 0, (1u << STACK_PARTS) - 1);
+    for (int i = 0; i < STACK_PARTS; i++) {
+        if (!(parts >> i & 1)) continue;
+        item_x(b, &s->parts[i].item, c); BITS_UINT(b, s->parts[i].material, 0, 255); BITS_UINT(b, s->parts[i].quality, 0, 255);
+        if (!b->writing && (s->parts[i].item == NONE16 || (c && s->parts[i].material != 0xff && s->parts[i].material >= c->material_count))) b->bad = 1;
+    }
+    if (!b->writing && (s->item == NONE16 || !s->count || (c && s->material != 0xff && s->material >= c->material_count))) { b->bad = 1; *s = EMPTY_STACK; }
+}
+
+u32 proto_thing_limit(int kind) {
+    static const u32 limits[TK_COUNT] = { MAX_PIECES, MAX_DEVICES, MAX_LINKS, MAX_CONTAINERS, MAX_DROPS, MAX_NODES };
+    return kind >= 0 && kind < TK_COUNT ? limits[kind] : 0;
+}
+static vec3 piece_pos(const sim *s, u32 i) { return i < MAX_PIECES ? s->pieces[i].pos : v3(0, 0, 0); }
+static vec3 device_pos(const sim *s, u32 i) { return i < MAX_DEVICES ? piece_pos(s, s->devices[i].piece) : v3(0, 0, 0); }
+int proto_thing_at(const sim *s, int kind, u32 i, vec3 *pos) {
+    switch (kind) {
+    case TK_PIECE: *pos = s->pieces[i].pos; return s->pieces[i].used;
+    case TK_DEVICE: *pos = device_pos(s, i); return s->devices[i].used;
+    case TK_LINK: *pos = device_pos(s, s->links[i].a); return s->links[i].used;
+    case TK_BOX: {
+        const container *c = &s->containers[i];
+        *pos = c->kind == 0 ? piece_pos(s, c->owner) : c->kind == 1 && i < (u32)s->layout->loot_count ? s->layout->loot[i].pos : c->pos;
+        return c->used && !(c->kind == 1 && !c->looted);
+    }
+    case TK_DROP: *pos = s->drops[i].pos; return s->drops[i].used && !stack_empty(&s->drops[i].stack);
+    default: {
+        const node_spawn *at = &s->layout->nodes[i];
+        *pos = at->pos;
+        return s->nodes[i].gone || s->nodes[i].hp < maxf(s->c->nodes[at->type].hp * at->scale, 0.1f) - 1e-3f;
+    }
+    }
+}
+void proto_things_x(bitio *b, proto_things *m) {
+    /* the count first and in two whole bytes: the writer fills it in when it knows */
+    bits_uint(b, &m->count, 0, 65535); bits_uint(b, &m->kind, 0, TK_COUNT - 1); bits_uint(b, &m->cell, 0, THING_CELLS - 1); bits_flag(b, &m->reset);
+}
+/* An angle in 256 steps: what the stamps tell apart */
+static void turn_x(bitio *b, float *a) { bits_angle(b, a, 8); }
+void proto_thing_x(bitio *b, int kind, net_thing *t, const content *c) {
+    bits_uint(b, &t->index, 0, proto_thing_limit(kind) - 1);
+    BITS_FLAG(b, t->used);
+    if (!t->used) return;
+    switch (kind) {
+    case TK_PIECE: {
+        piece *const p = &t->piece;
+        p->used = 1;
+        BITS_UINT(b, p->def, 0, MAX_PIECES_DEF - 1);
+        if (!b->writing && c && p->def >= c->piece_count) { b->bad = 1; p->def = 0; }
+        vec_x(b, &p->pos); F(p->yaw); F(p->hp); Q(p->stability, 0, 1, 8);
+        BITS_UINT(b, p->open, 0, 3); BITS_FLAG(b, p->on); BITS_UINT(b, p->room_sides, 0, 255);
+        OPT16(p->device, MAX_DEVICES); OPT16(p->owner, MAX_PLAYERS);
+        if (!b->writing) { p->base = NONE16; p->body = PHYS_NONE; }      /* bases are the server's business */
+        break;
+    }
+    case TK_DEVICE: {
+        device *const d = &t->device;
+        u32 lit = (u32)(clampf(d->satisfied, 0, 1) * 8), burns = d->fuel > 0, works = d->queue[0].count != 0;
+        d->used = 1;
+        BITS_UINT(b, d->kind, 0, DEVICE_COUNT - 1); BITS_FLAG(b, d->active); BITS_FLAG(b, d->starved);
+        bits_uint(b, &d->piece, 0, MAX_PIECES - 1); OPT16(d->container, MAX_CONTAINERS); item_x(b, &d->filter, c);
+        bits_uint(b, &lit, 0, 8); bits_flag(b, &burns); bits_flag(b, &works);
+        turn_x(b, &d->aim_yaw); turn_x(b, &d->aim_pitch); opt_x(b, &d->target, MAX_CREATURES, NONE32);
+        if (!b->writing) {
+            /* enough for how it looks from outside; who opens it is told the numbers (own_panel) */
+            d->satisfied = (float)lit / 8;
+            d->fuel = burns ? maxf(d->fuel, 1) : 0;
+            d->queue[0].count = works ? (u16)maxi(d->queue[0].count, 1) : 0;
+        }
+        break;
+    }
+    case TK_LINK: t->link.used = 1; BITS_UINT(b, t->link.kind, 0, 2); BITS_UINT(b, t->link.a, 0, MAX_DEVICES - 1); BITS_UINT(b, t->link.b, 0, MAX_DEVICES - 1); break;
+    case TK_BOX: {
+        container *const k = &t->box;
+        k->used = 1;
+        BITS_UINT(b, k->slots, 0, CONTAINER_SLOTS); BITS_FLAG(b, k->looted); BITS_UINT(b, k->kind, 0, 2);
+        opt_x(b, &k->owner, MAX_PIECES, NONE32); OPT16(k->player, MAX_PLAYERS); vec_x(b, &k->pos);
+        if (!b->writing && k->player == NONE16) k->player = NOBODY;
+        break;
+    }
+    case TK_DROP: t->drop.used = 1; proto_stack_x(b, &t->drop.stack, c); vec_x(b, &t->drop.pos); if (!b->writing && stack_empty(&t->drop.stack)) b->bad = 1; break;
+    default: F(t->node.hp); BITS_FLAG(b, t->node.gone); break;
+    }
+}
+
+void proto_own_bag_x(bitio *b, own_bag *m, const content *c) {
+    bits_raw(b, &m->mask, OWN_SLOTS);
+    for (int i = 0; i < OWN_SLOTS && !b->bad; i++) if (m->mask >> i & 1) proto_stack_x(b, &m->slot[i], c);
+}
+void proto_own_craft_x(bitio *b, own_craft *m, const content *c) {
+    for (int i = 0; i < QUEUE_LEN && !b->bad; i++) {
+        u32 there = m->q[i].count != 0;
+        bits_flag(b, &there);
+        if (!there) { if (!b->writing) { memset(&m->q[i], 0, sizeof m->q[i]); for (int k = 0; k < 6; k++) m->q[i].inputs[k] = EMPTY_STACK; } continue; }
+        BITS_UINT(b, m->q[i].recipe, 0, MAX_RECIPES - 1); BITS_VARINT(b, m->q[i].count); F(m->q[i].progress);
+        if (!b->writing && ((c && m->q[i].recipe >= c->recipe_count) || !m->q[i].count)) b->bad = 1;
+        for (int k = 0; k < 6; k++) proto_stack_x(b, &m->q[i].inputs[k], c);
+    }
+}
+void proto_own_know_x(bitio *b, own_know *m, const content *c) {
+    (void)c;
+    for (int i = 0; i < MAX_RESEARCH; i++) BITS_UINT(b, m->known[i], 0, 2);
+    for (int i = 0; i < MAX_ITEMS; i++) BITS_FLAG(b, m->studied[i]);
+    BITS_VARINT(b, m->insight);
+}
+void proto_own_skill_x(bitio *b, float skill[SKILL_COUNT]) { for (int i = 0; i < SKILL_COUNT; i++) Q(skill[i], 0, 100, 14); }
+void proto_own_misc_x(bitio *b, own_misc *m) {
+    opt_x(b, &m->bed_piece, MAX_PIECES, NONE32); opt_x(b, &m->open_container, MAX_CONTAINERS, NONE32); opt_x(b, &m->open_device, MAX_DEVICES, NONE32);
+    BITS_FLAG(b, m->cheats.god); BITS_FLAG(b, m->cheats.noclip); BITS_FLAG(b, m->cheats.build_free); BITS_FLAG(b, m->cheats.craft_free);
+    BITS_VARINT(b, m->stats.kills); BITS_VARINT(b, m->stats.crafted); BITS_VARINT(b, m->stats.built); BITS_VARINT(b, m->stats.harvested);
+    BITS_VARINT(b, m->stats.deaths); BITS_VARINT(b, m->stats.raids_survived); F(m->stats.distance);
+}
+void proto_own_box_x(bitio *b, own_box *m, const content *c) {
+    bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);
+    for (u32 i = 0; i < CONTAINER_SLOTS && !b->bad; i++) if (m->mask >> i & 1) { if (i >= m->slots) b->bad = 1; else proto_stack_x(b, &m->slot[i], c); }
+}
+void proto_own_panel_x(bitio *b, own_panel *m, const content *c) {
+    bits_uint(b, &m->index, 0, MAX_DEVICES - 1);
+    F(m->stored); F(m->water_stored); F(m->temperature); F(m->fuel); F(m->satisfied); F(m->progress); F(m->timer);
+    for (int i = 0; i < QUEUE_LEN && !b->bad; i++) {
+        u32 there = m->q[i].count != 0;
+        bits_flag(b, &there);
+        if (!there) { if (!b->writing) { memset(&m->q[i], 0, sizeof m->q[i]); m->q[i].who = NOBODY; for (int k = 0; k < 6; k++) m->q[i].inputs[k] = EMPTY_STACK; } continue; }
+        BITS_UINT(b, m->q[i].recipe, 0, MAX_RECIPES - 1); BITS_VARINT(b, m->q[i].count); OPT16(m->q[i].who, MAX_PLAYERS);
+        if (!b->writing && m->q[i].who == NONE16) m->q[i].who = NOBODY;
+        if (!b->writing && ((c && m->q[i].recipe >= c->recipe_count) || !m->q[i].count)) b->bad = 1;
+        for (int k = 0; k < 6; k++) proto_stack_x(b, &m->q[i].inputs[k], c);
+    }
 }
 
 void proto_cmd_x(bitio *b, sim_cmd *m) {

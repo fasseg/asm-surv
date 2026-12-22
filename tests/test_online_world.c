@@ -1,6 +1,7 @@
 /* What a client knows of the world against what is true on the server: its copies are right, what it must not know
  * it never gets, what is hidden comes in time, corrections are smooth, and hits count where the attacker saw them. */
 #include "online_fixture.h"
+#include "online_compare.h"
 
 static online O;
 static sim *S;                  /* the server's world: the truth */
@@ -466,6 +467,78 @@ static void test_talk(void) {
     stop();
 }
 
+/* --- coming into a world that others have built in for a long time --- */
+static void test_big_join(void) {
+    enum { PIECES = 30000, SIDE = 200 };
+    sim *const world = world_flat(ON_SEED);
+    const double t0 = now_ms();
+    sim_go_online(world);
+    const vec3 home = world->players[0].body.pos;           /* where newcomers arrive */
+    world->players[0].cheats.noclip = world->players[0].cheats.build_free = 1;
+    /* foundations with a wall on every third: two kinds of body, some with a neighbour to lean on */
+    int built = 0;
+    const int found = piece_of("foundation_wood"), wall_ = piece_of("wall_wood");
+    for (int k = 0; k < SIDE * SIDE && built < PIECES; k++) {
+        const vec3 at = ground_at(world, home.x + ((float)(k % SIDE) - SIDE / 2) * 3 + 1.5f, home.z + ((float)(k / SIDE) - SIDE / 2) * 3 + 1.5f);
+        world->players[0].body.pos = v3_add(at, v3(0.4f, 0, 0.4f));
+        world->event_count = 0;
+        build_command(world, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)found, .pos = v3_add(at, v3(0, 0.1f, 0)), .slots = NO_SLOTS });
+        const int ok = world->event_count && world->events[world->event_count - 1].kind == EV_PIECE_PLACED;
+        built += ok;
+        if (!ok || k % 3) continue;
+        world->event_count = 0;
+        build_command(world, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)wall_, .pos = v3_add(at, v3(0, 0.3f, -1.5f)), .slots = NO_SLOTS });
+        built += world->event_count && world->events[world->event_count - 1].kind == EV_PIECE_PLACED;
+    }
+    world->players[0].cheats.noclip = world->players[0].cheats.build_free = 0;
+    world->event_count = 0;
+    put_player(world, 0, home.x, home.z);
+    const double t1 = now_ms();
+    CHECK(built == PIECES, "%d pieces stand", built);
+    /* 20 Mbit/s, 30 ms each way; and a line a tenth as wide for comparison */
+    static const struct { float rate; const char *name; double limit; } lines[] = { { 2.5e6f, "20 Mbit/s", 10 }, { 2.5e5f, "2 Mbit/s", 60 } };
+    online_start(&O, world, 0, (server_config){ 0 });
+    S = server_sim(O.sv);
+    online_run(&O, 30);
+    for (size_t l = 0; l < COUNT(lines); l++) {
+        net_sim_link(O.net, &(net_link){ .delay_ms = 30, .jitter_ms = 3, .loss = 0.005f, .bandwidth = lines[l].rate });
+        server_stats st;
+        server_get_stats(O.sv, &st);
+        const u64 from = O.ticks, bytes = st.thing_bytes;
+        const int who = online_join(&O, 1, l ? "Bob" : "Ada");
+        double work = 0;
+        int settled = -1, playing = -1;
+        for (int i = 0; i < 90 * SIM_HZ && settled < 0; i++) {
+            const double w0 = now_ms();
+            online_step(&O);
+            work += now_ms() - w0;
+            if (playing < 0 && client_state_of(O.cl[who]) == CL_PLAYING) playing = (int)(O.ticks - from);
+            if (client_settled(O.cl[who])) settled = (int)(O.ticks - from);
+            if (getenv("JOIN_TRACE") && i % 6 == 0 && playing >= 0) { host_stats hs; if (!host_get_stats(server_host(O.sv), server_conn(O.sv, client_me(O.cl[who])), &hs)) printf("    %3d cwnd %u flight %u queued %u rtt %.0f tx %.0f kB/s\n", i, hs.chan.cwnd, hs.chan.in_flight, hs.chan.queued[PS_BULK], (double)hs.chan.rtt_ms, (double)hs.tx_bytes_s / 1000); }
+        }
+        server_get_stats(O.sv, &st);
+        const u32 me = client_me(O.cl[who]);
+        const sim *const copy = O.world[who];
+        int n = 0;
+        for (int i = 0; i < copy->piece_top; i++) n += copy->pieces[i].used && copy->pieces[i].body != PHYS_NONE;
+        CHECK(settled >= 0 && (double)settled / SIM_HZ < lines[l].limit, "into a world of %d pieces over %s: %.1f s", built, lines[l].name, (double)settled / SIM_HZ);
+        CHECK(n >= built - (int)l, "%d of %d pieces stand in the copy, with their bodies", n, built);
+        online_run(&O, 30);
+        CHECK(!online_differs(S, copy, me, 5), "the copy of the newcomer");
+        printf("  into a world of %d pieces over %s: playing after %.2f s, everything there after %.2f s; %.0f kB of things, %.0f ms of work for both sides\n", built, lines[l].name,
+               (double)playing / SIM_HZ, (double)settled / SIM_HZ, (double)(st.thing_bytes - bytes) / 1000, work);
+        /* and what happens next still arrives as news, not as a download */
+        const u64 before = st.thing_bytes;
+        piece_destroy(S, 7 + (u32)l, NOBODY);
+        online_run(&O, 40);
+        server_get_stats(O.sv, &st);
+        CHECK(!copy->pieces[7 + l].used && st.thing_bytes - before < 200, "one piece less is %llu bytes", (unsigned long long)(st.thing_bytes - before));
+    }
+    online_end(&O);
+    (void)t0; (void)t1;
+    if (getenv("ONLINE_TIME")) printf("  (building the world took %.0f ms)\n", t1 - t0);
+}
+
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_copies();
@@ -476,6 +549,7 @@ int main(void) {
     test_decoy();
     test_loss();
     test_talk();
+    test_big_join();
     if (g_fails) printf("%d failed\n", g_fails); else printf("online world ok\n");
     return g_fails != 0;
 }

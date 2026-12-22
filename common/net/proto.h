@@ -6,7 +6,7 @@
 #include "sim/sim.h"
 
 enum {
-    PROTO_VERSION = 2,
+    PROTO_VERSION = 3,
     PROTO_PORT = 24642,             /* UDP, unless the server's owner says otherwise */
     PROTO_NAME = 24,
     PROTO_CHAT = 200,               /* bytes of one line, with its end */
@@ -16,7 +16,7 @@ enum {
     PROTO_SNAP_TICKS = 3,           /* a snapshot every third tick: 20 a second */
     PROTO_INPUT_TICKS = 2,          /* inputs leave every second tick: 30 packets a second */
     PROTO_EVENTS = 48,              /* per message */
-    PROTO_PIECES = 40,
+    PROTO_THINGS_BYTES = 30000,     /* one PM_THINGS message at most: a large cell comes in several */
 };
 /* Reliable streams (channel.h has four). Unreliable: PM_INPUT up, PM_SNAPSHOT down. */
 enum { PS_CONTROL, PS_STATE, PS_EVENTS, PS_BULK };
@@ -30,13 +30,14 @@ typedef enum proto_msg {
     PM_SNAPSHOT,     /* down, unreliable, tagged */
     PM_COMMAND,      /* up, state */
     PM_EVENTS,       /* down, events */
-    PM_PIECES,       /* down, state */
     PM_ROSTER,       /* down, control: who is here */
     PM_CHAT,         /* both ways, control: a line to everybody or to the crew; down also the server's own notices */
     PM_OWN,          /* down, state: bag and the like */
     PM_INFO,         /* down, control: the server's name, rules and places, and the receiver's role. Again when they change */
     PM_PINGS,        /* down, control: everybody's round trip, every few seconds */
     PM_ADMIN,        /* up, control: a console line for the server. Taken from admins only; the answer comes as CHAT_SERVER */
+    PM_THINGS,       /* down, bulk: what stands and lies in one square of the map: pieces, devices, links, containers, drops, nodes */
+    PM_SETTLED,      /* down, bulk: nothing more: all that is near you has been told. After joining, and after every larger load */
     PM_COUNT
 } proto_msg;
 
@@ -87,7 +88,39 @@ typedef struct net_actor {
 enum { NK_PLAYER, NK_CREATURE, NK_META, NK_KINDS, NK_SHIFT = 12, NK_INDEX = (1 << NK_SHIFT) - 1, META_BODY = 0, META_WORLD = 1 };
 enum { SNAP_GONE = 0x80 };          /* in the place of the groups: it left the receiver's world */
 
-typedef struct net_piece { u32 index; u8 used, open, on, owner; u16 def; vec3 pos; float yaw, hp, stability; } net_piece;
+
+/* --- the things of the world: told by the square they stand in, to whoever is near enough (docs/net_protocol.md) --- */
+typedef enum thing_kind { TK_PIECE, TK_DEVICE, TK_LINK, TK_BOX, TK_DROP, TK_NODE, TK_COUNT } thing_kind;
+enum { THING_GRID = 16, THING_CELLS = THING_GRID * THING_GRID };
+static inline u32 thing_cell(vec3 p) {
+    const float size = 2 * WORLD_HALF / THING_GRID;
+    return (u32)clampi((int)floorf((p.x + WORLD_HALF) / size), 0, THING_GRID - 1) + THING_GRID * (u32)clampi((int)floorf((p.z + WORLD_HALF) / size), 0, THING_GRID - 1);
+}
+/* One of them, as seen from outside: a device without what its panel shows, a container without what is in it.
+ * used 0: it is gone (a node: it is whole again). The fields not sent are left as they are in `t`. */
+typedef struct net_thing {
+    u32 index; u8 used;
+    union { piece piece; device device; link link; container box; drop drop; node_state node; };
+} net_thing;
+typedef struct proto_things { u32 kind, cell, reset /* forget what you know of this square first */, count; } proto_things;
+u32 proto_thing_limit(int kind);                        /* slots there are of that kind */
+/* Is slot i something a client has to be told of, and where is it? Nodes and the world's loot are known from the
+ * seed: they count only while they are not as the seed made them. Both sides ask this, so that they mean the same square. */
+int proto_thing_at(const sim *s, int kind, u32 i, vec3 *pos);
+
+/* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
+enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64 };
+enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
+typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
+typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
+typedef struct own_know { u8 known[MAX_RESEARCH], studied[MAX_ITEMS]; u32 insight; } own_know;
+typedef struct own_misc { u32 bed_piece, open_container, open_device; player_cheats cheats; sim_stats stats; } own_misc;
+typedef struct own_box { u32 index, slots, mask; item_stack slot[CONTAINER_SLOTS]; } own_box;   /* the open container, or the open device's */
+typedef struct own_panel {                                                                      /* the open device, inside */
+    u32 index;
+    float stored, water_stored, temperature, fuel, satisfied, progress, timer;
+    struct { u16 recipe, count, who; item_stack inputs[6]; } q[QUEUE_LEN];
+} own_panel;
 
 /* Each returns nothing; b->bad says whether the data was sound. Reading never trusts a number: every index is
  * checked against `c` where one is given. */
@@ -105,9 +138,18 @@ void proto_self_x(bitio *b, proto_self *m);
 void proto_body_x(bitio *b, proto_body *m, const content *c);
 void proto_world_x(bitio *b, proto_world *m);
 void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *c);
-void proto_piece_x(bitio *b, net_piece *p, const content *c);
 void proto_cmd_x(bitio *b, sim_cmd *m);
 void proto_event_x(bitio *b, sim_event *e);
+void proto_stack_x(bitio *b, item_stack *s, const content *c);
+void proto_things_x(bitio *b, proto_things *m);                      /* the head; count entries follow */
+void proto_thing_x(bitio *b, int kind, net_thing *t, const content *c);
+void proto_own_bag_x(bitio *b, own_bag *m, const content *c);
+void proto_own_craft_x(bitio *b, own_craft *m, const content *c);
+void proto_own_know_x(bitio *b, own_know *m, const content *c);
+void proto_own_skill_x(bitio *b, float skill[SKILL_COUNT]);
+void proto_own_misc_x(bitio *b, own_misc *m);
+void proto_own_box_x(bitio *b, own_box *m, const content *c);
+void proto_own_panel_x(bitio *b, own_panel *m, const content *c);
 
 /* The values the other side will see, so that both sides compute with the same numbers */
 void proto_input_snap(sim_input *in);

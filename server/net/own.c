@@ -1,0 +1,113 @@
+#include "net/own.h"
+
+#define SKILL_STEPS 16383
+static u16 skill_step(float v) { return (u16)lroundf(clampf(v, 0, 100) * (SKILL_STEPS / 100.0f)); }
+static int same_stack(const item_stack *a, const item_stack *b) {
+    if (stack_empty(a) || stack_empty(b)) return stack_empty(a) == stack_empty(b);
+    return a->item == b->item && a->count == b->count && a->durability == b->durability && a->charge == b->charge && a->quality == b->quality
+        && a->material == b->material && a->flags == b->flags && !memcmp(a->parts, b->parts, sizeof a->parts);
+}
+static int same_stacks(const item_stack *a, const item_stack *b, int n) { for (int i = 0; i < n; i++) if (!same_stack(&a[i], &b[i])) return 0; return 1; }
+
+u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *buf, u32 cap) {
+    const player *const p = &s->players[who];
+    const u32 tick = (u32)s->tick;
+    u32 parts = 0, type = PM_OWN;
+    *next = *seen;
+    next->any = 1;
+
+    own_bag bag = { 0 };
+    for (int i = 0; i < OWN_SLOTS; i++) {
+        const item_stack *const now = i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS];
+        if (seen->any && same_stack(now, &seen->slot[i])) continue;
+        bag.mask |= 1ull << i; bag.slot[i] = next->slot[i] = *now;
+    }
+    if (bag.mask) parts |= OWN_BAG;
+
+    /* The queue as it is; while only its progress moves, ten times a second is enough for a bar */
+    own_craft craft;
+    int queue = !seen->any, moved = 0;
+    for (int i = 0; i < QUEUE_LEN; i++) {
+        craft.q[i].recipe = p->craft[i].recipe; craft.q[i].count = p->craft[i].count; craft.q[i].progress = p->craft[i].progress;
+        memcpy(craft.q[i].inputs, p->craft[i].inputs, sizeof craft.q[i].inputs);
+        const int there = craft.q[i].count != 0, was = seen->craft.q[i].count != 0;
+        if (!there && !was) continue;
+        if (there != was || craft.q[i].recipe != seen->craft.q[i].recipe || craft.q[i].count != seen->craft.q[i].count || !same_stacks(craft.q[i].inputs, seen->craft.q[i].inputs, 6)) queue = 1;
+        else if (craft.q[i].progress != seen->craft.q[i].progress) moved = 1;
+    }
+    if (queue || (moved && tick - seen->craft_tick >= 6)) { parts |= OWN_CRAFT; next->craft = craft; next->craft_tick = tick; }
+
+    own_know know;
+    memcpy(know.known, p->known, sizeof know.known); memcpy(know.studied, p->studied, sizeof know.studied); know.insight = p->insight;
+    if (!seen->any || memcmp(know.known, seen->know.known, sizeof know.known) || memcmp(know.studied, seen->know.studied, sizeof know.studied) || know.insight != seen->know.insight) { parts |= OWN_KNOW; next->know = know; }
+
+    float skill[SKILL_COUNT];
+    for (int i = 0; i < SKILL_COUNT; i++) {
+        skill[i] = p->skill[i];
+        if (!seen->any || skill_step(skill[i]) != seen->skill[i]) { parts |= OWN_SKILL; next->skill[i] = skill_step(skill[i]); }
+    }
+
+    own_misc misc = { .bed_piece = p->bed_piece, .open_container = p->open_container, .open_device = p->open_device, .cheats = p->cheats, .stats = p->stats };
+    misc.stats.distance = floorf(misc.stats.distance / 10) * 10;        /* walking alone is no news */
+    const own_misc *const m0 = &seen->misc;
+    if (!seen->any || misc.bed_piece != m0->bed_piece || misc.open_container != m0->open_container || misc.open_device != m0->open_device
+        || misc.cheats.god != m0->cheats.god || misc.cheats.noclip != m0->cheats.noclip || misc.cheats.build_free != m0->cheats.build_free || misc.cheats.craft_free != m0->cheats.craft_free
+        || misc.stats.kills != m0->stats.kills || misc.stats.crafted != m0->stats.crafted || misc.stats.built != m0->stats.built || misc.stats.harvested != m0->stats.harvested
+        || misc.stats.deaths != m0->stats.deaths || misc.stats.raids_survived != m0->stats.raids_survived || misc.stats.distance != m0->stats.distance) { parts |= OWN_MISC; next->misc = misc; }
+
+    /* What is looked into: the open container, or the open device's. Closed, there is nothing to tell (OWN_MISC said so) */
+    const device *const dev = p->open_device < MAX_DEVICES && s->devices[p->open_device].used ? &s->devices[p->open_device] : 0;
+    const u32 ci = p->open_container < MAX_CONTAINERS ? p->open_container : dev && dev->container < MAX_CONTAINERS ? dev->container : NONE32;
+    own_box open = { 0 };
+    next->box_open = 0;
+    if (ci != NONE32 && s->containers[ci].used) {
+        const container *const k = &s->containers[ci];
+        const int fresh = !seen->box_open || seen->box.index != ci || seen->box.slots != k->slots;
+        open.index = ci; open.slots = mini(k->slots, CONTAINER_SLOTS);
+        for (u32 i = 0; i < open.slots; i++) {
+            if (!fresh && same_stack(&k->slot[i], &seen->box.slot[i])) continue;
+            open.mask |= 1u << i; open.slot[i] = k->slot[i];
+        }
+        next->box_open = 1;
+        if (fresh || open.mask) {
+            parts |= OWN_BOX;
+            next->box.index = ci; next->box.slots = open.slots;
+            for (u32 i = 0; i < open.slots; i++) if (open.mask >> i & 1) next->box.slot[i] = open.slot[i];
+        }
+    }
+
+    own_panel panel = { 0 };
+    next->panel_open = 0;
+    if (dev) {
+        panel.index = p->open_device;
+        panel.stored = dev->stored; panel.water_stored = dev->water_stored; panel.temperature = dev->temperature; panel.fuel = dev->fuel;
+        panel.satisfied = dev->satisfied; panel.progress = dev->progress; panel.timer = dev->timer;
+        int differs = !seen->panel_open || seen->panel.index != panel.index, drifts = 0;
+        for (int i = 0; i < QUEUE_LEN; i++) {
+            panel.q[i].recipe = dev->queue[i].recipe; panel.q[i].count = dev->queue[i].count; panel.q[i].who = dev->queue[i].who;
+            memcpy(panel.q[i].inputs, dev->queue[i].inputs, sizeof panel.q[i].inputs);
+            const int there = panel.q[i].count != 0, was = seen->panel.q[i].count != 0;
+            if (!there && !was) continue;
+            if (there != was || panel.q[i].recipe != seen->panel.q[i].recipe || panel.q[i].count != seen->panel.q[i].count || panel.q[i].who != seen->panel.q[i].who
+                || !same_stacks(panel.q[i].inputs, seen->panel.q[i].inputs, 6)) differs = 1;
+        }
+        const own_panel *const o = &seen->panel;
+        if (panel.stored != o->stored || panel.water_stored != o->water_stored || panel.temperature != o->temperature || panel.fuel != o->fuel || panel.satisfied != o->satisfied
+            || panel.progress != o->progress || panel.timer != o->timer) drifts = 1;
+        next->panel_open = 1;
+        if (differs || (drifts && tick - seen->panel_tick >= 6)) { parts |= OWN_PANEL; next->panel = panel; next->panel_tick = tick; }
+    }
+    if (!parts) return 0;
+
+    bitio b = bits_writer(buf, cap);
+    bits_uint(&b, &type, 0, 255);
+    bits_uint(&b, &parts, 1, 127);
+    if (parts & OWN_BAG) proto_own_bag_x(&b, &bag, 0);
+    if (parts & OWN_CRAFT) proto_own_craft_x(&b, &craft, s->c);
+    if (parts & OWN_KNOW) proto_own_know_x(&b, &know, s->c);
+    if (parts & OWN_SKILL) proto_own_skill_x(&b, skill);
+    if (parts & OWN_MISC) proto_own_misc_x(&b, &misc);
+    if (parts & OWN_BOX) proto_own_box_x(&b, &open, 0);
+    if (parts & OWN_PANEL) proto_own_panel_x(&b, &panel, s->c);
+    return b.bad ? 0 : (u32)bits_size(&b);
+}

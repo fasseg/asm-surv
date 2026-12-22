@@ -13,7 +13,11 @@
  *
  * Three seeds run in parallel processes, because some modules keep static caches.
  * PLAY_ALL=1    afterwards research everything and craft every recipe
- * PLAY_SEED=n   only this seed      PLAY_LOG=1    say what is being done */
+ * PLAY_SEED=n   only this seed      PLAY_LOG=1    say what is being done
+ * PLAY_PARTS=n  stop after the n-th part of the station
+ *
+ * tests/test_online_play.c builds this file with PLAY_ONLINE: the same bot, but every held control and every command
+ * leaves through a client and reaches the world through a server, and the world it reads is the server's. */
 #define link posix_link             /* sim.h has its own */
 #include <unistd.h>
 #undef link
@@ -96,8 +100,8 @@ static void charge(act a, double seconds) {
 }
 
 static int refused[16];                 /* by reason: what the checks at the door turned away */
-static void tick_with(const sim_cmd *cmds, int n) {
-    sim_tick(S, &IN, 1, cmds, n);
+/* What a tick left behind. Whoever ticks more than once per tick_with calls this after each of the others. */
+static void after_tick(void) {
     for (int i = 0; i < S->refusal_count; i++) {
         refused[S->refusals[i].reason & 15]++;
         if (getenv("PLAY_LOG")) printf("  refused: command %d, reason %d (%s)\n", S->refusals[i].cmd, S->refusals[i].reason, last_message);
@@ -111,6 +115,18 @@ static void tick_with(const sim_cmd *cmds, int n) {
         if (e->kind == EV_ITEM_BROKE || e->kind == EV_PIECE_COLLAPSED) dirty = 1;
     }
 }
+#ifdef PLAY_ONLINE
+static void play_start(u64 seed);                       /* sets S */
+static void play_tick(const sim_cmd *cmds, int n);      /* returns after the tick that carried out the last of them, with IN held */
+static void play_stage(int parts);
+static void play_end(void);
+#else
+static void play_start(u64 seed) { S = sim_create(C, seed); }
+static void play_tick(const sim_cmd *cmds, int n) { sim_tick(S, &IN, 1, cmds, n); }
+static void play_stage(int parts) { (void)parts; }
+static void play_end(void) { sim_destroy(S); }
+#endif
+static void tick_with(const sim_cmd *cmds, int n) { play_tick(cmds, n); after_tick(); }
 static void idle(int ticks) { for (int i = 0; i < ticks; i++) tick_with(0, 0); }
 static void order(sim_cmd c) { last_message[0] = 0; tick_with(&c, 1); }
 static int saw(event_kind k, u32 *index) {
@@ -1470,10 +1486,11 @@ static int moment_n;
 static void remember(void) { moments[moment_n].total = now_s(); moments[moment_n].tick = (u32)S->tick; memcpy(moments[moment_n++].act, spent, sizeof spent); }
 static double hands(const moment *m) { return m->total - m->act[ACT_STATION]; }
 
+static int parts = 5;               /* how many are wanted. Not a local of play(): nothing for setjmp to lose */
 static void report(u64 seed, double real) {
     const double total = moments[moment_n - 1].total;
     printf("seed %llu: %s after %.1f h of play, %.1f game days (%.1f h of it simulated, %.0f s real)\n", (unsigned long long)seed,
-           won && S->climate_stage == 5 ? "climate station repaired" : "NOT finished", total / 3600, total / (double)DAY_SECONDS, (double)S->tick / SIM_HZ / 3600, real);
+           won && S->climate_stage == 5 ? "climate station repaired" : parts < 5 && S->climate_stage == parts ? "stopped as asked" : "NOT finished", total / 3600, total / (double)DAY_SECONDS, (double)S->tick / SIM_HZ / 3600, real);
     static const char *const names[] = { "part 1, stone", "part 2, scrap", "part 3, industrial", "part 4, electronic", "part 5, fusion", "everything else" };
     for (int i = 1; i < moment_n; i++) {
         const double all = moments[i].total - moments[i - 1].total, own = hands(&moments[i]) - hands(&moments[i - 1]);
@@ -1532,7 +1549,7 @@ static int play(u64 seed) {
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     logging = getenv("PLAY_LOG") != 0;
-    S = sim_create(C, seed);
+    play_start(seed);
     S->players[0].cheats.god = S->cheats.no_ai = 1;
     for (int i = 0; i < STASH; i++) stash[i] = EMPTY_STACK;
     int counts[MAX_NODE_DEFS] = { 0 };
@@ -1549,9 +1566,10 @@ static int play(u64 seed) {
     plan_hall();
     find_shore();
     int failed = 0;
+    parts = getenv("PLAY_PARTS") ? clampi(atoi(getenv("PLAY_PARTS")), 1, 5) : 5;
     if (setjmp(on_stuck)) { failed = 1; printf("seed %llu: stuck at stage %d: %s\n", (unsigned long long)seed, S->climate_stage, stuck_why); }
     else {
-        for (int stage = 0; stage < 5; stage++) {
+        for (int stage = 0; stage < parts; stage++) {
             char id[32];
             snprintf(id, sizeof id, "climate_part_%d", stage + 1);
             const int part = content_find_item(C, id);
@@ -1561,17 +1579,19 @@ static int play(u64 seed) {
             install(stage, part);
             remember();
             say("=== part %d installed", stage + 1);
+            play_stage(stage + 1);
         }
-        if (!won) { failed = 1; printf("seed %llu: five parts, but no EV_GAME_WON\n", (unsigned long long)seed); }
+        if (parts == 5 && !won) { failed = 1; printf("seed %llu: five parts, but no EV_GAME_WON\n", (unsigned long long)seed); }
     }
     if (!failed && getenv("PLAY_ALL")) { failed = play_rest(); remember(); }
     else if (failed) remember();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     report(seed, (double)(t1.tv_sec - t0.tv_sec) + 1e-9 * (double)(t1.tv_nsec - t0.tv_nsec));
-    sim_destroy(S);
+    play_end();
     return failed != 0;
 }
 
+#ifndef PLAY_ONLINE
 int main(void) {
     static content c;
     if (content_load(&c, "common/data")) { printf("%s\n", c.error); return 1; }
@@ -1597,3 +1617,4 @@ int main(void) {
     printf("play: %s\n", failed ? "FAILED" : "ok");
     return failed != 0;
 }
+#endif

@@ -7,8 +7,12 @@
 /* As the server does with what it receives: the numbers of the wire, then made sane */
 static void run(sim *s, u32 me, const sim_input *sent) {
     sim_input in = *sent;
+    player *const p = &s->players[me];
+    /* What is open closes when the server says so: here its chest may not even be known yet */
+    const u32 box_ = p->open_container, dev = p->open_device;
     sim_input_clean(&in);
     player_tick(s, me, &in);
+    p->open_container = box_; p->open_device = dev;
 }
 
 void predict_step(predict *p, sim *s, u32 me, const sim_input *in) {

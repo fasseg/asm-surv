@@ -6,6 +6,8 @@
 #include "net/host.h"
 #include "net/snapshot.h"
 #include "guard/guard.h"
+#include "net/things.h"
+#include "net/own.h"
 
 enum { SERVER_JOIN_SECONDS = 180 };     /* from connecting to playing: making the world takes a slow machine a while */
 typedef struct server_config {
@@ -26,8 +28,9 @@ typedef struct server_config {
 } server_config;
 
 typedef struct server_stats {
-    u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, piece_bytes, rewinds, rays;
+    u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, rewinds, rays;
     u64 chat, admin, admin_refused;
+    u64 own_parts[7];               /* messages with: bag, craft queue, research, skills, the rest, open container, open device */
     int players;
     float rewind_ms_max;
 } server_stats;
@@ -40,6 +43,7 @@ sim *server_sim(server *sv);
 host *server_host(server *sv);
 guard *server_guard(server *sv);
 void server_get_stats(const server *sv, server_stats *out);
+u32 server_input_done(const server *sv, u32 player);                /* the number of that player's last input that was carried out */
 host_conn server_conn(const server *sv, u32 player);                /* 0 when that player is not connected */
 const interest *server_interest(const server *sv, u32 player);     /* whom that player is told about, 0 when not connected */
 const char *server_name(const server *sv, u32 player);

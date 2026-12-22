@@ -58,7 +58,7 @@ static size_t spoil(u8 *buf, size_t len, size_t cap, rng *r) {
 /* One message of Mallory's: now well formed, now broken, on any stream */
 static void attack(host *h, host_conn c, rng *r, vec3 near, const u8 hash[2][8], int orders_only) {
     u8 buf[512];
-    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_PIECES, PM_EVENTS, 200 };
+    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_THINGS, PM_EVENTS, 200 };
     const u32 type = orders_only ? PM_COMMAND : kinds[rng_below(r, COUNT(kinds))];
     size_t len = frame(buf, sizeof buf - 64, type, r, near, hash);
     const int broken = !orders_only && rng_below(r, 3) == 0;
@@ -109,8 +109,8 @@ static void test_insider(int kick, int pvp) {
     const u32 pa = client_me(O.cl[A]), pm = client_me(O.cl[M]);
     put_player(S, pa, 100, 100); put_player(S, pm, 100, 97.5f);
     /* light enough to walk with */
-    static const char *const things[] = { "plank", "stick", "fiber", "stone", "torch", "bandage" };
-    for (size_t k = 0; k < COUNT(things); k++) { player_give(S, pa, stack_make(&C, item_of(things[k]), 4, 50)); player_give(S, pm, stack_make(&C, item_of(things[k]), 4, 50)); }
+    static const char *const stuff[] = { "plank", "stick", "fiber", "stone", "torch", "bandage" };
+    for (size_t k = 0; k < COUNT(stuff); k++) { player_give(S, pa, stack_make(&C, item_of(stuff[k]), 4, 50)); player_give(S, pm, stack_make(&C, item_of(stuff[k]), 4, 50)); }
     memset(S->players[pm].known, 1, (size_t)C.research_count);
     /* Ada has a fire and a crate with her things in it, right where Mallory stands */
     S->players[pa].cheats.build_free = 1;
@@ -292,9 +292,9 @@ static void test_lying_server(int rounds) {
         online_step(&O);
     }
     const u32 first = g_tape.count ? g_tape.list[0].tick : 0;
-    int kinds[16] = { 0 };
-    for (int i = 0; i < g_tape.count; i++) if (g_tape.list[i].len) kinds[g_tape.list[i].data[0] & 15]++;
-    CHECK(kinds[PM_WELCOME] == 1 && kinds[PM_ENTER] == 1 && kinds[PM_SNAPSHOT] > 100 && kinds[PM_PIECES] > 0 && kinds[PM_EVENTS] > 10 && kinds[PM_ROSTER] > 0, "the tape has %d messages", g_tape.count);
+    int kinds[32] = { 0 };
+    for (int i = 0; i < g_tape.count; i++) if (g_tape.list[i].len) kinds[g_tape.list[i].data[0] & 31]++;
+    CHECK(kinds[PM_WELCOME] == 1 && kinds[PM_ENTER] == 1 && kinds[PM_SNAPSHOT] > 100 && kinds[PM_THINGS] > 0 && kinds[PM_EVENTS] > 10 && kinds[PM_ROSTER] > 0, "the tape has %d messages", g_tape.count);
     online_end(&O);
 
     int played = 0, ended = 0;

@@ -5,11 +5,15 @@
 
 typedef union any {
     proto_hello hello; proto_welcome welcome; proto_ready ready; proto_enter enter; proto_roster roster; proto_input input;
-    proto_self self; proto_body body; proto_world world; net_actor actor; net_piece piece; sim_cmd cmd; sim_event event;
+    proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
+    item_stack stack; proto_things things; net_thing thing;
+    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel;
 } any;
-enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_PIECE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN, KINDS };
-static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "piece", "command", "event", "chat", "info", "pings", "admin" };
+enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
+       K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, KINDS };
+static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
+                                                 "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -24,13 +28,22 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_WORLD: proto_world_x(b, &m->world); break;
     case K_PLAYER: proto_actor_x(b, &m->actor, NK_PLAYER, AG_ALL, c); break;
     case K_CREATURE: proto_actor_x(b, &m->actor, NK_CREATURE, AG_ALL, c); break;
-    case K_PIECE: proto_piece_x(b, &m->piece, c); break;
     case K_CMD: proto_cmd_x(b, &m->cmd); break;
     case K_CHAT: proto_chat_x(b, &m->chat); break;
     case K_INFO: proto_info_x(b, &m->info); break;
     case K_PINGS: proto_pings_x(b, &m->pings); break;
     case K_ADMIN: proto_admin_x(b, &m->admin); break;
-    default: proto_event_x(b, &m->event); break;
+    case K_STACK: proto_stack_x(b, &m->stack, c); break;
+    case K_THINGS: proto_things_x(b, &m->things); break;
+    case K_BAG: proto_own_bag_x(b, &m->bag, c); break;
+    case K_CRAFT: proto_own_craft_x(b, &m->craft, c); break;
+    case K_KNOW: proto_own_know_x(b, &m->know, c); break;
+    case K_SKILL: proto_own_skill_x(b, m->skill); break;
+    case K_MISC: proto_own_misc_x(b, &m->misc); break;
+    case K_BOX: proto_own_box_x(b, &m->box_, c); break;
+    case K_PANEL: proto_own_panel_x(b, &m->panel, c); break;
+    case K_EVENT: proto_event_x(b, &m->event); break;
+    default: proto_thing_x(b, kind - K_THING, &m->thing, c); break;
     }
 }
 
@@ -44,6 +57,14 @@ static void some_name(rng *r, char *out, size_t cap) {
 static sim_input some_input(rng *r) {
     return (sim_input){ .move_x = some(r, -1, 1), .move_z = rng_u32(r) % 2 ? 1 : some(r, -1, 1), .yaw = some(r, -3, 3), .pitch = some(r, -1.5f, 1.5f),
                         .jump = rng_u32(r) & 1, .sprint = rng_u32(r) & 1, .crouch = rng_u32(r) & 1, .attack = rng_u32(r) & 1, .aim = rng_u32(r) & 1 };
+}
+static item_stack some_stack(rng *r) {
+    if (rng_u32(r) % 3 == 0) return EMPTY_STACK;
+    item_stack st = EMPTY_STACK;
+    st.item = (u16)(rng_u32(r) % (u32)C.item_count); st.count = (u16)(1 + rng_u32(r) % 200); st.durability = (u16)(rng_u32(r) % 1000); st.charge = (u16)(rng_u32(r) % 40);
+    st.quality = (u8)rng_u32(r); st.material = rng_u32(r) % 2 ? 0xff : (u8)(rng_u32(r) % (u32)C.material_count); st.flags = (u8)(rng_u32(r) % 4);
+    for (int i = 0; i < STACK_PARTS; i++) if (rng_u32(r) % 4 == 0) st.parts[i] = (part_ref){ (u16)(rng_u32(r) % (u32)C.item_count), rng_u32(r) % 2 ? 0xff : (u8)(rng_u32(r) % (u32)C.material_count), (u8)rng_u32(r) };
+    return st;
 }
 static void make(rng *r, int kind, any *m) {
     memset(m, 0, sizeof *m);
@@ -85,10 +106,48 @@ static void make(rng *r, int kind, any *m) {
                                 .draw = kind == K_PLAYER ? (u8)(rng_u32(r) % 16) : 0, .empty = kind == K_PLAYER && rng_u32(r) % 2 };
         for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
         break;
-    case K_PIECE:
-        m->piece = (net_piece){ .index = rng_u32(r) % MAX_PIECES, .used = rng_u32(r) % 4 != 0 };
-        if (m->piece.used) { m->piece.def = (u16)(rng_u32(r) % (u32)C.piece_count); m->piece.pos = somewhere(r); m->piece.yaw = some(r, -3, 3); m->piece.hp = some(r, 0, 500); m->piece.stability = some(r, 0, 1);
-                             m->piece.open = (u8)(rng_u32(r) % 3); m->piece.on = rng_u32(r) & 1; m->piece.owner = (u8)rng_u32(r); }
+    case K_STACK: m->stack = some_stack(r); break;
+    case K_THINGS: m->things = (proto_things){ .kind = rng_u32(r) % TK_COUNT, .cell = rng_u32(r) % THING_CELLS, .reset = rng_u32(r) & 1, .count = rng_u32(r) % 65536 }; break;
+    case K_THING + TK_PIECE:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_PIECES, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) m->thing.piece = (piece){ .def = (u16)(rng_u32(r) % (u32)C.piece_count), .used = 1, .open = (u8)(rng_u32(r) % 3), .on = rng_u32(r) & 1, .room_sides = (u8)rng_u32(r),
+                                                     .device = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_DEVICES), .owner = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS), .base = NONE16,
+                                                     .pos = somewhere(r), .yaw = some(r, -3, 3), .hp = some(r, 0, 500), .stability = some(r, 0, 1), .body = PHYS_NONE };
+        break;
+    case K_THING + TK_DEVICE:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_DEVICES, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) m->thing.device = (device){ .used = 1, .kind = (u8)(rng_u32(r) % DEVICE_COUNT), .active = rng_u32(r) & 1, .starved = rng_u32(r) & 1, .piece = rng_u32(r) % MAX_PIECES,
+                                                       .container = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_CONTAINERS), .filter = some_item(r), .satisfied = some(r, 0, 1), .fuel = rng_u32(r) % 2 ? some(r, 0, 300) : 0,
+                                                       .aim_yaw = some(r, -3, 3), .aim_pitch = some(r, -1.5f, 1.5f), .target = rng_u32(r) % 2 ? NONE32 : rng_u32(r) % MAX_CREATURES, .queue = { { .count = (u16)(rng_u32(r) % 3) } } };
+        break;
+    case K_THING + TK_LINK:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_LINKS, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) m->thing.link = (link){ 1, (u8)(rng_u32(r) % 3), (u16)(rng_u32(r) % MAX_DEVICES), (u16)(rng_u32(r) % MAX_DEVICES) };
+        break;
+    case K_THING + TK_BOX:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_CONTAINERS, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) m->thing.box = (container){ .used = 1, .slots = (u8)(rng_u32(r) % (CONTAINER_SLOTS + 1)), .looted = rng_u32(r) & 1, .kind = (u8)(rng_u32(r) % 3), .owner = rng_u32(r) % 3 ? rng_u32(r) % MAX_CREATURES : NONE32,
+                                                       .pos = somewhere(r), .player = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS) };
+        break;
+    case K_THING + TK_DROP:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_DROPS, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) { m->thing.drop = (drop){ .used = 1, .stack = some_stack(r), .pos = somewhere(r) }; if (stack_empty(&m->thing.drop.stack)) m->thing.drop.stack = stack_make(&C, 3, 1, 50); }
+        break;
+    case K_THING + TK_NODE:
+        m->thing = (net_thing){ .index = rng_u32(r) % MAX_NODES, .used = rng_u32(r) % 4 != 0 };
+        if (m->thing.used) m->thing.node = (node_state){ .hp = some(r, 0, 400), .gone = rng_u32(r) & 1 };
+        break;
+    case K_BAG: for (int i = 0; i < OWN_SLOTS; i++) if (rng_u32(r) % 3 == 0) { m->bag.mask |= 1ull << i; m->bag.slot[i] = some_stack(r); } break;
+    case K_CRAFT: for (int i = 0; i < QUEUE_LEN; i++) if (rng_u32(r) % 2) { m->craft.q[i].recipe = (u16)(rng_u32(r) % (u32)C.recipe_count); m->craft.q[i].count = (u16)(1 + rng_u32(r) % 20); m->craft.q[i].progress = some(r, 0, 60);
+                                                                             for (int k = 0; k < 6; k++) m->craft.q[i].inputs[k] = some_stack(r); } break;
+    case K_KNOW: for (int i = 0; i < MAX_RESEARCH; i++) m->know.known[i] = (u8)(rng_u32(r) % 3); for (int i = 0; i < MAX_ITEMS; i++) m->know.studied[i] = rng_u32(r) & 1; m->know.insight = rng_u32(r) >> (rng_u32(r) % 32); break;
+    case K_SKILL: for (int i = 0; i < SKILL_COUNT; i++) m->skill[i] = some(r, 0, 100); break;
+    case K_MISC: m->misc = (own_misc){ .bed_piece = rng_u32(r) % 2 ? NONE32 : rng_u32(r) % MAX_PIECES, .open_container = rng_u32(r) % 2 ? NONE32 : rng_u32(r) % MAX_CONTAINERS, .open_device = rng_u32(r) % 2 ? NONE32 : rng_u32(r) % MAX_DEVICES,
+                                       .cheats = { rng_u32(r) & 1, rng_u32(r) & 1, rng_u32(r) & 1, rng_u32(r) & 1 }, .stats = { rng_u32(r) % 1000, rng_u32(r) % 1000, rng_u32(r) % 1000, rng_u32(r) % 100000, rng_u32(r) % 100, rng_u32(r) % 100, some(r, 0, 1e6f) } }; break;
+    case K_BOX: m->box_ = (own_box){ .index = rng_u32(r) % MAX_CONTAINERS, .slots = rng_u32(r) % (CONTAINER_SLOTS + 1) }; for (u32 i = 0; i < m->box_.slots; i++) if (rng_u32(r) % 2) { m->box_.mask |= 1u << i; m->box_.slot[i] = some_stack(r); } break;
+    case K_PANEL: m->panel = (own_panel){ .index = rng_u32(r) % MAX_DEVICES, .stored = some(r, 0, 5000), .water_stored = some(r, 0, 500), .temperature = some(r, -20, 1500), .fuel = some(r, 0, 600), .satisfied = some(r, 0, 1), .progress = some(r, 0, 60), .timer = some(r, 0, 60) };
+        for (int i = 0; i < QUEUE_LEN; i++) { m->panel.q[i].who = NOBODY; if (rng_u32(r) % 2) { m->panel.q[i].recipe = (u16)(rng_u32(r) % (u32)C.recipe_count); m->panel.q[i].count = (u16)(1 + rng_u32(r) % 20); m->panel.q[i].who = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS);
+                                                                                  for (int k = 0; k < 6; k++) m->panel.q[i].inputs[k] = some_stack(r); } }
         break;
     case K_CMD:
         m->cmd = (sim_cmd){ .kind = (u8)(rng_u32(r) % (CMD_SLEEP + 1)), .a = rng_u32(r) >> (rng_u32(r) % 32), .b = rng_u32(r) >> (rng_u32(r) % 32), .n = rng_u32(r) >> (rng_u32(r) % 32) };
@@ -124,7 +183,7 @@ static void test_round_trip(void) {
         size_t longest = 0;
         for (int n = 0; n < 3000; n++) {
             any m, back, again;
-            u8 a[512], b[512], c[512];
+            static u8 a[8192], b[8192], c[8192];
             make(&r, kind, &m);
             const size_t la = put(kind, &m, a, sizeof a);
             CHECK(la > 0, "%s is not written", kind_names[kind]);
@@ -146,7 +205,7 @@ static void test_round_trip(void) {
 /* The values themselves, where exactness matters */
 static void test_values(void) {
     rng r = rng_seed(2);
-    u8 buf[512];
+    static u8 buf[8192];
     any m, back;
     for (int n = 0; n < 2000; n++) {
         /* Positions of others: 8 mm sideways, 16 mm in height */
@@ -196,9 +255,31 @@ static void test_values(void) {
     m.actor.def = (u16)C.creature_count;
     len = put(K_CREATURE, &m, buf, sizeof buf);
     CHECK(len && !get(K_CREATURE, &back, buf, len, &C), "a creature that does not exist");
-    m.piece = (net_piece){ .index = 5, .used = 1, .def = (u16)C.piece_count };
-    len = put(K_PIECE, &m, buf, sizeof buf);
-    CHECK(len && !get(K_PIECE, &back, buf, len, &C), "a piece that does not exist");
+    memset(&m, 0, sizeof m);
+    m.thing = (net_thing){ .index = 5, .used = 1, .piece = { .def = (u16)C.piece_count, .used = 1, .device = NONE16, .owner = NOBODY } };
+    len = put(K_THING + TK_PIECE, &m, buf, sizeof buf);
+    CHECK(len && !get(K_THING + TK_PIECE, &back, buf, len, &C), "a piece that does not exist");
+    memset(&m, 0, sizeof m);
+    m.stack = stack_make(&C, 3, 1, 50); m.stack.item = (u16)C.item_count;
+    len = put(K_STACK, &m, buf, sizeof buf);
+    CHECK(len && !get(K_STACK, &back, buf, len, &C), "a stack of an item that does not exist");
+    /* What is one's own arrives as it is: stacks with all their parts, and the things from outside */
+    rng r2 = rng_seed(9);
+    for (int n = 0; n < 2000; n++) {
+        make(&r2, K_STACK, &m);
+        get(K_STACK, &back, buf, put(K_STACK, &m, buf, sizeof buf), &C);
+        CHECK(stack_empty(&m.stack) ? stack_empty(&back.stack) : back.stack.item == m.stack.item && back.stack.count == m.stack.count && back.stack.durability == m.stack.durability && back.stack.charge == m.stack.charge
+              && back.stack.quality == m.stack.quality && back.stack.material == m.stack.material && back.stack.flags == m.stack.flags && !memcmp(back.stack.parts, m.stack.parts, sizeof m.stack.parts), "a stack");
+        make(&r2, K_THING + TK_PIECE, &m);
+        get(K_THING + TK_PIECE, &back, buf, put(K_THING + TK_PIECE, &m, buf, sizeof buf), &C);
+        const piece *p = &m.thing.piece, *q = &back.thing.piece;
+        CHECK(back.thing.index == m.thing.index && back.thing.used == m.thing.used && (!m.thing.used || (q->def == p->def && !memcmp(&q->pos, &p->pos, sizeof p->pos) && q->yaw == p->yaw && q->hp == p->hp
+              && q->open == p->open && q->on == p->on && q->device == p->device && q->owner == p->owner && q->room_sides == p->room_sides && fabsf(q->stability - p->stability) < 0.003f)), "a piece: exact where bodies are made from it");
+        make(&r2, K_SKILL, &m);
+        get(K_SKILL, &back, buf, put(K_SKILL, &m, buf, sizeof buf), &C);
+        for (int i = 0; i < SKILL_COUNT; i++) CHECK(fabsf(back.skill[i] - m.skill[i]) < 0.005f);
+        if (g_fails) return;
+    }
     /* Two builds of the game agree on what they are */
     u8 h1[32], h2[32];
     static content other;
@@ -216,7 +297,7 @@ static void test_fuzz(int rounds) {
     u64 accepted[KINDS] = { 0 };
     for (int n = 0; n < rounds; n++) {
         const int kind = (int)(rng_u32(&r) % KINDS);
-        u8 buf[512], out[512], out2[512];
+        static u8 buf[8192], out[8192], out2[8192];
         any m, back, again;
         size_t len;
         if (rng_u32(&r) % 3 == 0) { len = rng_u32(&r) % 160; for (size_t i = 0; i < len; i++) buf[i] = (u8)rng_u32(&r); }
@@ -260,7 +341,26 @@ static void test_fuzz(int rounds) {
         if (kind == K_PLAYER) CHECK(back.actor.def == NONE16 || back.actor.def < C.item_count);
         if (kind == K_CREATURE) CHECK(back.actor.def < C.creature_count);
         if (kind == K_PLAYER || kind == K_CREATURE) CHECK(fabsf(back.actor.pos.x) <= WORLD_HALF && fabsf(back.actor.pos.z) <= WORLD_HALF && fabsf(back.actor.vel.y) <= 40);
-        if (kind == K_PIECE) CHECK(back.piece.index < MAX_PIECES && (!back.piece.used || (back.piece.def < C.piece_count && isfinite(back.piece.pos.x + back.piece.yaw + back.piece.hp))));
+        if (kind == K_STACK) CHECK(stack_empty(&back.stack) || (back.stack.item < C.item_count && (back.stack.material == 0xff || back.stack.material < C.material_count)));
+        if (kind == K_THINGS) CHECK(back.things.kind < TK_COUNT && back.things.cell < THING_CELLS);
+        if (kind >= K_THING && kind <= K_THING_LAST) {
+            const net_thing *t = &back.thing;
+            CHECK(t->index < proto_thing_limit(kind - K_THING));
+            if (t->used && kind == K_THING + TK_PIECE) CHECK(t->piece.def < C.piece_count && isfinite(t->piece.pos.x + t->piece.yaw + t->piece.hp) && (t->piece.device == NONE16 || t->piece.device < MAX_DEVICES) && (t->piece.owner == NOBODY || t->piece.owner < MAX_PLAYERS));
+            if (t->used && kind == K_THING + TK_DEVICE) CHECK(t->device.kind < DEVICE_COUNT && t->device.piece < MAX_PIECES && (t->device.container == NONE16 || t->device.container < MAX_CONTAINERS) && (t->device.target == NONE32 || t->device.target < MAX_CREATURES)
+                                                              && (t->device.filter == NONE16 || t->device.filter < C.item_count));
+            if (t->used && kind == K_THING + TK_LINK) CHECK(t->link.a < MAX_DEVICES && t->link.b < MAX_DEVICES && t->link.kind < 3);
+            if (t->used && kind == K_THING + TK_BOX) CHECK(t->box.slots <= CONTAINER_SLOTS && t->box.kind < 3 && isfinite(t->box.pos.x) && (t->box.player == NOBODY || t->box.player < MAX_PLAYERS));
+            if (t->used && kind == K_THING + TK_DROP) CHECK(!stack_empty(&t->drop.stack) && t->drop.stack.item < C.item_count && isfinite(t->drop.pos.x + t->drop.pos.y + t->drop.pos.z));
+            if (t->used && kind == K_THING + TK_NODE) CHECK(isfinite(t->node.hp) && t->node.gone < 2);
+        }
+        if (kind == K_BAG) for (int i = 0; i < OWN_SLOTS; i++) CHECK(stack_empty(&back.bag.slot[i]) || back.bag.slot[i].item < C.item_count);
+        if (kind == K_CRAFT) for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.craft.q[i].count || back.craft.q[i].recipe < C.recipe_count);
+        if (kind == K_KNOW) for (int i = 0; i < MAX_RESEARCH; i++) CHECK(back.know.known[i] < 3);
+        if (kind == K_SKILL) for (int i = 0; i < SKILL_COUNT; i++) CHECK(back.skill[i] >= 0 && back.skill[i] <= 100);
+        if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
+        if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
+        if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PLAYERS))); }
         if (kind == K_CMD) CHECK(back.cmd.kind <= CMD_SLEEP && isfinite(back.cmd.pos.x + back.cmd.pos.y + back.cmd.pos.z + back.cmd.yaw));
         if (kind == K_EVENT) CHECK(back.event.kind < EV_COUNT && memchr(back.event.text, 0, sizeof back.event.text) && isfinite(back.event.pos.x + back.event.value) && (back.event.who < MAX_PLAYERS || back.event.who == NOBODY));
         if (g_fails > 20) return;
