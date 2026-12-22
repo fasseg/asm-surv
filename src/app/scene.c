@@ -163,7 +163,7 @@ void scene_attach(sim *s) {
     if (!s) {                                                  /* the title's drowned skyline */
         static const struct { const char *model; float x, y, z, yaw; } skyline[] = {
             { "apartment_block", -62, -6, 14, 0.3f }, { "apartment_block", -95, -8, -22, 1.2f }, { "apartment_block", -120, -10, 34, 2.0f }, { "apartment_block", -150, -7, -58, 0.1f },
-            { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_tower", -190, -9, -4, 0 } };
+            { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_tower", -135, -9, -9, 0 } };
         for (size_t i = 0; i < COUNT(skyline); i++) {
             const int m = content_find_model(&g.c, skyline[i].model);
             if (m >= 0) (void)vis_create_content(m, v3(skyline[i].x, skyline[i].y, skyline[i].z), skyline[i].yaw, 1, TINT_DEFAULT);
@@ -333,7 +333,11 @@ static void on_event(sim *s, const sim_event *e) {
     }
 }
 
+/* After a jump the new surroundings must be there at once */
+static void arrived(const sim *s) { player_prev = s->player.body.pos; eng_gfx_reset_history(); stream_update(s, player_prev, set.view_distance, 1); }
+
 void scene_before_tick(const sim *s) {
+    if (v3_dist(player_prev, s->player.body.pos) > 5) arrived(s);   /* the console moved you */
     player_prev = s->player.body.pos;
     eye_prev = eye_now;
     for (int i = 0; i < MAX_CREATURES; i++) { creatures[i].prev = s->creatures[i].body.pos; creatures[i].prev_yaw = s->creatures[i].yaw; }
@@ -343,7 +347,7 @@ void scene_before_tick(const sim *s) {
 void scene_after_tick(sim *s) {
     for (int i = 0; i < s->event_count; i++) on_event(s, &s->events[i]);
     eye_now = player_eye(s).y - s->player.body.pos.y;
-    if (v3_dist(player_prev, s->player.body.pos) > 5) { player_prev = s->player.body.pos; eng_gfx_reset_history(); stream_update(s, player_prev, set.view_distance, 1); }
+    if (v3_dist(player_prev, s->player.body.pos) > 5) arrived(s);
     /* A share of the nodes each tick, regrowth is slow */
     const int n = s->layout->node_count, part = (int)(s->tick % 16);
     for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_NODE_GONE) { shown_gone[s->events[i].index] = 1; stream_node_changed(s->events[i].index); }

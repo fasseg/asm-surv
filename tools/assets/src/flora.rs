@@ -174,7 +174,7 @@ impl Raw {
                 if idx.iter().any(|&i| i as usize >= pos.len()) || uv.len() != pos.len() || nrm.len() != pos.len() {
                     return Err(bad());
                 }
-                let mut mesh = MeshData { pos, nrm, uv, skin: Vec::new(), idx };
+                let mut mesh = MeshData { pos, nrm, uv, skin: Vec::new(), paint: Vec::new(), idx };
                 mesh.transform(&Affine3A::from_mat4(m));
                 parts.push((p.material().index().unwrap_or(0), mesh));
             }
