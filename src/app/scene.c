@@ -133,6 +133,7 @@ void scene_init(void) {
     for (int i = 0; i < LOOP_COUNT; i++) loop_near[i] = 1e9f;
     float *roof = eng_roof_get();
     for (int i = 0; i < 1024; i++) roof[i] = -1e9f;
+    memset(eng_cover_get(), 0, 8192);
 }
 
 void scene_attach(sim *s) {
@@ -605,7 +606,8 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     }
     if (self.shown) human_free(&self);
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
-    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building, .hidden = g.scope > 0.5f };
+    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building,
+        .hidden = g.scope > 0.5f || (!set.hud && item == NONE16) };      /* a clean picture */
     hands_frame(s, &v, dt);
     const item_stack *held_now = &s->player.bag[s->player.hotbar];
     vec3 tip;
@@ -714,6 +716,35 @@ static void roof_frame(const sim *s) {
         const int any = phys_raycast(s->phys, v3(((float)x + 0.5f) * 0.75f, top, ((float)z + 0.5f) * 0.75f), v3(0, -1, 0), 60, BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP), PHYS_NONE, &hit);
         roof[next] = any ? hit.pos.y : -1e9f;
     }
+}
+
+/* Where something is built close to the ground, no grass may stick through. Twice a second, for 90 m around. */
+static void cover_frame(const sim *s, float dt) {
+    enum { CELLS = 256, REACH = 90 };
+    static u32 next[CELLS * CELLS / 32], bodies[8192];
+    static float wait;
+    if ((wait -= dt) > 0) return;
+    wait = 0.5f;
+    memset(next, 0, sizeof next);
+    const int n = phys_sphere(s->phys, g.eye, REACH, BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP), bodies, COUNT(bodies));
+    for (int i = 0; i < n; i++) {
+        const phys_body *b = phys_get(s->phys, bodies[i]);
+        for (int k = 0; b && k < b->box_count; k++) {
+            const box *o = &b->boxes[k];
+            const vec3 mid = v3_add(b->pos, v3_mul(yaw_rotate(o->center, b->yaw), b->scale)), half = v3_mul(o->half, b->scale);
+            const float land = terrain_height(s->ground, mid.x, mid.z), low = mid.y - half.y - land;
+            /* Whole roofs count too: what is under them is a room */
+            if (low > (half.x * half.z > 2 ? 9 : 1.5f) || mid.y + half.y < land + 0.03f || minf(half.x, half.z) < 0.2f) continue;
+            const float c = cosf(b->yaw), si = sinf(b->yaw), rim = 0.2f, r = hypotf(half.x, half.z) + rim;
+            for (int z = (int)floorf((mid.z - r) / 0.75f); z <= (int)floorf((mid.z + r) / 0.75f); z++)
+                for (int x = (int)floorf((mid.x - r) / 0.75f); x <= (int)floorf((mid.x + r) / 0.75f); x++) {
+                    const float dx = ((float)x + 0.5f) * 0.75f - mid.x, dz = ((float)z + 0.5f) * 0.75f - mid.z;
+                    if (fabsf(dx * c - dz * si) > half.x + rim || fabsf(dx * si + dz * c) > half.z + rim) continue;
+                    next[(z & 255) * 8 + (x & 255) / 32] |= 1u << (x & 31);
+                }
+        }
+    }
+    memcpy(eng_cover_get(), next, sizeof next);
 }
 
 /* --- overlays --- */
@@ -825,6 +856,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         self_frame(s, feet, dt);
         ghost_frame(s);
         roof_frame(s);
+        cover_frame(s, dt);
         overlays(s);
     }
     const eng_env *e = eng_env_get();
