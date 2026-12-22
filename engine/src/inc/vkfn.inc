@@ -44,6 +44,10 @@
   %1 vkCreateSemaphore
   %1 vkDestroySemaphore
   %1 vkWaitSemaphores
+  %1 vkCreateFence
+  %1 vkDestroyFence
+  %1 vkWaitForFences
+  %1 vkResetFences
   %1 vkCreateCommandPool
   %1 vkDestroyCommandPool
   %1 vkResetCommandPool

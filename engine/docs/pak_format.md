@@ -29,6 +29,9 @@ Little-endian. The engine `mmap`s the file and uses it in place, so every sectio
 
 Without instances the scene bounds are zero.
 
+Offsets and sizes are 64-bit throughout, files may be larger than 4 GiB. The engine draws at most 2^31 - 1 vertices
+(less 2^21 with `ENG_FX`) and 2^22 meshes.
+
 ## Vertex, 32 bytes
 | off | type | field |
 |---|---|---|

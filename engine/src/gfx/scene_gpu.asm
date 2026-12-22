@@ -6,10 +6,41 @@
 
 %define MAX_MIPS         16
 %define TRANSFORM_GRAIN  1024          ; objects per job, keeps chunks 32-byte aligned
+%define STAGING_SIZE     (64 << 20)    ; textures pass through a buffer of this size, or of the largest one's
+%define STAGING_PARTS    3             ; it is filled in turns: the cores copy one while the GPU takes the others
+%define COPY_SHIFT       20            ; a copy job moves this much: 1 MiB
+%define MAX_MESHES       (1 << 22)     ; keeps draw slots and their tables far inside 32 bits
+%define MADV_WILLNEED    3
+%define MADV_DONTNEED    4
+
+struc tex_plan                         ; what one texture takes from the file. The first three are a copy segment
+  .dst      resq 1                     ; in the staging buffer
+  .src      resq 1                     ; in the mapped file
+  .size     resq 1
+  .first    resd 1                     ; mip level of the file that becomes level 0
+  .pad      resd 1
+endstruc
+struc copy_ctx
+  .list     resq 1                     ; segments of tex_plan_size bytes
+  .count    resq 1
+  .bytes    resq 1                     ; in all of them
+endstruc
+struc portion                          ; textures that travel together
+  .first    resq 1
+  .end      resq 1
+  .bytes    resq 1
+  .part     resq 1                     ; of the staging buffer, and the slot that submits it
+endstruc
+struc up_slot
+  .pool     resq 1
+  .cmd      resq 1
+  .fence    resq 1
+  .pending  resq 1                     ; submitted and not waited for
+endstruc
 
 extern lighting_frame, g_lights, g_light_count, g_text, g_overlay
 extern fx_prepare
-extern g_camera, g_sun, upload_begin, upload_end, g_scene_arena, g_debug
+extern g_camera, g_sun, cmd_create, upload_begin, upload_end, g_scene_arena, g_debug, pak_advise
 
 section .bss
 alignb 32
@@ -48,6 +79,17 @@ g_set_layout:    resq 1
 pool:            resq 1
 g_set:           resq 1
 regions:         resb MAX_MIPS * VkBufferImageCopy_sizeof
+plan:            resb MAX_TEXTURES * tex_plan_size
+; Texture upload, see load_textures
+up_pak:          resq 1                ; pak_header
+up_part:         resq 1                ; bytes in each part of the staging buffer
+up_parts:        resq 1
+up_asked:        resq 1                ; textures the disk was asked for
+up_ahead:        resq 1                ; bytes of them beyond the portions copied
+up_now:          resb portion_size
+up_next:         resb portion_size
+up_copy:         resb copy_ctx_size
+up_slots:        resb STAGING_PARTS * up_slot_size
 
 section .rodata
 align 4
@@ -134,6 +176,8 @@ vkstruct dep_sample, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
   vkf imageMemoryBarrierCount, 1
   vkf pImageMemoryBarriers, to_sample
 endvk
+vkstruct fence_ci, VkFenceCreateInfo, VK_STRUCTURE_TYPE_FENCE_CREATE_INFO
+endvk
 
 section .text
 
@@ -177,19 +221,96 @@ endproc
   and r12, -64
 %endmacro
 
-; copy_section dst_offset_reg, header offset field, byte count expression in rcx
-%macro copy_section 2
-  mov rdi, [rel g_scene_buffer + gpu_buffer.mapped]
-  add rdi, %1
-  mov rsi, [rbx + pak_header.%2]
-  add rsi, rbx
-  rep movsb
+; copy_from n, dst offset, header offset field, bytes: one entry of the copy list at [rsp + 16]
+%macro copy_from 4
+  mov rax, [rel g_scene_buffer + gpu_buffer.mapped]
+  add rax, %2
+  mov [rsp + 16 + %1 * tex_plan_size + tex_plan.dst], rax
+  mov rax, [rbx + pak_header.%3]
+  add rax, rbx
+  mov [rsp + 16 + %1 * tex_plan_size + tex_plan.src], rax
+  mov [rsp + 16 + %1 * tex_plan_size + tex_plan.size], %4
 %endmacro
 
+; job: (const copy_ctx *, begin, end, worker). The segments laid end to end are cut into blocks
+; of 1 MiB, this copies blocks [begin, end).
+proc copy_job, 0, rbx, r12
+  shl rsi, COPY_SHIFT
+  shl rdx, COPY_SHIFT
+  mov rax, [rdi + copy_ctx.bytes]
+  cmp rdx, rax
+  cmova rdx, rax
+  mov rbx, rsi                         ; from
+  mov r12, rdx                         ; to
+  mov r8, [rdi + copy_ctx.list]
+  mov r9, [rdi + copy_ctx.count]
+  xor r10d, r10d                       ; where this segment starts
+.segment:
+  test r9, r9
+  jz .done
+  cmp r10, r12
+  jae .done
+  mov r11, [r8 + tex_plan.size]
+  add r11, r10                         ; where it ends
+  cmp r11, rbx
+  jbe .next
+  mov rcx, r11
+  cmp rcx, r12
+  cmova rcx, r12
+  mov rax, r10
+  cmp rax, rbx
+  cmovb rax, rbx
+  sub rcx, rax                         ; bytes of it in range
+  sub rax, r10                         ; from this offset
+  mov rdi, [r8 + tex_plan.dst]
+  add rdi, rax
+  mov rsi, [r8 + tex_plan.src]
+  add rsi, rax
+  rep movsb
+.next:
+  mov r10, r11
+  add r8, tex_plan_size
+  dec r9
+  jmp .segment
+.done:
+  sfence                               ; the target is write-combining memory
+  return
+endproc
+
+; copy_segments(const tex_plan *list, u64 count): all of them, on every core
+proc copy_segments, copy_ctx_size
+  mov [rsp + copy_ctx.list], rdi
+  mov [rsp + copy_ctx.count], rsi
+  xor edx, edx
+.sum:
+  test rsi, rsi
+  jz .summed
+  add rdx, [rdi + tex_plan.size]
+  add rdi, tex_plan_size
+  dec rsi
+  jmp .sum
+.summed:
+  mov [rsp + copy_ctx.bytes], rdx
+  add rdx, (1 << COPY_SHIFT) - 1
+  shr rdx, COPY_SHIFT
+  lea rdi, [rel copy_job]
+  mov rsi, rsp
+  mov ecx, 1
+  call eng_parallel_for
+  return
+endproc
+
 ; scene_gpu_load(const pak_header *, u64 file_size). The pak has passed pak_valid.
-proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
+proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   mov rbx, rdi
   mov [rsp], rsi
+  ; A draw's vertex offset is a signed 32-bit number
+  mov eax, [rbx + pak_header.vertex_count]
+  add rax, DYN_VERTICES
+  cmp rax, 0x7fffffff
+  ja .too_large
+  cmp dword [rbx + pak_header.mesh_count], MAX_MESHES
+  ja .too_large
   xor r12d, r12d                       ; vertices sit at 0
   mov eax, [rbx + pak_header.vertex_count]
   mov [rel g_dyn_vertex], eax
@@ -215,13 +336,15 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   mov rsi, r12
   call buffer_create
 
-  xor eax, eax
   mov ecx, [rbx + pak_header.vertex_count]
   shl rcx, 5
-  copy_section rax, vertices_off
+  copy_from 0, 0, vertices_off, rcx
   mov ecx, [rbx + pak_header.index_count]
   shl rcx, 2
-  copy_section r13, indices_off
+  copy_from 1, r13, indices_off, rcx
+  lea rdi, [rsp + 16]
+  mov esi, 2
+  call copy_segments
   mov rdi, rbx
   call assign_bins
   mov ecx, [rbx + pak_header.mesh_count]
@@ -233,7 +356,11 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   rep movsb
   mov ecx, [rbx + pak_header.material_count]
   shl rcx, 6
-  copy_section r15, materials_off
+  mov rdi, [rel g_scene_buffer + gpu_buffer.mapped]
+  add rdi, r15
+  mov rsi, [rbx + pak_header.materials_off]
+  add rsi, rbx
+  rep movsb
   sfence
 
   mov [rel g_index_offset], r13
@@ -308,6 +435,8 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   dec r12d
   jnz .frame
   return
+.too_large:
+  panic "pak has more vertices or meshes than draws can address"
 endproc
 
 ; check_tables(const pak_header *)
@@ -531,132 +660,216 @@ proc write_commands, 0, rbx, r12, r13, r14
   panic "instance refers to a mesh that does not exist"
 endproc
 
-; load_textures(const pak_header *, u64 file_size)
-proc load_textures, 24, rbx, r12, r13, r14, r15
-  mov rbx, rdi
-  mov [rsp], rsi
-  mov ecx, [rbx + pak_header.texture_count]
-  test ecx, ecx
-  jz .done
-  cmp ecx, MAX_TEXTURES
-  ja .corrupt
-  mov r12, [rbx + pak_header.textures_off]
-  add r12, rbx                         ; current pak_texture
-  mov rdx, r12
-  xor esi, esi
-.sum:
-  mov rax, [rdx + pak_texture.data_off]
-  add rax, [rdx + pak_texture.data_size]
-  jc .corrupt
-  cmp rax, [rsp]
-  ja .corrupt
-  add rsi, [rdx + pak_texture.data_size]
-  add rdx, pak_texture_size
-  dec ecx
-  jnz .sum
-  lea rdi, [rel staging]
-  call buffer_create
-  call upload_begin
-  mov [rsp + 8], rax                   ; command buffer
-  xor r13d, r13d                       ; texture index
-  xor r14d, r14d                       ; staging cursor
-
-.texture:
-  ; staging copy
-  mov rdi, [rel staging + gpu_buffer.mapped]
-  add rdi, r14
-  mov rsi, [r12 + pak_texture.data_off]
-  add rsi, rbx
-  mov rcx, [r12 + pak_texture.data_size]
-  rep movsb
-
-  imul r15d, r13d, gpu_image_size
-  lea rax, [rel textures]
-  add r15, rax
-  mov rdi, r15
-  mov esi, [r12 + pak_texture.format]
-  mov edx, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-  mov ecx, [r12 + pak_texture.width]
-  mov r8d, [r12 + pak_texture.height]
-  mov r9d, [r12 + pak_texture.mip_count]
-  lea eax, [r9 - 1]
-  cmp eax, MAX_MIPS
-  jae .corrupt
-  lea eax, [rcx - 1]
-  cmp eax, MAX_TEXTURE_SIZE
-  jae .corrupt
-  lea eax, [r8 - 1]
-  cmp eax, MAX_TEXTURE_SIZE
-  jae .corrupt
-  mov eax, ecx
-  or eax, r8d
-  bsr eax, eax                         ; same top bit as the larger side
-  inc eax
-  cmp r9d, eax
-  ja .corrupt                          ; more mips than the size allows
-  cmp esi, VK_FORMAT_BC7_SRGB_BLOCK
-  je .format_ok
-  cmp esi, VK_FORMAT_BC7_UNORM_BLOCK
-  je .format_ok
-  cmp esi, VK_FORMAT_BC5_UNORM_BLOCK
-  jne .corrupt
-.format_ok:
-  call image_create
-
-  ; One region per mip, checking the sizes add up
-  lea rdi, [rel regions]
-  mov r8, r14
-  xor ecx, ecx
-.mip:
+; level_of: r12 = pak_texture, ecx = level of the file -> eax = width, r9d = height, r10 = bytes of its 4x4 blocks
+level_of:
   mov eax, [r12 + pak_texture.width]
   shr eax, cl
-  mov edx, 1
+  mov r10d, 1
   test eax, eax                        ; shr by 0 leaves flags alone
-  cmovz eax, edx
+  cmovz eax, r10d
   mov r9d, [r12 + pak_texture.height]
   shr r9d, cl
   test r9d, r9d
-  cmovz r9d, edx
+  cmovz r9d, r10d
+  lea r10d, [rax + 3]
+  shr r10d, 2
+  lea edx, [r9 + 3]
+  shr edx, 2
+  imul r10, rdx
+  shl r10, 4
+  ret
+
+; slot_wait(up_slot *): until the GPU is done with what the slot submitted
+proc slot_wait, 0, rbx
+  mov rbx, rdi
+  cmp qword [rbx + up_slot.pending], 0
+  je .done
+  mov rdi, [rel g_dev]
+  mov esi, 1
+  lea rdx, [rbx + up_slot.fence]
+  mov ecx, 1
+  mov r8, -1
+  vkcall vkWaitForFences
+  vkcheck "vkWaitForFences"
+  mov rdi, [rel g_dev]
+  mov esi, 1
+  lea rdx, [rbx + up_slot.fence]
+  vkcall vkResetFences
+  vkcheck "vkResetFences"
+  mov qword [rbx + up_slot.pending], 0
+.done:
+  return
+endproc
+
+; portion_plan(portion *out, u64 first, u64 part): as many textures as fit into the part, at least one.
+; Waits until the part is free, and has the disk read this portion and one more.
+proc portion_plan, 0, rbx, r12, r13, r14
+  mov rbx, rdi
+  mov [rbx + portion.first], rsi
+  mov [rbx + portion.part], rdx
+  mov r12, rsi
+  imul rdi, rdx, up_slot_size
+  lea rax, [rel up_slots]
+  add rdi, rax
+  call slot_wait
+  imul r13, r12, tex_plan_size
+  lea rax, [rel plan]
+  add r13, rax
+  mov r8, [rbx + portion.part]
+  imul r8, [rel up_part]
+  add r8, [rel staging + gpu_buffer.mapped]
+  xor r14d, r14d                       ; bytes so far
+  mov rcx, [rel up_pak]
+  mov ecx, [rcx + pak_header.texture_count]
+.fit:
+  mov rax, [r13 + tex_plan.size]
+  add rax, r14
+  cmp rax, [rel up_part]
+  ja .fitted
+  lea rdx, [r8 + r14]
+  mov [r13 + tex_plan.dst], rdx
+  mov r14, rax
+  add r13, tex_plan_size
+  inc r12
+  cmp r12, rcx
+  jb .fit
+.fitted:
+  mov [rbx + portion.end], r12
+  mov [rbx + portion.bytes], r14
+.ahead:
+  mov r12, [rel up_asked]
+  mov rax, [rel up_pak]
+  mov eax, [rax + pak_header.texture_count]
+  cmp r12, rax
+  jae .asked
+  cmp r12, [rbx + portion.end]
+  jb .ask
+  mov rax, [rel up_part]
+  add rax, r14
+  cmp [rel up_ahead], rax
+  jae .asked
+.ask:
+  imul rax, r12, tex_plan_size
+  lea rcx, [rel plan]
+  mov rdi, [rcx + rax + tex_plan.src]
+  mov rsi, [rcx + rax + tex_plan.size]
+  add [rel up_ahead], rsi
+  mov edx, MADV_WILLNEED
+  call pak_advise
+  inc qword [rel up_asked]
+  jmp .ahead
+.asked:
+  sub [rel up_ahead], r14
+  return
+endproc
+
+; portion_drop(const portion *): copied, so its pages of the file need not stay in memory
+proc portion_drop, 0, rbx, r12
+  mov r12, [rdi + portion.end]
+  sub r12, [rdi + portion.first]
+  imul rbx, [rdi + portion.first], tex_plan_size
+  lea rax, [rel plan]
+  add rbx, rax
+.texture:
+  mov rdi, [rbx + tex_plan.src]
+  mov rsi, [rbx + tex_plan.size]
+  mov edx, MADV_DONTNEED
+  call pak_advise
+  add rbx, tex_plan_size
+  dec r12
+  jnz .texture
+  return
+endproc
+
+; portion_ctx(const portion *) -> rax = up_copy, set to the portion's textures
+portion_ctx:
+  lea rax, [rel up_copy]
+  imul rcx, [rdi + portion.first], tex_plan_size
+  lea rdx, [rel plan]
+  add rcx, rdx
+  mov [rax + copy_ctx.list], rcx
+  mov rcx, [rdi + portion.end]
+  sub rcx, [rdi + portion.first]
+  mov [rax + copy_ctx.count], rcx
+  mov rcx, [rdi + portion.bytes]
+  mov [rax + copy_ctx.bytes], rcx
+  ret
+
+; portion_submit(const portion *): creates the images and has the GPU fill them from the staging buffer
+proc portion_submit, 8, rbx, r12, r13, r14, r15
+  mov [rsp], rdi
+  imul rbx, [rdi + portion.part], up_slot_size
+  lea rax, [rel up_slots]
+  add rbx, rax
+  mov rdi, [rbx + up_slot.pool]
+  mov rsi, [rbx + up_slot.cmd]
+  call upload_begin
+  mov rax, [rsp]
+  mov r13, [rax + portion.first]       ; texture index
+.texture:
+  imul r14, r13, tex_plan_size
+  lea rax, [rel plan]
+  add r14, rax
+  mov r12, r13
+  shl r12, 5                           ; pak_texture_size
+  mov rax, [rel up_pak]
+  add r12, [rax + pak_header.textures_off]
+  add r12, rax
+  imul r15, r13, gpu_image_size
+  lea rax, [rel textures]
+  add r15, rax
+  mov ecx, [r14 + tex_plan.first]
+  call level_of
+  mov rdi, r15
+  mov esi, [r12 + pak_texture.format]
+  mov edx, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+  mov ecx, eax
+  mov r8d, r9d
+  mov r9d, [r12 + pak_texture.mip_count]
+  sub r9d, [r14 + tex_plan.first]
+  call image_create
+
+  ; One region per level
+  lea rdi, [rel regions]
+  mov r8, [r14 + tex_plan.dst]
+  sub r8, [rel staging + gpu_buffer.mapped]
+  mov ecx, [r14 + tex_plan.first]
+  xor esi, esi                         ; level of the image
+.mip:
+  call level_of
   mov [rdi + VkBufferImageCopy.bufferOffset], r8
   mov qword [rdi + VkBufferImageCopy.bufferRowLength], 0
   mov dword [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.aspectMask], VK_IMAGE_ASPECT_COLOR_BIT
-  mov [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.mipLevel], ecx
+  mov [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.mipLevel], esi
   mov dword [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.baseArrayLayer], 0
-  mov [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.layerCount], edx
+  mov dword [rdi + VkBufferImageCopy.imageSubresource + VkImageSubresourceLayers.layerCount], 1
+  mov qword [rdi + VkBufferImageCopy.imageOffset], 0
+  mov dword [rdi + VkBufferImageCopy.imageOffset + 8], 0
   mov [rdi + VkBufferImageCopy.imageExtent], eax
   mov [rdi + VkBufferImageCopy.imageExtent + 4], r9d
-  mov [rdi + VkBufferImageCopy.imageExtent + 8], edx
-  add eax, 3
-  shr eax, 2
-  add r9d, 3
-  shr r9d, 2
-  imul rax, r9
-  shl rax, 4
-  add r8, rax
+  mov dword [rdi + VkBufferImageCopy.imageExtent + 8], 1
+  add r8, r10
   add rdi, VkBufferImageCopy_sizeof
+  inc esi
   inc ecx
   cmp ecx, [r12 + pak_texture.mip_count]
   jb .mip
-  mov rax, r14
-  add rax, [r12 + pak_texture.data_size]
-  cmp r8, rax
-  jne .corrupt
-  mov [rsp + 16], r8
+  mov r12d, esi                        ; levels
 
   mov rax, [r15 + gpu_image.image]
   mov [rel to_copy + VkImageMemoryBarrier2.image], rax
   mov [rel to_sample + VkImageMemoryBarrier2.image], rax
-  mov rdi, [rsp + 8]
+  mov rdi, [rbx + up_slot.cmd]
   lea rsi, [rel dep_copy]
   vkcall vkCmdPipelineBarrier2
-  mov rdi, [rsp + 8]
+  mov rdi, [rbx + up_slot.cmd]
   mov rsi, [rel staging + gpu_buffer.buffer]
   mov rdx, [r15 + gpu_image.image]
   mov ecx, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
-  mov r8d, [r12 + pak_texture.mip_count]
+  mov r8d, r12d
   lea r9, [rel regions]
   vkcall vkCmdCopyBufferToImage
-  mov rdi, [rsp + 8]
+  mov rdi, [rbx + up_slot.cmd]
   lea rsi, [rel dep_sample]
   vkcall vkCmdPipelineBarrier2
 
@@ -670,14 +883,248 @@ proc load_textures, 24, rbx, r12, r13, r14, r15
   xor r8d, r8d
   vkcall vkUpdateDescriptorSets
 
-  mov r14, [rsp + 16]
-  add r12, pak_texture_size
-  inc r13d
+  inc r13
   mov [rel texture_count], r13d
-  cmp r13d, [rbx + pak_header.texture_count]
+  mov rax, [rsp]
+  cmp r13, [rax + portion.end]
   jb .texture
-  sfence
+  mov rdi, [rbx + up_slot.cmd]
+  mov rsi, [rbx + up_slot.fence]
   call upload_end
+  mov qword [rbx + up_slot.pending], 1
+  return
+endproc
+
+; job: (copy_ctx *up_copy, begin, end, worker). Item 0 submits the current portion, the others
+; are the copy blocks of the next one, so the cores copy while one of them talks to the driver.
+proc upload_job, 0, rbx, r12, r13
+  mov rbx, rdi
+  mov r12, rsi
+  mov r13, rdx
+  test r12, r12
+  jnz .copy
+  lea rdi, [rel up_now]
+  call portion_submit
+  inc r12
+  cmp r12, r13
+  jae .done
+.copy:
+  mov rdi, rbx
+  lea rsi, [r12 - 1]
+  lea rdx, [r13 - 1]
+  call copy_job
+.done:
+  return
+endproc
+
+; load_textures(const pak_header *, u64 file_size)
+; Checks the whole table against the file first. Then the textures go through a staging buffer of
+; bounded size, a part of it at a time: while the GPU works on one part and the driver takes the
+; next, the cores copy the one after, and the disk reads further ahead.
+proc load_textures, 8, rbx, r12, r13, r14, r15
+  mov rbx, rdi
+  mov [rsp], rsi
+  mov [rel up_pak], rbx
+  mov ecx, [rbx + pak_header.texture_count]
+  test ecx, ecx
+  jz .done
+  cmp ecx, MAX_TEXTURES
+  ja .corrupt
+  mov r12, [rbx + pak_header.textures_off]
+  add r12, rbx                         ; current pak_texture
+  lea r15, [rel plan]
+  xor r13d, r13d                       ; largest texture
+  xor r14d, r14d                       ; all of them
+  xor r8d, r8d                         ; index
+.check:
+  mov ecx, [r12 + pak_texture.width]
+  mov edx, [r12 + pak_texture.height]
+  mov r9d, [r12 + pak_texture.mip_count]
+  lea eax, [r9 - 1]
+  cmp eax, MAX_MIPS
+  jae .corrupt
+  lea eax, [rcx - 1]
+  cmp eax, MAX_TEXTURE_SIZE
+  jae .corrupt
+  lea eax, [rdx - 1]
+  cmp eax, MAX_TEXTURE_SIZE
+  jae .corrupt
+  mov eax, ecx
+  or eax, edx
+  bsr eax, eax                         ; same top bit as the larger side
+  inc eax
+  cmp r9d, eax
+  ja .corrupt                          ; more mips than the size allows
+  mov esi, [r12 + pak_texture.format]
+  cmp esi, VK_FORMAT_BC7_SRGB_BLOCK
+  je .format_ok
+  cmp esi, VK_FORMAT_BC7_UNORM_BLOCK
+  je .format_ok
+  cmp esi, VK_FORMAT_BC5_UNORM_BLOCK
+  jne .corrupt
+.format_ok:
+  mov rdi, [r12 + pak_texture.data_off]
+  mov rax, rdi
+  add rax, [r12 + pak_texture.data_size]
+  jc .corrupt
+  cmp rax, [rsp]
+  ja .corrupt
+  add rdi, rbx
+  mov [r15 + tex_plan.src], rdi
+  ; The levels must add up to exactly the data
+  xor esi, esi
+  xor ecx, ecx
+.sum:
+  call level_of
+  add rsi, r10
+  inc ecx
+  cmp ecx, [r12 + pak_texture.mip_count]
+  jb .sum
+  cmp rsi, [r12 + pak_texture.data_size]
+  jne .corrupt
+  mov [r15 + tex_plan.size], rsi
+  mov dword [r15 + tex_plan.first], 0
+  cmp rsi, r13
+  cmova r13, rsi
+  add r14, rsi
+  add r12, pak_texture_size
+  add r15, tex_plan_size
+  inc r8d
+  cmp r8d, [rbx + pak_header.texture_count]
+  jb .check
+
+  ; Three parts while that stays near the intended size, fewer for huge textures, one for small scenes
+  mov ecx, STAGING_PARTS
+.parts:
+  mov eax, STAGING_SIZE
+  xor edx, edx
+  div ecx
+  and eax, -64                         ; copies start on whole blocks of texels
+  cmp rax, r13
+  jae .parted                          ; the largest fits
+  mov rax, r13
+  mov rdx, r13
+  imul rdx, rcx
+  cmp rdx, STAGING_SIZE + STAGING_SIZE / 8
+  jbe .parted
+  dec ecx
+  jnz .parts
+  inc ecx
+.parted:
+  cmp r14, rax
+  ja .sized
+  mov rax, r14
+  mov ecx, 1
+.sized:
+  mov [rel up_part], rax
+  mov [rel up_parts], rcx
+  mov rsi, rax
+  imul rsi, rcx
+  lea rdi, [rel staging]
+  call buffer_create
+  xor r12d, r12d
+  lea r13, [rel up_slots]
+.slot:
+  lea rdi, [r13 + up_slot.pool]
+  lea rsi, [r13 + up_slot.cmd]
+  call cmd_create
+  mov rdi, [rel g_dev]
+  lea rsi, [rel fence_ci]
+  xor edx, edx
+  lea rcx, [r13 + up_slot.fence]
+  vkcall vkCreateFence
+  vkcheck "vkCreateFence"
+  mov qword [r13 + up_slot.pending], 0
+  add r13, up_slot_size
+  inc r12
+  cmp r12, [rel up_parts]
+  jb .slot
+
+  xor eax, eax
+  mov [rel up_asked], rax
+  mov [rel up_ahead], rax
+  lea rdi, [rel up_now]
+  xor esi, esi
+  xor edx, edx
+  call portion_plan
+  lea rdi, [rel up_now]
+  call portion_ctx
+  mov rdi, [rax + copy_ctx.list]
+  mov rsi, [rax + copy_ctx.count]
+  call copy_segments
+  lea rdi, [rel up_now]
+  call portion_drop
+.portion:
+  mov r12, [rel up_now + portion.end]
+  mov eax, [rbx + pak_header.texture_count]
+  xor r13d, r13d
+  cmp r12, rax
+  setb r13b                            ; more to come
+  mov rax, [rel up_now + portion.part]
+  inc rax
+  xor edx, edx
+  div qword [rel up_parts]
+  mov r14, rdx                         ; the next part
+  cmp qword [rel up_parts], 1
+  je .in_turn
+  test r13d, r13d
+  jz .in_turn
+  ; Submit this portion and copy the next at once
+  lea rdi, [rel up_next]
+  mov rsi, r12
+  mov rdx, r14
+  call portion_plan
+  lea rdi, [rel up_next]
+  call portion_ctx
+  mov rsi, rax
+  mov rdx, [rax + copy_ctx.bytes]
+  add rdx, (1 << COPY_SHIFT) - 1
+  shr rdx, COPY_SHIFT
+  inc rdx
+  lea rdi, [rel upload_job]
+  mov ecx, 1
+  call eng_parallel_for
+  jmp .next
+.in_turn:
+  lea rdi, [rel up_now]
+  call portion_submit
+  test r13d, r13d
+  jz .uploaded
+  lea rdi, [rel up_next]
+  mov rsi, r12
+  mov rdx, r14
+  call portion_plan
+  lea rdi, [rel up_next]
+  call portion_ctx
+  mov rdi, [rax + copy_ctx.list]
+  mov rsi, [rax + copy_ctx.count]
+  call copy_segments
+.next:
+  lea rdi, [rel up_next]
+  call portion_drop
+  vmovdqu ymm0, [rel up_next]
+  vmovdqu [rel up_now], ymm0
+  vzeroupper
+  test r13d, r13d
+  jnz .portion
+.uploaded:
+  xor r12d, r12d
+  lea r13, [rel up_slots]
+.close:
+  mov rdi, r13
+  call slot_wait
+  mov rdi, [rel g_dev]
+  mov rsi, [r13 + up_slot.fence]
+  xor edx, edx
+  vkcall vkDestroyFence
+  mov rdi, [rel g_dev]
+  mov rsi, [r13 + up_slot.pool]
+  xor edx, edx
+  vkcall vkDestroyCommandPool
+  add r13, up_slot_size
+  inc r12
+  cmp r12, [rel up_parts]
+  jb .close
   lea rdi, [rel staging]
   call buffer_destroy
 .done:

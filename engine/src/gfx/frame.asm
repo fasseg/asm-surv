@@ -16,8 +16,6 @@ section .bss
 alignb 8
 global g_frames
 g_frames:      resb FRAMES_IN_FLIGHT * frame_ctx_size
-upload_pool:   resq 1
-upload_cmd:    resq 1
 timeline:      resq 1
 wait_value:    resq 1
 submitted:     resq 1                   ; frames submitted, also the last timeline value
@@ -153,37 +151,12 @@ proc gfx_init, 0, rbx, r12
   mov rax, [rel timeline]
   mov [rel signal_timeline + VkSemaphoreSubmitInfo.semaphore], rax
 
-  mov eax, [rel g_queue_family]
-  mov [rel pool_ci + VkCommandPoolCreateInfo.queueFamilyIndex], eax
-  mov rdi, [rel g_dev]
-  lea rsi, [rel pool_ci]
-  xor edx, edx
-  lea rcx, [rel upload_pool]
-  vkcall vkCreateCommandPool
-  vkcheck "vkCreateCommandPool"
-  mov rax, [rel upload_pool]
-  mov [rel cmd_ai + VkCommandBufferAllocateInfo.commandPool], rax
-  mov rdi, [rel g_dev]
-  lea rsi, [rel cmd_ai]
-  lea rdx, [rel upload_cmd]
-  vkcall vkAllocateCommandBuffers
-  vkcheck "vkAllocateCommandBuffers"
   lea rbx, [rel g_frames]
   mov r12d, FRAMES_IN_FLIGHT
 .frame:
-  mov rdi, [rel g_dev]
-  lea rsi, [rel pool_ci]
-  xor edx, edx
-  lea rcx, [rbx + frame_ctx.pool]
-  vkcall vkCreateCommandPool
-  vkcheck "vkCreateCommandPool"
-  mov rax, [rbx + frame_ctx.pool]
-  mov [rel cmd_ai + VkCommandBufferAllocateInfo.commandPool], rax
-  mov rdi, [rel g_dev]
-  lea rsi, [rel cmd_ai]
-  lea rdx, [rbx + frame_ctx.cmd]
-  vkcall vkAllocateCommandBuffers
-  vkcheck "vkAllocateCommandBuffers"
+  lea rdi, [rbx + frame_ctx.pool]
+  lea rsi, [rbx + frame_ctx.cmd]
+  call cmd_create
   mov rdi, [rel g_dev]
   lea rsi, [rel binary_sem_ci]
   xor edx, edx
@@ -386,35 +359,56 @@ proc begin_backbuffer, 0, rbx
   return
 endproc
 
-; VkCommandBuffer upload_begin(void). One-off work outside the frame loop.
-proc upload_begin
+; cmd_create(VkCommandPool *pool, VkCommandBuffer *cmd): a pool with its one command buffer
+proc cmd_create, 0, rbx, r12
+  mov rbx, rdi
+  mov r12, rsi
+  mov eax, [rel g_queue_family]
+  mov [rel pool_ci + VkCommandPoolCreateInfo.queueFamilyIndex], eax
   mov rdi, [rel g_dev]
-  mov rsi, [rel upload_pool]
+  lea rsi, [rel pool_ci]
   xor edx, edx
-  vkcall vkResetCommandPool
-  vkcheck "vkResetCommandPool"
-  mov rdi, [rel upload_cmd]
-  lea rsi, [rel begin_info]
-  vkcall vkBeginCommandBuffer
-  vkcheck "vkBeginCommandBuffer"
-  mov rax, [rel upload_cmd]
+  mov rcx, rbx
+  vkcall vkCreateCommandPool
+  vkcheck "vkCreateCommandPool"
+  mov rax, [rbx]
+  mov [rel cmd_ai + VkCommandBufferAllocateInfo.commandPool], rax
+  mov rdi, [rel g_dev]
+  lea rsi, [rel cmd_ai]
+  mov rdx, r12
+  vkcall vkAllocateCommandBuffers
+  vkcheck "vkAllocateCommandBuffers"
   return
 endproc
 
-; Submit and wait
-proc upload_end
-  mov rdi, [rel upload_cmd]
+; upload_begin(VkCommandPool, VkCommandBuffer): work outside the frame loop. The GPU is done with the last.
+proc upload_begin, 0, rbx
+  mov rbx, rsi
+  mov rsi, rdi
+  mov rdi, [rel g_dev]
+  xor edx, edx
+  vkcall vkResetCommandPool
+  vkcheck "vkResetCommandPool"
+  mov rdi, rbx
+  lea rsi, [rel begin_info]
+  vkcall vkBeginCommandBuffer
+  vkcheck "vkBeginCommandBuffer"
+  return
+endproc
+
+; upload_end(VkCommandBuffer, VkFence): submit, the fence tells when the GPU is done
+proc upload_end, 0, rbx, r12
+  mov rbx, rdi
+  mov r12, rsi
   vkcall vkEndCommandBuffer
   vkcheck "vkEndCommandBuffer"
-  mov rax, [rel upload_cmd]
-  mov [rel cmd_submit + VkCommandBufferSubmitInfo.commandBuffer], rax
+  mov [rel cmd_submit + VkCommandBufferSubmitInfo.commandBuffer], rbx
   mov rdi, [rel g_queue]
   mov esi, 1
   lea rdx, [rel upload_submit]
-  xor ecx, ecx
+  mov rcx, r12
   vkcall vkQueueSubmit2
   vkcheck "vkQueueSubmit2"
-  call gfx_idle
   return
 endproc
 
@@ -447,10 +441,6 @@ proc gfx_shutdown, 0, rbx, r12
   mov rsi, [rel timeline]
   xor edx, edx
   vkcall vkDestroySemaphore
-  mov rdi, [rel g_dev]
-  mov rsi, [rel upload_pool]
-  xor edx, edx
-  vkcall vkDestroyCommandPool
   test dword [rel g_flags], ENG_FX
   jz .no_fx
   call fx_pipelines_shutdown

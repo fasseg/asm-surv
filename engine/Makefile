@@ -91,9 +91,10 @@ $(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
 test-demos: $(BUILD)/bin/demo $(BUILD)/bin/demo_c $(BUILD)/assets/demo.pak
 	tests/same_frames.sh $(BUILD)/shots
 
-# Damaged scene files must be refused
+# Damaged scene files must be refused, large ones load in portions
 test-pak: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
 	tests/bad_paks.sh $(BUILD)/assets/demo.pak $(BUILD)/bad_paks
+	tests/big_pak.sh $(BUILD)/assets/demo.pak $(BUILD)/big_pak
 
 # Must report no Vulkan errors. Needs vulkan-validation-layers.
 test-validate: all $(BUILD)/assets/demo.pak

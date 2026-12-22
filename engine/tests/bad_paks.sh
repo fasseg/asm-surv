@@ -44,6 +44,12 @@ patch "texture height" $((textures + 4)) 0xffffffff 4
 patch "texture mips" $((textures + 8)) 15 4
 patch "texture format" $((textures + 12)) 7 4
 patch "texture data offset" $((textures + 16)) -8 8
+patch "texture data past the end" $((textures + 16)) $(($(stat -c %s "$good") - 64)) 8
+patch "texture data above 4 GiB" $((textures + 16)) $(($(u64 $((textures + 16))) + (1 << 32))) 8
+patch "texture data size" $((textures + 24)) $(($(u64 $((textures + 24))) + 16)) 8
+patch "texture data size above 4 GiB" $((textures + 24)) $(($(u64 $((textures + 24))) + (1 << 32))) 8
+patch "texture table above 4 GiB" 64 $((textures + (1 << 32))) 8
+patch "indices above 4 GiB" 40 $((indices + (1 << 32))) 8
 patch "instance mesh" $((instances + ($(od -An -tu4 -j 28 -N 4 "$good") + 7) / 8 * 8 * 32)) 5000 4
 rm -f "$out/bad.pak"
 ((failed)) || echo "bad paks: ok"

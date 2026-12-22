@@ -22,6 +22,7 @@ Setup errors the engine cannot recover from print a line and exit with 1.
 
 ## Scene
 - `eng_scene_load(path, extra)` maps a `.pak` from the cooker. `extra` reserves room for your own instances. Call it once, from `init`.
+  Textures pass through a staging buffer of about 64 MiB, so loading needs little memory beyond what stays on the GPU. The time is logged.
 - `eng_scene_get()` returns writable arrays, one float array per component. Raise `count` to add instances, up to `capacity`.
 - After writing, call `eng_scene_moved()` if only transforms changed, otherwise `eng_scene_changed()`.
 - `mesh` indexes the pak's meshes. `scale` is uniform and positive. Quaternions must be unit length.
@@ -41,7 +42,7 @@ Setup errors the engine cannot recover from print a line and exit with 1.
 | `make test` | kernels against C references, ABI, jobs | no |
 | `make test-render` | culling never changes the image | no |
 | `make test-demos` | C and assembly demos draw identical frames | no |
-| `make test-pak` | damaged scene files are refused | no |
+| `make test-pak` | damaged scene files are refused, textures beyond 4 GiB arrive whole | no |
 | `make test-validate` | no Vulkan validation errors | no |
 | `make test-window` | window, fullscreen, mouse capture | yes |
 | `make bench` | kernels against `gcc -O3 -march=x86-64-v3` | no |

@@ -8,13 +8,16 @@
 %define STAT_SIZE      144
 %define STAT_ST_SIZE   48
 %define PROT_READ      1
-%define MAP_PRIVATE_POPULATE 0x8002
+%define MAP_PRIVATE    2
+%define MADV_WILLNEED  3
+%define MADV_DONTNEED  4
+%define MAX_CAPACITY   (1 << 24)        ; instances: keeps every 32-bit product of it in range
 
 %define STALE_MOVED    1                ; as in gfx.inc
 %define STALE_ALL      3
 %define FX_MESHES      1024             ; DYN_MESHES in gfx.inc
 
-extern scene_gpu_load, scene_gpu_changed, scene_gpu_touch, g_flags
+extern scene_gpu_load, scene_gpu_changed, scene_gpu_touch, g_flags, log_u64
 
 section .bss
 alignb 32
@@ -108,11 +111,32 @@ proc pak_valid, 0, rbx, r12
   return
 endproc
 
+; pak_advise(const void *start, u64 size, int advice): madvise on the pages that hold the range
+global pak_advise
+pak_advise:
+  mov eax, edi
+  and eax, 4095
+  sub rdi, rax
+  add rsi, rax
+  syscall3 SYS_madvise
+  ret
+
+%macro want_section 3                  ; count field, offset field, stride: read it ahead
+  mov rdi, [rbx + pak_header.%2]
+  add rdi, rbx
+  mov esi, [rbx + pak_header.%1]
+  imul rsi, rsi, %3
+  mov edx, MADV_WILLNEED
+  call pak_advise
+%endmacro
+
 ; int eng_scene_load(const char *path, u64 extra)
-proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
+proc eng_scene_load, STAT_SIZE + 16, rbx, r12, r13, r14
   cmp dword [rel g_scene_loaded], 0
   jne .fail
   mov r14, rsi
+  cmp r14, MAX_CAPACITY
+  ja .fail
   xor esi, esi
   syscall3 SYS_open
   test eax, eax
@@ -125,20 +149,28 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   xor edi, edi
   mov rsi, r12
   mov edx, PROT_READ
-  mov r10d, MAP_PRIVATE_POPULATE
+  mov r10d, MAP_PRIVATE
   mov r8d, r13d
   xor r9d, r9d
-  syscall3 SYS_mmap                    ; fails cleanly on empty files
+  syscall3 SYS_mmap                    ; fails cleanly on empty files. Pages come in as they are read
   mov rbx, rax
   mov edi, r13d
   syscall3 SYS_close
   cmp rbx, -4096
   ja .fail
+  call eng_time_ns
+  mov [rsp + STAT_SIZE], rax
   mov rdi, rbx
   mov rsi, r12
   call pak_valid
   test eax, eax
   jz .unmap_fail
+  ; The disk starts on everything but the textures, which are read ahead in portions
+  want_section vertex_count, vertices_off, PAK_VERTEX_SIZE
+  want_section index_count, indices_off, 4
+  want_section mesh_count, meshes_off, pak_mesh_size
+  want_section material_count, materials_off, PAK_MATERIAL_SIZE
+  want_section texture_count, textures_off, pak_texture_size
 
   ; Nine instance streams of `capacity` elements, then the mesh table and its counts
   mov ecx, [rbx + pak_header.instance_count]
@@ -146,6 +178,8 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   add r14, rcx
   add r14, 15
   and r14, -16
+  cmp r14, MAX_CAPACITY
+  ja .unmap_fail
   mov [rel g_scene + eng_scene.capacity], r14
   lea rdi, [rel g_scene_arena]
   imul rsi, r14, 10 * 4
@@ -196,6 +230,19 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   mov rsi, r12
   call scene_gpu_load
   mov dword [rel g_scene_loaded], 1
+  log "engine: scene of "
+  mov rdi, r12
+  shr rdi, 20
+  call log_u64
+  log " MiB loaded in "
+  call eng_time_ns
+  sub rax, [rsp + STAT_SIZE]
+  xor edx, edx
+  mov ecx, 1000000
+  div rcx
+  mov rdi, rax
+  call log_u64
+  log " ms", 10
   cmp dword [rbx + pak_header.version], 2
   jb .unmap
   mov rax, [rbx + pak_header.extra_size]
@@ -204,7 +251,11 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   mov [rel extra + 8], rax
   mov rax, [rbx + pak_header.extra_off]
   add rax, rbx
-  mov [rel extra], rax                 ; the mapping stays
+  mov [rel extra], rax                 ; the mapping stays, but none of its pages count as ours
+  mov rdi, rbx
+  mov rsi, r12
+  mov edx, MADV_DONTNEED
+  call pak_advise
   xor eax, eax
   return
 .unmap:
