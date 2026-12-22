@@ -1,33 +1,103 @@
 # ASM Surv
 
-Single-player survival crafting after a climate collapse. Game rules in C23, hot loops and the
-[engine](engine) in x86-64 assembly, Vulkan 1.3, Wayland.
+A survival crafting game after a climate collapse. You wake up at an old camp with one torch. Somewhere in the
+highland stands a climate station that can still be repaired.
 
-- 4 x 4 km region from a seed: drowned coast, dust desert, dead forest, frozen highland, toxic marsh
-- Hunger, thirst, body heat, wetness, toxins, radiation, bleeding, fractures, infection
-- 268 items, 255 recipes, 105 researches over five eras, from stone hatchet to plasma rifle
-- Materials decide what you get: hardness, flexibility, conductivity, heat resistance. Weapons are built from parts
-- 98 building pieces: structure with stability, power, water and item networks, airtight rooms, turrets
-- Animals, mutants, scavengers and drones. Raids follow heat and noise
-- An ending: repair the climate station
+![A finished base in the evening](docs/screenshots/base_dusk.jpg)
 
-## Build and run
+- **One region, new for every seed:** 4 x 4 km of drowned coast, dust desert, dead forest, frozen highland and toxic marsh
+- **A body that needs care:** hunger, thirst, body heat, wetness, toxins, radiation, bleeding, fractures, infection
+- **Crafting where the material counts:** 268 items and 255 recipes. Hardness, flexibility and conductivity decide what
+  you get, and weapons are built from parts
+- **105 researches in five eras,** from the stone hatchet to the plasma rifle
+- **98 building pieces** with stability, power, water and item networks, airtight rooms and turrets
+- **Animals, mutants, scavengers and drones.** Raids follow heat and noise
+- **An ending**
 
-Needs `nasm`, `gcc`, `glslc`, `cargo`, and the headers of
-Vulkan, Wayland, xkbcommon, PipeWire, libvorbis and libsodium (the network code in `common/net`, see
-`docs/net_protocol.md`). `ffmpeg` and `bsdtar` prepare the assets.
+The rules are written in C23. The hot loops and the [engine](engine) are x86-64 assembly, drawing with Vulkan 1.3 on Wayland.
+
+## Pictures
+
+**The base from inside**
+
+<img src="docs/screenshots/base_living.jpg" alt="Living room of concrete" width="49%"> <img src="docs/screenshots/base_workshop.jpg" alt="Workshop of scrap metal" width="49%">
+
+**Sites**
+
+<img src="docs/screenshots/site_drowned.jpg" alt="Drowned houses" width="49%"> <img src="docs/screenshots/site_bunker.jpg" alt="Bunker in the desert" width="49%">
+<img src="docs/screenshots/site_hospital.jpg" alt="Hospital" width="49%"> <img src="docs/screenshots/site_radio_tower.jpg" alt="Radio tower" width="49%">
+<img src="docs/screenshots/site_climate_station.jpg" alt="Climate station in the highland" width="49%"> <img src="docs/screenshots/site_gas_station.jpg" alt="Gas station" width="49%">
+
+**Research, crafting, building, map**
+
+<img src="docs/screenshots/research.jpg" alt="Research tree" width="49%"> <img src="docs/screenshots/crafting.jpg" alt="Crafting window" width="49%">
+<img src="docs/screenshots/building.jpg" alt="Building menu" width="49%"> <img src="docs/screenshots/map.jpg" alt="Map of the region" width="49%">
+
+**Out there**
+
+<img src="docs/screenshots/mutants.jpg" alt="Mutants at the factory" width="49%"> <img src="docs/screenshots/title.jpg" alt="Title screen" width="49%">
+
+## What you need
+
+| | |
+|---|---|
+| System | Linux on x86-64 with Wayland and PipeWire |
+| Processor | with AVX2 (x86-64-v3) |
+| Graphics | Vulkan 1.3, **8 GB of video memory** |
+| Disk | about 3.5 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
+
+Measured on an Intel Arc 140T at 2560 x 1440: Low 138, Medium 90, High 65, Ultra 42 frames per second.
+
+## Build
+
+Install these first. The names are those of Arch Linux, other distributions call the headers `-dev` or `-devel`:
+
+| For | Packages |
+|---|---|
+| Compiling | `base-devel` `nasm` `shaderc` `spirv-tools` `rust` |
+| Graphics and input | `vulkan-headers` `vulkan-icd-loader` `wayland` `libxkbcommon` |
+| Sound and network | `libpipewire` `libvorbis` `libsodium` |
+| Preparing assets | `ffmpeg` `libarchive` `curl` |
+
+Then:
 
 ```
-make assets      # once, downloads about 1.4 GB of pinned CC0 sources
-make run
+make assets      # once: downloads pinned, freely licensed sources, builds models, textures and sounds
+make run         # builds engine and game, starts it
 ```
 
-Arch package: `cd packing/arch && makepkg`.
+`make assets` needs a lot of memory, because it works on many large textures at once. With 16 GB or less free, let it do
+fewer at a time: `RAYON_NUM_THREADS=4 make assets`. Later runs only rebuild what changed.
 
-## Playing together (first part)
+**Arch package:** run `makepkg` in `packing/arch`. It holds the game, the dedicated server and a menu entry. Set
+`ASSETS=/path/to/assets/download` to use sources you already have.
 
-One server owns the world, up to 128 players. So far: joining, seeing each other, walking, building, hitting.
-`docs/net_protocol.md` says how, and what is missing.
+## Your first hour
+
+The [player manual](docs/manual.md) explains everything. In short:
+
+1. Search the camp and pick up branches, stones, flint and plants with **E**.
+2. Craft a stone hatchet (**C**), put it on the hotbar (**Tab**) and fell two or three trees.
+3. Place a campfire (**B**, Production) and boil water. Don't drink from ponds.
+4. Build a small wooden hut around the fire before it gets dark, about ten minutes after the start. Sleep in a bedroll.
+5. Dismantle one of each thing you can make. That gives insight for research (**N**).
+6. Kiln, then forge, then electricity. Make fur clothes before the first Frost on day 19.
+7. The blue marker leads to the climate station. It takes one part from each era.
+
+| Key | | Key | |
+|---|---|---|---|
+| W A S D, Shift, Ctrl, Space | move, run, crouch, jump | Tab, C, B, N, M | inventory, crafting, building, research, map |
+| Mouse left, right | hit or shoot, aim | 1 to 8, wheel | hotbar |
+| E, F, R, G | use, eat or apply, reload, drop | V | third person |
+| F5, F9 | save, load | F11, F12 | fullscreen, screenshot |
+
+The key left of 1 opens the console.
+
+## Playing together (in progress)
+
+One server owns the world, built for up to 128 players. You can already join and see each other. Menus, crews and saving
+for servers are still being built, so **don't open a server to strangers yet**. `docs/net_protocol.md` says how it works
+and what is missing, `docs/cheating.md` how cheaters are found.
 
 ```
 build/asm-surv-server --seed 7                  # dedicated: no window, no sound; --help lists the rest
@@ -37,19 +107,6 @@ build/asm-surv --host --seed 7                  # play and let up to 8 others jo
 
 The server's key is made on first start (`~/.local/share/asm-surv/server.key`), the player's too (`identity.key`):
 the key is who you are on a server. On the dedicated server `--pvp` and `--raze` allow fights and damage to what others built.
-
-## Controls
-
-| Key | |
-|---|---|
-| W A S D, Shift, Ctrl, Space | move, run, crouch, jump |
-| Mouse left / right | hit or shoot / aim |
-| E, F, R, G | use, eat or apply, reload, drop |
-| 1 to 8, wheel | hotbar |
-| Tab, C, B, N, M | inventory, crafting, building, research, map |
-| V | third person |
-| F5, F9, F11, F12 | save, load, fullscreen, screenshot |
-| key left of 1 | console |
 
 ## Console
 
@@ -61,20 +118,38 @@ the key is who you are on a server. On the dedicated server `--pvp` and `--raze`
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`
 - Measuring: `crowd 40` or `crowd 128` puts dressed people ahead of you; in a script `measure <frames> [name]` prints medians of frame and pass times, see `tools/showcase/crowd.cfg`
 
-## Files
+## Your files
 
 | | |
 |---|---|
 | `~/.config/asm-surv/config.cfg` | settings, binds |
 | `~/.local/share/asm-surv/saves/` | saves, three older copies each |
 | `~/.local/share/asm-surv/screenshots/` | F12 |
-| `common/data/*.def` | all content, see `docs/content.md` |
 
 ## Tests
 
 ```
-make test         # rules, content, saves, audio, with address and undefined-behaviour checks
+make test         # rules, content, saves, audio, network, with address and undefined-behaviour checks
+make test-engine  # the engine's own suites, need a Vulkan driver
 make check-data   # content only
+make bench-sim    # what a tick costs with 128 players
 build/asm-surv --bench                          # frame times of every preset
 build/asm-surv --headless --seed 7 --exec FILE  # scripted run, see the comment in client/linux-x86_64/app/main.c
 ```
+
+The pictures of the sites and the base are made by the scripts in `tools/showcase/`.
+
+## Where things are
+
+| Folder | |
+|---|---|
+| `engine/` | the Vulkan engine in assembly, with its own [README](engine/README.md) |
+| `client/linux-x86_64/` | window, menus, sound, the player's side of the network |
+| `server/` | dedicated server, what each player gets to know, cheat protection |
+| `common/` | world, physics, rules, shared network code, and `common/data/` with all content |
+| `tools/`, `assets/` | asset builder, list of sources with checksums |
+| `docs/` | [manual](docs/manual.md), [design](docs/design.md), [content files](docs/content.md), [network](docs/net_protocol.md), [cheating](docs/cheating.md) |
+
+## Licence
+
+All rights reserved. Models, textures, sounds and music come from free sources, see [CREDITS](assets/CREDITS.md).
