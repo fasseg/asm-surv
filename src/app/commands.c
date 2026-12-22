@@ -111,6 +111,7 @@ static void c_time(int argc, const char **argv) {
     double add = (double)(h / 24 - day_fraction(g.s->time));
     if (add < 0) add += 1;
     g.s->time += add * (double)DAY_SECONDS;
+    eng_gfx_reset_history();
 }
 static void c_weather(int argc, const char **argv) {
     NEED_GAME
