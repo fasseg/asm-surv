@@ -1,0 +1,169 @@
+//! Checks over the real models. They need the downloads, see assets/fetch.sh.
+
+use std::sync::OnceLock;
+
+use crate::models::{self, Set, chars};
+use crate::{defs, pack};
+
+const BONES: &[&str] = &[
+    "hips", "spine", "chest", "neck", "head", "upper_arm_l", "upper_arm_r", "lower_arm_l", "lower_arm_r", "hand_l",
+    "hand_r", "upper_leg_l", "upper_leg_r", "lower_leg_l", "lower_leg_r", "foot_l", "foot_r",
+];
+const CLIPS: &[&str] = &["idle", "walk", "run", "attack", "hit", "die"];
+
+fn set() -> &'static Set {
+    static SET: OnceLock<Set> = OnceLock::new();
+    SET.get_or_init(|| {
+        crate::init().expect("run assets/fetch.sh first");
+        let defs = defs::load().expect("models.def is valid");
+        models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>())
+    })
+}
+
+#[test]
+fn every_model_is_built() {
+    assert!(set().missing.is_empty(), "no builder for {:?}", set().missing);
+    for m in &set().models {
+        assert!(!m.parts.is_empty(), "{} is empty", m.name);
+    }
+}
+
+#[test]
+fn meshes_are_sane() {
+    for m in &set().models {
+        assert!(m.triangles() < 60_000, "{}: {} triangles", m.name, m.triangles());
+        for p in &m.parts {
+            let mesh = &p.mesh;
+            assert!(mesh.pos.iter().all(|v| v.is_finite()), "{}: position", m.name);
+            assert!(mesh.uv.iter().all(|v| v.is_finite()), "{}: uv", m.name);
+            assert!(mesh.nrm.iter().all(|v| v.is_finite()), "{}: normal", m.name);
+            assert_eq!(mesh.pos.len(), mesh.nrm.len(), "{}", m.name);
+            assert_eq!(mesh.pos.len(), mesh.uv.len(), "{}", m.name);
+            assert!(mesh.idx.iter().all(|&i| (i as usize) < mesh.pos.len()), "{}: index", m.name);
+        }
+    }
+}
+
+#[test]
+fn shapes_match_their_collision_boxes() {
+    let defs = defs::load().unwrap();
+    for w in defs::check_bounds(&defs, &set().models) {
+        println!("warning: {w}");
+    }
+    // A warning is a matter of taste, a model that misses its box is a bug.
+    for (def, model) in defs.iter().zip(&set().models).filter(|(d, _)| !d.boxes.is_empty()) {
+        let (lo, hi) = model.bounds();
+        for &(c, h) in &def.boxes {
+            assert!((lo - 0.3).cmple(c + h).all() && (hi + 0.3).cmpge(c - h).all(), "{} misses its box", def.name);
+        }
+        let top = def.boxes.iter().map(|(c, h)| c.y + h.y).fold(0.0, f32::max);
+        assert!(hi.y > top * 0.6 - 0.1 && hi.y < top * 1.4 + 0.5, "{}: height {} for {top}", def.name, hi.y);
+    }
+}
+
+#[test]
+fn skin_weights_are_valid() {
+    for m in &set().models {
+        let bones = m.skeleton.map(|s| set().skeletons[s].bones.len());
+        for p in &m.parts {
+            assert!(p.bone.is_none_or(|b| (b as usize) < bones.unwrap_or(0)), "{}: rigid part", m.name);
+            assert!(p.mesh.skin.is_empty() || p.mesh.skin.len() == p.mesh.pos.len(), "{}: skin length", m.name);
+            for s in &p.mesh.skin {
+                assert_eq!(s.weights.iter().map(|&w| u32::from(w)).sum::<u32>(), 255, "{}", m.name);
+                for (b, w) in s.bones.iter().zip(s.weights) {
+                    assert!(w == 0 || usize::from(*b) < bones.expect("skinned models have a skeleton"), "{}", m.name);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn skeletons_and_clips_are_complete() {
+    for s in &set().skeletons {
+        for (i, b) in s.bones.iter().enumerate() {
+            assert!(b.parent.is_none_or(|p| p < i), "{}: {} comes before its parent", s.name, b.name);
+        }
+        for c in &s.clips {
+            assert!(c.frames.len() > 1, "{} {}", s.name, c.name);
+            for f in &c.frames {
+                assert_eq!(f.len(), s.bones.len(), "{} {}", s.name, c.name);
+                assert!(f.iter().all(|k| k.pos.is_finite() && k.rot.is_normalized()), "{} {}", s.name, c.name);
+            }
+        }
+    }
+    for m in &set().models {
+        let Some(s) = m.skeleton.map(|s| &set().skeletons[s]) else {
+            assert!(!["char_", "wear_", "drone_", "arms_"].iter().any(|p| m.name.starts_with(p)), "{} has no skeleton", m.name);
+            continue;
+        };
+        let has = |name: &str| s.clips.iter().any(|c| c.name == name);
+        if m.name.starts_with("char_") {
+            assert!(CLIPS.iter().all(|c| has(c)), "{} lacks a clip", m.name);
+        }
+        if m.name == "char_survivor" {
+            assert!(["jump", "swing", "aim", "shoot", "crouch"].iter().all(|c| has(c)));
+        }
+        if m.name.starts_with("wear_") {
+            assert_eq!(m.skeleton, Some(chars::BIPED), "{}", m.name);
+        }
+    }
+}
+
+#[test]
+fn bipeds_share_one_layout() {
+    let names = |i: usize| set().skeletons[i].bones.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+    let first = names(chars::BIPED);
+    assert!(BONES.iter().all(|b| first.iter().any(|n| n == b)), "{first:?}");
+    for i in 1..chars::COUNT {
+        assert_eq!(first, names(i));
+    }
+}
+
+#[test]
+fn blob_matches_the_format() {
+    let pick = ["char_survivor", "wear_helmet_scrap", "wpn_pistol", "drone_scout"];
+    let chosen = Set {
+        models: set().models.iter().filter(|m| pick.contains(&m.name.as_str())).cloned().collect(),
+        skeletons: set().skeletons.clone(),
+        missing: Vec::new(),
+    };
+    let bytes = pack::game(&chosen).unwrap();
+    // The blob is the last thing in the pak and starts with its magic.
+    let start = bytes.windows(8).rposition(|w| w == b"SURV\x01\0\0\0").expect("blob");
+    let blob = &bytes[start..];
+    let word = |at: usize| u32::from_le_bytes(blob[at..at + 4].try_into().unwrap());
+    let count = |i: usize| word(8 + i * 4) as usize;
+    let offset = |i: usize| word(48 + i * 4) as usize;
+    // Record sizes as documented in assets/FORMAT.md
+    let sizes = [96usize, 16, 56, 40, 116, 32, 8, 16, 44, 40];
+    for (i, size) in sizes.iter().enumerate() {
+        assert_eq!(offset(i) % 16, 0);
+        let end = offset(i) + count(i) * size;
+        let next = if i + 1 < sizes.len() { offset(i + 1) } else { blob.len() };
+        assert!(end <= next && next < end + 16, "table {i} has other records than documented");
+    }
+    assert_eq!(count(0), chosen.models.len());
+    assert_eq!(count(2), chosen.skeletons.len());
+    // Skin records follow the vertices of the parts that have them.
+    let mut expected = 0;
+    for p in 0..count(1) {
+        let at = offset(1) + p * 16;
+        if word(at + 4) != u32::MAX {
+            assert_eq!(word(at + 4), expected);
+            expected += word(at + 8);
+        }
+    }
+    assert_eq!(expected as usize, count(6));
+    for s in blob[offset(6)..offset(6) + count(6) * 8].as_chunks::<8>().0 {
+        assert_eq!(s[4..].iter().map(|&w| u32::from(w)).sum::<u32>(), 255);
+    }
+}
+
+#[test]
+fn bad_definitions_are_refused() {
+    assert_eq!(defs::parse("model a {\n box 0 1 0 1 1 1 # x\n}\nmodel b {}").unwrap().len(), 2);
+    for bad in ["box 0 0 0 1 1 1", "model a {}\nmodel a {}", "model a { }\nbox 1 2 3", "model a {}\nbox 1 2 3 4 5 x", "mesh a"] {
+        assert!(defs::parse(bad).is_err(), "{bad}");
+    }
+}

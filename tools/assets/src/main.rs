@@ -1,0 +1,120 @@
+//! Builds the game pak from procedural models and CC0 sources, see assets/FORMAT.md.
+
+mod biped;
+mod blob;
+mod defs;
+mod font;
+mod human;
+mod icon;
+mod mats;
+mod mb;
+mod models;
+mod noise;
+mod pack;
+mod preview;
+mod rig;
+mod scan;
+mod tex;
+mod texgen;
+#[cfg(test)]
+mod tests;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+pub use cooker::error::{Error, Result};
+
+const USAGE: &str = "usage: assets build <out.pak>
+       assets preview <model|prefix*|model@clip:seconds>... <out.pak> [--yaw DEGREES] [--real] [--origin]
+       assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
+       assets stats";
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    // Works from the source tree the tool was built in, or any directory that looks like it.
+    if Path::new("data/models.def").exists() {
+        tex::set_root(PathBuf::from("."));
+    }
+    let start = Instant::now();
+    match args.as_slice() {
+        ["build", out] => {
+            init()?;
+            let defs = defs::load()?;
+            let set = models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>());
+            defs::check_bounds(&defs, &set.models).iter().for_each(|w| eprintln!("warning: {w}"));
+            println!("models built in {:.1?}", start.elapsed());
+            write(Path::new(out), &pack::game(&set)?)?;
+            println!("done in {:.1?}", start.elapsed());
+            Ok(())
+        }
+        ["preview", rest @ .., _] if !rest.is_empty() => {
+            init()?;
+            let (out, bytes) = preview::build(&args[1..])?;
+            write(Path::new(&out), &bytes)
+        }
+        ["texture", key, out] => {
+            init()?;
+            let image = if let Some(page) = key.strip_prefix("icons") {
+                let defs = defs::load()?;
+                pack::icon_sheet(&models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>()), page.parse().unwrap_or(0))?
+            } else if let Some(font) = font::atlases().into_iter().find(|a| *key == format!("font_{}", a.name)) {
+                font.image
+            } else {
+                tex::load(key)?
+            };
+            let mut ppm = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
+            for p in image.pixels.as_chunks::<4>().0 {
+                // Transparency shows as magenta.
+                let a = u32::from(p[3]);
+                let over = |v: u8, b: u32| ((u32::from(v) * a + b * (255 - a)) / 255) as u8;
+                ppm.extend([over(p[0], 200), over(p[1], 0), over(p[2], 200)]);
+            }
+            write(Path::new(out), &ppm)
+        }
+        ["stats"] => {
+            init()?;
+            let defs = defs::load()?;
+            let set = models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>());
+            for m in &set.models {
+                let (lo, hi) = m.bounds();
+                println!("{:24} {:6} tris {:2} parts  {lo:.2} .. {hi:.2}", m.name, m.triangles(), m.parts.len());
+            }
+            for (bytes, key) in pack::texture_list(&set)? {
+                println!("{:7.2} MiB  {key}", bytes as f64 / 1048576.0);
+            }
+            Ok(())
+        }
+        _ => Err(Error::new(USAGE)),
+    }
+}
+
+fn init() -> Result<()> {
+    font::init()?;
+    human::init()?;
+    scan::init()
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let fail = |e: std::io::Error| Error::new(format!("{}: {e}", path.display()));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(fail)?;
+    }
+    // The game may have the old file mapped, so replace it instead of writing into it.
+    let part = path.with_extension("part");
+    std::fs::write(&part, bytes).map_err(fail)?;
+    std::fs::rename(&part, path).map_err(fail)?;
+    println!("{}: {:.1} MiB", path.display(), bytes.len() as f64 / 1048576.0);
+    Ok(())
+}

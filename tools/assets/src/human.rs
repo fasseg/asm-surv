@@ -1,0 +1,612 @@
+//! MakeHuman's CC0 base mesh: morphing, clothes fitting and the reduction to the game's skeleton.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::OnceLock;
+
+use glam::{Quat, Vec2, Vec3, vec2, vec3};
+
+use crate::mb::MeshData;
+use crate::rig::{Bone, Skeleton, skin_from};
+use crate::tex::download;
+use crate::{Error, Result};
+
+type Weights = Vec<(usize, f32)>;
+
+/// A polygon mesh: corner = (position, uv).
+struct Obj {
+    pos: Vec<Vec3>,
+    uv: Vec<Vec2>,
+    faces: Vec<(String, Vec<(usize, usize)>)>,
+}
+
+struct Base {
+    obj: Obj,
+    weights: Vec<Weights>,
+    /// Vertices whose centre is a joint, by name.
+    joints: BTreeMap<String, Vec<usize>>,
+    targets: BTreeMap<&'static str, Vec<(usize, Vec3)>>,
+}
+
+static BASE: OnceLock<Base> = OnceLock::new();
+
+const TARGETS: &[&str] = &[
+    "caucasian-male-young", "african-male-young", "caucasian-male-old",
+    "universal-male-young-averagemuscle-averageweight", "universal-male-young-maxmuscle-averageweight",
+    "universal-male-young-maxmuscle-maxweight", "universal-male-young-minmuscle-minweight",
+    "universal-male-young-averagemuscle-minweight",
+    "male-young-averagemuscle-averageweight-idealproportions",
+    "male-young-minmuscle-minweight-uncommonproportions",
+    "head-age-incr", "mouth-scale-horiz-incr", "forehead-trans-backward",
+];
+
+/// Parent-first bone list; `_l` is the character's left. (name, parent, joint)
+const TRUNK: &[(&str, &str, &str)] = &[
+    ("hips", "", "root____head"),
+    ("spine", "hips", "spine04____head"),
+    ("chest", "spine", "spine02____head"),
+    ("neck", "chest", "neck01____head"),
+    ("head", "neck", "head____head"),
+];
+const ARM: &[(&str, &str, &str)] = &[
+    ("shoulder", "chest", "clavicle.S____head"),
+    ("upper_arm", "shoulder", "upperarm01.S____head"),
+    ("lower_arm", "upper_arm", "lowerarm01.S____head"),
+    ("hand", "lower_arm", "wrist.S____head"),
+    ("fingers_a", "hand", ""),
+    ("fingers_b", "fingers_a", ""),
+    ("thumb", "hand", "finger1-2.S____head"),
+    ("grip", "hand", ""),
+];
+const LEG: &[(&str, &str, &str)] = &[
+    ("upper_leg", "hips", "upperleg01.S____head"),
+    ("lower_leg", "upper_leg", "lowerleg01.S____head"),
+    ("foot", "lower_leg", "foot.S____head"),
+    ("toe", "foot", ""),
+];
+
+/// Our bone for one of MakeHuman's.
+fn target_bone(source: &str) -> String {
+    let (name, side) = match source.rsplit_once('.') {
+        Some((n, "L")) => (n, "_l"),
+        Some((n, "R")) => (n, "_r"),
+        _ => (source, ""),
+    };
+    let sided = |s: &str| format!("{s}{side}");
+    let starts = |list: &[&str]| list.iter().any(|p| name.starts_with(p));
+    if starts(&["root", "pelvis"]) {
+        "hips".into()
+    } else if starts(&["spine05", "spine04", "spine03"]) {
+        "spine".into()
+    } else if starts(&["spine", "breast"]) {
+        "chest".into()
+    } else if starts(&["neck"]) {
+        "neck".into()
+    } else if starts(&["clavicle", "shoulder"]) {
+        sided("shoulder")
+    } else if starts(&["upperarm"]) {
+        sided("upper_arm")
+    } else if starts(&["lowerarm"]) {
+        sided("lower_arm")
+    } else if starts(&["wrist", "metacarpal", "finger1-1"]) {
+        sided("hand")
+    } else if starts(&["finger1"]) {
+        sided("thumb")
+    } else if starts(&["finger"]) {
+        sided(if name.ends_with("-1") { "fingers_a" } else { "fingers_b" })
+    } else if starts(&["upperleg"]) {
+        sided("upper_leg")
+    } else if starts(&["lowerleg"]) {
+        sided("lower_leg")
+    } else if starts(&["foot"]) {
+        sided("foot")
+    } else if starts(&["toe"]) {
+        sided("toe")
+    } else {
+        "head".into()
+    }
+}
+
+fn bone_names() -> Vec<(String, String, String)> {
+    let mut out: Vec<(String, String, String)> =
+        TRUNK.iter().map(|b| (b.0.into(), b.1.into(), b.2.into())).collect();
+    for part in [ARM, LEG] {
+        for (s, mh) in [("_l", ".L"), ("_r", ".R")] {
+            for (name, parent, joint) in part {
+                let own = part.iter().any(|b| b.0 == *parent);
+                let parent = if own { format!("{parent}{s}") } else { (*parent).into() };
+                out.push((format!("{name}{s}"), parent, joint.replace(".S", mh)));
+            }
+        }
+    }
+    out
+}
+
+fn read(path: &Path) -> Result<String> {
+    std::fs::read_to_string(path)
+        .map_err(|e| Error::new(format!("{}: {e}, run assets/fetch.sh", path.display())))
+}
+
+fn load_obj(path: &Path) -> Result<Obj> {
+    let text = read(path)?;
+    let bad = || Error::new(format!("{}: malformed", path.display()));
+    let mut obj = Obj { pos: Vec::new(), uv: Vec::new(), faces: Vec::new() };
+    let mut group = String::new();
+    for line in text.lines() {
+        let mut words = line.split_ascii_whitespace();
+        match words.next() {
+            Some("v") => obj.pos.push(vec3_of(words).ok_or_else(bad)?),
+            Some("vt") => {
+                let mut f = words.map_while(|w| w.parse::<f32>().ok());
+                obj.uv.push(vec2(f.next().ok_or_else(bad)?, 1.0 - f.next().ok_or_else(bad)?));
+            }
+            Some("g") => group = words.next().unwrap_or("").into(),
+            Some("f") => {
+                let face = words
+                    .map(|w| {
+                        let mut i = w.split('/').map(|n| n.parse::<usize>().unwrap_or(1));
+                        let v = i.next()?.checked_sub(1).filter(|&v| v < obj.pos.len())?;
+                        let t = i.next().unwrap_or(1).checked_sub(1).filter(|&t| t < obj.uv.len())?;
+                        Some((v, t))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(bad)?;
+                obj.faces.push((group.clone(), face));
+            }
+            _ => {}
+        }
+    }
+    Ok(obj)
+}
+
+fn vec3_of<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<Vec3> {
+    let mut next = || words.next()?.parse::<f32>().ok();
+    Some(vec3(next()?, next()?, next()?))
+}
+
+fn load_base() -> Result<Base> {
+    let dir = download("makehuman");
+    let obj = load_obj(&dir.join("base.obj"))?;
+    let bad = |what: &str| Error::new(format!("makehuman: bad {what}"));
+    let json = |name: &str| -> Result<serde_json::Value> {
+        serde_json::from_str(&read(&dir.join(name))?).map_err(|e| Error::new(format!("{name}: {e}")))
+    };
+    let index: BTreeMap<String, usize> =
+        bone_names().into_iter().enumerate().map(|(i, b)| (b.0, i)).collect();
+    let file = json("default_weights.mhw")?;
+    let mut weights: Vec<Weights> = vec![Vec::new(); obj.pos.len()];
+    for (name, list) in file["weights"].as_object().ok_or_else(|| bad("weights"))? {
+        let bone = index[&target_bone(name)];
+        for entry in list.as_array().ok_or_else(|| bad("weights"))? {
+            let (v, w) = (entry[0].as_u64(), entry[1].as_f64());
+            let (Some(v), Some(w)) = (v, w) else { return Err(bad("weight")) };
+            let of = weights.get_mut(v as usize).ok_or_else(|| bad("weight index"))?;
+            match of.iter_mut().find(|e| e.0 == bone) {
+                Some(e) => e.1 += w as f32,
+                None => of.push((bone, w as f32)),
+            }
+        }
+    }
+    let file = json("default.mhskel")?;
+    let mut joints = BTreeMap::new();
+    for (name, list) in file["joints"].as_object().ok_or_else(|| bad("joints"))? {
+        let verts: Vec<usize> = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_u64().map(|v| v as usize))
+            .filter(|&v| v < obj.pos.len())
+            .collect();
+        joints.insert(name.clone(), verts);
+    }
+    let mut targets = BTreeMap::new();
+    for &name in TARGETS {
+        let text = read(&dir.join(format!("{name}.target")))?;
+        let mut moves = Vec::new();
+        for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
+            let (v, rest) = line.trim().split_once(' ').ok_or_else(|| bad(name))?;
+            let v = v.parse::<usize>().ok().filter(|&v| v < obj.pos.len()).ok_or_else(|| bad(name))?;
+            moves.push((v, vec3_of(rest.split_ascii_whitespace()).ok_or_else(|| bad(name))?));
+        }
+        targets.insert(name, moves);
+    }
+    Ok(Base { obj, weights, joints, targets })
+}
+
+pub fn init() -> Result<()> {
+    if BASE.get().is_none() {
+        let _ = BASE.set(load_base()?);
+    }
+    Ok(())
+}
+
+fn base() -> &'static Base {
+    BASE.get().expect("human::init ran")
+}
+
+/// A morphed body in game space: metres, feet on the ground, facing -z.
+pub struct Human {
+    /// In MakeHuman's space, which clothes are fitted in.
+    source: Vec<Vec3>,
+    pub pos: Vec<Vec3>,
+    pub nrm: Vec<Vec3>,
+    scale: f32,
+    ground: f32,
+    /// Bind pose without clips.
+    pub skeleton: Skeleton,
+}
+
+/// What to keep of a mesh part.
+pub type Keep<'a> = &'a dyn Fn(Vec3, usize) -> bool;
+
+impl Human {
+    pub fn new(name: &str, morph: &[(&str, f32)], height: f32) -> Self {
+        let base = base();
+        let mut source = base.obj.pos.clone();
+        for (target, amount) in morph {
+            for (v, d) in &base.targets[target] {
+                source[*v] += *d * *amount;
+            }
+        }
+        let body: Vec<usize> = (0..13380).collect();
+        let (lo, hi) = body.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
+            (lo.min(source[v].y), hi.max(source[v].y))
+        });
+        let scale = height / (hi - lo);
+        let mut h = Self {
+            source,
+            pos: Vec::new(),
+            nrm: Vec::new(),
+            scale,
+            ground: lo,
+            skeleton: Skeleton { name: name.into(), bones: Vec::new(), clips: Vec::new() },
+        };
+        h.pos = h.source.iter().map(|p| h.place(*p)).collect();
+        h.nrm = normals(&h.pos, &base.obj);
+        h.skeleton.bones = h.bones();
+        h
+    }
+
+    fn place(&self, p: Vec3) -> Vec3 {
+        vec3(-p.x, p.y - self.ground, -p.z) * self.scale
+    }
+
+    fn joint(&self, name: &str) -> Vec3 {
+        let v = &base().joints[name];
+        v.iter().map(|&v| self.pos[v]).sum::<Vec3>() / v.len() as f32
+    }
+
+    fn mean(&self, joints: &[String]) -> Vec3 {
+        joints.iter().map(|j| self.joint(j)).sum::<Vec3>() / joints.len() as f32
+    }
+
+    fn bones(&self) -> Vec<Bone> {
+        let mut world: Vec<(Vec3, Quat)> = Vec::new();
+        let mut out: Vec<Bone> = Vec::new();
+        for (name, parent, joint) in bone_names() {
+            let s = if name.ends_with("_l") { "L" } else { "R" };
+            let fingers = |k: u32| (2..=5).map(|f| format!("finger{f}-{k}.{s}____head")).collect::<Vec<_>>();
+            let mut rot = Quat::IDENTITY;
+            let pos = match name.trim_end_matches(['l', 'r']) {
+                "fingers_a_" => self.mean(&fingers(1)),
+                "fingers_b_" => self.mean(&fingers(2)),
+                "toe_" => self.mean(&(1..=5).map(|t| format!("toe{t}-1.{s}____head")).collect::<Vec<_>>()),
+                "grip_" => {
+                    let hand = self.hand(s == "R");
+                    rot = hand.grip;
+                    hand.centre
+                }
+                _ => self.joint(&joint),
+            };
+            let parent = out.iter().position(|b| b.name == parent);
+            // Only grips are turned and they have no children.
+            let local = parent.map_or(pos, |p| pos - world[p].0);
+            world.push((pos, rot));
+            out.push(Bone { name, parent, pos: local, rot });
+        }
+        out
+    }
+
+    /// Directions of a hand in the bind pose.
+    pub fn hand(&self, right: bool) -> Hand {
+        let s = if right { "R" } else { "L" };
+        let j = |n: &str| self.joint(&format!("{n}.{s}____head"));
+        let knuckles = self.mean(&(2..=5).map(|f| format!("finger{f}-1.{s}____head")).collect::<Vec<_>>());
+        let wrist = j("wrist");
+        // From the little finger to the index
+        let up = (j("finger2-1") - j("finger5-1")).normalize();
+        let forward = (knuckles - wrist).reject_from(up).normalize();
+        let mut palm = forward.cross(up);
+        if palm.dot(j("finger1-3") - wrist) < 0.0 {
+            palm = -palm;
+        }
+        // A fist holds things tilted forwards, between a pistol's grip and an axe's haft.
+        let tilt = 32f32.to_radians();
+        let grip_up = glam::Mat3::from_cols(if right { -palm } else { palm }, up, -forward);
+        let grip = Quat::from_mat3(&grip_up) * Quat::from_rotation_x(tilt);
+        Hand { wrist, knuckles, up, forward, palm, grip, centre: knuckles + palm * 0.034 - forward * 0.012 }
+    }
+
+    /// Triangles of a base mesh group. `keep` sees the face's centre and its strongest bone.
+    pub fn part(&self, group: &str, hidden: &BTreeSet<usize>, keep: Keep<'_>) -> MeshData {
+        let base = base();
+        let faces = base.obj.faces.iter().filter(|(g, f)| {
+            g == group && !f.iter().all(|c| hidden.contains(&c.0)) && {
+                let centre = f.iter().map(|c| self.pos[c.0]).sum::<Vec3>() / f.len() as f32;
+                keep(centre, strongest(&base.weights[f[0].0]))
+            }
+        });
+        weld(faces.map(|f| &f.1), |v| (self.pos[v], self.nrm[v], skin_from(&base.weights[v])), &base.obj.uv)
+    }
+
+    /// Cloth around a part of the body: smoothed, moved outwards by `offset` and with a turned-in rim.
+    pub fn shell(&self, group: &str, keep: Keep<'_>, offset: &dyn Fn(Vec3) -> f32, smooth: usize) -> MeshData {
+        let base = base();
+        let mut faces: Vec<Vec<usize>> = Vec::new();
+        for (g, f) in &base.obj.faces {
+            let centre = f.iter().map(|c| self.pos[c.0]).sum::<Vec3>() / f.len() as f32;
+            // By majority, so that edges follow the topology
+            let mut bones: BTreeMap<usize, f32> = BTreeMap::new();
+            f.iter().flat_map(|c| &base.weights[c.0]).for_each(|w| *bones.entry(w.0).or_default() += w.1);
+            let bone = strongest(&bones.into_iter().collect::<Vec<_>>());
+            if g == group && keep(centre, bone) {
+                faces.push(f.iter().map(|c| c.0).collect());
+            }
+        }
+        // Edges used once are the rim.
+        let mut edges: BTreeMap<(usize, usize), i32> = BTreeMap::new();
+        let mut around: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for f in &faces {
+            for i in 0..f.len() {
+                let (a, b) = (f[i], f[(i + 1) % f.len()]);
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+                around.entry(a).or_default().insert(b);
+                around.entry(b).or_default().insert(a);
+            }
+        }
+        let rim: BTreeSet<usize> =
+            edges.iter().filter(|e| *e.1 == 1).flat_map(|e| [e.0.0, e.0.1]).collect();
+        let mut order: Vec<usize> = around.keys().copied().collect();
+        order.sort_unstable();
+        let mut at: BTreeMap<usize, Vec3> = order.iter().map(|&v| (v, self.pos[v])).collect();
+        for _ in 0..smooth {
+            let next = order.iter().map(|v| {
+                let ring: Vec<Vec3> = around[v]
+                    .iter()
+                    .filter(|n| !rim.contains(v) || rim.contains(n))
+                    .map(|n| at[n])
+                    .collect();
+                let mean = ring.iter().sum::<Vec3>() / ring.len().max(1) as f32;
+                (*v, at[v].lerp(if ring.is_empty() { at[v] } else { mean }, 0.5))
+            });
+            at = next.collect();
+        }
+        let face_normals = |at: &BTreeMap<usize, Vec3>| {
+            let mut n: BTreeMap<usize, Vec3> = BTreeMap::new();
+            for f in &faces {
+                for i in 1..f.len() - 1 {
+                    let t = [f[0], f[i], f[i + 1]];
+                    let c = (at[&t[1]] - at[&t[0]]).cross(at[&t[2]] - at[&t[0]]);
+                    t.iter().for_each(|v| *n.entry(*v).or_default() += c);
+                }
+            }
+            n
+        };
+        let n = face_normals(&at);
+        let inner: BTreeMap<usize, Vec3> =
+            order.iter().map(|v| (*v, at[v] - n[v].normalize_or(Vec3::Y) * 0.004)).collect();
+        for v in &order {
+            // Smoothing shrinks, never go below the skin.
+            let dir = n[v].normalize_or(Vec3::Y);
+            let lost = (self.pos[*v] - at[v]).dot(dir).max(0.0);
+            let p = at[v] + dir * (offset(self.pos[*v]) + lost);
+            at.insert(*v, p);
+        }
+        let n = face_normals(&at);
+        let mut m = MeshData::default();
+        let mut tri = |v: [usize; 3], p: [Vec3; 3], n: [Vec3; 3]| {
+            let c = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
+            for i in 0..3 {
+                m.skin.push(skin_from(&base.weights[v[i]]));
+                let at = m.push(p[i], n[i].normalize_or(c), crate::mb::planar_uv(p[i], c));
+                m.idx.push(at);
+            }
+        };
+        for f in &faces {
+            for i in 1..f.len() - 1 {
+                let v = [f[0], f[i], f[i + 1]];
+                tri(v, v.map(|v| at[&v]), v.map(|v| n[&v]));
+            }
+            for i in 0..f.len() {
+                let (a, b) = (f[i], f[(i + 1) % f.len()]);
+                if edges[&(a.min(b), a.max(b))] == 1 {
+                    let q = [at[&a], inner[&a], inner[&b], at[&b]];
+                    let out = (q[1] - q[0]).cross(q[3] - q[0]);
+                    tri([a, a, b], [q[0], q[1], q[2]], [out; 3]);
+                    tri([a, b, b], [q[0], q[2], q[3]], [out; 3]);
+                }
+            }
+        }
+        m
+    }
+
+    /// Copies the weights of the closest body vertices.
+    pub fn attach(&self, m: &mut MeshData) {
+        let weights = &base().weights;
+        m.skin = m
+            .pos
+            .iter()
+            .map(|p| {
+                let near = (0..13380)
+                    .min_by(|&a, &b| self.pos[a].distance_squared(*p).total_cmp(&self.pos[b].distance_squared(*p)))
+                    .unwrap_or(0);
+                skin_from(&weights[near])
+            })
+            .collect();
+    }
+
+    /// The outermost point of a base mesh group in a direction, among those `near` accepts.
+    pub fn support(&self, dir: Vec3, near: &dyn Fn(Vec3) -> bool) -> Vec3 {
+        (0..13380)
+            .map(|v| self.pos[v])
+            .filter(|p| near(*p))
+            .max_by(|a, b| a.dot(dir).total_cmp(&b.dot(dir)))
+            .unwrap_or(Vec3::ZERO)
+    }
+
+    /// Bounds of the vertices whose main bone is in the list.
+    pub fn bounds_of(&self, bones: &[&str]) -> (Vec3, Vec3) {
+        let ids: Vec<usize> = bones.iter().map(|b| self.skeleton.find(b)).collect();
+        (0..13380).filter(|&v| ids.contains(&strongest(&base().weights[v]))).fold(
+            (Vec3::INFINITY, Vec3::NEG_INFINITY),
+            |(lo, hi), v| (lo.min(self.pos[v]), hi.max(self.pos[v])),
+        )
+    }
+
+    pub fn eye(&self, right: bool) -> Vec3 {
+        self.joint(if right { "eye.R____head" } else { "eye.L____head" })
+    }
+
+    /// Fits a clothing item. Returns its mesh and the body vertices it hides.
+    pub fn wear(&self, path: &str) -> Result<(MeshData, BTreeSet<usize>)> {
+        let path = download(path);
+        let fit = Fit::load(&path)?;
+        let obj = load_obj(&path.with_extension("obj"))?;
+        if obj.pos.len() != fit.anchors.len() {
+            return Err(Error::new(format!("{}: vertex counts differ", path.display())));
+        }
+        let weights = &base().weights;
+        let scale = Vec3::from(fit.scale.map(|(a, b, axis, size)| {
+            (self.source[a][axis] - self.source[b][axis]).abs() / size
+        }));
+        let mut pos = Vec::new();
+        let mut skins = Vec::new();
+        for (v, w, offset) in &fit.anchors {
+            let p: Vec3 = (0..3).map(|i| self.source[v[i]] * w[i]).sum::<Vec3>() + *offset * scale;
+            pos.push(self.place(p));
+            let mut mix: BTreeMap<usize, f32> = BTreeMap::new();
+            for i in 0..3 {
+                for (bone, weight) in &weights[v[i]] {
+                    *mix.entry(*bone).or_default() += weight * w[i].max(0.0);
+                }
+            }
+            skins.push(skin_from(&mix.into_iter().collect::<Vec<_>>()));
+        }
+        let nrm = normals(&pos, &obj);
+        let mesh = weld(obj.faces.iter().map(|f| &f.1), |v| (pos[v], nrm[v], skins[v]), &obj.uv);
+        Ok((mesh, fit.hidden))
+    }
+}
+
+pub struct Hand {
+    pub wrist: Vec3,
+    pub knuckles: Vec3,
+    pub up: Vec3,
+    pub forward: Vec3,
+    pub palm: Vec3,
+    pub grip: Quat,
+    pub centre: Vec3,
+}
+
+fn strongest(w: &Weights) -> usize {
+    w.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |w| w.0)
+}
+
+fn normals(pos: &[Vec3], obj: &Obj) -> Vec<Vec3> {
+    let mut n = vec![Vec3::ZERO; pos.len()];
+    for (_, f) in &obj.faces {
+        for i in 1..f.len() - 1 {
+            let t = [f[0].0, f[i].0, f[i + 1].0];
+            let c = (pos[t[1]] - pos[t[0]]).cross(pos[t[2]] - pos[t[0]]);
+            t.iter().for_each(|&v| n[v] += c);
+        }
+    }
+    n.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect()
+}
+
+fn weld<'a>(
+    faces: impl Iterator<Item = &'a Vec<(usize, usize)>>,
+    vertex: impl Fn(usize) -> (Vec3, Vec3, cooker::scene::Skin),
+    uv: &[Vec2],
+) -> MeshData {
+    let mut m = MeshData::default();
+    let mut seen = BTreeMap::new();
+    for f in faces {
+        let ids: Vec<u32> = f
+            .iter()
+            .map(|&(v, t)| {
+                *seen.entry((v, t)).or_insert_with(|| {
+                    let (p, n, s) = vertex(v);
+                    m.skin.push(s);
+                    m.push(p, n, uv[t])
+                })
+            })
+            .collect();
+        for i in 1..ids.len() - 1 {
+            m.idx.extend([ids[0], ids[i], ids[i + 1]]);
+        }
+    }
+    m
+}
+
+type Anchor = ([usize; 3], [f32; 3], Vec3);
+
+struct Fit {
+    anchors: Vec<Anchor>,
+    /// Two vertices, axis and their distance in the original, per axis.
+    scale: [(usize, usize, usize, f32); 3],
+    hidden: BTreeSet<usize>,
+}
+
+impl Fit {
+    fn load(path: &Path) -> Result<Self> {
+        let text = read(path)?;
+        let bad = || Error::new(format!("{}: malformed", path.display()));
+        let count = base().obj.pos.len();
+        let vertex = |w: &str| w.parse::<usize>().ok().filter(|&v| v < count);
+        let mut fit = Self { anchors: Vec::new(), scale: [(0, 0, 0, 1.0); 3], hidden: BTreeSet::new() };
+        let mut mode = "";
+        for line in text.lines() {
+            let words: Vec<&str> = line.split_ascii_whitespace().collect();
+            let Some(&first) = words.first() else { continue };
+            if !first.starts_with(|c: char| c.is_ascii_digit()) {
+                mode = match first {
+                    "verts" => "verts",
+                    "delete_verts" => "delete",
+                    _ => "",
+                };
+                if let Some(axis) = ["x_scale", "y_scale", "z_scale"].iter().position(|s| *s == first)
+                    && let [_, a, b, size] = words[..]
+                {
+                    let size = size.parse::<f32>().ok().filter(|s| *s > 0.0).ok_or_else(bad)?;
+                    fit.scale[axis] = (vertex(a).ok_or_else(bad)?, vertex(b).ok_or_else(bad)?, axis, size);
+                }
+                continue;
+            }
+            if mode == "verts" {
+                let v = |i: usize| words.get(i).and_then(|w| vertex(w)).ok_or_else(bad);
+                let f = |i: usize| words.get(i).and_then(|w| w.parse::<f32>().ok()).ok_or_else(bad);
+                fit.anchors.push(if words.len() == 1 {
+                    ([v(0)?; 3], [1.0, 0.0, 0.0], Vec3::ZERO)
+                } else {
+                    let offset = if words.len() >= 9 { vec3(f(6)?, f(7)?, f(8)?) } else { Vec3::ZERO };
+                    ([v(0)?, v(1)?, v(2)?], [f(3)?, f(4)?, f(5)?], offset)
+                });
+            } else if mode == "delete" {
+                let mut i = 0;
+                while i < words.len() {
+                    let a = vertex(words[i]).ok_or_else(bad)?;
+                    if words.get(i + 1) == Some(&"-") {
+                        let b = words.get(i + 2).and_then(|w| vertex(w)).ok_or_else(bad)?;
+                        fit.hidden.extend(a..=b);
+                        i += 3;
+                    } else {
+                        fit.hidden.insert(a);
+                        i += 1;
+                    }
+                }
+            }
+        }
+        Ok(fit)
+    }
+}
