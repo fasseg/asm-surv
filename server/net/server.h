@@ -15,7 +15,7 @@ typedef struct server_config {
     u64 seed;
     sim *world;                     /* optional: a ready world instead of making one from the seed. The server takes it over */
     host_config host;               /* identity, port, password, name, limits. app_hash and listen are filled in here */
-    sim_rules rules;                /* pvp, raze */
+    sim_rules rules;                /* pvp, raze, decay */
     guard_rules guard;
     const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
     const u8 (*admins)[SEC_KEY]; int admin_count;   /* whose console lines are carried out here */

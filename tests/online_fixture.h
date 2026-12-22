@@ -14,7 +14,8 @@ typedef struct online {
     client *cl[ON_MAX]; sim *world[ON_MAX]; u8 full[ON_MAX];
     sim_input in[ON_MAX];
     sim_cmd cmd[ON_MAX]; u8 has_cmd[ON_MAX];      /* one command for the next step */
-    int count; u64 ticks, terrain, layout;
+    int count, one_address; u64 ticks, terrain, layout;      /* one_address: everybody comes from the same house */
+    char name[ON_MAX][PROTO_NAME];
 } online;
 
 static void online_start(online *o, sim *world, const net_link *wire, server_config cfg) {
@@ -32,20 +33,21 @@ static void online_start(online *o, sim *world, const net_link *wire, server_con
     if (!o->sv) { printf("no server\n"); exit(1); }
     o->terrain = proto_terrain_hash(world->ground); o->layout = proto_layout_hash(world->layout);
 }
-static int online_join(online *o, int full, const char *name) {
-    const int i = o->count++;
+/* The client in place i connects: with the key of that place, so coming again is coming back */
+static void online_connect(online *o, int i, int full, const char *name) {
     u8 seed[32] = { (u8)i, (u8)(i >> 8), 77 };
     char addr[32];
     client_config cfg = { .c = &C, .address = ON_SERVER, .name = name };
-    snprintf(addr, sizeof addr, "10.1.%d.%d:5000", i / 200, 1 + i % 200);
+    if (o->one_address) snprintf(addr, sizeof addr, "10.9.9.9:%d", 5000 + i); else snprintf(addr, sizeof addr, "10.1.%d.%d:5000", i / 200, 1 + i % 200);
     sec_identity_from_seed(&o->cid[i], seed);
     host_defaults(&cfg.host, 0);
     cfg.host.identity = &o->cid[i]; cfg.host.sim = o->net; cfg.host.sim_addr = addr;
     o->cl[i] = client_create(&cfg);
     o->full[i] = (u8)full;
+    snprintf(o->name[i], sizeof o->name[i], "%s", name);
     if (!o->cl[i]) { printf("no client\n"); exit(1); }
-    return i;
 }
+static int online_join(online *o, int full, const char *name) { const int i = o->count++; online_connect(o, i, full, name); return i; }
 static void online_step(online *o) {
     server_tick(o->sv);
     for (int i = 0; i < o->count; i++) {
@@ -65,6 +67,8 @@ static void online_step(online *o) {
 [[maybe_unused]] static void online_run(online *o, int ticks) { for (int i = 0; i < ticks; i++) online_step(o); }
 [[maybe_unused]] static int online_playing(const online *o) { int n = 0; for (int i = 0; i < o->count; i++) n += o->cl[i] && client_state_of(o->cl[i]) == CL_PLAYING; return n; }
 [[maybe_unused]] static void online_drop(online *o, int i) { client_destroy(o->cl[i]); o->cl[i] = 0; if (o->world[i]) sim_destroy(o->world[i]); o->world[i] = 0; }
+/* The same player once more: a new program, the old key */
+[[maybe_unused]] static void online_again(online *o, int i) { const int full = o->full[i]; char name[PROTO_NAME]; snprintf(name, sizeof name, "%s", o->name[i]); if (o->cl[i]) online_drop(o, i); online_connect(o, i, full, name); }
 static void online_end(online *o) {
     for (int i = 0; i < o->count; i++) { client_destroy(o->cl[i]); if (o->world[i]) sim_destroy(o->world[i]); }
     server_destroy(o->sv);

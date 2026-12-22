@@ -4,6 +4,8 @@
 #include <signal.h>
 #include <unistd.h>
 #undef link
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -53,9 +55,53 @@ static int read_key(const char *text, u8 out[SEC_KEY]) {
 }
 static i64 now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (i64)t.tv_sec * 1000000000 + t.tv_nsec; }
 
+/* A list of keys: a line of 64 hex digits each, # for remarks */
+static int read_keys(const char *path, u8 (*keys)[SEC_KEY], int max) {
+    FILE *const f = fopen(path, "r");
+    char line[256];
+    int n = 0;
+    if (!f) die("%s cannot be read", path);
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || line[0] == '\n') continue;
+        if (n == max || read_key(line, keys[n])) die("%s: a line is 64 hex digits, and there are at most %d", path, max);
+        n++;
+    }
+    fclose(f);
+    return n;
+}
+
+/* The world is written from a copy and on another thread: a tick never waits for the disk. sim_save keeps the files
+ * before it (FILE.1 ...), and FILE is there at every moment. state: 0 idle, 1 writing, 2 written, 3 failed */
+static struct { pthread_t thread; atomic_int state; sim *copy; const char *path; i64 began; } saver;
+static void *write_world(void *arg) {
+    (void)arg;
+    atomic_store(&saver.state, sim_save(saver.copy, saver.path) ? 3 : 2);
+    return 0;
+}
+static void save_done(int wait) {
+    int st = atomic_load(&saver.state);
+    if (!st || (st == 1 && !wait)) return;
+    pthread_join(saver.thread, 0);
+    st = atomic_exchange(&saver.state, 0);
+    if (st != 2) log_msg("the world could NOT be written to %s", saver.path);
+    else log_msg("world saved (%.1f s)", (double)(now_ns() - saver.began) / 1e9);
+}
+static void save_world(server *sv, int wait) {
+    save_done(wait);
+    if (atomic_load(&saver.state)) return;                  /* the last one is still being written: the next turn then */
+    sim_copy_state(server_sim(sv), saver.copy);
+    saver.began = now_ns();
+    atomic_store(&saver.state, 1);
+    if (pthread_create(&saver.thread, 0, write_world, 0)) { atomic_store(&saver.state, 0); log_msg("no thread to write the world with"); return; }
+    save_done(wait);
+}
+
 static void usage(void) {
     printf("asm-surv-server [options]\n"
-           "  --seed N          the world to make (default: 1)\n"
+           "  --world FILE      the world: loaded if it is there, written every five minutes and when the server is stopped\n"
+           "                    (default: world.sav next to the key; FILE.1 to FILE.3 are the ones before)\n"
+           "  --no-save         the world is made anew and never written\n"
+           "  --seed N          the world to make when there is none yet (default: 1)\n"
            "  --port N          UDP port (default: %d)\n"
            "  --bind ADDRESS    listen on this address only\n"
            "  --name TEXT       shown in server lists\n"
@@ -63,8 +109,12 @@ static void usage(void) {
            "  --slots N         players at once, up to %d (default: %d)\n"
            "  --pvp             players can hurt each other\n"
            "  --raze            players can damage what others built\n"
+           "  --decay DAYS      what somebody built falls to ruins when nobody of their crew came for so long (default: 0, never)\n"
+           "  --newcomers N     keys never seen here that one address may bring in a day (default: 8; 0: any number)\n"
            "  --key FILE        the server's identity (default: in the user's data folder; made on first start)\n"
            "  --admins FILE     whose console lines are obeyed: a line of 64 hex digits per key (the game prints one's own on joining)\n"
+           "  --wardens FILE    keys of the owner's agents: they are sent the guard's cases, and play like anybody else\n"
+           "  --bans FILE       who is banned, by key (default: bans.txt next to the key; `ban`, `unban`, `bans` in an admin's console)\n"
            "  --guard FILE      what the guard remembers of players (default: guard.dat next to the key)\n"
            "  --cases FILE      a line of JSON for every case the guard opens (default: cases.jsonl next to the key)\n"
            "  --no-guard        limits only: nothing is watched, nobody is thrown out\n"
@@ -75,10 +125,10 @@ static void usage(void) {
 int main(int argc, char **argv) {
     static content c;
     static sec_identity id;
-    const char *data = 0, *bind = 0, *name = "asm-surv", *password = 0, *key = 0, *admins = 0, *guard_file = 0, *case_file = 0;
-    char data_dir[512], key_path[600], guard_path[600], case_path[600];
-    static u8 admin_keys[64][SEC_KEY];
-    int admin_count = 0, guarded = 1;
+    const char *data = 0, *bind = 0, *name = "asm-surv", *password = 0, *key = 0, *admins = 0, *wardens = 0, *guard_file = 0, *case_file = 0, *ban_file = 0, *world_file = 0;
+    char data_dir[512], key_path[600], guard_path[600], case_path[600], ban_path[600], world_path[600];
+    static u8 admin_keys[64][SEC_KEY], warden_keys[64][SEC_KEY];
+    int admin_count = 0, warden_count = 0, guarded = 1, saving = 1, newcomers = 8;
     u64 seed = 1;
     int port = PROTO_PORT, slots = MAX_PLAYERS, quiet = 0;
     sim_rules rules = { 0 };
@@ -96,6 +146,12 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--guard") && v) guard_file = argv[++i];
         else if (!strcmp(a, "--cases") && v) case_file = argv[++i];
         else if (!strcmp(a, "--no-guard")) guarded = 0;
+        else if (!strcmp(a, "--wardens") && v) wardens = argv[++i];
+        else if (!strcmp(a, "--bans") && v) ban_file = argv[++i];
+        else if (!strcmp(a, "--world") && v) world_file = argv[++i];
+        else if (!strcmp(a, "--no-save")) saving = 0;
+        else if (!strcmp(a, "--decay") && v) rules.decay = (u8)clampi(atoi(argv[++i]), 0, 255);
+        else if (!strcmp(a, "--newcomers") && v) newcomers = clampi(atoi(argv[++i]), 0, 1 << 20);
         else if (!strcmp(a, "--pvp")) rules.pvp = 1;
         else if (!strcmp(a, "--raze")) rules.raze = 1;
         else if (!strcmp(a, "--quiet")) quiet = 1;
@@ -108,7 +164,11 @@ int main(int argc, char **argv) {
         const char *base = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         char dir[520];
         if (base && base[0] == '/') snprintf(dir, sizeof dir, "%s/asm-surv", base); else snprintf(dir, sizeof dir, "%s/.local/share/asm-surv", home ? home : ".");
-        if (!key || !guard_file || !case_file) make_dirs(dir);
+        if (!key || !guard_file || !case_file || !ban_file || (saving && !world_file)) make_dirs(dir);
+        snprintf(ban_path, sizeof ban_path, "%s/bans.txt", dir);
+        snprintf(world_path, sizeof world_path, "%s/world.sav", dir);
+        if (!ban_file) ban_file = ban_path;
+        if (!world_file) world_file = world_path;
         snprintf(key_path, sizeof key_path, "%s/server.key", dir);
         snprintf(guard_path, sizeof guard_path, "%s/guard.dat", dir);
         snprintf(case_path, sizeof case_path, "%s/cases.jsonl", dir);
@@ -116,33 +176,40 @@ int main(int argc, char **argv) {
         if (!guard_file) guard_file = guard_path;
         if (!case_file) case_file = case_path;
     }
-    if (admins) {
-        FILE *f = fopen(admins, "r");
-        char line[256];
-        if (!f) die("%s cannot be read", admins);
-        while (fgets(line, sizeof line, f)) {
-            u8 k[SEC_KEY];
-            if (line[0] == '#' || line[0] == '\n') continue;
-            if (admin_count == COUNT(admin_keys) || read_key(line, k)) die("%s: a line is 64 hex digits, and there are at most %d", admins, (int)COUNT(admin_keys));
-            memcpy(admin_keys[admin_count++], k, SEC_KEY);
-        }
-        fclose(f);
-    }
+    if (admins) admin_count = read_keys(admins, admin_keys, COUNT(admin_keys));
+    if (wardens) warden_count = read_keys(wardens, warden_keys, COUNT(warden_keys));
     if (sec_identity_load(&id, key, 1)) die("the server's key %s cannot be read or made (it must be readable by its owner only)", key);
 
     server_config cfg = { .c = &c, .seed = seed, .rules = rules, .guard = { .watch = (u8)guarded, .decoys = (u8)guarded, .kick_proven = (u8)guarded }, .quiet = quiet,
-                          .admins = admin_keys, .admin_count = admin_count, .guard_file = guarded ? guard_file : 0, .case_file = guarded ? case_file : 0 };
+                          .admins = admin_keys, .admin_count = admin_count, .wardens = warden_keys, .warden_count = warden_count, .ban_file = ban_file, .newcomers = newcomers,
+                          .guard_file = guarded ? guard_file : 0, .case_file = guarded ? case_file : 0 };
     host_defaults(&cfg.host, 1);
     cfg.host.identity = &id; cfg.host.bind = bind; cfg.host.port = (u16)port; cfg.host.name = name; cfg.host.password = password; cfg.host.max_conns = (u16)slots;
-    log_msg("making world %llu ...", (unsigned long long)seed);
+    if (saving && !access(world_file, F_OK)) {
+        /* A world that is there is never made anew over: what cannot be read stops the server, the files before it are FILE.1 ... */
+        char error[256] = "";
+        double time = 0;
+        if (save_peek(world_file, &seed, &time)) die("%s is no world of this game. Move it away, or put one of %s.1 to .3 in its place", world_file, world_file);
+        log_msg("loading %s (world %llu, %.1f h old) ...", world_file, (unsigned long long)seed, time / 3600);
+        cfg.world = sim_create(&c, seed);
+        if (sim_load(cfg.world, world_file, error, sizeof error)) die("%s: %s. Move it away, or put one of %s.1 to .3 in its place", world_file, error, world_file);
+        cfg.seed = seed;
+    } else log_msg("making world %llu ...", (unsigned long long)seed);
     server *const sv = server_create(&cfg);
     if (!sv) die("port %d is taken, or the address is not ours", port);
     log_msg("asm-surv-server \"%s\" on UDP port %d, %d slots%s%s, %d admins%s", name, port, slots, rules.pvp ? ", player damage on" : "", password ? ", password" : "", admin_count, guarded ? "" : ", unguarded");
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGINT, &sa, 0); sigaction(SIGTERM, &sa, 0);
+    if (saving) {
+        saver.path = world_file;
+        saver.copy = malloc(sizeof(sim));
+        if (!saver.copy) die("out of memory");
+        memset(saver.copy, 0, sizeof(sim));                 /* touched once, so that the first copy does not wait for the memory */
+        log_msg("the world is kept in %s", world_file);
+    }
     const i64 step = 1000000000 / SIM_HZ;
-    i64 next = now_ns(), worst = 0, sum = 0, report = next;
+    i64 next = now_ns(), worst = 0, sum = 0, report = next, saved = next;
     u64 ticks = 0, behind = 0;
     while (!g_quit) {
         const i64 t0 = now_ns();
@@ -153,6 +220,8 @@ int main(int argc, char **argv) {
         const i64 now = now_ns();
         if (now - next > 250000000) { behind += (u64)((now - next) / step); next = now; }       /* too far behind to catch up: the world loses that time */
         if (now < next) { const struct timespec until = { next / 1000000000, next % 1000000000 }; clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &until, 0); }
+        if (saving && now - saved > 300ll * 1000000000) { save_world(sv, 0); saved = now; }
+        if (saving) save_done(0);
         if (now - report > 60ll * 1000000000) {
             server_stats st;
             server_get_stats(sv, &st);
@@ -161,6 +230,7 @@ int main(int argc, char **argv) {
         }
     }
     log_msg("closing");
+    if (saving) save_world(sv, 1);
     server_destroy(sv);
     return 0;
 }

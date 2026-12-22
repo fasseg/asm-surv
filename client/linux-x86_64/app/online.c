@@ -17,7 +17,7 @@ static struct {
     pthread_t thread; atomic_int job;           /* 0 idle 1 busy 2 done */
     u64 seed; sim *made; server_config scfg;
     double left, server_left;
-    char password[PASSWORD_SIZE], server_name[HOST_NAME], save[640]; u8 pin[SEC_KEY]; int has_pin, cancelled;
+    char password[PASSWORD_SIZE], server_name[HOST_NAME], save[640], bans[720]; u8 pin[SEC_KEY]; int has_pin, cancelled;
 } o;
 
 int online_active(void) { return o.on; }
@@ -119,6 +119,8 @@ int online_start(const online_options *opt) {
         host_defaults(&o.scfg.host, 1);
         o.scfg.host.identity = &o.id; o.scfg.host.port = (u16)o.port; o.scfg.host.name = o.server_name; o.scfg.host.max_conns = (u16)(opt->slots ? clampi(opt->slots, 2, MAX_PLAYERS) : 8);
         o.scfg.host.password = o.password[0] ? o.password : 0;
+        /* whom this player has banned stays banned in whatever they host next: the list lies beside their key */
+        if (opt->key && snprintf(o.bans, sizeof o.bans, "%s.bans", opt->key) < (int)sizeof o.bans) o.scfg.ban_file = o.bans;
         if (start_job()) { o.on = 0; return refuse("The computer has no thread to spare."); }
     } else {
         snprintf(o.address, sizeof o.address, "%s", opt->address);
@@ -186,6 +188,8 @@ void online_frame(float dt) {
     if (!o.cl) return;
     proto_chat word;
     while (client_word_next(o.cl, &word)) console_print("server: %s", word.text);
+    /* a case of the guard, for admins: numbers and fixed words. The console shows its start, the log all of it */
+    for (static char json[PROTO_CASE]; client_case_next(o.cl, json);) { console_print("case: %.160s", json); log_msg("guard case: %s", json); }
     const client_state before = client_state_of(o.cl), st = client_update(o.cl);
     if (st == CL_MAKING && !atomic_load(&o.job)) {
         if (o.made) client_attach(o.cl, o.made);
@@ -213,8 +217,8 @@ float online_ticks(sim_input *held, float dt) {
 }
 
 /* --- what the screens show and what they ask for ---
- * No message has these yet: a permanent id per player, crew names, where crew members are, how long a body stays,
- * bans, and admin lines that kick or ban on a server of others. Left empty, and the screens leave them out. */
+ * Crew names come from the copy of the world (PM_FOLK fills its crews), the rest from the list, the card and what
+ * the server tells its admins. On a server of others an admin's kick and ban go as console lines. */
 
 static u16 ping_of(host *h, host_conn c) {
     host_stats st;
@@ -227,7 +231,9 @@ void online_feed_frame(void) {
     if (!o.cl || g.mode != MODE_GAME) return;
     const proto_info *const card = online_info();
     f->on = f->can_chat = 1;
-    f->hosting = f->can_kick = o.hosting;
+    f->hosting = o.hosting;
+    f->can_kick = f->can_ban = o.hosting || card->role == ROLE_ADMIN;
+    f->stay = card->stay; f->stay_fight = card->stay_fight;
     text_clean(f->server, sizeof f->server, card->name);
     text_clean(f->note, sizeof f->note, card->note);
     f->slots = card->slots;
@@ -235,20 +241,43 @@ void online_feed_frame(void) {
         const proto_roster *const r = online_player(i);
         online_person *const p = &f->people[i];
         if (!r) continue;
-        p->here = 1; p->admin = r->role == 1; p->crew = r->crew;
+        p->here = 1; p->admin = r->role == ROLE_ADMIN; p->crew = r->crew; p->id = r->id;
+        if (r->crew && r->crew <= MAX_CREWS && g.s && g.s->crews[r->crew - 1].used) text_clean(p->crew_name, sizeof p->crew_name, g.s->crews[r->crew - 1].name);
+        p->pos_known = (u8)client_mate(o.cl, i, &p->pos);
         p->ping_ms = r->ping_ms;
         text_clean(p->name, sizeof p->name, r->name);
         if (!p->name[0]) snprintf(p->name, sizeof p->name, "Player %u", i + 1);   /* a name of nothing the font has */
     }
     f->people[mine].here = 1;
     f->people[mine].ping_ms = ping_of(client_host(o.cl), client_conn(o.cl));      /* ours is fresher than the list's */
+    {
+        static u64 ids[ONLINE_BANS];
+        static char names[ONLINE_BANS][PROTO_NAME];
+        f->ban_count = !f->can_ban ? 0 : o.sv ? server_bans(o.sv, ids, names, ONLINE_BANS) : client_bans(o.cl, ids, names, ONLINE_BANS);
+        for (int i = 0; i < f->ban_count; i++) { f->bans[i].id = ids[i]; text_clean(f->bans[i].name, sizeof f->bans[i].name, names[i]); }
+    }
+    const u32 hush = client_hushed(o.cl);
+    if (hush) online_hushed((float)hush / 10);
     for (proto_chat m; online_chat(&m);) online_heard(m.kind == CHAT_CREW ? TALK_CREW : m.kind == CHAT_SERVER ? TALK_NEWS : TALK_ALL, m.kind == CHAT_SERVER ? NOBODY : m.from, m.text);
 }
 int online_kick(u32 who, const char *why) {
-    const host_conn c = o.sv && who < MAX_PLAYERS && who != client_me(o.cl) ? server_conn(o.sv, who) : 0;
-    if (!c) return -1;
-    host_kick(server_host(o.sv), c, NET_KICKED, why);
-    return 0;
+    char line[PROTO_CHAT];
+    if (!o.cl || who >= MAX_PLAYERS || who == client_me(o.cl)) return -1;
+    if (o.sv) return server_kick(o.sv, who, why);
+    snprintf(line, sizeof line, "kick %u %s", who, why ? why : "");
+    return client_admin(o.cl, line);
 }
-int online_ban_player(u32 who) { (void)who; return -1; }
-int online_unban(u64 id) { (void)id; return -1; }
+int online_ban_player(u32 who) {
+    char line[32];
+    if (!o.cl || who >= MAX_PLAYERS || who == client_me(o.cl)) return -1;
+    if (o.sv) return server_ban(o.sv, who);
+    snprintf(line, sizeof line, "ban %u", who);
+    return client_admin(o.cl, line);
+}
+int online_unban(u64 id) {
+    char line[40];
+    if (!o.cl) return -1;
+    if (o.sv) return server_unban(o.sv, id);
+    snprintf(line, sizeof line, "unban %016llx", (unsigned long long)id);
+    return client_admin(o.cl, line);
+}

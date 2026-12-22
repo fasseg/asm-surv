@@ -999,7 +999,7 @@ server *server_create(const server_config *cfg) {
     if (cfg->secret) { secret[0] = cfg->secret; secret[1] = hash_u32((u32)cfg->secret); }
     sim_go_online(s);
     sim_set_secret(s, secret[0]);
-    s->rules.pvp = cfg->rules.pvp; s->rules.raze = cfg->rules.raze;
+    s->rules.pvp = cfg->rules.pvp; s->rules.raze = cfg->rules.raze; s->rules.decay = cfg->rules.decay;
     sv->g = guard_create(secret[1], cfg->guard);
     if (sv->g && cfg->guard_file) guard_load(sv->g, cfg->guard_file);
     sv->th = things_create(s);
