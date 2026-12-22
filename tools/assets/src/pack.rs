@@ -14,15 +14,18 @@ use crate::models::Set;
 use crate::{Error, Result, font, icon, tex};
 
 /// Terrain layers in the order the game expects, with their repeat in metres.
-const GROUND: [(&str, &str, f32); 8] = [
+const GROUND: [(&str, &str, f32); 10] = [
     ("sand_01", "#d45#m.4,.32,.21", 3.0),
     ("mud_cracked_dry_riverbed_002", "", 3.5),
     ("withered_grass", "#d10#m.165,.145,.092", 2.5),
     ("forrest_ground_01", "#d40#m.115,.1,.062", 3.0),
-    ("rock_face", "#d50", 6.5),
+    ("marble_cliff_06", "#d70#m.2,.195,.185", 8.0),
     ("snow_02", "#c75", 5.0),
     ("brown_mud_03", "", 2.5),
     ("concrete_debris", "#d30", 3.0),
+    // Not in the splat: bedded rock of dry country, scree below walls
+    ("cliff_side", "#d55#m.25,.185,.13", 6.0),
+    ("rocks_ground_01", "#d20#m.21,.195,.17", 2.4),
 ];
 const ICON_ATLAS: usize = 2048;
 

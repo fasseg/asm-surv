@@ -410,7 +410,10 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
             g[GROUND_MUD] += b[4] * (VF(0.45f) + low); g[GROUND_GRASS] += b[4] * patch * (VF(1) - low) * VF(1.2f); g[GROUND_FOREST] += b[4] * (VF(1) - patch) * (VF(1) - low) * VF(0.4f);
 
             for (int i = 0; i < GROUND_COUNT; i++) g[i] *= (VF(1) - cliff) * (VF(1) - wv * VF(0.85f)) * (VF(1) - rv * VF(0.85f));
-            g[GROUND_ROCK] += cliff * VF(1.2f) * (VF(1) - rv); g[GROUND_MUD] += wv * VF(0.7f); g[GROUND_SAND] += wv * patch * VF(0.5f); g[GROUND_RUBBLE] += rv * VF(1.1f);
+            g[GROUND_ROCK] += cliff * VF(0.96f) * (VF(1) - rv);
+            /* The climate of a wall, the renderer colours the rock by it and lets snow lie on its ledges */
+            { const vf hint = cliff * VF(0.24f) * (VF(1) - rv); g[GROUND_SNOW] += hint * b[3] * vsmooth(60, 120, h + n1 * VF(35)); g[GROUND_DUST] += hint * b[1]; g[GROUND_FOREST] += hint * (b[2] + b[4]); }
+            g[GROUND_MUD] += wv * VF(0.7f); g[GROUND_SAND] += wv * patch * VF(0.5f); g[GROUND_RUBBLE] += rv * VF(1.1f);
 
             vf sum = VF(1e-6f); for (int i = 0; i < GROUND_COUNT; i++) sum += g[i];
             const vf scale = VF(15) / sum;

@@ -21,7 +21,7 @@ typedef struct assets {
     u32 model_count, skeleton_count;
     const pak_font *fonts[FONT_COUNT];
     u16 model_of[MAX_MODELS];                 /* content model index -> pak model, NONE16 when missing */
-    eng_ground ground[8];
+    eng_ground ground[10];
 } assets;
 extern assets g_assets;
 

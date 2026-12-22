@@ -51,6 +51,7 @@ struct surv_bone {                // 116 bytes, parents come before children
 struct surv_key { float pos[3], rot[4], scale; };                  // 32 bytes, relative to the parent
 struct surv_skin_vertex { uint8_t bones[4], weights[4]; };         // 8 bytes, weights sum to 255
 struct surv_ground { uint32_t base_texture, normal_texture, mr_texture; float tile_metres; };
+                                  // ten: the splat's eight, bedded rock of dry country, scree
 struct surv_font {                // 44 bytes
     char name[16];                // "ui", "mono"
     uint32_t texture;

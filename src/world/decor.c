@@ -34,9 +34,12 @@ int world_decor(const terrain *t, float x0, float z0, float size, int near, deco
         const biome w = terrain_biome(t, x, z);
         /* Thickets with clearings between them; small things gather below the big ones */
         const float thick = smoothf(-0.25f, 0.45f, noise2(x / 47, z / 47, seed % 6000) + 0.45f * noise2(x / 15, z / 15, seed % 6000 + 1));
-        if (chance > (near ? low_share : tall_share)[w] * (0.12f + 1.5f * thick)) continue;
         const float y = terrain_height(t, x, z);
         const vec3 up = terrain_normal(t, x, z);
+        /* Broken rock lies below walls */
+        const float slope = sqrtf(up.x * up.x + up.z * up.z) + 1e-4f;
+        const int scree = near && slope > 0.04f && terrain_height(t, x - up.x / slope * 8, z - up.z / slope * 8) - y > 6;
+        if (chance > (scree ? 0.55f : (near ? low_share : tall_share)[w] * (0.12f + 1.5f * thick))) continue;
         const int cx = (int)((x + WORLD_HALF) / TERRAIN_STEP + 0.5f), cz = (int)((z + WORLD_HALF) / TERRAIN_STEP + 0.5f);
         const u32 s = t->splat[cz * TERRAIN_N + cx];
         if (y < 0.35f || up.y < (near ? 0.72f : 0.78f) || (s >> 28) > 2) continue;           /* rubble: roads and yards */
@@ -46,7 +49,8 @@ int world_decor(const terrain *t, float x0, float z0, float size, int near, deco
         while (sum <= pick && c[1].share > 0) sum += (++c)->share;
         if (rock > 9 && c->kind != DECOR_FIR && c->kind != DECOR_STONES) continue;
         if (rock > 9 && c->kind == DECOR_FIR && grow > 0.6f) continue;
-        const float scale = lerpf(c->min, c->max, grow * grow);
+        if (scree) while (c->kind != DECOR_STONES) c = c->share > 0 && c[1].share > 0 ? c + 1 : low[w];
+        const float scale = lerpf(c->min, c->max, grow * grow) * (scree ? 1.5f : 1);
         out[n++] = (decor){ c->kind, v3(x, y - (1 - up.y) * scale * (near ? 0.15f : 0.5f), z), up, yaw, scale };
     }
     return n;

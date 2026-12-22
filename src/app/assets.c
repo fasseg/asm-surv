@@ -51,7 +51,7 @@ void assets_init(const content *c) {
     const eng_ground *layers = table(base, size, h->ground, h->ground_count, sizeof(eng_ground));
     const eng_skin_vertex *skin = table(base, size, h->skin_vertices, h->skin_vertex_count, sizeof(eng_skin_vertex));
 
-    if (h->ground_count < 8 || !h->font_count) die("game.pak: ground textures or fonts are missing");
+    if (h->ground_count < 10 || !h->font_count) die("game.pak: ground textures or fonts are missing");
     memcpy(a->ground, layers, sizeof a->ground);
     eng_grass_set(h->grass_texture, h->grass_normal_texture);
     eng_noise_set(h->noise_texture);
