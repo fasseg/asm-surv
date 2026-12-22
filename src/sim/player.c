@@ -136,7 +136,11 @@ static void find_target(sim *s, u32 who) {
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
     ray_hit hit;
     if (phys_raycast(s->phys, eye, dir, REACH, BODY_SOLID, PHYS_NONE, &hit)) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
-    for (u32 i = 0; i < (u32)s->creature_top; i++) {
+    /* Only what is around: the lists come in rising order, so of two things at the same distance the first slot wins as ever */
+    u16 list[256];
+    const int creatures = near_creatures(s, eye, REACH + 4, list, COUNT(list));
+    for (u32 n = 0; n < (creatures < 0 ? (u32)s->creature_top : (u32)creatures); n++) {
+        const u32 i = creatures < 0 ? n : list[n];
         const creature *const c = &s->creatures[i];
         if (!c->used || v3_dist(c->body.pos, eye) > REACH + 4) continue;
         const creature_def *const d = &s->c->creatures[c->def];
@@ -152,7 +156,9 @@ static void find_target(sim *s, u32 who) {
     if (plant >= 0) t = (sim_target){ BODY_NODE, (u32)plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1), at_plant };
     /* Drops are small and lie on things, so they win over what is just behind them */
     float best = t.distance + 0.15f;
-    for (u32 i = 0; i < (u32)s->drop_top; i++) {
+    const int drops = near_drops(s, eye, REACH + 0.5f, list, COUNT(list));
+    for (u32 n = 0; n < (drops < 0 ? (u32)s->drop_top : (u32)drops); n++) {
+        const u32 i = drops < 0 ? n : list[n];
         const drop *const d = &s->drops[i];
         if (!d->used) continue;
         const float at = ray_sphere(eye, dir, v3_add(d->pos, v3(0, 0.1f, 0)), 0.25f);
@@ -248,7 +254,7 @@ static void take_drop(sim *s, u32 who, u32 index) {
     const int taken = before - d->stack.count;
     if (taken) sim_emit_to(s, who, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken);
     else sim_message(s, who, "Your bag is full");
-    if (stack_empty(&d->stack)) *d = (drop){ .stack = EMPTY_STACK };
+    if (stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, (int)index); }
 }
 
 /* Open water saves a life now and costs some health later. */

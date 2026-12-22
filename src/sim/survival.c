@@ -43,9 +43,8 @@ static gear worn_gear(const sim *s, u32 who) {
 
 static int corpse_new(sim *s, u32 who, vec3 pos) {
     static const box corpse_box = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } };
-    for (int i = s->layout->loot_count; i < MAX_CONTAINERS; i++) {
+    for (int i = container_slot(s); i >= 0;) {
         container *const c = &s->containers[i];
-        if (c->used) continue;
         *c = (container){ .used = 1, .slots = CONTAINER_SLOTS, .looted = 1, .kind = 2, .owner = NONE32, .pos = pos, .player = (u16)who };
         for (int k = 0; k < CONTAINER_SLOTS; k++) c->slot[k] = EMPTY_STACK;
         c->body = phys_add(s->phys, BODY_LOOT, (u32)i, pos, 0, 1, &corpse_box, 1);

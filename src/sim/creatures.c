@@ -4,6 +4,10 @@
  * players rather than around each of them, and a raid is a matter between one base and whoever built it. */
 #include "sim/sim.h"
 
+/* A game of one's own has room for MAX_LIVE creatures, MAX_AMBIENT of them wildlife, and MAX_CORPSES bodies. A server has
+ * the _ONLINE numbers for everybody together, and each area with people its share of the wildlife: raids find room. */
+enum { LIVE_ONLINE = 880, AMBIENT_ONLINE = 640, CORPSES_ONLINE = 128, AMBIENT_LEAST = 6 };
+static_assert(LIVE_ONLINE + CORPSES_ONLINE <= MAX_CREATURES, "a slot for every creature and every body");
 enum { MAX_LIVE = 72, MAX_AMBIENT = 34, MAX_CORPSES = 32, THINK_TICKS = 12, STEER_TICKS = 4, SPAWN_TICKS = 120, HEAT_TICKS = 600 };
 enum { ANIM_IDLE, ANIM_WALK, ANIM_RUN, ANIM_ATTACK, ANIM_HIT, ANIM_DIE };
 /* base.raid: 0 none, 1 warning, n >= 2 means wave n-1 is on the field. While it is set, base.heat holds the raid's strength. */
@@ -27,7 +31,7 @@ enum { TURN = 128 };                /* creatures take turns at going first withi
 
 /* Things computed once per tick. who/at: everybody who is in the game, dead or alive, in the order of their numbers.
  * near: for each creature the place in that list of whoever is closest, -1 not known. */
-typedef struct tick_ctx { float light, water, haze; int paths, picks, count; u16 who[MAX_PLAYERS]; vec3 at[MAX_PLAYERS]; i16 near[MAX_CREATURES]; } tick_ctx;
+typedef struct tick_ctx { float light, water, haze; int paths, picks, count, areas; u16 who[MAX_PLAYERS]; vec3 at[MAX_PLAYERS]; i16 near[MAX_CREATURES]; } tick_ctx;
 typedef struct senses { float dist; int sees, hears; vec3 player; u32 who; } senses;   /* who: the player all of it is about, or NOBODY */
 
 static const creature_def *cdef(const sim *s, const creature *c) { return &s->c->creatures[c->def]; }
@@ -149,6 +153,7 @@ static void corpse_remove(sim *s, u32 i) {
         if (corpse_body_ok(s, k)) phys_remove(s->phys, s->containers[k].body);
         memset(&s->containers[k], 0, sizeof s->containers[k]);
         s->containers[k].body = PHYS_NONE;
+        s->container_free = mini(s->container_free, k);
     }
     creature_free(s, i);
 }
@@ -163,9 +168,8 @@ static void corpse_loot(sim *s, u32 i) {
     const int rolls = l->rolls_min + (int)rng_below(&s->rng, (u32)maxi(l->rolls_max - l->rolls_min, 0) + 1);
     if (total <= 0 || rolls <= 0) return;
 
-    int k = s->layout ? s->layout->loot_count : 0;
-    while (k < MAX_CONTAINERS && s->containers[k].used) k++;
-    container *box_ = k < MAX_CONTAINERS ? &s->containers[k] : 0;
+    const int k = container_slot(s);
+    container *box_ = k >= 0 ? &s->containers[k] : 0;
     if (box_) {
         *box_ = (container){ .used = 1, .slots = 12, .kind = 2, .owner = i, .pos = c->body.pos, .body = PHYS_NONE };
         for (int j = 0; j < CONTAINER_SLOTS; j++) box_->slot[j] = EMPTY_STACK;
@@ -227,8 +231,8 @@ int creature_spawn(sim *s, int def, vec3 pos, int raid) {
     if (def < 0 || def >= s->c->creature_count) return -1;
     int live, dead, slot = -1;
     count_creatures(s, &live, &dead);
-    if (live >= MAX_LIVE) return -1;
-    if (dead >= MAX_CORPSES) {
+    if (live >= (s->rules.online ? LIVE_ONLINE : MAX_LIVE)) return -1;
+    if (dead >= (s->rules.online ? CORPSES_ONLINE : MAX_CORPSES)) {
         int oldest = -1;
         for (int i = 0; i < s->creature_top; i++)
             if (s->creatures[i].used && s->creatures[i].mode == CM_DEAD && (oldest < 0 || s->creatures[i].timer < s->creatures[oldest].timer)) oldest = i;
@@ -238,6 +242,7 @@ int creature_spawn(sim *s, int def, vec3 pos, int raid) {
     if (slot < 0 && s->creature_top < MAX_CREATURES) slot = s->creature_top;
     if (slot < 0) return -1;
     s->creature_top = maxi(s->creature_top, slot + 1);
+    near_changed(s);
     const creature_def *d = &s->c->creatures[def];
     creature *c = &s->creatures[slot];
     memset(c, 0, sizeof *c);
@@ -349,7 +354,7 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from) {
 const base_state *raid_at(const sim *s, vec3 pos) {
     if (!s->rules.online) return s->bases[0].raid ? &s->bases[0] : 0;
     const base_state *most = 0;
-    for (int b = 0; b < MAX_BASES; b++)
+    for (int b = 0; b < s->base_top; b++)
         if (s->bases[b].used && s->bases[b].raid > (most ? most->raid : RAID_NONE) && flat_dist(s->bases[b].pos, pos) < RAID_NEAR) most = &s->bases[b];
     return most;
 }
@@ -370,13 +375,15 @@ static void despawn_far(sim *s, const tick_ctx *t) {
 /* People who stand together share the wildlife around them: it gathers around the one with the lowest number, the centre
  * of their area. So a crowd in one place has no more animals around it than one person, and people far apart each have
  * their own. area[k] is the place in the tick's list of the centre that list entry k belongs to. */
-static void areas(const tick_ctx *t, i16 *area) {
+static void areas(tick_ctx *t, i16 *area) {
+    t->areas = 0;
     for (int k = 0; k < t->count; k++) {
         area[k] = (i16)k;
         for (int j = 0; j < k; j++) {
             const float x = t->at[k].x - t->at[j].x, z = t->at[k].z - t->at[j].z;
             if (area[j] == j && x * x + z * z < SPAWN_MAX * SPAWN_MAX) { area[k] = (i16)j; break; }
         }
+        t->areas += area[k] == k;
     }
 }
 
@@ -387,16 +394,20 @@ static void areas(const tick_ctx *t, i16 *area) {
 static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     const vec3 from = t->at[centre];
     int live = 0, groups = 0;
+    u64 met[65536 / 64] = { 0 };                 /* groups seen: a group counts where its first member is */
     #define MINE(i) (area[t->near[i] >= 0 ? t->near[i] : (t->near[i] = (i16)nearest(t, s->creatures[i].body.pos, 0, 0))] == centre)
     for (u32 i = 0; i < (u32)s->creature_top; i++) {
         const creature *c = &s->creatures[i];
-        if (!alive(c) || c->raid || !MINE(i)) continue;
+        if (!alive(c) || c->raid) continue;
+        const u64 bit = 1ull << (c->group & 63);
+        const int first = !(met[c->group >> 6] & bit);
+        met[c->group >> 6] |= bit;
+        if (!MINE(i)) continue;
         live++;
-        int first = 1;
-        for (u32 k = 0; k < i && first; k++) first = !(alive(&s->creatures[k]) && !s->creatures[k].raid && s->creatures[k].group == c->group);
         groups += first;
     }
-    if (live >= MAX_AMBIENT || raid_level(s, from) >= RAID_FIRST_WAVE) return;
+    const int share = s->rules.online ? clampi(AMBIENT_ONLINE / maxi(t->areas, 1), AMBIENT_LEAST, MAX_AMBIENT) : MAX_AMBIENT;
+    if (live >= share || raid_level(s, from) >= RAID_FIRST_WAVE) return;
     spawn_at_pois(s, t, from);
 
     const float area_km2 = PI_F * (SPAWN_MAX * SPAWN_MAX - SPAWN_MIN * SPAWN_MIN) * 1e-6f;
@@ -1262,15 +1273,15 @@ static void raid_end(sim *s, u32 bi, int beaten) {
     }
     sim_emit(s, EV_RAID_END, at, NONE32, 0, (float)beaten);
     sim_message_at(s, at, beaten ? "The raid is beaten" : "The raiders pull back");
-    if (s->rules.online && !b->pieces) *b = (base_state){ 0 };     /* nothing left of it */
+    if (s->rules.online && !b->pieces) base_end(s, bi);            /* nothing left of it */
 }
 
 /* Bases grow known by what stands there and what runs. When one is known well enough and one of its builders is
  * around, the raiders come for that builder: never behind everybody's back. */
 static void raid_heat(sim *s, const u8 *busy) {
-    const int online = s->rules.online, count = online ? MAX_BASES : 1;
-    float value[MAX_BASES], shown[MAX_BASES];    /* shown: running machines are heard and seen from afar */
-    u16 around[MAX_BASES];
+    const int online = s->rules.online, count = online ? s->base_top : 1;
+    static float value[MAX_BASES], shown[MAX_BASES];   /* shown: running machines are heard and seen from afar */
+    static u16 around[MAX_BASES];
     for (int b = 0; b < count; b++) { value[b] = shown[b] = 0; around[b] = online ? NOBODY : 0; }
     for (int i = 0; i < s->piece_top; i++) {
         if (!base_piece(s, i)) continue;
@@ -1338,8 +1349,8 @@ static void raid_run(sim *s, u32 bi, const tick_ctx *t) {
 }
 
 static void raid_tick(sim *s, const tick_ctx *t) {
-    const int count = s->rules.online ? MAX_BASES : 1;
-    u8 busy[MAX_BASES];                          /* as the tick began: a raid that ends now gathers no heat yet, one that starts does not run yet */
+    const int count = s->rules.online ? s->base_top : 1;
+    static u8 busy[MAX_BASES];                   /* as the tick began: a raid that ends now gathers no heat yet, one that starts does not run yet */
     for (int b = 0; b < count; b++) busy[b] = s->bases[b].used && s->bases[b].raid;
     for (int b = 0; b < count; b++) if (busy[b]) raid_run(s, (u32)b, t);
     if (s->tick % HEAT_TICKS == 0) raid_heat(s, busy);
@@ -1440,17 +1451,19 @@ void creatures_tick(sim *s) {
     tick_ctx t;                                  /* its lists are filled as far as they are read */
     t.light = clampf(0.25f + sun * 3, 0.1f, 1); t.water = SEA_LEVEL + s->weather.flood;
     t.haze = 1 - 0.6f * clampf(maxf(s->weather.dust, s->weather.snow), 0, 1) - 0.15f * clampf(s->weather.rain, 0, 1);
-    t.paths = 1; t.picks = 1; t.count = 0;
+    t.count = t.areas = 0;
     t.light = maxf(t.light * (1 - 0.3f * clampf(s->weather.cloud, 0, 1)), 0.1f);
     memset(t.near, 0xff, sizeof t.near);
     for (u32 k = 0; k < (u32)s->player_top; k++)
         if (player_active(s, k)) { t.who[t.count] = (u16)k; t.at[t.count++] = s->players[k].body.pos; }
     /* A different one goes first each tick, so the path budget reaches everybody. The budget is per tick: creature i
      * thinks when tick + i is a multiple of THINK_TICKS, so a budget handed out on every third tick only ever reached
-     * every third creature, and the others stood still in front of any obstacle. */
+     * every third creature, and the others stood still in front of any obstacle. Each block of slots has its own budget:
+     * a server with many creatures searches as many paths for each of them as a game with few. */
     static_assert(MAX_CREATURES % TURN == 0, "creature slots come in blocks of TURN");
     const u32 first = (u32)(s->tick * 7 % TURN), top = (u32)s->creature_top;
     for (u32 block = 0; block < top; block += TURN) for (u32 k = 0; k < TURN; k++) {
+        if (!k) t.paths = t.picks = 1;
         const u32 i = block + (first + k) % TURN;
         const creature *c = &s->creatures[i];
         if (!c->used) continue;

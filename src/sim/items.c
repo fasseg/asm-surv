@@ -425,18 +425,21 @@ static void dismantle(sim *s, u32 who, u32 slot) {
 void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
     if (stack_empty(&st)) return;
     /* Piles merge, so that a full table is rare */
-    for (int i = 0; i < s->drop_top; i++) {
-        drop *const d = &s->drops[i];
+    u16 close[64];
+    const int close_n = near_drops(s, pos, 1.5f, close, COUNT(close));
+    for (int k = 0; k < (close_n < 0 ? s->drop_top : close_n); k++) {
+        drop *const d = &s->drops[close_n < 0 ? k : close[k]];
         if (!d->used || !can_merge(s->c, &d->stack, &st) || v3_dist(d->pos, pos) > 1.5f) continue;
         merge_into(s->c, &d->stack, &st, st.count);
         d->age = 0;
         if (stack_empty(&st)) return;
     }
     while (!stack_empty(&st)) {
-        int slot = -1;
-        for (int i = 0; i < s->drop_top && slot < 0; i++)
-            if (!s->drops[i].used) slot = i;
-        if (slot < 0 && s->drop_top < MAX_DROPS) slot = s->drop_top++;
+        int slot = s->drop_free;
+        while (slot < s->drop_top && s->drops[slot].used) slot++;
+        s->drop_free = slot;
+        if (slot >= MAX_DROPS) slot = -1;
+        else s->drop_top = maxi(s->drop_top, slot + 1);
         if (slot < 0) {
             slot = 0;
             for (int i = 1; i < s->drop_top; i++)
@@ -448,6 +451,7 @@ void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
         d->stack.count = (u16)n;
         /* A resting drop has no velocity at all, so give new ones a push */
         if (v3_dot(vel, vel) < 1e-4f) d->vel = v3(rng_range(&s->rng, -0.6f, 0.6f), 1, rng_range(&s->rng, -0.6f, 0.6f));
+        near_drop(s, (u32)slot);
         st.count = (u16)(st.count - n);
     }
 }
@@ -471,16 +475,18 @@ static void drop_move(sim *s, drop *d) {
 }
 
 static void drops_tick(sim *s) {
+    int moved = 0;
     for (int i = 0; i < s->drop_top; i++) {
         drop *const d = &s->drops[i];
         if (!d->used) continue;
         d->age += SIM_DT;
-        if (d->age > DROP_LIFE || stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; continue; }
-        if (d->vel.x != 0 || d->vel.y != 0 || d->vel.z != 0) { drop_move(s, d); continue; }
+        if (d->age > DROP_LIFE || stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, i); continue; }
+        if (d->vel.x != 0 || d->vel.y != 0 || d->vel.z != 0) { drop_move(s, d); moved = 1; continue; }
         /* The floor below may have been removed */
         ray_hit hit;
         if ((s->tick + (u64)i) % 30 == 0 && !phys_raycast(s->phys, v3_add(d->pos, v3(0, 0.05f, 0)), v3(0, -1, 0), 0.3f, BODY_SOLID, PHYS_NONE, &hit)) d->vel.y = -0.1f;
     }
+    if (moved) near_changed(s);
 }
 
 /* --- spoilage and weight --- */
@@ -533,6 +539,7 @@ void items_tick(sim *s) {
         if (left) continue;
         if (crate->body != PHYS_NONE) phys_remove(s->phys, crate->body);
         *crate = (container){ .body = PHYS_NONE };
+        s->container_free = mini(s->container_free, i);
     }
 
     for (u32 who = 0; who < (u32)s->player_top; who++) {

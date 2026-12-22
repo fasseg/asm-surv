@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/sysinfo.h>
+#include <time.h>
 
 /* --- events --- */
 
@@ -149,7 +150,10 @@ static void add_bodies(sim *s) {
 }
 
 void sim_tops(sim *s) {
-    s->creature_top = s->drop_top = s->projectile_top = 0;
+    s->creature_top = s->drop_top = s->projectile_top = s->base_top = 0;
+    s->piece_free = s->device_free = s->container_free = s->drop_free = 0;
+    near_changed(s);
+    for (int i = 0; i < MAX_BASES; i++) if (s->bases[i].used) s->base_top = i + 1;
     for (int i = 0; i < MAX_CREATURES; i++) if (s->creatures[i].used) s->creature_top = i + 1;
     for (int i = 0; i < MAX_DROPS; i++) if (s->drops[i].used) s->drop_top = i + 1;
     for (int i = 0; i < MAX_PROJECTILES; i++) if (s->projectiles[i].used) s->projectile_top = i + 1;
@@ -163,6 +167,9 @@ void sim_rebuild(sim *s) {
     add_bodies(s);
     free(s->base_cells);                         /* the pieces may be others now */
     s->base_cells = 0;
+    build_forget(s);
+    rooms_forget(s);
+    near_forget(s);
     s->event_count = s->refusal_count = 0;
 }
 
@@ -300,6 +307,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].def = s->pieces[i].device = s->pieces[i].owner = s->pieces[i].base = NONE16;
     for (int i = 0; i < MAX_CREATURES; i++) s->creatures[i].target = s->creatures[i].base = NOBODY;
     s->bases[0] = (base_state){ .used = 1, .who = NOBODY };        /* single player: all that gets built is one base */
+    s->base_top = 1;
     for (int i = 0; i < MAX_DROPS; i++) s->drops[i].stack = EMPTY_STACK;
     for (int i = 0; i < w->loot_count; i++) {
         container *const crate = &s->containers[i];
@@ -326,6 +334,9 @@ void sim_destroy(sim *s) {
     if (!s) return;
     phys_destroy(s->phys);
     free(s->base_cells);
+    build_forget(s);
+    rooms_forget(s);
+    near_forget(s);
     free(s->layout);
     free(s->ground);
     free(s);
@@ -378,7 +389,12 @@ static void command(sim *s, const sim_cmd *sent) {
     }
 }
 
+u64 *sim_lap;
+static u64 lap_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (u64)t.tv_sec * 1000000000u + (u64)t.tv_nsec; }
+#define LAP(part) do { if (sim_lap) { const u64 now_ = lap_now(); sim_lap[part] += now_ - lap; lap = now_; } } while (0)
+
 void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *cmds, int cmd_count) {
+    u64 lap = sim_lap ? lap_now() : 0;
     s->event_count = s->refusal_count = 0;
     memset(s->cmd_load, 0, sizeof s->cmd_load);
     memset(s->sight_load, 0, sizeof s->sight_load);
@@ -392,6 +408,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
         weather_tick(&s->weather, &s->rng, s->time, dt);
         if (s->weather.kind != before) sim_emit(s, EV_WEATHER, v3(0, 0, 0), before, s->weather.kind, s->weather.intensity)->to = TO_ALL;
     }
+    LAP(PART_COMMANDS);
     sim_input held[MAX_PLAYERS];
     const u32 top = (u32)s->player_top;
     for (u32 who = 0; who < top; who++) {
@@ -405,16 +422,18 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
         if (sim_input_clean(&held[who]) || bad) sim_refuse(s, who, CMD_NONE, REFUSE_VALUE);
         player_tick(s, who, &held[who]);
     }
-    survival_tick(s);
-    craft_tick(s);
-    network_tick(s);
-    build_tick(s);
-    rooms_tick(s);
-    nodes_tick(s);
-    creatures_tick(s);
+    LAP(PART_PLAYERS);
+    survival_tick(s); LAP(PART_SURVIVAL);
+    craft_tick(s); LAP(PART_CRAFT);
+    network_tick(s); LAP(PART_NETWORK);
+    build_tick(s); LAP(PART_BUILD);
+    rooms_tick(s); LAP(PART_ROOMS);
+    nodes_tick(s); LAP(PART_NODES);
+    creatures_tick(s); near_changed(s); LAP(PART_CREATURES);     /* they have moved */
     combat_tick(s);
     for (u32 who = 0; who < top; who++) if (player_active(s, who)) weapon_tick(s, who, &held[who]);
-    items_tick(s);
+    LAP(PART_COMBAT);
+    items_tick(s); LAP(PART_ITEMS);
     s->time += (double)dt;
     s->tick++;
 }

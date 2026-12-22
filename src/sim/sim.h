@@ -13,10 +13,11 @@
 #define SLEEP_RATE 40.0f                  /* single player: day time and body run this much faster while life.sleeping */
 enum { MAX_CMDS_TICK = 64, MAX_SIGHT_TICK = 8 /* of them such that need a look: sim_cmd_looks */, MAX_BATCH = 99 /* units of one crafting order */ };
 /* Sized for a server with MAX_PLAYERS people. Indices of devices, containers, bases and rooms are kept in 16 bits with
- * NONE16 for "none", so those four stay below 65535. */
+ * NONE16 for "none", so those four stay below 65535. MAX_BASES is how many bases can exist at all: no two share a
+ * 2 x 2 block of the squares they are told apart by (build.c), so nobody can use them up. */
 enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 65536, MAX_DEVICES = 16384, MAX_LINKS = 32768, MAX_CONTAINERS = 16384, CONTAINER_SLOTS = 32,
        MAX_CREATURES = 1024, MAX_DROPS = 4096, MAX_PROJECTILES = 2048, MAX_EVENTS = 4096, QUEUE_LEN = 6, MAX_ROOMS = 4096, STACK_PARTS = 5,
-       MAX_PLAYERS = 128, MAX_BASES = 1024, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH };
+       MAX_PLAYERS = 128, MAX_BASES = 16384, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH };
 #define NONE32 0xffffffffu
 /* Where a player index is stored or passed and there is none: the world, a creature, a turret. Anything >= MAX_PLAYERS means nobody. */
 #define NOBODY 0xffffu
@@ -200,7 +201,17 @@ typedef struct sim {
     u32 refusals_lost;                     /* beyond REFUSALS_EACH for one player in one tick: counted here, never reset */
     u8 cmd_load[MAX_PLAYERS], sight_load[MAX_PLAYERS];     /* commands each player gave this tick, and those that need a look */
     u8 refusal_load[MAX_PLAYERS + 1];      /* refusals listed for each this tick; the last entry is for orders in nobody's name */
+    /* 0: nothing to do. 1: look at everything again (set by anybody, as after loading). 2: build.c and rooms.c know
+     * which bases they still have to work on; structure_dirty stays 2 until the last piece has settled or fallen */
     int structure_dirty, network_dirty, rooms_dirty;
+    int base_top;                          /* one past the highest used base, kept by build.c */
+    int piece_free, device_free, container_free, drop_free;   /* no free slot lies below these: where the search for one begins.
+                                              Whoever empties a slot by hand lowers them (sim_tops sets them to 0) */
+    u32 near_serial;                       /* goes up whenever a creature or a drop takes a slot: near.c */
+    struct build_work *build_work;         /* build.c's and rooms.c's own: what they know beyond the saved state, made when first
+                                              needed, thrown away by sim_rebuild */
+    struct rooms_work *rooms_work;
+    struct near_work *near_work;
     int creature_top, drop_top, projectile_top;   /* one past the highest slot that may be used: loops stop here. Whoever fills
                                               a slot by hand (tests) raises them or calls sim_tops */
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
@@ -235,6 +246,10 @@ void sim_destroy(sim *s);
 /* inputs[i] is what player i holds; players past input_count stand still. Every command names its player in cmd->who.
  * Inputs are cleaned and commands checked on the way in (sim_input_clean, sim_cmd_check); what fails is listed in s->refusals. */
 void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *cmds, int cmd_count);
+/* Where a tick's time goes: while sim_lap points somewhere, sim_tick adds the nanoseconds of each part there (bench_sim) */
+typedef enum tick_part { PART_COMMANDS, PART_PLAYERS, PART_SURVIVAL, PART_CRAFT, PART_NETWORK, PART_BUILD, PART_ROOMS, PART_NODES, PART_CREATURES, PART_COMBAT,
+                         PART_ITEMS, PART_COUNT } tick_part;
+extern u64 *sim_lap;
 u64 sim_hash(const sim *s);                                /* of the saved state */
 sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value);            /* to whoever is near. Never null */
 sim_event *sim_emit_by(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* same, about that player */
@@ -324,9 +339,16 @@ float build_reach(const sim *s, u32 who, int def, vec3 pos);
 #define BUILD_REACH 7.0f                   /* and building within this */
 /* bases: build.c */
 void base_join(sim *s, u32 piece);                                           /* a new piece finds its base or founds one */
+void base_end(sim *s, u32 base);                                             /* frees the slot of a base that has nothing left */
+int build_settled(const sim *s, u32 base);                                   /* nothing of it is waiting for its stability or falling */
+void build_forget(sim *s);                                                   /* drops what build.c keeps beside the state */
+void rooms_forget(sim *s);
+void rooms_changed(sim *s, u32 base);                                        /* walls, floors or doors of that base are others now. NONE32: anywhere */
+void rooms_joined(sim *s, u32 to, u32 from);                                 /* two bases became one: the rooms of `from` are of `to` now */
+int container_slot(sim *s);                                                  /* the lowest free container, marked as the search start. -1: full */
 void base_leave(sim *s, u32 piece);                                          /* a piece is going away */
 void bases_rebuild(sim *s);                                                  /* all from scratch: after loading an old save, on going online */
-u32 base_at(sim *s, vec3 pos);                                               /* the base whose ground that is, NONE32 for the wild */
+u32 base_at(const sim *s, vec3 pos);                                             /* the base whose ground that is, NONE32 for the wild */
 int base_member(const sim *s, u32 base, u32 who);                            /* did this player build any of it? */
 void piece_pose(const piece *p, const piece_def *d, vec3 *pos, float *yaw);  /* where body and model go: differs from pos, yaw for door leaves (hinge, swing) */
 void network_command(sim *s, u32 who, const sim_cmd *cmd);
@@ -339,6 +361,15 @@ const room *room_at(const sim *s, vec3 pos);                                 /* 
 int is_sheltered(const sim *s, vec3 pos);                                    /* solid roof overhead */
 int roof_above(const sim *s, vec3 pos, u32 ignore_body);
 u32 sim_key(sim *s);                                                         /* derived_key, set on first use */
+
+/* --- near.c --- */
+/* Slots of the creatures or drops that may be within `radius` (16 m at most) of pos on the ground plan, in rising order;
+ * the caller looks at each. -1: too many or too far for this, look at all of them instead */
+int near_creatures(sim *s, vec3 pos, float radius, u16 *out, int max);
+int near_drops(sim *s, vec3 pos, float radius, u16 *out, int max);
+void near_drop(sim *s, u32 slot);                                            /* a drop took this slot */
+void near_changed(sim *s);                                                   /* creatures or drops took slots or were moved */
+void near_forget(sim *s);
 
 /* --- nodes.c --- */
 void nodes_tick(sim *s);

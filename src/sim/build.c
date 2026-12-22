@@ -11,7 +11,7 @@
 #define VERTICAL_LOSS 0.1f         /* times the load a piece takes from the strength of what it stands on */
 #define SIDE_LOSS 2.0f             /* the same when it hangs on sideways: wood spans 3 modules from a wall, composite 10 */
 enum { WEAR_PERIOD = 600 };        /* ticks between two weather checks of one piece */
-enum { DIRTY = 1, COLLAPSING = 2 };/* values of structure_dirty */
+enum { DIRTY = 1, WORK = 2 };      /* values of structure_dirty: everything is to be looked at; the groups marked in build_work are */
 
 /* A placed or planned piece with its rotation worked out. */
 typedef struct part { const piece_def *d; vec3 pos; float yaw, s, c; } part;
@@ -146,75 +146,172 @@ static int touches_ruin(const sim *s, const piece_def *d, vec3 pos) {
     return phys_sphere(s->phys, v3_add(pos, v3(0, 0.1f, 0)), 0.25f, BODY_BIT(BODY_PROP), &hit, 1) > 0;
 }
 
-enum { HASH_SIZE = 8192 };
+/* Stability is worked out for one group of pieces at a time. Alone in the world that is everything there is; on a server
+ * it is one base, which is all that can hang together (BASE_CELL), and the world's own piece is a group of its own that
+ * also carries whatever stands on it in the others. A group that changed is solved again from the ground up, on a copy
+ * taken when the solve begins and SOLVE_BUDGET pieces a tick: a house of some hundred pieces within the tick, the
+ * largest base there can be in about a second. Until then the old values hold, and nobody can tell. */
+enum { SOLVE_BUDGET = 1024, FALL_MOST = 64, FALL_TICK = 96 };  /* pieces settled a tick; pieces that fall a tick, of one group and of all */
+enum { CLEAN, UNSOLVED, FALLING };
+enum { CORE_GROUP = MAX_BASES, GROUPS };
 #define HASH_CELL 3.5f             /* longer than any joint, so that 27 cells hold all neighbours */
-static struct { part p[MAX_PIECES]; float value[MAX_PIECES]; u8 done[MAX_PIECES]; i32 cell[MAX_PIECES][3]; i32 next[MAX_PIECES], head[HASH_SIZE]; u32 heap[MAX_PIECES]; int slot[MAX_PIECES], heap_n; } W;
-static u32 cell_hash(int x, int y, int z) { return hash_u32((u32)x * 73856093u ^ (u32)y * 19349663u ^ (u32)z * 83492791u) % HASH_SIZE; }
 
-static void heap_up(int k) {
-    const u32 v = W.heap[k];
-    while (k && W.value[W.heap[(k - 1) / 2]] < W.value[v]) { W.heap[k] = W.heap[(k - 1) / 2]; W.slot[W.heap[k]] = k; k = (k - 1) / 2; }
-    W.heap[k] = v; W.slot[v] = k;
+typedef struct build_work {
+    u8 state[GROUPS];
+    u32 left[GROUPS], from[GROUPS];/* falling: how many loose pieces are left, and the first slot one may be in */
+    int busy, high;                /* groups that are not CLEAN, and one past the highest base among them */
+    int whole;                     /* how the groups were made: 1 = group 0 is everything */
+    int turn;                      /* the group to look at first: they take turns */
+    /* The solve under way */
+    int solving, again;            /* its group or -1; again: that group changed since the copy was taken */
+    int n, cap, heap_n, round, mask;
+    u32 *index, *heap;             /* index: the piece each entry stands for, in rising order */
+    part *p; float *value; u8 *done, *own; i32 (*cell)[3]; i32 *next, *head; int *slot;
+} build_work;
+
+static int whole(const sim *s) { return !s->rules.online; }
+static u32 group_of(const sim *s, u32 i) { return whole(s) ? 0 : s->pieces[i].base < MAX_BASES ? s->pieces[i].base : CORE_GROUP; }
+
+static build_work *work(sim *s) {
+    if (s->build_work) return s->build_work;
+    build_work *w = s->build_work = calloc(1, sizeof *w);
+    if (!w) die("out of memory");
+    w->solving = -1;
+    w->whole = whole(s);
+    return w;
 }
-static u32 heap_pop(void) {
-    const u32 top = W.heap[0], v = W.heap[--W.heap_n];
+void build_forget(sim *s) {
+    build_work *w = s->build_work;
+    if (!w) return;
+    free(w->index); free(w->heap); free(w->p); free(w->value); free(w->done); free(w->own); free(w->cell); free(w->next); free(w->head); free(w->slot);
+    free(w);
+    s->build_work = 0;
+}
+int build_settled(const sim *s, u32 base) {
+    if (s->structure_dirty == DIRTY) return 0;
+    const build_work *w = s->build_work;
+    return !w || !w->busy || (base < GROUPS && w->state[whole(s) ? 0 : base] == CLEAN);
+}
+
+/* Pieces of this group came, went or changed. */
+static void unsettle(sim *s, u32 g) {
+    if (s->structure_dirty == DIRTY) return;     /* everything is looked at anyway */
+    build_work *w = work(s);
+    if (w->whole != whole(s) || g >= GROUPS) { s->structure_dirty = DIRTY; return; }
+    if (w->solving == (int)g) w->again = 1;
+    if (w->state[g] == CLEAN) w->busy++;
+    w->state[g] = UNSOLVED;
+    if (g < MAX_BASES) w->high = maxi(w->high, (int)g + 1);
+    s->structure_dirty = WORK;
+}
+
+static u32 cell_hash(int x, int y, int z) { return hash_u32((u32)x * 73856093u ^ (u32)y * 19349663u ^ (u32)z * 83492791u); }
+
+static void heap_up(build_work *w, int k) {
+    const u32 v = w->heap[k];
+    while (k && w->value[w->heap[(k - 1) / 2]] < w->value[v]) { w->heap[k] = w->heap[(k - 1) / 2]; w->slot[w->heap[k]] = k; k = (k - 1) / 2; }
+    w->heap[k] = v; w->slot[v] = k;
+}
+static u32 heap_pop(build_work *w) {
+    const u32 top = w->heap[0], v = w->heap[--w->heap_n];
     int k = 0;
     for (;;) {
         int m = 2 * k + 1;
-        if (m >= W.heap_n) break;
-        if (m + 1 < W.heap_n && W.value[W.heap[m + 1]] > W.value[W.heap[m]]) m++;
-        if (W.value[W.heap[m]] <= W.value[v]) break;
-        W.heap[k] = W.heap[m]; W.slot[W.heap[k]] = k; k = m;
+        if (m >= w->heap_n) break;
+        if (m + 1 < w->heap_n && w->value[w->heap[m + 1]] > w->value[w->heap[m]]) m++;
+        if (w->value[w->heap[m]] <= w->value[v]) break;
+        w->heap[k] = w->heap[m]; w->slot[w->heap[k]] = k; k = m;
     }
-    W.heap[k] = v; W.slot[v] = k;
+    w->heap[k] = v; w->slot[v] = k;
     return top;
 }
-static void offer(u32 i, float value) {
-    if (W.done[i] || value <= MIN_STABILITY || value <= W.value[i]) return;
-    W.value[i] = value;
-    if (W.slot[i] < 0) { W.slot[i] = W.heap_n; W.heap[W.heap_n++] = i; }
-    heap_up(W.slot[i]);
+static void offer(build_work *w, u32 i, float value) {
+    if (w->done[i] || value <= MIN_STABILITY || value <= w->value[i]) return;
+    w->value[i] = value;
+    if (w->slot[i] < 0) { w->slot[i] = w->heap_n; w->heap[w->heap_n++] = i; }
+    heap_up(w, w->slot[i]);
 }
 
-/* One pass from the ground up, strongest first, so every piece is settled once. Returns how many hang in the air. */
-static int stability_solve(sim *s) {
-    memset(W.head, 0xff, sizeof W.head);
-    W.heap_n = 0;
+/* Is piece i one that group g answers for? */
+static int member(const sim *s, const build_work *w, u32 g, u32 i) {
+    return w->whole || (s->pieces[i].base < MAX_BASES ? s->pieces[i].base == g : g == CORE_GROUP);
+}
+
+/* The copy a solve works on: the group's pieces, and the world's own as something to stand on. Returns what it cost. */
+static int solve_begin(sim *s, build_work *w, u32 g) {
+    int n = 0;
+    for (int i = 0; i < s->piece_top; i++) n += s->pieces[i].used && (member(s, w, g, (u32)i) || s->pieces[i].base >= MAX_BASES);
+    if (n > w->cap) {
+        w->cap = maxi(n, w->cap * 2);
+        const size_t c = (size_t)w->cap;
+        w->index = realloc(w->index, c * sizeof *w->index); w->heap = realloc(w->heap, c * sizeof *w->heap); w->p = realloc(w->p, c * sizeof *w->p);
+        w->value = realloc(w->value, c * sizeof *w->value); w->done = realloc(w->done, c); w->own = realloc(w->own, c);
+        w->cell = realloc(w->cell, c * sizeof *w->cell); w->next = realloc(w->next, c * sizeof *w->next); w->slot = realloc(w->slot, c * sizeof *w->slot);
+        if (!w->index || !w->heap || !w->p || !w->value || !w->done || !w->own || !w->cell || !w->next || !w->slot) die("out of memory");
+    }
+    int mask = 1023;
+    while (mask + 1 < n && mask < 0xffff) mask = mask * 2 + 1;
+    if (mask != w->mask || !w->head) { w->head = realloc(w->head, ((size_t)mask + 1) * sizeof *w->head); if (!w->head) die("out of memory"); }
+    w->mask = mask;
+    memset(w->head, 0xff, ((size_t)mask + 1) * sizeof *w->head);
+    w->n = w->heap_n = w->round = w->again = 0;
+    w->solving = (int)g;
     for (int i = 0; i < s->piece_top; i++) {
         if (!s->pieces[i].used) continue;
-        W.p[i] = part_of(s, i);
-        W.value[i] = 0; W.done[i] = 0; W.slot[i] = -1;
-        const vec3 p = W.p[i].pos;
-        W.cell[i][0] = (i32)floorf(p.x / HASH_CELL); W.cell[i][1] = (i32)floorf(p.y / HASH_CELL); W.cell[i][2] = (i32)floorf(p.z / HASH_CELL);
-        const u32 h = cell_hash(W.cell[i][0], W.cell[i][1], W.cell[i][2]);
-        W.next[i] = W.head[h]; W.head[h] = i;
-        if (stands_on_ground(s, W.p[i].d, p)) offer(i, 1);
+        const int own = member(s, w, g, (u32)i);
+        if (!own && s->pieces[i].base < MAX_BASES) continue;
+        const int k = w->n++;
+        w->index[k] = (u32)i; w->own[k] = (u8)own;
+        w->p[k] = part_of(s, (u32)i);
+        w->value[k] = 0; w->done[k] = 0; w->slot[k] = -1;
+        const vec3 p = w->p[k].pos;
+        w->cell[k][0] = (i32)floorf(p.x / HASH_CELL); w->cell[k][1] = (i32)floorf(p.y / HASH_CELL); w->cell[k][2] = (i32)floorf(p.z / HASH_CELL);
+        const u32 h = cell_hash(w->cell[k][0], w->cell[k][1], w->cell[k][2]) & (u32)mask;
+        w->next[k] = w->head[h]; w->head[h] = k;
+        if (stands_on_ground(s, w->p[k].d, p)) offer(w, (u32)k, 1);
     }
-    for (int round = 0; round < 2; round++) {
-        while (W.heap_n) {
-            const u32 a = heap_pop();
-            W.done[a] = 1;
-            const i32 *ca = W.cell[a];
+    return n / 8 + s->piece_top / 64;
+}
+
+/* From the ground up, strongest first, so every piece is settled once: `budget` of them now. Returns 1 when all are. */
+static int solve_some(sim *s, build_work *w, int *budget) {
+    for (;;) {
+        while (w->heap_n) {
+            if (--*budget < 0) return 0;
+            const u32 a = heap_pop(w);
+            w->done[a] = 1;
+            const i32 *ca = w->cell[a];
             for (int y = ca[1] - 1; y <= ca[1] + 1; y++) for (int z = ca[2] - 1; z <= ca[2] + 1; z++) for (int x = ca[0] - 1; x <= ca[0] + 1; x++)
-                for (i32 b = W.head[cell_hash(x, y, z)]; b >= 0; b = W.next[b]) {
-                    if (W.done[b] || W.cell[b][0] != x || W.cell[b][1] != y || W.cell[b][2] != z) continue;
-                    const vec3 d = v3_sub(W.p[b].pos, W.p[a].pos);
+                for (i32 b = w->head[cell_hash(x, y, z) & (u32)w->mask]; b >= 0; b = w->next[b]) {
+                    if (w->done[b] || w->cell[b][0] != x || w->cell[b][1] != y || w->cell[b][2] != z) continue;
+                    const vec3 d = v3_sub(w->p[b].pos, w->p[a].pos);
                     if (v3_dot(d, d) > 4.5f * 4.5f) continue;
-                    const int rel = relation(s->c, &W.p[a], &W.p[b]);
-                    if (rel) offer(b, carry(W.p[a].d, W.value[a], W.p[b].d, rel));
+                    const int rel = relation(s->c, &w->p[a], &w->p[b]);
+                    if (rel) offer(w, (u32)b, carry(w->p[a].d, w->value[a], w->p[b].d, rel));
                 }
         }
+        if (w->round++) return 1;
         /* The few props left over may stand in ruins, and carry others in turn. */
-        if (!round) for (int i = 0; i < s->piece_top; i++)
-            if (s->pieces[i].used && !W.done[i] && touches_ruin(s, W.p[i].d, W.p[i].pos)) offer(i, 1);
+        for (int k = 0; k < w->n; k++) if (!w->done[k] && touches_ruin(s, w->p[k].d, w->p[k].pos)) offer(w, (u32)k, 1);
     }
-    int loose = 0;
-    for (int i = 0; i < s->piece_top; i++) {
-        if (!s->pieces[i].used) continue;
-        s->pieces[i].stability = W.done[i] ? W.value[i] : 0;
-        loose += !W.done[i];
+}
+
+/* What the solve found goes to the pieces that are still what they were when it began. */
+static void solve_end(sim *s, build_work *w) {
+    const u32 g = (u32)w->solving;
+    u32 loose = 0;
+    for (int k = 0; k < w->n; k++) {
+        piece *p = &s->pieces[w->index[k]];
+        const part *was = &w->p[k];
+        if (!w->own[k] || !p->used || &s->c->pieces[p->def] != was->d || p->pos.x != was->pos.x || p->pos.y != was->pos.y || p->pos.z != was->pos.z || p->yaw != was->yaw) continue;
+        p->stability = w->done[k] ? w->value[k] : 0;
+        loose += !w->done[k];
     }
-    return loose;
+    w->solving = -1;
+    if (w->again) return;                        /* it changed meanwhile: once more, when its turn comes */
+    w->state[g] = loose ? FALLING : CLEAN;
+    w->left[g] = loose; w->from[g] = 0;
+    w->busy -= !loose;
 }
 
 /* --- placement rules --- */
@@ -496,13 +593,11 @@ static void drop_stack(sim *s, item_stack *st, vec3 pos) {
 }
 
 static int device_create(sim *s, u32 pi, const piece_def *d) {
-    int di = 0, ci = s->layout ? s->layout->loot_count : 0;
+    int di = s->device_free, ci = -1;
     while (di < s->device_top && s->devices[di].used) di++;
+    s->device_free = di;
     if (di >= MAX_DEVICES) return -1;
-    if (d->slots) {
-        while (ci < s->container_top && s->containers[ci].used) ci++;
-        if (ci >= MAX_CONTAINERS) return -1;
-    }
+    if (d->slots && (ci = container_slot(s)) < 0) return -1;
     device *v = &s->devices[di];
     memset(v, 0, sizeof *v);
     v->used = 1; v->kind = d->device; v->piece = pi;
@@ -534,12 +629,21 @@ static void device_remove(sim *s, u32 di, vec3 pos) {
         for (int i = 0; i < c->slots; i++) drop_stack(s, &c->slot[i], pos);
         container_closed(s, v->container);
         c->used = 0;
+        s->container_free = mini(s->container_free, v->container);
     }
     for (int i = 0; i < QUEUE_LEN; i++) if (v->queue[i].count) for (int k = 0; k < 6; k++) drop_stack(s, &v->queue[i].inputs[k], pos);
     for (int i = 0; i < s->link_top; i++) if (s->links[i].used && (s->links[i].a == di || s->links[i].b == di)) s->links[i].used = 0;
     for (int i = 0; i < s->player_top; i++) if (s->players[i].open_device == di) s->players[i].open_device = NONE32;
     v->used = 0;
+    s->device_free = mini(s->device_free, (int)di);
     s->network_dirty = 1;
+}
+
+int container_slot(sim *s) {
+    int i = maxi(s->container_free, s->layout ? s->layout->loot_count : 0);
+    while (i < MAX_CONTAINERS && s->containers[i].used) i++;
+    s->container_free = i;
+    return i < MAX_CONTAINERS ? i : -1;
 }
 
 /* Removes the piece and everything that hangs on it. The caller reports it and marks the structure. */
@@ -548,12 +652,13 @@ static void piece_erase(sim *s, u32 i) {
     if (p->device != NONE16) device_remove(s, p->device, p->pos);
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
     for (int k = 0; k < s->player_top; k++) if (s->players[k].bed_piece == i) s->players[k].bed_piece = NONE32;
+    rooms_changed(s, p->base);
     base_leave(s, i);
     memset(p, 0, sizeof *p);
     p->def = p->device = p->owner = p->base = NONE16;
     p->body = PHYS_NONE;
+    s->piece_free = mini(s->piece_free, (int)i);
     while (s->piece_top && !s->pieces[s->piece_top - 1].used) s->piece_top--;
-    s->rooms_dirty = 1;
 }
 
 /* --- bases --- */
@@ -586,9 +691,17 @@ static base_cell *cells(sim *s) {
     return g;
 }
 
+void base_end(sim *s, u32 b) {
+    if (b >= MAX_BASES) return;
+    s->bases[b] = (base_state){ 0 };
+    while (s->base_top > 0 && !s->bases[s->base_top - 1].used) s->base_top--;
+}
+
 static void base_merge(sim *s, u32 to, u32 from) {
     base_state *a = &s->bases[to], *b = &s->bases[from];
     base_cell *g = cells(s);
+    unsettle(s, to); unsettle(s, from);          /* what was in two groups is in one */
+    rooms_joined(s, to, from);
     for (int i = 0; i < s->piece_top; i++)
         if (s->pieces[i].used && s->pieces[i].base == from) { s->pieces[i].base = (u16)to; g[cell_of(s->pieces[i].pos)].base = (u16)to; }
     for (int i = 0; i < s->creature_top; i++) if (s->creatures[i].used && s->creatures[i].base == from) s->creatures[i].base = (u16)to;
@@ -596,7 +709,7 @@ static void base_merge(sim *s, u32 to, u32 from) {
     /* One raid at most: the one that is further along goes on, with its strength */
     if (b->raid > a->raid) { a->raid = b->raid; a->who = b->who; a->heat = b->heat; a->timer = b->timer; a->pos = b->pos; }
     else if (!a->raid) a->heat = maxf(a->heat, b->heat);
-    *b = (base_state){ 0 };
+    base_end(s, from);
 }
 
 void base_join(sim *s, u32 i) {
@@ -617,8 +730,9 @@ void base_join(sim *s, u32 i) {
         }
     if (to == NONE32) {
         for (u32 b = 0; b < MAX_BASES && to == NONE32; b++) if (!s->bases[b].used) to = b;
-        if (to == NONE32) return;                     /* more camps than the world has room for: this one draws no raids */
+        if (to == NONE32) return;                     /* cannot be while bases end with their last piece: see MAX_BASES */
         s->bases[to] = (base_state){ .used = 1, .who = NOBODY, .pos = p->pos };
+        s->base_top = maxi(s->base_top, (int)to + 1);
     }
     p->base = (u16)to;
     s->bases[to].pieces++;
@@ -634,7 +748,7 @@ void base_leave(sim *s, u32 i) {
     if (!s->rules.online) return;                     /* the one base of a single-player game stays */
     base_cell *c = &cells(s)[cell_of(s->pieces[i].pos)];
     if (c->count && !--c->count) c->base = NONE16;
-    if (!b->pieces && b->raid == RAID_NONE) *b = (base_state){ 0 };   /* a raid that is on ends first: creatures.c */
+    if (!b->pieces && b->raid == RAID_NONE) base_end(s, (u32)(b - s->bases));   /* a raid that is on ends first: creatures.c */
 }
 
 /* Bases from nothing but where the pieces stand. What base 0 knew (heat, a raid on its way) stays with the pieces around
@@ -644,6 +758,9 @@ void bases_rebuild(sim *s) {
     memset(s->bases, 0, sizeof s->bases);
     free(s->base_cells);
     s->base_cells = 0;
+    s->base_top = 1;
+    s->structure_dirty = DIRTY;                  /* the groups are others now */
+    rooms_changed(s, NONE32);
     for (int i = 0; i < s->piece_top; i++) s->pieces[i].base = NONE16;
     if (!s->rules.online) {
         s->bases[0] = (base_state){ .used = 1, .raid = old.raid, .who = old.who, .heat = old.heat, .timer = old.timer, .pos = old.pos };
@@ -672,9 +789,9 @@ void bases_rebuild(sim *s) {
     for (int i = 0; i < s->creature_top; i++) if (s->creatures[i].used && s->creatures[i].raid) s->creatures[i].base = 0;
 }
 
-u32 base_at(sim *s, vec3 pos) {
+u32 base_at(const sim *s, vec3 pos) {
     if (!s->rules.online) return 0;
-    const base_cell *g = cells(s);
+    const base_cell *g = cells((sim *)s);        /* made when first asked for: nothing of the state changes */
     const int at = cell_of(pos), cx = at % BASE_GRID, cz = at / BASE_GRID;
     if (g[at].base < MAX_BASES) return g[at].base;
     for (int z = maxi(cz - 1, 0); z <= mini(cz + 1, BASE_GRID - 1); z++)
@@ -707,10 +824,10 @@ void piece_destroy(sim *s, u32 i, u32 salvage_to) {
     const piece p = s->pieces[i];
     const piece_def *d = &s->c->pieces[p.def];
     const int salvage = salvage_to < MAX_PLAYERS && s->players[salvage_to].used;
+    unsettle(s, group_of(s, i));
     piece_erase(s, i);
     if (salvage && !s->players[salvage_to].cheats.build_free) refund(s, d, 0.5f * clampf(p.hp / maxf(d->hp, 1), 0, 1), p.pos, salvage_to);
     sim_emit_by(s, salvage ? salvage_to : NOBODY, salvage ? EV_PIECE_REMOVED : EV_PIECE_COLLAPSED, p.pos, i, p.def, 0);
-    s->structure_dirty = DIRTY;
 }
 
 static void piece_hurt(sim *s, u32 i, float hurt) {
@@ -772,8 +889,9 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     float stability;
     const char *why = placement_problem(s, who, &p, &stability);
     if (!why && build_reach(s, who, (int)cmd->a, p.pos) > BUILD_REACH) why = "Too far away";
-    int i = 0;
+    int i = s->piece_free;
     while (i < s->piece_top && s->pieces[i].used) i++;
+    s->piece_free = i;
     if (!why && i >= MAX_PIECES) why = "Too many pieces";
     if (why) { refuse(s, who, why); return; }
     piece *q = &s->pieces[i];
@@ -796,8 +914,8 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     if (dev >= 0) q->device = (u16)dev;
     body_sync(s, i);
     base_join(s, i);
-    s->structure_dirty = DIRTY;
-    s->rooms_dirty = 1;
+    unsettle(s, group_of(s, (u32)i));
+    rooms_changed(s, q->base);
     s->players[who].stats.built++;
     skill_gain(s, who, SKILL_BUILDING, 0.25f);
     sim_emit_by(s, who, EV_PIECE_PLACED, q->pos, i, q->def, 0);
@@ -827,8 +945,9 @@ static void cmd_upgrade(sim *s, u32 who, u32 i) {
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
     p->body = PHYS_NONE;
     body_sync(s, i);
-    s->structure_dirty = DIRTY;
-    s->rooms_dirty = s->network_dirty = 1;
+    unsettle(s, group_of(s, i));
+    rooms_changed(s, p->base);
+    s->network_dirty = 1;
     skill_gain(s, who, SKILL_BUILDING, 0.4f);
     sim_emit_by(s, who, EV_PIECE_UPGRADED, p->pos, i, p->def, 0);
 }
@@ -870,7 +989,7 @@ static void use_door(sim *s, u32 who, u32 i) {
         p->open = 0;
     } else p->open = to_local(&frame, s->players[who].body.pos).z > 0 ? 1 : 2; /* swings away from whoever opens it */
     body_sync(s, i);
-    s->rooms_dirty = 1;
+    rooms_changed(s, p->base);
     noise_at(s, p->pos, 6);
     sim_emit_by(s, who, EV_DOOR, p->pos, i, p->def, p->open != 0);
 }
@@ -957,28 +1076,66 @@ static void weather_wear(sim *s) {
     }
 }
 
-static void collapse_some(sim *s) {
-    int left = 0, budget = 6;
-    for (int i = 0; i < s->piece_top; i++) left += s->pieces[i].used && s->pieces[i].stability <= MIN_STABILITY;
-    budget = maxi(budget, left / 8);                  /* a big tower takes about half a second */
-    for (int i = 0; i < s->piece_top && budget > 0; i++) {
+/* Loose pieces of one group fall, a few each tick: a tower takes about half a second, a town a few. */
+static int fall_some(sim *s, build_work *w, u32 g, int allowed) {
+    int budget = mini(clampi((int)w->left[g] / 8, 6, FALL_MOST), allowed), fell = 0;
+    u32 i = w->from[g];
+    for (; i < (u32)s->piece_top && budget > 0; i++) {
         const piece p = s->pieces[i];
-        if (!p.used || p.stability > MIN_STABILITY) continue;
+        if (!p.used || p.stability > MIN_STABILITY || !member(s, w, g, i)) continue;
         const piece_def *d = &s->c->pieces[p.def];
         piece_erase(s, i);
         refund(s, d, 0.3f, p.pos, NOBODY);
         sim_emit(s, EV_PIECE_COLLAPSED, p.pos, i, p.def, 1);
-        budget--; left--;
+        budget--; fell++;
+        if (w->left[g]) w->left[g]--;
     }
-    if (left <= 0) s->structure_dirty = 0;
+    w->from[g] = i;
+    if (i >= (u32)s->piece_top) w->left[g] = 0;  /* there is no more to find */
+    if (!w->left[g]) { w->state[g] = CLEAN; w->busy--; }
+    return fell;
+}
+
+/* Everything is to be looked at: after loading, or when a game goes online and its groups become others. */
+static void unsettle_all(sim *s, build_work *w) {
+    for (int i = 0; i < s->piece_top; i++)        /* after loading bodies are missing */
+        if (s->pieces[i].used && s->pieces[i].body == PHYS_NONE) body_sync(s, i);
+    memset(w->state, CLEAN, sizeof w->state);
+    w->solving = -1;
+    w->whole = whole(s);
+    w->busy = w->turn = 0;
+    w->high = s->base_top;
+    if (w->whole) { w->state[0] = UNSOLVED; w->busy = 1; return; }
+    for (int b = 0; b < s->base_top; b++) if (s->bases[b].used) { w->state[b] = UNSOLVED; w->busy++; }
+    w->state[CORE_GROUP] = UNSOLVED; w->busy++;
 }
 
 void build_tick(sim *s) {
     if (!s->cheats.no_weather) weather_wear(s);
-    if (s->structure_dirty == COLLAPSING) collapse_some(s);
-    else if (s->structure_dirty) {
-        for (int i = 0; i < s->piece_top; i++)        /* after loading bodies are missing */
-            if (s->pieces[i].used && s->pieces[i].body == PHYS_NONE) body_sync(s, i);
-        s->structure_dirty = stability_solve(s) ? COLLAPSING : 0;
+    if (!s->structure_dirty) return;
+    build_work *w = work(s);
+    if (s->structure_dirty == DIRTY || w->whole != whole(s)) unsettle_all(s, w);
+    s->structure_dirty = WORK;
+    const int top = w->whole ? 1 : maxi(maxi(s->base_top, w->high), 1);   /* then the world's own group, which is the last */
+    #define GROUP(k) ((k) < top ? (u32)(k) : (u32)CORE_GROUP)
+    /* What is loose falls: a group that changed in this tick is solved first */
+    for (int k = 0, allowed = FALL_TICK; k <= top && allowed > 0 && w->busy; k++) {
+        const u32 g = GROUP((w->turn + k) % (top + 1));
+        if (w->state[g] == FALLING) allowed -= fall_some(s, w, g, allowed);
     }
+    int budget = SOLVE_BUDGET;
+    while (budget > 0 && w->busy) {
+        if (w->solving < 0) {
+            int k = 0;
+            while (k <= top && w->state[GROUP((w->turn + k) % (top + 1))] != UNSOLVED) k++;
+            if (k > top) break;                  /* the rest is falling */
+            const u32 g = GROUP((w->turn + k) % (top + 1));
+            w->turn = (w->turn + k + 1) % (top + 1);
+            budget -= solve_begin(s, w, g);
+        }
+        if (!solve_some(s, w, &budget)) break;
+        solve_end(s, w);
+    }
+    #undef GROUP
+    if (!w->busy) s->structure_dirty = w->high = 0;
 }

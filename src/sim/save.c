@@ -656,7 +656,6 @@ static void mend(sim *n) {
         if (c->base != NOBODY && !n->bases[c->base].used) c->base = NOBODY;
     }
     for (int i = 0; i < MAX_DROPS; i++) if (n->drops[i].used && stack_empty(&n->drops[i].stack)) n->drops[i].used = 0;
-    sim_tops(n);
     n->player_top = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         player *const p = &n->players[i];
