@@ -109,7 +109,10 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
         if (kind == NK_PLAYER) { item_x(b, &a->def, c); for (int i = 0; i < WEAR_COUNT; i++) item_x(b, &a->worn[i], c); }
         else { BITS_UINT(b, a->def, 0, MAX_CREATURE_DEFS - 1); if (!b->writing && c && a->def >= c->creature_count) { b->bad = 1; a->def = 0; } }
     }
-    if (groups & AG_ACT) { BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15); }
+    if (groups & AG_ACT) {
+        BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15);
+        if (kind == NK_PLAYER) { BITS_UINT(b, a->draw, 0, 15); BITS_FLAG(b, a->empty); } else if (!b->writing) a->draw = a->empty = 0;
+    }
 }
 
 void proto_piece_x(bitio *b, net_piece *p, const content *c) {

@@ -54,6 +54,7 @@ void client_get_stats(const client *cl, client_stats *out) {
     for (int i = 0; i < MAX_CREATURES; i++) out->known_creatures += cl->creatures[i].have == AG_ALL;
 }
 void client_reset_stats(client *cl) { cl->n = (client_stats){ 0 }; cl->pr.steps = cl->pr.corrections = cl->pr.snaps = 0; cl->pr.error_sum = 0; cl->pr.error_max = 0; }
+int client_acts(const client *cl, u32 who) { return who < MAX_PLAYERS && cl->players[who].have == AG_ALL && cl->players[who].count ? cl->players[who].now.flags : 0; }
 int client_shown(const client *cl, int kind, u32 index, vec3 *pos) {
     const actor *a = kind == NK_PLAYER && index < MAX_PLAYERS ? &cl->players[index] : kind == NK_CREATURE && index < MAX_CREATURES ? &cl->creatures[index] : 0;
     if (!a || a->have != AG_ALL || !a->count) return 0;
@@ -165,13 +166,14 @@ static void show(client *cl) {
         p->yaw = a->yaw; p->pitch = a->pitch;
         p->crouching = (a->now.flags & ACT_CROUCH) != 0; p->sprinting = (a->now.flags & ACT_SPRINT) != 0; p->in_water = (a->now.flags & ACT_WATER) != 0;
         p->life.dead = (a->now.flags & ACT_DEAD) != 0;
-        p->draw = a->now.flags & ACT_AIM ? 1 : 0; p->swing = a->now.flags & ACT_SWING ? 0.2f : 0;
+        p->draw = (float)a->now.draw / 15; p->swing = a->now.flags & ACT_SWING ? 0.2f : 0;
         /* Nobody learns another's health. A blow shows as a dip that heals by itself, which is all the body animation asks for */
         if (a->hurt != a->now.anim) { a->hurt = a->now.anim; a->health = maxf(a->health - 12, 20); }
         a->health = minf(a->health + 2 * SIM_DT, 100);
         p->life.health = a->health;
         p->hotbar = 0;
         if ((stack_empty(&p->bag[0]) ? NONE16 : p->bag[0].item) != a->now.def) p->bag[0] = stack_of(s->c, a->now.def);
+        if (!stack_empty(&p->bag[0])) p->bag[0].charge = !a->now.empty;      /* loaded or not is all that shows */
         for (int k = 0; k < WEAR_COUNT; k++) if ((stack_empty(&p->worn[k]) ? NONE16 : p->worn[k].item) != a->now.worn[k]) p->worn[k] = stack_of(s->c, a->now.worn[k]);
         top = (int)i + 1;
     }
@@ -301,7 +303,7 @@ static void snapshot(client *cl, bitio *b) {
             case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); cl->n.player_moves += kind == NK_PLAYER; break;
             case AG_LOOK: a->now.yaw = in.yaw; a->now.pitch = in.pitch; break;
             case AG_GEAR: a->now.def = in.def; memcpy(a->now.worn, in.worn, sizeof in.worn); break;
-            default: a->now.flags = in.flags; a->now.anim = in.anim; break;
+            default: a->now.flags = in.flags; a->now.anim = in.anim; a->now.draw = in.draw; a->now.empty = in.empty; break;
             }
         }
     }

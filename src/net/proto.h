@@ -69,6 +69,7 @@ typedef struct net_actor {
     u16 worn[WEAR_COUNT];           /* players */
     u8 flags;
     u8 anim;                        /* creature: clip. Player: counts up with every blow taken */
+    u8 draw, empty;                 /* players: how far the bow is drawn or the arm is back, 0..15; nothing loaded in the held thing */
 } net_actor;
 /* What a snapshot names: kind in the top bits, index below */
 enum { NK_PLAYER, NK_CREATURE, NK_META, NK_KINDS, NK_SHIFT = 12, NK_INDEX = (1 << NK_SHIFT) - 1, META_BODY = 0, META_WORLD = 1 };

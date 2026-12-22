@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include "app/human.h"
 #include "app/hands.h"
+#include "app/online.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
@@ -23,7 +24,7 @@ static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
 static human self;
-static human others[MAX_PLAYERS]; static vec3 other_prev[MAX_PLAYERS];      /* everybody else in a shared world */
+static human others[MAX_PLAYERS]; static vec3 other_prev[MAX_PLAYERS]; static float other_shot[MAX_PLAYERS];      /* everybody else in a shared world */
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, swing_time = 1, kick, land_dip, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
@@ -263,24 +264,26 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_SHOT: {
         const int gun = e->id >= c->item_count || c->items[e->id].attack == ATTACK_GUN;
         const char *name = shot_sound(c, e->id);
-        if (e->index == NONE32) { sound(name, BUS_SFX, 1); kick = 1; } else sound_at(e->id < c->item_count ? name : "turret", e->pos, 1, 160);
+        const int mine = e->index == NONE32 && (e->who == g.me || e->who == NOBODY);
+        if (mine) { sound(name, BUS_SFX, 1); kick = 1; } else sound_at(e->id < c->item_count ? name : "turret", e->pos, 1, 160);
+        if (!mine && e->who < MAX_PLAYERS) other_shot[e->who] = 0.15f;
         if (gun) {
             const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
             vec3 at = e->pos, tip;
-            if (e->index == NONE32) at = hands_tip(&tip) ? v3_mad(tip, dir, 0.04f) : v3_mad(e->pos, dir, 0.9f);
+            if (mine) at = hands_tip(&tip) ? v3_mad(tip, dir, 0.04f) : v3_mad(e->pos, dir, 0.9f);
             const float f[3] = { 26, 17, 8 };
             fx_flash(at, 11, f, 0.06f);
             fx_burst(BURST_SPARKS, at, dir, 0.4f, 0xff70c8ff);
             fx_burst(BURST_SMOKE, at, dir, 0.1f, 0x12a0a0a0);
         }
         break; }
-    case EV_DRY_FIRE: if (e->index == NONE32) sound("dry_fire", BUS_SFX, 1); break;
+    case EV_DRY_FIRE: if (e->index == NONE32 && (e->who == g.me || e->who == NOBODY)) sound("dry_fire", BUS_SFX, 1); break;
     case EV_RELOAD: sound("reload", BUS_SFX, 1); break;
     case EV_BEAM: {
         const int tesla = e->id < c->item_count && strstr(c->items[e->id].id, "tesla");
         const u32 color = tesla ? 0xffffb0a0 : 0xff4060ff;
         vec3 from = e->pos;
-        if (e->index == NONE32) { if (!hands_tip(&from)) from = v3_mad(e->pos, look_dir(g.yaw, g.pitch), 0.8f); kick = maxf(kick, 0.3f); }
+        if (e->index == NONE32 && (e->who == g.me || e->who == NOBODY)) { if (!hands_tip(&from)) from = v3_mad(e->pos, look_dir(g.yaw, g.pitch), 0.8f); kick = maxf(kick, 0.3f); }
         if (tesla) {                                           /* jagged */
             vec3 a = from;
             static rng jag = { 99 };
@@ -707,6 +710,8 @@ static void others_frame(const sim *s, float alpha, float dt) {
         if (!here || dist > 320) { if (h->shown) human_free(h); continue; }
         human_state st = human_of(p, feet);
         st.swinging = p->swing > 0;
+        st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
+        st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, dist < 40 || (frame + i) % (dist < 90 ? 2 : 5) == 0);
     }
 }

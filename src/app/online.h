@@ -12,6 +12,7 @@ float online_ticks(sim_input *held, float dt);  /* while in the world: what run_
 void online_leave(void);                        /* the world itself stays the caller's (g.s) */
 const char *online_text(void);                  /* for the loading screen */
 const char *online_name(u32 who);               /* "" when nobody */
+int online_aiming(u32 who);                     /* another player has his sights up */
 /* main.c: this world is the one played now */
 void app_enter_world(sim *s, u32 who);
 void app_leave_world(const char *why);

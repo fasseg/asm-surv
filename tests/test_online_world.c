@@ -152,6 +152,25 @@ static void test_copies(void) {
     CHECK(wa->players[pa].bag[0].item == item_of("torch") && wa->players[pa].worn[0].item == item_of("helmet_scrap"));
     CHECK(wb->players[pa].crouching && fabsf(wb->players[pa].pitch + 0.4f) < 0.01f && fabsf(remainderf(wb->players[pa].yaw - 1.0f, 2 * PI_F)) < 0.01f);
     CHECK(client_shown(O.cl[B], NK_PLAYER, pa, &seen) && v3_dist(seen, S->players[pa].body.pos) < 0.03f);
+    /* A bow being drawn shows as far as it is drawn, a crossbow as loaded or not; the sights by the flag */
+    S->players[pa].bag[0] = stack_make(&C, item_of("bow"), 1, 50); S->players[pa].bag[1] = stack_make(&C, item_of("arrow"), 5, 50);
+    for (int t = 0; t < 2 * SIM_HZ; t++) {
+        O.in[A] = (sim_input){ .yaw = 1.0f, .attack = t > 60, .aim = 1 };
+        online_step(&O);
+        /* Bob is shown her 100 ms back: where the draw was then, to one step of sixteen */
+        if (t > 80 && S->players[pa].draw < 0.99f) CHECK(wb->players[pa].draw > 0 && wb->players[pa].draw <= S->players[pa].draw + 0.07f && wb->players[pa].draw > S->players[pa].draw - 0.45f, "draw %.2f against %.2f at %d", (double)wb->players[pa].draw, (double)S->players[pa].draw, t);
+    }
+    CHECK(S->players[pa].draw > 0.5f && fabsf(wb->players[pa].draw - S->players[pa].draw) < 0.07f, "drawn %.2f, shown %.2f", (double)S->players[pa].draw, (double)wb->players[pa].draw);
+    CHECK(client_acts(O.cl[B], pa) & ACT_AIM, "her sights are up");
+    O.in[A] = (sim_input){ .yaw = 1.0f };
+    online_run(&O, 20);                                                    /* the arrow flies */
+    S->players[pa].bag[0] = stack_make(&C, item_of("crossbow"), 1, 50); S->players[pa].bag[0].charge = 0;
+    online_run(&O, SIM_HZ);
+    CHECK(wb->players[pa].draw == 0 && wb->players[pa].bag[0].item == item_of("crossbow") && !wb->players[pa].bag[0].charge, "an unloaded crossbow: draw %.2f (server %.2f), item %d, charge %d", (double)wb->players[pa].draw, (double)S->players[pa].draw, wb->players[pa].bag[0].item, wb->players[pa].bag[0].charge);
+    S->players[pa].bag[0].charge = 1;
+    online_run(&O, SIM_HZ);
+    CHECK(wb->players[pa].bag[0].charge == 1 && !(client_acts(O.cl[B], pa) & ACT_AIM), "a loaded one: charge %d (server %d), acts %x", wb->players[pa].bag[0].charge, S->players[pa].bag[0].charge, client_acts(O.cl[B], pa));
+    S->players[pa].bag[0] = stack_make(&C, item_of("torch"), 1, 50); S->players[pa].bag[1] = (item_stack){ 0 };
     O.in[A] = (sim_input){ .yaw = 1.0f };
 
     /* What happens is heard once: her own jump by her own count, his from the server */

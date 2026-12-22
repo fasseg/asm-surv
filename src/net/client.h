@@ -54,4 +54,5 @@ host_conn client_conn(const client *cl);
 const predict *client_predict(const client *cl);
 void client_get_stats(const client *cl, client_stats *out);
 void client_reset_stats(client *cl);                               /* and the prediction's counts */
+int client_acts(const client *cl, u32 who);                          /* ACT_ flags of another player, 0 when he is not known here */
 int client_shown(const client *cl, int kind, u32 index, vec3 *pos);   /* is that player or creature known here, and where is it shown? */

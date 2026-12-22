@@ -20,6 +20,7 @@ static struct {
 
 int online_active(void) { return o.on; }
 const char *online_name(u32 who) { return o.cl ? client_name(o.cl, who) : ""; }
+int online_aiming(u32 who) { return o.cl && (client_acts(o.cl, who) & ACT_AIM) != 0; }
 const char *online_text(void) {
     if (!o.cl) return o.hosting ? "Drowning the coast, burning the woods" : "Looking for the server";
     switch (client_state_of(o.cl)) {

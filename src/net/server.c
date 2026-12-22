@@ -4,6 +4,7 @@
 
 /* What one client may be sent in a second, with everything: 25 kB with IP and UDP in front (docs/net_protocol.md) */
 enum { DOWN_BYTES = 22000, PACKET_COST = 70 /* sealing, channel header, IPv4, UDP */, SMALL_SOUNDS = 2 /* of others, per tick */ };
+enum { JOIN_TICKS = SERVER_JOIN_SECONDS * SIM_HZ, JOIN_ERRORS = 3 };
 enum { SV_SESSIONS = MAX_PLAYERS + 32, SV_QUEUE = 32, SV_HISTORY = 16, SV_CMDS = 1024, SILENT_TICKS = 15, RAY_TARGETS = 12,
        S_FREE = 0, S_NEW, S_WELCOMED, S_PLAYING };
 static_assert(SV_HISTORY * 1000 / SIM_HZ >= GUARD_REWIND_MS, "the past kept must cover the furthest look back");
@@ -31,6 +32,7 @@ typedef struct session {
     u64 malformed;
     float rtt_ms, jitter_ms;
     u32 other_bytes;                /* events and pieces sent since the last snapshot: it is that much smaller */
+    u64 since; u32 errors;          /* before it plays: when it connected, and what it sent that made no sense */
 } session;
 
 struct server {
@@ -219,16 +221,27 @@ static void network_in(server *sv) {
             const u8 *key = host_key(sv->h, e.conn);
             if (at == SV_SESSIONS || !key || x) { host_kick(sv->h, e.conn, NET_FULL, ""); break; }
             x = &sv->sess[at];
-            *x = (session){ .state = S_NEW, .conn = e.conn };
+            *x = (session){ .state = S_NEW, .conn = e.conn, .since = sv->s->tick };
             memcpy(x->key, key, SEC_KEY);
             sv->by_host[e.conn & 4095] = (u16)(at + 1);
             break;
         }
         case HOST_DISCONNECTED: if (x) leave(sv, x); break;
-        case HOST_MESSAGE: if (x && !message(sv, x, &e)) host_malformed(sv->h, e.conn); break;
+        case HOST_MESSAGE:
+            if (!x || message(sv, x, &e)) break;
+            host_malformed(sv->h, e.conn);
+            /* Who plays is the guard's to judge. Who has not come in yet holds a place others wait for: nonsense or dawdling ends it. */
+            if (x->state != S_PLAYING && ++x->errors >= JOIN_ERRORS) host_kick(sv->h, e.conn, NET_KICKED, "");
+            break;
         case HOST_DELIVERED: case HOST_LOST: if (x && x->state == S_PLAYING) snap_verdict(&x->snap, e.tag, e.type == HOST_DELIVERED); break;
         default: break;
         }
+    }
+    for (int i = 0; i < SV_SESSIONS; i++) {
+        session *const x = &sv->sess[i];
+        if (x->state == S_FREE || x->state == S_PLAYING || sv->s->tick - x->since <= JOIN_TICKS) continue;
+        host_kick(sv->h, x->conn, NET_TIMEOUT, "");
+        x->since = sv->s->tick;
     }
 }
 

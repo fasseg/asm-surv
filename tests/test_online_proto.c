@@ -71,7 +71,8 @@ static void make(rng *r, int kind, any *m) {
         break;
     case K_PLAYER: case K_CREATURE:
         m->actor = (net_actor){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .yaw = some(r, -3, 3), .pitch = kind == K_PLAYER ? some(r, -1.5f, 1.5f) : 0,
-                                .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u8)rng_u32(r), .anim = (u8)(rng_u32(r) % 16) };
+                                .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u8)rng_u32(r), .anim = (u8)(rng_u32(r) % 16),
+                                .draw = kind == K_PLAYER ? (u8)(rng_u32(r) % 16) : 0, .empty = kind == K_PLAYER && rng_u32(r) % 2 };
         for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
         break;
     case K_PIECE:
@@ -143,7 +144,7 @@ static void test_values(void) {
         get(K_PLAYER, &back, buf, put(K_PLAYER, &m, buf, sizeof buf), &C);
         CHECK(fabsf(back.actor.pos.x - m.actor.pos.x) < 0.005f && fabsf(back.actor.pos.y - m.actor.pos.y) < 0.009f && fabsf(back.actor.pos.z - m.actor.pos.z) < 0.005f);
         CHECK(fabsf(remainderf(back.actor.yaw - m.actor.yaw, 2 * PI_F)) < 0.002f && fabsf(back.actor.pitch - m.actor.pitch) < 0.004f);
-        CHECK(back.actor.def == m.actor.def && !memcmp(back.actor.worn, m.actor.worn, sizeof m.actor.worn) && back.actor.flags == m.actor.flags && back.actor.anim == m.actor.anim);
+        CHECK(back.actor.def == m.actor.def && !memcmp(back.actor.worn, m.actor.worn, sizeof m.actor.worn) && back.actor.flags == m.actor.flags && back.actor.anim == m.actor.anim && back.actor.draw == m.actor.draw && back.actor.empty == m.actor.empty);
         /* The own body: bit for bit, the prediction replays on it */
         make(&r, K_SELF, &m);
         get(K_SELF, &back, buf, put(K_SELF, &m, buf, sizeof buf), &C);

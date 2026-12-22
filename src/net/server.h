@@ -7,6 +7,7 @@
 #include "net/snapshot.h"
 #include "guard/guard.h"
 
+enum { SERVER_JOIN_SECONDS = 180 };     /* from connecting to playing: making the world takes a slow machine a while */
 typedef struct server_config {
     const content *c;
     u64 seed;

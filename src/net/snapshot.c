@@ -8,6 +8,9 @@ void snap_actor_of_player(const sim *s, u32 who, net_actor *a) {
     for (int i = 0; i < WEAR_COUNT; i++) a->worn[i] = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
     a->flags = (u8)((p->body.grounded ? ACT_GROUNDED : 0) | (p->crouching ? ACT_CROUCH : 0) | (p->life.dead ? ACT_DEAD : 0) | (p->draw > 0 ? ACT_AIM : 0) |
                     (p->swing > 0 ? ACT_SWING : 0) | (p->sprinting ? ACT_SPRINT : 0) | (p->in_water ? ACT_WATER : 0));
+    /* any pull shows as one, and a full one as full */
+    a->draw = (u8)ceilf(clampf(p->draw, 0, 1) * 15);
+    a->empty = !stack_empty(h) && !h->charge;
 }
 void snap_actor_of_creature(const sim *s, u32 index, net_actor *a) {
     const creature *c = &s->creatures[index];
