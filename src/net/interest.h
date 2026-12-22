@@ -12,7 +12,7 @@ enum { INTEREST_HIDE_TICKS = 2 * SIM_HZ };   /* out of sight for this long: left
 typedef struct interest {
     u32 last_player[MAX_PLAYERS], last_creature[MAX_CREATURES];   /* tick + 1 at which a free line was last found, 0 = never */
     u8 see_player[MAX_PLAYERS], see_creature[MAX_CREATURES];      /* the answer */
-    u32 cursor;
+    u32 cursor, cursor_seen;
     u64 rays;                                                     /* cast so far, for the statistics */
 } interest;
 

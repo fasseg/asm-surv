@@ -17,6 +17,7 @@ typedef struct server_config {
     const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
     int quiet;
     /* tests */
+    int no_rewind;                  /* attacks meet the others where they are now, not where the attacker saw them */
     u64 secret;                     /* 0: drawn from the system. Otherwise the dice and the guard start from this */
     void (*spy)(void *user, u32 player, int stream, const void *data, u32 len);   /* every message before it is sealed. player: NOBODY before it has a body */
     void *spy_user;

@@ -2,10 +2,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* What one client may be sent in a second, with everything: 25 kB with IP and UDP in front (docs/net_protocol.md) */
+enum { DOWN_BYTES = 22000, PACKET_COST = 70 /* sealing, channel header, IPv4, UDP */, SMALL_SOUNDS = 2 /* of others, per tick */ };
 enum { SV_SESSIONS = MAX_PLAYERS + 32, SV_QUEUE = 32, SV_HISTORY = 16, SV_CMDS = 1024, SILENT_TICKS = 15, RAY_TARGETS = 12,
        S_FREE = 0, S_NEW, S_WELCOMED, S_PLAYING };
 static_assert(SV_HISTORY * 1000 / SIM_HZ >= GUARD_REWIND_MS, "the past kept must cover the furthest look back");
 static_assert((int)MAX_PLAYERS <= (int)GUARD_SLOTS && (int)MAX_PLAYERS <= (int)NK_INDEX && (int)MAX_CREATURES <= (int)NK_INDEX + 1, "numbering");
+
+/* rev: the revision told. x, z: where that piece stood, in eighths of a metre; NO_PIECE in x when it was told that there is none */
+typedef struct piece_known { u32 rev; i16 x, z; } piece_known;
+#define NO_PIECE INT16_MIN
 
 typedef struct session {
     u8 state, decoy_on, aim, any_input;
@@ -20,10 +26,11 @@ typedef struct session {
     int silent, backlog_hits;
     snap_client snap;
     interest see;
-    u32 *piece_seen;                /* revision of each piece this client was told */
+    piece_known *piece_seen;        /* what this client was last told of each piece */
     snap_wire decoy; u32 decoy_index; vec3 decoy_prev;
     u64 malformed;
     float rtt_ms, jitter_ms;
+    u32 other_bytes;                /* events and pieces sent since the last snapshot: it is that much smaller */
 } session;
 
 struct server {
@@ -57,13 +64,14 @@ static session *by_conn(server *sv, host_conn c) {
     return at && sv->sess[at - 1].state && sv->sess[at - 1].conn == c ? &sv->sess[at - 1] : 0;
 }
 /* Everything that leaves goes through here */
-static int out(server *sv, const session *x, int stream, const void *data, u32 len, u32 tag) {
+static int out(server *sv, session *x, int stream, const void *data, u32 len, u32 tag) {
+    if (stream != CHAN_UNRELIABLE) x->other_bytes += len + 8;
     if (sv->cfg.spy) sv->cfg.spy(sv->cfg.spy_user, x->state == S_PLAYING ? x->slot : NOBODY, stream, data, len);
     return stream == CHAN_UNRELIABLE ? host_send_unreliable(sv->h, x->conn, data, len, tag) : host_send(sv->h, x->conn, stream, data, len);
 }
-static void say(server *sv, const session *x, int stream, const bitio *b) { if (!b->bad) out(sv, x, stream, b->data, (u32)bits_size(b), 0); }
+static void say(server *sv, session *x, int stream, const bitio *b) { if (!b->bad) out(sv, x, stream, b->data, (u32)bits_size(b), 0); }
 
-static void roster(server *sv, const session *to, const session *about, int here) {
+static void roster(server *sv, session *to, const session *about, int here) {
     u8 buf[64];
     bitio b = bits_writer(buf, sizeof buf);
     u32 type = PM_ROSTER;
@@ -119,7 +127,7 @@ static void enter(server *sv, session *x) {
     proto_enter_x(&b, &m);
     say(sv, x, PS_CONTROL, &b);
     for (int i = 0; i < SV_SESSIONS; i++) {
-        const session *o = &sv->sess[i];
+        session *o = &sv->sess[i];
         if (o->state != S_PLAYING) continue;
         roster(sv, x, o, 1);
         if (o != x) roster(sv, o, x, 1);
@@ -226,13 +234,9 @@ static void network_in(server *sv) {
 
 /* --- inputs: every body moves by its owner's clock, as far as the guard lets it --- */
 
-static int creature_body(const sim *s, u32 i) {
-    const creature *c = &s->creatures[i];
-    const phys_body *b = c->used && c->body_id < PHYS_MAX_BODIES ? phys_get(s->phys, c->body_id) : 0;
-    return b && b->kind == BODY_CREATURE && b->owner == i;
-}
-
-/* For the length of one attack the others stand where this player saw them. Returns how many ticks back that was. */
+/* For the length of one attack the others stand where this player saw them: hits are worked out against the places
+ * of players and creatures (combat.c: trace), so it is those that move, and nothing in the physics.
+ * back < 0: look back as far as the guard allows, returns the ticks. back == 0: put everybody where they are now. */
 static int look_back(server *sv, session *x, int back) {
     sim *const s = sv->s;
     const u32 now = (u32)s->tick;
@@ -240,7 +244,7 @@ static int look_back(server *sv, session *x, int back) {
         const float claimed = (i32)(now - x->view) > 0 ? (float)(now - x->view) * 1000 / SIM_HZ : 0;
         const float ms = guard_rewind_ms(claimed, x->rtt_ms, x->jitter_ms, 100);
         back = clampi((int)lroundf(ms * SIM_HZ / 1000), 0, SV_HISTORY - 1);
-        if (!back) return 0;
+        if (!back || sv->cfg.no_rewind) return 0;
         sv->n.rewinds++;
         sv->n.rewind_ms_max = maxf(sv->n.rewind_ms_max, ms);
     }
@@ -249,6 +253,7 @@ static int look_back(server *sv, session *x, int back) {
     for (u32 i = 0; i < (u32)s->player_top; i++) {
         player *const p = &s->players[i];
         if (i == x->slot || !player_active(s, i)) continue;
+        /* whoever was moved by something else than walking in between (respawn, console) stays */
         if (back) { sv->kept_player[i] = p->body.pos; if (v3_dist(players[i], p->body.pos) < 20) p->body.pos = players[i]; }
         else p->body.pos = sv->kept_player[i];
     }
@@ -256,13 +261,8 @@ static int look_back(server *sv, session *x, int back) {
         creature *const c = &s->creatures[i];
         if (back) {
             sv->moved[i] = c->used && v3_dist(c->body.pos, here) < 300 && v3_dist(creatures[i], c->body.pos) < 20;
-            if (!sv->moved[i]) continue;
-            sv->kept_creature[i] = c->body.pos; c->body.pos = creatures[i];
-        } else {
-            if (!sv->moved[i] || !c->used) continue;
-            c->body.pos = sv->kept_creature[i];
-        }
-        if (creature_body(s, i)) phys_move(s->phys, c->body_id, c->body.pos, c->yaw);
+            if (sv->moved[i]) { sv->kept_creature[i] = c->body.pos; c->body.pos = creatures[i]; }
+        } else if (sv->moved[i] && c->used) c->body.pos = sv->kept_creature[i];
     }
     return back;
 }
@@ -275,7 +275,8 @@ static void step(server *sv, session *x, sim_input in) {
     if (!isfinite(in.pitch)) { in.pitch = p->pitch; bad = 1; }
     if (sim_input_clean(&in) || bad) sim_refuse(s, x->slot, CMD_NONE, REFUSE_VALUE);
     player_tick(s, x->slot, &in);
-    const int back = in.attack && !p->life.dead ? look_back(sv, x, -1) : 0;
+    /* a blow lands some ticks after the button, an arrow leaves when it is let go */
+    const int back = (in.attack || x->last_in.attack || p->swing > 0 || p->draw != 0) && !p->life.dead ? look_back(sv, x, -1) : 0;
     weapon_tick(s, x->slot, &in);
     if (back) look_back(sv, x, 0);
     x->last_in = in;
@@ -381,24 +382,40 @@ static void watch(server *sv) {
 
 /* --- telling the clients --- */
 
+static int small_sound(u32 kind) { return kind == EV_FOOTSTEP || kind == EV_JUMP || kind == EV_LAND || kind == EV_SPLASH; }
+
 static void events_out(server *sv) {
     sim *const s = sv->s;
     for (int k = 0; k < s->event_count; k++) if (s->events[k].kind == EV_PLAYER_HURT && s->events[k].who < MAX_PLAYERS) sv->hurt[s->events[k].who]++;
     if (!s->event_count) return;
     for (int i = 0; i < SV_SESSIONS; i++) {
-        const session *const x = &sv->sess[i];
+        session *const x = &sv->sess[i];
         if (x->state != S_PLAYING || !x->any_input) continue;
         const vec3 here = s->players[x->slot].body.pos;
         u8 buf[3800];
         bitio b = { 0 };
         u32 count = 0;
         u64 count_at = 0;     /* the count is a whole byte, so that writing it again at the end touches nothing else */
+        /* Steps and jumps of others: in a crowd only the nearest few are heard, the rest would be noise on the line too */
+        float near[SMALL_SOUNDS + 1];
+        int sounds = 0;
+        for (int k = 0; k < s->event_count; k++) {
+            const sim_event *e = &s->events[k];
+            if (!small_sound(e->kind) || e->who == x->slot || !sim_event_for(s, e, x->slot)) continue;
+            float d = v3_dist(e->pos, here);
+            for (int n = 0; n < mini(sounds, SMALL_SOUNDS); n++) if (d < near[n]) { const float t = near[n]; near[n] = d; d = t; }
+            if (sounds < SMALL_SOUNDS) near[sounds] = d;
+            sounds++;
+        }
+        const float hear = sounds > SMALL_SOUNDS ? near[SMALL_SOUNDS - 1] : 1e9f;
+        int small_left = SMALL_SOUNDS;
         for (int k = 0; k <= s->event_count; k++) {
             const sim_event *e = k < s->event_count ? &s->events[k] : 0;
             if (e) {
                 if (!sim_event_for(s, e, x->slot)) continue;
                 /* its own steps the client plays itself, at once */
-                if (e->who == x->slot && (e->kind == EV_FOOTSTEP || e->kind == EV_JUMP || e->kind == EV_LAND || e->kind == EV_SPLASH)) continue;
+                if (e->who == x->slot && small_sound(e->kind)) continue;
+                if (small_sound(e->kind) && (v3_dist(e->pos, here) > hear || small_left-- <= 0)) continue;
                 /* what somebody out of sight does is heard close by only */
                 if (e->who < MAX_PLAYERS && e->who != x->slot && e->to != x->slot && !x->see.see_player[e->who] && v3_dist(e->pos, here) > INTEREST_NEAR) continue;
             }
@@ -427,27 +444,33 @@ static u32 piece_hash(const piece *p) {
     return (u32)hash_bytes(&rest, sizeof rest, h) | 2;
 }
 
+/* News of pieces goes to those within INTEREST_PIECES of them, also the news that one is gone: who is far away learns
+ * it on coming back, by where the piece stood that he was told of. */
 static void pieces_out(server *sv, session *x) {
     sim *const s = sv->s;
     const vec3 here = s->players[x->slot].body.pos;
     u8 buf[1100];
     bitio b = { 0 };
-    u32 count = 0, bytes = 0, was[PROTO_PIECES];
-    u16 which[PROTO_PIECES];
+    u32 count = 0, bytes = 0;
+    piece_known was[PROTO_PIECES]; u16 which[PROTO_PIECES];
     u64 count_at = 0;
     for (int i = 0; i <= sv->piece_top && bytes < 65536; i++) {
         const piece *p = i < sv->piece_top ? &s->pieces[i] : 0;
+        piece_known *const k = p ? &x->piece_seen[i] : 0;
+        int tell_piece = 0, gone = 0;
         if (p) {
-            if (x->piece_seen[i] == sv->piece_rev[i]) continue;
-            if (!p->used && !x->piece_seen[i]) { x->piece_seen[i] = sv->piece_rev[i]; continue; }     /* nothing it ever heard of */
-            if (p->used && v3_dist(p->pos, here) > INTEREST_PIECES) continue;
+            if (k->rev == sv->piece_rev[i]) continue;
+            const float old = k->rev && k->x != NO_PIECE ? hypotf((float)k->x / 8 - here.x, (float)k->z / 8 - here.z) : 1e9f;
+            tell_piece = p->used && hypotf(p->pos.x - here.x, p->pos.z - here.z) <= INTEREST_PIECES;
+            gone = !tell_piece && old <= INTEREST_PIECES;       /* the one it knows is no more; what took its number is far away or nothing */
+            if (!tell_piece && !gone) continue;
         }
         if (count && (!p || count == PROTO_PIECES)) {
             const bitio end = b;
             b.at = count_at; bits_uint(&b, &count, 0, 255); b.at = end.at;
             if (b.bad || out(sv, x, PS_STATE, b.data, (u32)bits_size(&b), 0)) {
-                /* its queue is full: these stay unseen and come with the next round */
-                for (u32 k = 0; k < count; k++) x->piece_seen[which[k]] = was[k];
+                /* its queue is full: these stay untold and come with the next round */
+                for (u32 n = 0; n < count; n++) x->piece_seen[which[n]] = was[n];
                 return;
             }
             bytes += (u32)bits_size(&b); sv->n.piece_bytes += bits_size(&b);
@@ -455,10 +478,13 @@ static void pieces_out(server *sv, session *x) {
         }
         if (!p) break;
         if (!count) { u32 type = PM_PIECES, one = 1; b = bits_writer(buf, sizeof buf); bits_uint(&b, &type, 0, 255); count_at = b.at; bits_uint(&b, &one, 0, 255); }
-        net_piece m = { .index = (u32)i, .used = p->used, .open = p->open, .on = p->on, .owner = (u8)mini(p->owner, 255), .def = p->def, .pos = p->pos, .yaw = p->yaw, .hp = p->hp, .stability = p->stability };
+        net_piece m = { .index = (u32)i };
+        if (tell_piece) m = (net_piece){ .index = (u32)i, .used = 1, .open = p->open, .on = p->on, .owner = (u8)mini(p->owner, 255), .def = p->def, .pos = p->pos, .yaw = p->yaw, .hp = p->hp, .stability = p->stability };
         proto_piece_x(&b, &m, 0);
-        which[count] = (u16)i; was[count] = x->piece_seen[i];
-        x->piece_seen[i] = sv->piece_rev[i];       /* reliable: once handed over it arrives, or the connection ends */
+        which[count] = (u16)i; was[count] = *k;
+        /* reliable: once handed over it arrives, or the connection ends */
+        *k = tell_piece ? (piece_known){ sv->piece_rev[i], (i16)lroundf(clampf(p->pos.x, -4000, 4000) * 8), (i16)lroundf(clampf(p->pos.z, -4000, 4000) * 8) }
+                        : (piece_known){ p->used ? 0 : sv->piece_rev[i], NO_PIECE, 0 };
         count++;
     }
 }
@@ -503,7 +529,8 @@ static void tell(server *sv) {
         /* A decoy is a creature like any other on the wire: a number no real one has, a kind, a walk */
         const guard_decoy *d = guard_decoy_of(sv->g, x->slot);
         if (d && !x->decoy_on) {
-            for (u32 k = MAX_CREATURES; k-- > 0 && !x->decoy_on;) if (!s->creatures[k].used && !x->snap.creatures[k].known) { x->decoy_index = k; x->decoy_on = 1; x->decoy_prev = d->pos; }
+            /* the number the next real creature would get: any other would give it away */
+            for (u32 k = 0; k < MAX_CREATURES && !x->decoy_on; k++) if (!s->creatures[k].used && !x->snap.creatures[k].known) { x->decoy_index = k; x->decoy_on = 1; x->decoy_prev = d->pos; }
         }
         if (x->decoy_on && (!d || s->creatures[x->decoy_index].used)) x->decoy_on = 0;
         if (x->decoy_on) {
@@ -517,7 +544,9 @@ static void tell(server *sv) {
         u8 pkt[CHAN_MAX_UNRELIABLE];
         u32 tag = 0;
         const snap_job job = { .s = s, .cache = &sv->cache, .see = &x->see, .who = x->slot, .tick = now, .ack = x->done_seq,
-                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index, .budget = clampi(host_budget(sv->h, x->conn), 300, 1100) };
+                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index,
+                               .budget = clampi(mini(host_budget(sv->h, x->conn), DOWN_BYTES * PROTO_SNAP_TICKS / SIM_HZ - PACKET_COST - (int)x->other_bytes), 200, 1100) };
+        x->other_bytes = 0;
         const int len = snap_build(&x->snap, &job, pkt, sizeof pkt, &tag);
         if (len > 0 && !out(sv, x, CHAN_UNRELIABLE, pkt, (u32)len, tag)) { sv->n.snapshots++; sv->n.snapshot_bytes += (u64)len; }
         else if (len > 0) snap_verdict(&x->snap, tag, 0);

@@ -85,7 +85,8 @@ static void make(rng *r, int kind, any *m) {
         if (rng_u32(r) & 1) for (int i = 0; i < 6; i++) m->cmd.slots[i] = (u16)rng_u32(r);
         break;
     default:
-        m->event = (sim_event){ .kind = (u8)(rng_u32(r) % EV_COUNT), .id = (u16)rng_u32(r), .index = rng_u32(r) >> (rng_u32(r) % 32), .pos = somewhere(r), .value = some(r, -100, 100), .who = (u16)rng_u32(r) };
+        m->event = (sim_event){ .kind = (u8)(rng_u32(r) % EV_COUNT), .id = (u16)rng_u32(r), .index = rng_u32(r) >> (rng_u32(r) % 32), .pos = somewhere(r), .value = rng_u32(r) % 3 ? some(r, -100, 100) : 0, .who = rng_u32(r) % 4 ? (u16)(rng_u32(r) % MAX_PLAYERS) : NOBODY };
+        if (rng_u32(r) % 3 == 0) m->event.index = NONE32;
         if (rng_u32(r) & 1) m->event.pos2 = somewhere(r);
         if (rng_u32(r) & 1) snprintf(m->event.text, sizeof m->event.text, "%s", rng_u32(r) & 1 ? "Ada was killed by a wolf" : "ü");
         break;
@@ -165,7 +166,7 @@ static void test_values(void) {
         make(&r, K_EVENT, &m);
         get(K_EVENT, &back, buf, put(K_EVENT, &m, buf, sizeof buf), &C);
         CHECK(back.event.kind == m.event.kind && back.event.id == m.event.id && back.event.index == m.event.index && back.event.who == m.event.who && back.event.value == m.event.value &&
-              !strcmp(back.event.text, m.event.text) && !memcmp(&back.event.pos2, &m.event.pos2, sizeof(vec3)));
+              !strcmp(back.event.text, m.event.text) && v3_dist(back.event.pos2, m.event.pos2) < 0.02f && v3_dist(back.event.pos, m.event.pos) < 0.02f);
         if (g_fails) return;
     }
     /* Standing still and full speed are exact */
@@ -246,7 +247,7 @@ static void test_fuzz(int rounds) {
         if (kind == K_PLAYER || kind == K_CREATURE) CHECK(fabsf(back.actor.pos.x) <= WORLD_HALF && fabsf(back.actor.pos.z) <= WORLD_HALF && fabsf(back.actor.vel.y) <= 40);
         if (kind == K_PIECE) CHECK(back.piece.index < MAX_PIECES && (!back.piece.used || (back.piece.def < C.piece_count && isfinite(back.piece.pos.x + back.piece.yaw + back.piece.hp))));
         if (kind == K_CMD) CHECK(back.cmd.kind <= CMD_SLEEP && isfinite(back.cmd.pos.x + back.cmd.pos.y + back.cmd.pos.z + back.cmd.yaw));
-        if (kind == K_EVENT) CHECK(back.event.kind < EV_COUNT && memchr(back.event.text, 0, sizeof back.event.text) && isfinite(back.event.pos.x + back.event.value));
+        if (kind == K_EVENT) CHECK(back.event.kind < EV_COUNT && memchr(back.event.text, 0, sizeof back.event.text) && isfinite(back.event.pos.x + back.event.value) && (back.event.who < MAX_PLAYERS || back.event.who == NOBODY));
         if (g_fails > 20) return;
     }
     for (int k = 0; k < KINDS; k++) CHECK(accepted[k] > 0, "no bent %s was ever accepted: the fuzzing does not reach its reader", kind_names[k]);

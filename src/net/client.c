@@ -21,7 +21,7 @@ typedef struct actor {
 struct client {
     client_config cfg;
     host *h; host_conn conn; sim *s;
-    client_state state; int reason; char text[CHAN_TEXT];
+    client_state state; int reason; char text[CHAN_TEXT], name[PROTO_NAME];
     u64 seed, terrain, layout;
     sim_rules rules;
     u32 me, tick;
@@ -298,7 +298,7 @@ static void snapshot(client *cl, bitio *b) {
             if (!(groups >> g & 1) || ((a->have >> g & 1) && (i32)(tick - a->stamp[g]) < 0)) continue;
             a->stamp[g] = tick; a->have |= (u8)(1 << g);
             switch (1 << g) {
-            case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); break;
+            case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); cl->n.player_moves += kind == NK_PLAYER; break;
             case AG_LOOK: a->now.yaw = in.yaw; a->now.pitch = in.pitch; break;
             case AG_GEAR: a->now.def = in.def; memcpy(a->now.worn, in.worn, sizeof in.worn); break;
             default: a->now.flags = in.flags; a->now.anim = in.anim; break;
@@ -387,7 +387,7 @@ client_state client_update(client *cl) {
             bitio b = bits_writer(buf, sizeof buf);
             u32 type = PM_HELLO;
             proto_hello m = { .version = PROTO_VERSION, .content = proto_content_hash(cl->cfg.c) };
-            snprintf(m.name, sizeof m.name, "%s", cl->cfg.name ? cl->cfg.name : "");
+            snprintf(m.name, sizeof m.name, "%s", cl->name);
             bits_uint(&b, &type, 0, 255);
             proto_hello_x(&b, &m);
             say(cl, PS_CONTROL, &b);
@@ -439,6 +439,8 @@ client *client_create(const client_config *cfg) {
     client *const cl = calloc(1, sizeof *cl);
     if (!cl) die("out of memory");
     cl->cfg = *cfg;
+    snprintf(cl->name, sizeof cl->name, "%s", cfg->name ? cfg->name : "");      /* the caller's texts are not ours to keep */
+    cl->cfg.name = cl->cfg.address = cl->cfg.password = 0;
     cl->cfg.host.listen = 0;
     proto_app_hash(cfg->c, cl->cfg.host.app_hash);
     cl->h = host_create(&cl->cfg.host);

@@ -13,6 +13,7 @@ typedef struct online {
     sec_identity sid, cid[ON_MAX];
     client *cl[ON_MAX]; sim *world[ON_MAX]; u8 full[ON_MAX];
     sim_input in[ON_MAX];
+    sim_cmd cmd[ON_MAX]; u8 has_cmd[ON_MAX];      /* one command for the next step */
     int count; u64 ticks, terrain, layout;
 } online;
 
@@ -54,13 +55,14 @@ static void online_step(online *o) {
             if (o->full[i]) { o->world[i] = world_flat(client_seed(cl)); client_attach(cl, o->world[i]); }
             else client_attach_bare(cl, o->terrain, o->layout);
         }
-        client_tick(cl, &o->in[i], 0, 0);
+        client_tick(cl, &o->in[i], &o->cmd[i], o->has_cmd[i]);
+        o->has_cmd[i] = 0;
     }
     /* 60 steps make a second exactly */
     net_sim_advance(o->net, o->ticks % 3 ? 16667 : 16666);
     o->ticks++;
 }
-static void online_run(online *o, int ticks) { for (int i = 0; i < ticks; i++) online_step(o); }
+[[maybe_unused]] static void online_run(online *o, int ticks) { for (int i = 0; i < ticks; i++) online_step(o); }
 [[maybe_unused]] static int online_playing(const online *o) { int n = 0; for (int i = 0; i < o->count; i++) n += o->cl[i] && client_state_of(o->cl[i]) == CL_PLAYING; return n; }
 [[maybe_unused]] static void online_drop(online *o, int i) { client_destroy(o->cl[i]); o->cl[i] = 0; if (o->world[i]) sim_destroy(o->world[i]); o->world[i] = 0; }
 static void online_end(online *o) {

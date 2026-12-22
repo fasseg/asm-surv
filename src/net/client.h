@@ -29,6 +29,7 @@ typedef struct client_stats {
     u64 gap_ticks;                  /* ... of which had to be guessed ahead of the newest state */
     u64 frozen_ticks;               /* ... and of which stood still because the guess had run out */
     u64 creature_ticks, creature_gaps;   /* the same for creatures */
+    u64 player_moves;               /* fresh positions of other players that arrived */
     u32 known_players, known_creatures;
     float delay_ticks;              /* how far in the past the others are shown */
 } client_stats;

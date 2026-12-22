@@ -29,7 +29,7 @@ static int tape_has(const tape *t, const void *what, size_t n) {
     return found;
 }
 
-static sim_input walk(float x, float z, float yaw) { return (sim_input){ .move_x = x, .move_z = z, .yaw = yaw }; }
+static sim_input walk(float side, float forward, float yaw) { return (sim_input){ .move_x = side, .move_z = -forward, .yaw = yaw }; }
 
 static void test_join_and_walk(float delay_ms, float loss, int report) {
     const net_link wire = { .delay_ms = delay_ms, .jitter_ms = delay_ms > 0 ? 10 : 0, .loss = loss };
@@ -60,7 +60,8 @@ static void test_join_and_walk(float delay_ms, float loss, int report) {
     rng r = rng_seed(5);
     client_reset_stats(O.cl[a]); client_reset_stats(O.cl[b]);
     server_stats sv0; server_get_stats(O.sv, &sv0);
-    double off_sum = 0, off_max = 0, self_max = 0; int off_n = 0;
+    double off_sum = 0, off_max = 0, self_max = 0, walked = 0; int off_n = 0;
+    vec3 was = s->players[pa].body.pos;
     float yaw = 0;
     for (int t = 0; t < TICKS; t++) {
         if (t % 45 == 0 && t < TICKS - 3 * SIM_HZ) yaw += rng_range(&r, -0.2f, 0.7f);              /* in loops, so that they stay within sight */
@@ -71,6 +72,7 @@ static void test_join_and_walk(float delay_ms, float loss, int report) {
         O.in[b] = walk(0, t % 300 < 60 ? 1 : 0, 2.0f);
         online_step(&O);
         truth[s->tick % PAST] = s->players[pa].body.pos;
+        walked += (double)v3_dist(was, s->players[pa].body.pos); was = s->players[pa].body.pos;
         /* What Bob is shown against where Ada really was at that moment */
         const u32 at = client_render_tick(O.cl[b]);
         if (t > SIM_HZ && client_shown(O.cl[b], NK_PLAYER, pa, &seen) && (u32)s->tick - at < PAST - 1 && (i32)((u32)s->tick - at) > 0) {
@@ -89,7 +91,7 @@ static void test_join_and_walk(float delay_ms, float loss, int report) {
         (double)st.delay_ticks * 1000 / SIM_HZ, shown ? 100.0 * (double)gaps / (double)shown : 0, st.creature_ticks ? 100.0 * (double)st.creature_gaps / (double)st.creature_ticks : 0, shown ? 100.0 * (double)frozen / (double)shown : 0, off_n ? off_sum / off_n : 0, off_max,
         (unsigned long long)(sv.inputs - sv0.inputs), (unsigned long long)idle, (unsigned long long)(sv.inputs_late - sv0.inputs_late));
     CHECK(off_n > TICKS / 2, "%d", off_n);
-    CHECK(v3_dist(s->players[pa].body.pos, ground_at(s, 100, 100)) > 20, "she did walk");
+    CHECK(walked > 120, "she did walk: %.0f m", walked);
     /* Smooth: corrections are rare and small, and nobody is seen to jump */
     CHECK((double)corrections * SIM_HZ / (double)steps < 1.0, "%.2f corrections a second", (double)corrections * SIM_HZ / (double)steps);
     CHECK(p->error_max < 0.5f && !p->snaps, "largest %.3f", (double)p->error_max);

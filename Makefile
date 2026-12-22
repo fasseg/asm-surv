@@ -91,6 +91,10 @@ $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 test: $(TESTS:%=test-%) test-replay-plain
 # The recorded game once more without sanitizers: both builds have to play the same game.
 # build/plain/test_players with PLAYERS_TIME=1 says what a tick costs with 1 and with 128 players.
+# ONLINE_TIME=1 build/plain/test_online_crowd says what a server tick costs with 128 players, without sanitizers
+$(BUILD)/plain/test_online_%: $(BUILD)/tests/test_online_%.o $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
 $(BUILD)/plain/test_%: $(BUILD)/tests/test_%.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
 	$(CC) -o $@ $^ -lm

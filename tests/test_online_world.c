@@ -1,0 +1,382 @@
+/* What a client knows of the world against what is true on the server: its copies are right, what it must not know
+ * it never gets, what is hidden comes in time, corrections are smooth, and hits count where the attacker saw them. */
+#include "online_fixture.h"
+
+static online O;
+static sim *S;                  /* the server's world: the truth */
+static int A, B; static u32 pa, pb;
+
+/* --- everything the server sends, before it is sealed --- */
+typedef struct tape { u8 *data; size_t len, cap; u64 hash, messages; } tape;
+static tape g_tape[MAX_PLAYERS + 1];
+static void spy(void *user, u32 who, int stream, const void *data, u32 len) {
+    tape *const t = &g_tape[who < MAX_PLAYERS ? who : MAX_PLAYERS];
+    (void)user;
+    if (t->len + len + 16 > t->cap) { t->cap = (t->cap + len + 16) * 2; t->data = realloc(t->data, t->cap); }
+    memcpy(t->data + t->len, data, len);
+    memset(t->data + t->len + len, 0, 16);
+    t->len += len;
+    t->hash = hash_bytes(data, len, t->hash * 31 + (u64)stream + 1);
+    t->messages++;
+}
+static void tapes_clear(void) { for (int i = 0; i <= MAX_PLAYERS; i++) { free(g_tape[i].data); g_tape[i] = (tape){ 0 }; } }
+/* Messages are packed bit by bit: a value can start anywhere in a byte */
+static int tape_has(const tape *t, const void *what, size_t n) {
+    if (t->len < n) return 0;
+    u8 *const shifted = malloc(t->len + 8);
+    int found = 0;
+    for (int shift = 0; shift < 8 && !found; shift++) {
+        for (size_t i = 0; i < t->len; i++) shifted[i] = (u8)((t->data[i] >> shift) | (shift ? t->data[i + 1] << (8 - shift) : 0));
+        found = memmem(shifted, t->len, what, n) != 0;
+    }
+    free(shifted);
+    return found;
+}
+
+static void start(float delay_ms, float loss, server_config cfg) {
+    const net_link wire = { .delay_ms = delay_ms, .jitter_ms = delay_ms > 0 && loss > 0 ? 10 : 0, .loss = loss };
+    cfg.spy = spy;
+    online_start(&O, world_flat(ON_SEED), &wire, cfg);
+    S = server_sim(O.sv);
+    A = online_join(&O, 1, "Ada"); B = online_join(&O, 1, "Bob");
+    for (int i = 0; i < 20 * SIM_HZ && online_playing(&O) < 2; i++) online_step(&O);
+    if (online_playing(&O) != 2) { printf("the two never got in\n"); exit(1); }
+    pa = client_me(O.cl[A]); pb = client_me(O.cl[B]);
+    put_player(S, pa, 200, 200); put_player(S, pb, 206, 200);
+    online_run(&O, SIM_HZ);
+}
+static void stop(void) { online_end(&O); tapes_clear(); }
+static sim_input look_at(const sim *s, u32 who, vec3 at) {
+    const vec3 to = v3_sub(at, player_eye(s, who));
+    return (sim_input){ .yaw = atan2f(-to.x, -to.z), .pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z)) };
+}
+/* A wall of the world itself, on the server only: 2 m thick, from a to b */
+static u32 wall(vec3 a, vec3 b, float height) {
+    const vec3 mid = v3_mul(v3_add(a, b), 0.5f), d = v3_sub(b, a);
+    static box kept[8]; static int n;                  /* the physics keeps the pointer */
+    box *const bx = &kept[n++ % 8];
+    *bx = (box){ v3(0, height / 2, 0), v3(v3_len(d) / 2, height / 2, 1) };
+    return phys_add(S->phys, BODY_PROP, 0, mid, atan2f(-d.z, d.x), 1, bx, 1);
+}
+static int in_sight(u32 from, u32 of) {
+    const vec3 eye = player_eye(S, from);
+    for (int k = 0; k < 3; k++) if (interest_sight(S, eye, v3_add(S->players[of].body.pos, v3(0, (float)k * 0.5f - 0.6f, 0)), 1.8f)) return 1;
+    return 0;
+}
+
+/* --- the copies --- */
+static void test_copies(void) {
+    start(40, 0, (server_config){ 0 });
+    sim *const wa = O.world[A], *const wb = O.world[B];
+    vec3 seen;
+
+    /* Pieces: Ada builds through her client; both get them, with bodies to walk against */
+    S->players[pa].cheats.build_free = 1;
+    static const char *const ids[] = { "foundation_wood", "foundation_wood", "campfire" };
+    u32 built[3] = { NONE32, NONE32, NONE32 };
+    for (int k = 0; k < 3; k++) {
+        const vec3 at = v3_add(S->players[pa].body.pos, k < 2 ? v3(3 + 4 * (float)k, 0.1f, -5) : v3(-5, 0.1f, 4));
+        O.in[A] = look_at(S, pa, at);
+        online_run(&O, 30);
+        placement p;
+        build_snap(S, pa, piece_of(ids[k]), player_eye(S, pa), look_dir(S->players[pa].yaw, S->players[pa].pitch), 0, &p);
+        const int before = S->piece_top;
+        O.cmd[A] = (sim_cmd){ .kind = CMD_BUILD, .a = (u32)piece_of(ids[k]), .pos = p.pos, .yaw = p.yaw, .slots = NO_SLOTS };
+        O.has_cmd[A] = 1;
+        online_run(&O, 40);
+        for (int i = 0; i < maxi(S->piece_top, before); i++) if (S->pieces[i].used && S->pieces[i].def == piece_of(ids[k]) && v3_dist(S->pieces[i].pos, p.pos) < 0.1f) built[k] = (u32)i;
+        CHECK(built[k] != NONE32, "%s was not built: %s", ids[k], p.why ? p.why : "");
+    }
+    online_run(&O, 90);
+    int pieces = 0;
+    for (int w = 0; w < 2; w++) {
+        const sim *const copy = w ? wb : wa;
+        for (int i = 0; i < MAX_PIECES; i++) {
+            const piece *t = &S->pieces[i], *c = &copy->pieces[i];
+            /* what stands far off (the world's own machine, never visited) is not this client's business yet */
+            if (t->used && v3_dist(t->pos, S->players[w ? pb : pa].body.pos) > INTEREST_PIECES) continue;
+            CHECK(t->used == c->used, "piece %d on client %d", i, w);
+            if (!t->used || !c->used) continue;
+            pieces++;
+            CHECK(t->def == c->def && v3_dist(t->pos, c->pos) < 1e-4f && fabsf(t->yaw - c->yaw) < 1e-5f && t->open == c->open && fabsf(t->hp - c->hp) < 0.01f, "piece %d on client %d", i, w);
+            CHECK((t->body != PHYS_NONE) == (c->body != PHYS_NONE), "the body of piece %d (%s) on client %d: %u against %u", i, C.pieces[t->def].id, w, t->body, c->body);
+        }
+    }
+    CHECK(pieces == 6, "%d pieces on two clients", pieces);
+    /* One goes: gone on both */
+    if (built[2] != NONE32) piece_destroy(S, built[2], NOBODY);
+    online_run(&O, 90);
+    CHECK(built[2] != NONE32 && !wa->pieces[built[2]].used && !wb->pieces[built[2]].used && wa->pieces[built[2]].body == PHYS_NONE);
+    /* Far away nothing is told; coming back, all of it */
+    put_player(S, pb, 200 + INTEREST_PIECES + 150, 200);
+    online_run(&O, 60);
+    if (built[1] != NONE32) piece_destroy(S, built[1], NOBODY);
+    online_run(&O, 120);
+    CHECK(built[1] != NONE32 && !wa->pieces[built[1]].used && wb->pieces[built[1]].used, "news of a piece 850 m away");
+    put_player(S, pb, 206, 200);
+    online_run(&O, 120);
+    CHECK(built[1] != NONE32 && !wb->pieces[built[1]].used);
+
+    /* Creatures */
+    const int wolf = creature_spawn(S, creature_of("wolf"), ground_at(S, 215, 215), 0);
+    CHECK(wolf >= 0);
+    online_run(&O, 2 * SIM_HZ);
+    if (wolf >= 0) {
+        for (int w = 0; w < 2; w++) {
+            const creature *c = &(w ? wb : wa)->creatures[wolf];
+            CHECK(c->used && c->def == S->creatures[wolf].def && v3_dist(c->body.pos, S->creatures[wolf].body.pos) < 1.5f, "the wolf on client %d: %d, %.2f m off", w, c->used, (double)v3_dist(c->body.pos, S->creatures[wolf].body.pos));
+        }
+        creature_damage(S, (u32)wolf, 10000, DMG_BLUNT, S->players[pa].body.pos, NOBODY);
+        online_run(&O, SIM_HZ);
+        CHECK(!S->creatures[wolf].used || S->creatures[wolf].mode != CM_DEAD || (wa->creatures[wolf].mode == CM_DEAD && wb->creatures[wolf].mode == CM_DEAD), "a dead wolf lies on both screens");
+    }
+    int extra = 0;
+    for (int i = 0; i < MAX_CREATURES; i++) extra += (wa->creatures[i].used && !S->creatures[i].used) + (wb->creatures[i].used && !S->creatures[i].used);
+    CHECK(!extra, "%d creatures only clients know of", extra);
+
+    /* Clock and sky */
+    CHECK(fabs(wa->time - S->time) < 0.25 && fabs(wb->time - S->time) < 0.25, "%.3f %.3f %.3f", wa->time, wb->time, S->time);
+    S->weather.rain = 0.63f; S->weather.wind = 11; S->weather.cloud = 0.9f;
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(fabsf(wa->weather.rain - S->weather.rain) < 0.01f && fabsf(wb->weather.wind - S->weather.wind) < 0.3f && wa->weather.kind == S->weather.kind, "rain %.3f against %.3f", (double)wa->weather.rain, (double)S->weather.rain);
+
+    /* The own body's numbers come, the other's never */
+    S->players[pa].life.health = 61.5f; S->players[pa].life.food = 33;
+    S->players[pa].bag[0] = stack_make(&C, item_of("torch"), 1, 50); S->players[pa].hotbar = 0;
+    S->players[pa].worn[0] = stack_make(&C, item_of("helmet_scrap"), 1, 50);
+    O.in[A] = (sim_input){ .crouch = 1, .yaw = 1.0f, .pitch = -0.4f };
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(fabsf(wa->players[pa].life.health - S->players[pa].life.health) < 0.2f && fabsf(wa->players[pa].life.food - S->players[pa].life.food) < 0.2f, "%.2f", (double)wa->players[pa].life.health);
+    CHECK(wb->players[pa].life.health > 99, "Bob learns nothing of Ada's health: %.1f", (double)wb->players[pa].life.health);
+    CHECK(wb->players[pa].bag[0].item == item_of("torch") && wb->players[pa].worn[0].item == item_of("helmet_scrap") && stack_empty(&wb->players[pa].bag[1]), "what she holds and wears shows");
+    CHECK(wa->players[pa].bag[0].item == item_of("torch") && wa->players[pa].worn[0].item == item_of("helmet_scrap"));
+    CHECK(wb->players[pa].crouching && fabsf(wb->players[pa].pitch + 0.4f) < 0.01f && fabsf(remainderf(wb->players[pa].yaw - 1.0f, 2 * PI_F)) < 0.01f);
+    CHECK(client_shown(O.cl[B], NK_PLAYER, pa, &seen) && v3_dist(seen, S->players[pa].body.pos) < 0.03f);
+    O.in[A] = (sim_input){ .yaw = 1.0f };
+
+    /* What happens is heard once: her own jump by her own count, his from the server */
+    int own = 0, hers_at_bob = 0, steps = 0;
+    for (int t = 0; t < 3 * SIM_HZ; t++) {
+        O.in[A] = (sim_input){ .yaw = 1.0f, .move_z = t > 60 ? -1 : 0, .jump = t == 20 };
+        online_step(&O);
+        for (int i = 0; i < wa->event_count; i++) own += wa->events[i].kind == EV_JUMP && wa->events[i].who == pa;
+        for (int i = 0; i < wb->event_count; i++) { hers_at_bob += wb->events[i].kind == EV_JUMP && wb->events[i].who == pa; steps += wb->events[i].kind == EV_FOOTSTEP && wb->events[i].who == pa; }
+    }
+    CHECK(own == 1 && hers_at_bob == 1 && steps > 2, "her jump %d times at hers, %d at his; %d of her steps at his", own, hers_at_bob, steps);
+    stop();
+}
+
+/* --- what is behind cover is not told, and comes before it shows --- */
+static void test_hidden(void) {
+    start(40, 0, (server_config){ 0 });
+    vec3 seen;
+    /* A wall 60 m long, 30 m north of Ada. Bob far behind its middle. */
+    wall(v3(170, 20, 170), v3(230, 20, 170), 12);
+    put_player(S, pb, 200, 110);
+    O.in[A] = look_at(S, pa, S->players[pb].body.pos);
+    online_run(&O, INTEREST_HIDE_TICKS + 2 * SIM_HZ);
+    CHECK(!in_sight(pa, pb) && !server_interest(O.sv, pa)->see_player[pb] && !client_shown(O.cl[A], NK_PLAYER, pb, 0) && !O.world[A]->players[pb].used, "Bob behind the wall is nobody's business");
+    CHECK(!client_shown(O.cl[B], NK_PLAYER, pa, 0), "and neither is Ada his");
+    /* He runs out past its end. She knows of him before the first straight line to him is free. */
+    int known_at = -1, visible_at = -1;
+    for (int t = 0; t < 30 * SIM_HZ && visible_at < 0; t++) {
+        O.in[B] = (sim_input){ .yaw = -PI_F / 2, .move_z = -1, .sprint = 1 };       /* east, along the wall */
+        online_step(&O);
+        if (known_at < 0 && client_shown(O.cl[A], NK_PLAYER, pb, 0)) known_at = t;
+        if (in_sight(pa, pb)) visible_at = t;
+    }
+    CHECK(visible_at > 3 * SIM_HZ, "he was hidden for a while: %d", visible_at);
+    CHECK(known_at >= 0 && known_at < visible_at, "known at tick %d, in sight at %d", known_at, visible_at);
+    CHECK(visible_at - known_at < 4 * SIM_HZ, "but not long before: %d ticks", visible_at - known_at);
+    online_run(&O, 30);
+    CHECK(client_shown(O.cl[A], NK_PLAYER, pb, &seen) && v3_dist(seen, S->players[pb].body.pos) < 1.5f);
+    /* Close by there is no hiding: steps are heard through a wall */
+    put_player(S, pb, 200, 180); put_player(S, pa, 200, 160);
+    O.in[B] = (sim_input){ 0 };
+    online_run(&O, INTEREST_HIDE_TICKS + 2 * SIM_HZ);
+    CHECK(!in_sight(pa, pb) && client_shown(O.cl[A], NK_PLAYER, pb, 0), "20 m apart, a wall between");
+    /* Out of range altogether */
+    put_player(S, pb, 200 + INTEREST_RANGE + 40, 400); put_player(S, pa, 200, 400);
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(in_sight(pa, pb) && !client_shown(O.cl[A], NK_PLAYER, pb, 0), "290 m apart on open ground");
+    stop();
+}
+
+/* --- nothing secret leaves --- */
+static void scene_of_secrets(int rich, u64 *hash_a, u64 *hash_b, u64 *rng_seen, int *rng_count) {
+    start(20, 0, (server_config){ 0 });
+    player *const b = &S->players[pb];
+    /* What is Bob's alone: his body's numbers, what he carries and has learnt */
+    b->life.health = rich ? 43.21f : 100; b->life.food = rich ? 17.5f : 80; b->life.water = rich ? 9.75f : 80; b->life.radiation = rich ? 22.5f : 0;
+    for (int i = 1; i < 12; i++) b->bag[i] = rich ? stack_make(&C, i % 2 ? item_of("torch") : item_of("helmet_scrap"), 1, 77) : EMPTY_STACK;
+    if (rich) { memset(b->studied, 1, 40); b->stats.kills = 0x4b1d4b1d; b->stats.distance = 7654.25f; }
+    for (int t = 0; t < 12 * SIM_HZ; t++) {
+        O.in[A] = (sim_input){ .yaw = 0.01f * (float)t, .move_z = -1, .jump = t % 200 == 50 };
+        online_step(&O);
+        if (t % 97 == 0 && *rng_count < 32) rng_seen[(*rng_count)++] = S->rng.state;
+    }
+    *hash_a = g_tape[pa].hash; *hash_b = g_tape[pb].hash;
+}
+static void test_secrets(void) {
+    u64 a1, b1, a2, b2, dice[64];
+    int n = 0;
+    scene_of_secrets(1, &a1, &b1, dice, &n);
+    /* Searched for in everything that went to anybody: the server's secret and its dice */
+    const u64 secret = S->secret;
+    const float health = 43.21f, distance = 7654.25f;
+    const u32 kills = 0x4b1d4b1d;
+    size_t total = 0;
+    CHECK(secret != 0 && S->rng.state != 0);
+    for (int who = 0; who <= MAX_PLAYERS; who++) {
+        const tape *t = &g_tape[who];
+        total += t->len;
+        CHECK(!tape_has(t, &secret, sizeof secret), "the secret went to %d", who);
+        for (int i = 0; i < n; i++) CHECK(!tape_has(t, &dice[i], sizeof dice[i]), "the dice went to %d", who);
+        CHECK(!tape_has(t, &S->rng.state, sizeof S->rng.state), "the dice went to %d", who);
+        CHECK(!tape_has(t, &kills, sizeof kills) && !tape_has(t, &distance, sizeof distance), "Bob's record went to %d", who);
+        if (who != (int)pb) CHECK(!tape_has(t, &health, sizeof health), "Bob's health went to %d", who);
+    }
+    /* The search does find what is there: Ada's own position was sent to her as it is */
+    const vec3 at = S->players[pa].body.pos;
+    CHECK(total > 20000 && g_tape[pa].messages > 200, "%zu bytes", total);
+    O.in[A] = (sim_input){ 0 };
+    online_run(&O, SIM_HZ);
+    CHECK(v3_dist(at, S->players[pa].body.pos) > 0.01f && tape_has(&g_tape[pa], &S->players[pa].body.pos.x, 4) && tape_has(&g_tape[pa], &S->players[pa].body.pos.z, 4), "the search is blind");
+    stop();
+    /* The same minutes again, with a Bob who owns nothing and is in full health: what Ada is sent is the same, bit for
+     * bit. Whatever of his differs between the two never reached her in any form. */
+    scene_of_secrets(0, &a2, &b2, dice, &n);
+    CHECK(a1 == a2, "what Ada was sent depends on what is Bob's alone");
+    CHECK(b1 != b2, "and Bob himself is told of it");
+    stop();
+}
+
+/* --- when the server disagrees --- */
+static void test_corrections(void) {
+    start(60, 0, (server_config){ 0 });
+    const sim *const wa = O.world[A];
+    O.in[A] = (sim_input){ .yaw = 0.3f, .move_z = -1 };
+    online_run(&O, 2 * SIM_HZ);
+    client_reset_stats(O.cl[A]);
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(client_predict(O.cl[A])->corrections == 0, "walking straight needs no correction");
+    /* Something pushes her 0.8 m aside: one correction, taken up over a few frames, never as a jump */
+    S->players[pa].body.pos.x += 0.8f;
+    float step_max = 0, off_max = 0;
+    vec3 before = wa->players[pa].body.pos;
+    for (int t = 0; t < SIM_HZ; t++) {
+        online_step(&O);
+        const vec3 now = wa->players[pa].body.pos;
+        step_max = maxf(step_max, v3_dist(now, before));
+        off_max = maxf(off_max, v3_len(client_predict(O.cl[A])->offset));
+        before = now;
+    }
+    const predict *p = client_predict(O.cl[A]);
+    CHECK(p->corrections >= 1 && p->corrections <= 3 && p->snaps == 0 && p->error_max > 0.7f && p->error_max < 0.9f, "%llu corrections, largest %.2f", (unsigned long long)p->corrections, (double)p->error_max);
+    CHECK(off_max > 0.5f && step_max < 0.25f, "largest step on screen %.3f m in a tick", (double)step_max);
+    CHECK(v3_len(p->offset) < 0.01f && v3_dist(wa->players[pa].body.pos, p->truth) < 0.01f, "taken up after a second: %.3f left", (double)v3_len(p->offset));
+    O.in[A] = (sim_input){ .yaw = 0.3f };
+    online_run(&O, SIM_HZ);
+    CHECK(v3_dist(wa->players[pa].body.pos, S->players[pa].body.pos) < 0.01f, "%.3f", (double)v3_dist(wa->players[pa].body.pos, S->players[pa].body.pos));
+    /* Moved far (a respawn): there at once */
+    client_reset_stats(O.cl[A]);
+    put_player(S, pa, 500, 500);
+    online_run(&O, 30);
+    CHECK(client_predict(O.cl[A])->snaps >= 1 && v3_dist(wa->players[pa].body.pos, S->players[pa].body.pos) < 0.01f);
+    /* An input the server never got (two seconds of silence on the line, then on): she is put back where the server has
+     * her, and both agree again */
+    O.in[A] = (sim_input){ .yaw = 0.3f, .move_z = -1 };
+    online_run(&O, SIM_HZ);
+    net_sim_link(O.net, &(net_link){ .delay_ms = 60, .loss = 1 });
+    online_run(&O, 2 * SIM_HZ);
+    net_sim_link(O.net, &(net_link){ .delay_ms = 60 });
+    online_run(&O, 3 * SIM_HZ);
+    O.in[A] = (sim_input){ .yaw = 0.3f };
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(online_playing(&O) == 2 && v3_dist(wa->players[pa].body.pos, S->players[pa].body.pos) < 0.01f, "after the silence %.3f m apart", (double)v3_dist(wa->players[pa].body.pos, S->players[pa].body.pos));
+    stop();
+}
+
+/* --- hits count where the attacker saw the target --- */
+static int fight(int rewind, float delay_ms, int *swings) {
+    start(delay_ms, 0, (server_config){ .rules = { .pvp = 1 }, .no_rewind = !rewind });
+    const sim *const wa = O.world[A];
+    put_player(S, pa, 300, 300); put_player(S, pb, 300, 298.6f);
+    online_run(&O, SIM_HZ);
+    int hits = 0;
+    *swings = 0;
+    for (int t = 0; t < 30 * SIM_HZ; t++) {
+        /* Bob steps from side to side; Ada keeps her fist on where she sees him */
+        O.in[B] = (sim_input){ .yaw = 0, .move_x = t / 14 % 2 ? 1 : -1 };
+        sim_input in = look_at(wa, pa, v3_add(wa->players[pb].body.pos, v3(0, 1.2f, 0)));
+        in.attack = 1;
+        O.in[A] = in;
+        online_step(&O);
+        S->players[pb].life.health = 100;                /* he is to stay on his feet */
+        for (int i = 0; i < S->event_count; i++) {
+            hits += S->events[i].kind == EV_PLAYER_HURT && S->events[i].who == pb;
+            *swings += S->events[i].kind == EV_SWING && S->events[i].who == pa;
+        }
+    }
+    server_stats st;
+    server_get_stats(O.sv, &st);
+    CHECK(rewind ? st.rewinds > 0 && st.rewind_ms_max <= GUARD_REWIND_MS : st.rewinds == 0, "%llu times back, at most %.0f ms", (unsigned long long)st.rewinds, (double)st.rewind_ms_max);
+    CHECK(v3_dist(S->players[pb].body.pos, ground_at(S, 300, 298.6f)) < 3, "everybody stands where they stood before the blow");
+    stop();
+    return hits;
+}
+static void test_rewind(void) {
+    int swings_with, swings_without;
+    const int with = fight(1, 50, &swings_with), without = fight(0, 50, &swings_without);
+    printf("  fists on a dodging target at 100 ms round trip: %d of %d blows land with the look back, %d of %d without\n", with, swings_with, without, swings_without);
+    CHECK(swings_with > 20 && with * 10 >= swings_with * 8, "%d of %d", with, swings_with);
+    CHECK(without * 2 < with, "the test does not tell the two apart: %d against %d", without, with);
+}
+
+/* --- a decoy is a creature like any other --- */
+static void test_decoy(void) {
+    start(20, 0, (server_config){ .guard = { .watch = 1, .decoys = 1 } });
+    const sim *const wa = O.world[A];
+    guard *const g = server_guard(O.sv);
+    wall(v3(100, 20, 180), v3(300, 20, 180), 14);       /* behind it there is room for things nobody sees */
+    const int wolf = creature_spawn(S, creature_of("wolf"), ground_at(S, 210, 210), 0);
+    guard_report(g, pa, EVI_LAG_SWITCH, 3);              /* something made her a suspect */
+    CHECK(guard_verdict(g, pa) == VERDICT_SUSPECT && wolf >= 0);
+    int fake = -1, seen_ticks = 0, never_in_sight = 1;
+    float off = 0;
+    for (int t = 0; t < 100 * SIM_HZ && seen_ticks < 5 * SIM_HZ; t++) {
+        online_step(&O);
+        const guard_decoy *d = guard_decoy_of(g, pa);
+        if (!d) { if (seen_ticks) break; continue; }
+        for (int i = 0; i < MAX_CREATURES && fake < 0; i++) if (wa->creatures[i].used && !S->creatures[i].used) fake = i;
+        if (fake < 0) continue;
+        seen_ticks++;
+        off = maxf(off, v3_dist(wa->creatures[fake].body.pos, d->pos));
+        never_in_sight &= !interest_sight(S, player_eye(S, pa), d->pos, 1.5f);
+    }
+    CHECK(fake >= 0 && seen_ticks >= 2 * SIM_HZ, "Ada's client was told of something that is not there for %d ticks", seen_ticks);
+    if (fake >= 0) {
+        const creature *c = &wa->creatures[fake];
+        /* On her side it is a creature of a kind the game has, walking: nothing a real one would not also be */
+        CHECK(c->def < C.creature_count && c->mode != CM_DEAD && off < 2.5f && never_in_sight, "kind %d, %.2f m off, in sight %d", c->def, (double)off, !never_in_sight);
+        CHECK(fake == wolf + 1 || fake < wolf, "it has the number the next real creature would have got: %d", fake);
+        CHECK(!O.world[B]->creatures[fake].used, "and only she is told");
+    }
+    /* When it ends it goes like any creature that walks away */
+    for (int t = 0; t < 60 * SIM_HZ && guard_decoy_of(g, pa); t++) online_step(&O);
+    online_run(&O, SIM_HZ);
+    CHECK(!guard_decoy_of(g, pa) && fake >= 0 && !wa->creatures[fake].used);
+    stop();
+}
+
+int main(void) {
+    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    test_copies();
+    test_hidden();
+    test_secrets();
+    test_corrections();
+    test_rewind();
+    test_decoy();
+    if (g_fails) printf("%d failed\n", g_fails); else printf("online world ok\n");
+    return g_fails != 0;
+}

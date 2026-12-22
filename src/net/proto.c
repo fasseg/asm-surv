@@ -134,10 +134,16 @@ void proto_cmd_x(bitio *b, sim_cmd *m) {
 
 void proto_event_x(bitio *b, sim_event *e) {
     u32 has_pos2 = e->pos2.x != 0 || e->pos2.y != 0 || e->pos2.z != 0, has_text = e->text[0] != 0;
-    BITS_UINT(b, e->kind, 0, EV_COUNT - 1); BITS_UINT(b, e->id, 0, 65535); BITS_VARINT(b, e->index);
-    vec_x(b, &e->pos); F(e->value); BITS_UINT(b, e->who, 0, 65535);
-    bits_flag(b, &has_pos2); bits_flag(b, &has_text);
-    if (has_pos2) vec_x(b, &e->pos2); else if (!b->writing) e->pos2 = v3(0, 0, 0);
+    /* Most events are steps and blows: small numbers, no index, a place. Those take 11 to 15 bytes. */
+    u32 has_value = e->value != 0, who = e->who < MAX_PLAYERS ? e->who : MAX_PLAYERS;
+    u64 id = e->id, index = (u32)(e->index + 1);                       /* "none" is all ones: sent as 0 */
+    BITS_UINT(b, e->kind, 0, EV_COUNT - 1); bits_varint(b, &id); bits_varint(b, &index);
+    if (id > 65535 || index > 0xffffffffull) b->bad = 1;
+    place_x(b, &e->pos); bits_uint(b, &who, 0, MAX_PLAYERS);
+    bits_flag(b, &has_value); bits_flag(b, &has_pos2); bits_flag(b, &has_text);
+    if (has_value) F(e->value);
+    if (!b->writing) { e->id = (u16)id; e->index = (u32)index - 1; e->who = who == MAX_PLAYERS ? NOBODY : (u16)who; if (!has_value) e->value = 0; }
+    if (has_pos2) place_x(b, &e->pos2); else if (!b->writing) e->pos2 = v3(0, 0, 0);
     if (has_text) bits_string(b, e->text, sizeof e->text); else if (!b->writing) e->text[0] = 0;
 }
 
