@@ -14,7 +14,7 @@ use cooker::scene::{Image, Role};
 use glam::Vec3;
 
 use crate::noise::{fbm, hash_bytes};
-use crate::{Error, Result, flora, scan, texgen};
+use crate::{Error, Result, flora, scan, texgen, tuft};
 
 /// Bump when cooking or decoding changes.
 const CACHE_VERSION: u64 = 2;
@@ -135,7 +135,7 @@ pub fn load(key: &str) -> Result<Image> {
     } else if let Some(rest) = plain.strip_prefix("scan:") {
         scan::atlas_image(rest)?
     } else if let Some(rest) = plain.strip_prefix("bake:") {
-        flora::image(rest)?
+        if let Some(map) = rest.strip_prefix("tuft:") { tuft::image(map)? } else { flora::image(rest)? }
     } else if let Some(rest) = plain.strip_prefix("gen:") {
         texgen::generate(rest)?
     } else {

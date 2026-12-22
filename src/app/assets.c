@@ -5,7 +5,8 @@ static bone_pose rest_inverse[MAX_SKELETONS][MAX_BONES_PER_RIG];
 static u32 minu(u32 a, u32 b) { return a < b ? a : b; }
 
 typedef struct pak_header { u32 magic, version, model_count, part_count, skeleton_count, clip_count, bone_count, key_count, skin_vertex_count,
-    ground_count, font_count, glyph_count, models, parts, skeletons, clips, bones, keys, skin_vertices, ground, fonts, glyphs; } pak_header;
+    ground_count, font_count, glyph_count, models, parts, skeletons, clips, bones, keys, skin_vertices, ground, fonts, glyphs,
+    noise_texture, grass_texture, grass_normal_texture, leaf_texture; } pak_header;
 
 static const void *table(const u8 *base, u64 size, u32 offset, u32 count, size_t stride) {
     if (offset % 4 || (u64)offset + (u64)count * stride > size) die("game.pak: damaged application data");
@@ -52,6 +53,7 @@ void assets_init(const content *c) {
 
     if (h->ground_count < 8 || !h->font_count) die("game.pak: ground textures or fonts are missing");
     memcpy(a->ground, layers, sizeof a->ground);
+    eng_grass_set(h->grass_texture, h->grass_normal_texture);
     for (int i = 0; i < FONT_COUNT; i++) {
         a->fonts[i] = &fonts[0];
         for (u32 k = 0; k < h->font_count; k++) if (!strncmp(fonts[k].name, i == FONT_UI ? "ui" : i == FONT_MONO ? "mono" : "head", 16)) a->fonts[i] = &fonts[k];

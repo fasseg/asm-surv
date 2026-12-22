@@ -17,7 +17,7 @@ use crate::{Error, Result, font, icon, tex};
 const GROUND: [(&str, &str, f32); 8] = [
     ("sand_01", "#d45#m.4,.32,.21", 3.0),
     ("mud_cracked_dry_riverbed_002", "", 3.5),
-    ("withered_grass", "#d10", 2.5),
+    ("withered_grass", "#d10#m.165,.145,.092", 2.5),
     ("forest_leaves_03", "#d20", 3.0),
     ("rock_face", "#d50", 4.0),
     ("snow_02", "", 4.0),
@@ -153,8 +153,8 @@ pub fn game(set: &Set) -> Result<Vec<u8>> {
         blob.ground.end();
     }
     blob.noise_texture = textures.id("gen:noise:data");
-    blob.grass_texture = textures.id("gen:grass:base");
-    blob.grass_normal_texture = textures.id("gen:grass:nor");
+    blob.grass_texture = textures.id("bake:tuft:base");
+    blob.grass_normal_texture = textures.id("bake:tuft:nor");
     blob.leaf_texture = textures.id("gen:leaves:base");
 
     let (geometries, cooked) = rayon::join(|| cook_geometries(&scene), || cook_keys(&textures.keys));

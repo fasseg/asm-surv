@@ -35,3 +35,4 @@ int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, ve
 void stream_reset(const sim *s);
 void stream_update(const sim *s, vec3 eye, float distance, int everything);
 void stream_node_changed(u32 node);
+void stream_clear(vec3 pos, float radius);                  /* removes decoration where something was built */

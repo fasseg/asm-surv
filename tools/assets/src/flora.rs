@@ -60,6 +60,7 @@ const SPECIES: &[Species] = &[
     Species { name: "olive", scan: "island_tree_02", wood: &["02"], twigs: &["leaves", "02_branches"], model: "", flat: 1.3, conifer: false, tint: [1.0, 1.0, 0.85], saturation: 0.85, lost: 0.0 },
     Species { name: "gaunt", scan: "island_tree_02", wood: &["02"], twigs: &["02_branches"], model: "", flat: 1.0, conifer: false, tint: [0.95, 0.92, 0.88], saturation: 0.6, lost: 0.45 },
     Species { name: "karee", scan: "searsia_burchellii", wood: &["burchellii"], twigs: &["leaves", "twigs"], model: "_large", flat: 1.0, conifer: false, tint: [1.1, 1.0, 0.8], saturation: 0.8, lost: 0.0 },
+    Species { name: "sapling", scan: "fir_sapling", wood: &["branches"], twigs: &["twigs"], model: "_a", flat: 1.3, conifer: true, tint: [1.0, 0.98, 0.8], saturation: 0.85, lost: 0.0 },
     Species { name: "taaibos", scan: "searsia_lucida", wood: &["lucida"], twigs: &["leaves", "twigs"], model: "_a", flat: 1.0, conifer: false, tint: [1.05, 1.0, 0.85], saturation: 0.85, lost: 0.0 },
 ];
 
@@ -76,6 +77,8 @@ const KINDS: &[Kind] = &[
     Kind { name: "karee_medium", species: "karee", node: "_medium", height: 2.4, clusters: [120, 54, 24], wood: [2200, 700, 200] },
     Kind { name: "karee_small", species: "karee", node: "_small", height: 1.6, clusters: [64, 30, 14], wood: [1200, 400, 120] },
     Kind { name: "taaibos_a", species: "taaibos", node: "_a", height: 2.4, clusters: [110, 50, 22], wood: [2000, 600, 180] },
+    Kind { name: "sapling", species: "sapling", node: "_a", height: 1.0, clusters: [44, 22, 10], wood: [260, 120, 40] },
+    Kind { name: "mangrove", species: "olive", node: "", height: 4.4, clusters: [230, 100, 44], wood: [3000, 1000, 300] },
     Kind { name: "taaibos_b", species: "taaibos", node: "_c", height: 1.7, clusters: [80, 36, 16], wood: [1500, 500, 150] },
 ];
 
@@ -187,6 +190,12 @@ impl Raw {
         let nodes = self.nodes.iter().filter(|n| n.0.ends_with(node));
         nodes.flat_map(|n| &n.1).filter(|p| wanted(p.0)).map(|p| (&self.mats[p.0].tex, &p.1)).collect()
     }
+
+    /// The parts of each node whose name contains `node`.
+    pub fn split(&self, node: &str) -> Vec<Vec<(&Tex, &MeshData)>> {
+        let nodes = self.nodes.iter().filter(|n| n.0.contains(node));
+        nodes.map(|n| n.1.iter().map(|p| (&self.mats[p.0].tex, &p.1)).collect()).collect()
+    }
 }
 
 // ---------------------------------------------------------------- pictures
@@ -199,12 +208,13 @@ pub struct Canvas {
     depth: Vec<f32>,
     color: Vec<Vec3>,
     normal: Vec<Vec3>,
+    pub tint: Vec3,
 }
 
 impl Canvas {
     pub fn new(w: usize, h: usize, ss: usize) -> Self {
         let n = w * h * ss * ss;
-        Self { w, h, ss, depth: vec![f32::NEG_INFINITY; n], color: vec![Vec3::ZERO; n], normal: vec![Vec3::ZERO; n] }
+        Self { w, h, ss, depth: vec![f32::NEG_INFINITY; n], color: vec![Vec3::ZERO; n], normal: vec![Vec3::ZERO; n], tint: Vec3::ONE }
     }
 
     /// `to` leads to 0..1 across the picture, y down, z towards the viewer; `turn` turns normals.
@@ -259,7 +269,7 @@ impl Canvas {
                     }
                     let deep = ((z - far) / (near - far).max(1e-4)).clamp(0.0, 1.0);
                     self.depth[at] = z;
-                    self.color[at] = Vec3::new(texel[0], texel[1], texel[2]) * shade * (0.5 + 0.5 * deep);
+                    self.color[at] = Vec3::new(texel[0], texel[1], texel[2]) * self.tint * shade * (0.5 + 0.5 * deep);
                     self.normal[at] = n;
                 }
             }
@@ -659,7 +669,9 @@ fn grow(k: &Kind, s: &Species, raw: &Raw, atlas: &Atlas) -> Plant {
     let twigs = raw.pick(k.node, s.twigs);
     let points = points(&twigs);
     let mut rng = Rng::from_name(k.name);
-    let full = merged(raw, k.node, s.wood);
+    // Young trees have no dead limbs yet, and one mesh less.
+    let wood = if k.height < 6.0 { &s.wood[..1] } else { s.wood };
+    let full = merged(raw, k.node, wood);
     let total: usize = full.iter().map(|p| p.1.idx.len()).sum();
     let wood: Vec<Vec<(usize, MeshData)>> = k
         .wood
@@ -827,6 +839,41 @@ pub fn image(key: &str) -> Result<Image> {
 }
 
 impl B {
+    /// Creeper on a wall that faces +z: 3 m wide, 2.6 m high, denser towards the ground.
+    pub fn ivy(&mut self) -> &mut Self {
+        let mut rng = Rng::new(5);
+        let mut levels = vec![MeshData::default(), MeshData::default(), MeshData::default()];
+        for i in 0..64 {
+            let y = 2.5 * rng.f().powf(1.35);
+            let x = rng.range(-1.35, 1.35) * (1.0 - 0.45 * y / 2.6);
+            let size = rng.range(0.24, 0.42);
+            let up = Mat3::from_rotation_z(rng.range(-1.1, 1.1)) * Vec3::Y;
+            let tilt = rng.range(-0.35, 0.35);
+            let right = (up.cross(Vec3::Z) + Vec3::Z * tilt).normalize();
+            let c = vec3(x, y + 0.1, 0.05 + 0.1 * rng.f());
+            let cell = rng.below(EXAMPLES) * 2;
+            let origin = vec2((cell % CELLS) as f32, (cell / CELLS) as f32) + 0.004;
+            let whole = vec2(rng.range(3.0, 7.0).round(), rng.below(8) as f32);
+            for (level, m) in levels.iter_mut().enumerate() {
+                if i % (1 << level) != 0 {
+                    continue;
+                }
+                let s = size * [1.0, 1.35, 1.8][level];
+                let base = m.pos.len() as u32;
+                for (u, v) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                    let uv = (origin + vec2(u + 1.0, 1.0 - v) * 0.496) / CELLS as f32 + whole;
+                    m.push(c + right * u * s + up * v * s, (Vec3::Z + right * u * 0.4 + up * v * 0.4).normalize(), uv);
+                }
+                m.idx.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+        }
+        levels.push(MeshData::default());
+        let mut levels = levels.into_iter();
+        let mesh = levels.next().unwrap_or_default();
+        self.ready.push(Part { mat: Mat::by_name("flora_taaibos"), mesh, bone: None, levels: levels.zip([0.04, 0.09, 0.4]).collect(), sphere: Some([0.0, 1.4, 0.0, 2.6]) });
+        self
+    }
+
     /// Adds a plant with all its levels.
     pub fn plant(&mut self, name: &str) -> &mut Self {
         let kind = KINDS.iter().find(|k| k.name == name).unwrap_or_else(|| panic!("no plant '{name}'"));

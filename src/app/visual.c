@@ -208,6 +208,11 @@ typedef enum static_kind { STATIC_PROP, STATIC_NODE, STATIC_KINDS } static_kind;
 enum { RINGS = 3 };                                            /* by size: small things disappear sooner */
 static const float ring_reach[RINGS] = { 0.16f, 0.5f, 1.0f };  /* share of the view distance */
 
+enum { DECOR_SETS = 2, DECOR_MAX = 384 };                      /* young trees and bushes, small things */
+typedef struct spot { float x, z; } spot;
+typedef struct decor_cell { u8 loaded; u16 count; vis *v; spot *at; } decor_cell;
+static decor_cell decor_cells[DECOR_SETS][CELL_COUNT];
+static int decor_model[DECOR_COUNT], ivy_model;
 static u32 *cell_first[STATIC_KINDS][RINGS];                   /* CELL_COUNT + 1 starts into cell_items */
 static u32 *cell_items[STATIC_KINDS][RINGS];
 static u8 loaded[RINGS][CELL_COUNT];
@@ -251,6 +256,9 @@ static void bucket(static_kind kind, int ring, u32 count, const u8 *rings, const
 void stream_reset(const sim *s) {
     world = s;
     memset(loaded, 0, sizeof loaded);
+    for (int k = 0; k < DECOR_SETS; k++) for (int i = 0; i < CELL_COUNT; i++) { decor_cell *d = &decor_cells[k][i]; free(d->v); free(d->at); *d = (decor_cell){ 0 }; }
+    for (int i = 0; s && i < DECOR_COUNT; i++) decor_model[i] = content_find_model(s->c, decor_models[i]);
+    ivy_model = s ? content_find_model(s->c, "deco_ivy") : -1;
     if (!node_vis) {
         node_vis = calloc(MAX_NODES, sizeof *node_vis);
         prop_vis = calloc(MAX_PROPS, sizeof *prop_vis);
@@ -291,6 +299,85 @@ static void cell_set(int ring, int cell, int on) {
     }
 }
 
+static u32 plant_tint(u32 h) {
+    /* Slight colour variation keeps woods from looking stamped, a few plants are withering */
+    const int dry = (h >> 16 & 15) < 3 ? 30 : 0;
+    const u32 r = 222 + (h & 31), g = 222 + (h >> 5 & 31) - (u32)dry, b = 218 + (h >> 10 & 31) - (u32)dry * 2;
+    return 0x80000000u | b << 16 | g << 8 | r;
+}
+
+/* Creepers on the outside of ruined walls */
+static int ivy(const prop *p, u32 seed, vis *v, spot *at, int n) {
+    const model_def *m = &world->c->models[p->model];
+    if (m->radius * p->scale < 3 || ivy_model < 0) return n;
+    for (int i = 0; i < m->box_count && n < DECOR_MAX; i++) {
+        const box *b = &world->c->boxes[m->box_first + i];
+        const int alongx = b->half.x > b->half.z;
+        const float thin = alongx ? b->half.z : b->half.x, wide = alongx ? b->half.x : b->half.z;
+        if (thin > 0.35f || wide < 0.9f || b->half.y < 0.9f || b->center.y - b->half.y > 0.6f) continue;
+        for (int k = 0; k < 1 + (int)(wide / 2.5f) && n < DECOR_MAX; k++) {
+            const u32 h = hash_u32(seed * 733 + (u32)i * 31 + (u32)k);
+            if (h % 100 > 34) continue;
+            const float along = ((float)(h >> 8 & 255) / 255 * 2 - 1) * (wide - 0.6f), out = (alongx ? b->center.z : b->center.x) < 0 ? -1 : 1;
+            const vec3 local = alongx ? v3(b->center.x + along, b->center.y - b->half.y, b->center.z + out * thin) : v3(b->center.x + out * thin, b->center.y - b->half.y, b->center.z + along);
+            const float yaw = p->yaw + (alongx ? (out > 0 ? 0 : PI_F) : out * PI_F / 2), scale = minf(b->half.y * 2 / 2.6f, 1.4f) * (0.65f + 0.35f * (float)(h >> 24) / 255);
+            const vec3 pos = v3_add(p->pos, yaw_rotate(v3_mul(local, p->scale), p->yaw));
+            const vis c = vis_create_content(ivy_model, pos, yaw, scale, plant_tint(h));
+            if (c.count) { v[n] = c; at[n++] = (spot){ pos.x, pos.z }; }
+        }
+    }
+    return n;
+}
+
+static void decor_set(int set, int cell, int on) {
+    decor_cell *d = &decor_cells[set][cell];
+    d->loaded = (u8)on;
+    if (!on) {
+        for (int i = 0; i < d->count; i++) vis_free(&d->v[i]);
+        free(d->v); free(d->at);
+        d->v = 0; d->at = 0; d->count = 0;
+        return;
+    }
+    static decor list[DECOR_MAX];
+    static vis v[DECOR_MAX]; static spot at[DECOR_MAX];
+    const float x0 = (float)(cell % CELLS) * CELL_SIZE - WORLD_HALF, z0 = (float)(cell / CELLS) * CELL_SIZE - WORLD_HALF;
+    const int found = world_decor(world->ground, x0, z0, CELL_SIZE, set, list, DECOR_MAX);
+    int n = 0;
+    for (int i = 0; i < found; i++) {
+        const decor *k = &list[i];
+        u32 hit;
+        const float r = set ? 0.35f : 0.9f;
+        if (phys_sphere(world->phys, v3_add(k->pos, v3(0, r + 0.1f, 0)), r, BODY_BIT(BODY_PROP) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_NODE) | BODY_BIT(BODY_LOOT), &hit, 1)) continue;
+        const u32 h = hash_u32((u32)cell * 977 + (u32)i);
+        const int model = decor_model[k->kind];
+        if (model < 0 || g_assets.model_of[model] == NONE16) continue;
+        const quat lean = set ? quat_mul(quat_axis(v3_norm(v3(k->up.z, 0, -k->up.x + 1e-5f)), acosf(minf(k->up.y, 1))), quat_yaw(k->yaw)) : quat_yaw(k->yaw);
+        const vis c = vis_create(g_assets.model_of[model], k->pos, lean, k->scale, plant_tint(h));
+        if (c.count) { v[n] = c; at[n++] = (spot){ k->pos.x, k->pos.z }; }
+    }
+    if (!set) for (int ring = 0; ring < RINGS; ring++) {
+        const u32 *f = cell_first[STATIC_PROP][ring];
+        for (u32 i = f[cell]; i < f[cell + 1]; i++) n = ivy(&world->layout->props[cell_items[STATIC_PROP][ring][i]], cell_items[STATIC_PROP][ring][i], v, at, n);
+    }
+    d->v = malloc(((size_t)n + 1) * sizeof *v);
+    d->at = malloc(((size_t)n + 1) * sizeof *at);
+    if (!d->v || !d->at) die("out of memory");
+    memcpy(d->v, v, (size_t)n * sizeof *v);
+    memcpy(d->at, at, (size_t)n * sizeof *at);
+    d->count = (u16)n;
+}
+
+void stream_clear(vec3 pos, float radius) {
+    if (!world) return;
+    for (int set = 0; set < DECOR_SETS; set++) for (int k = 0; k < 4; k++) {
+        decor_cell *d = &decor_cells[set][cell_of(v3(pos.x + (k & 1 ? radius : -radius), 0, pos.z + (k & 2 ? radius : -radius)))];
+        for (int i = 0; i < d->count; i++) {
+            const float dx = d->at[i].x - pos.x, dz = d->at[i].z - pos.z;
+            if (dx * dx + dz * dz < radius * radius) vis_free(&d->v[i]);
+        }
+    }
+}
+
 void stream_update(const sim *s, vec3 eye, float distance, int everything) {
     if (world != s) return;
     int budget = everything ? 1 << 30 : 24;
@@ -306,6 +393,18 @@ void stream_update(const sim *s, vec3 eye, float distance, int everything) {
             if (want == is) continue;
             if (budget-- <= 0) return;
             cell_set(ring, cell, want);
+        }
+    }
+    for (int k = 0; k < DECOR_SETS; k++) {
+        const float reach = k ? distance * 0.13f : minf(distance, 950);
+        for (int cell = 0; cell < CELL_COUNT; cell++) {
+            const float x0 = (float)(cell % CELLS) * CELL_SIZE - WORLD_HALF, z0 = (float)(cell / CELLS) * CELL_SIZE - WORLD_HALF;
+            const float dx = maxf(maxf(x0 - eye.x, eye.x - x0 - CELL_SIZE), 0), dz = maxf(maxf(z0 - eye.z, eye.z - z0 - CELL_SIZE), 0);
+            const float d2 = dx * dx + dz * dz;
+            const int is = decor_cells[k][cell].loaded, want = d2 < reach * reach || (is && d2 < (reach + 32) * (reach + 32));
+            if (want == is) continue;
+            if (budget-- <= 0) return;
+            decor_set(k, cell, want);
         }
     }
 }

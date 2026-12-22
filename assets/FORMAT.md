@@ -100,8 +100,8 @@ conveyors carry towards -z.
 ## Textures
 - Ground layers: beach sand, cracked dust, dry grass, forest floor, rock, snow, mud, rubble.
 - `noise_texture` (tileable, linear): r soft fractal noise, g foam cells, b fine noise.
-- `grass_texture`, `grass_normal_texture`: eight blade clusters side by side, roots at v = 1; 0..3
-  green, 4..7 dry. `leaf_texture`: four twigs in a 2 x 2 grid, roots at the bottom centre. Both are
+- `grass_texture`, `grass_normal_texture`: tufts for `eng_grass_set`, eight variants side by side in
+  rows for dry, green, forest and wet ground, roots at the bottom of each cell. `leaf_texture`: four twigs in a 2 x 2 grid, roots at the bottom centre. Both are
   alpha masked.
 - Fonts: signed distance in rgb, alpha 1, linear (BC7 UNORM). 0.5 is the outline, larger is inside.
   One em covers `atlas_px` texels, the value changes by 0.5 over `spread_px` texels:

@@ -334,6 +334,7 @@ static void pieces_frame(const sim *s, float dt) {
             vis_free(&v->v);
             vec3 pos; float yaw;
             piece_pose(p, d, &pos, &yaw);
+            stream_clear(p->pos, 2.6f);
             *v = (piece_vis){ vis_create_content(d->model, pos, yaw, 1, TINT_DEFAULT), p->def, p->open, p->pos, p->yaw, yaw, -1 };
         }
         if (d->shape == SHAPE_DOOR) {

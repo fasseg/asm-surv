@@ -1,6 +1,6 @@
 //! Trees, plants, rocks, ores and other things to gather.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
@@ -16,6 +16,53 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tree_pine_b" => drop(b.plant("pine_b")),
         "tree_palm" => palm(b),
         "tree_mangrove" => mangrove(b),
+        "deco_fir" => drop(b.plant("pine_c")),
+        "deco_oak" => drop(b.plant("oak")),
+        "deco_snag" => drop(b.plant("oak_dead")),
+        "deco_karee_a" => drop(b.plant("karee_large")),
+        "deco_karee_b" => drop(b.plant("karee_medium")),
+        "deco_karee_c" => drop(b.plant("karee_small")),
+        "deco_taaibos_a" => drop(b.plant("taaibos_a")),
+        "deco_taaibos_b" => drop(b.plant("taaibos_b")),
+        "deco_sapling" => drop(b.plant("sapling")),
+        "deco_ivy" => drop(b.ivy()),
+        "deco_quiver" => {
+            b.scan("quiver_tree_02", &[], 3500, Affine3A::from_scale(Vec3::splat(2.0)));
+        }
+        "deco_shrub" => {
+            b.scan_in("shrub_02", &["_a"], 1800, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.6, 0.55, 0.6));
+        }
+        "deco_bark" => {
+            for (i, node) in ["_a", "_b", "_c", "_d"].iter().enumerate() {
+                let a = i as f32 * 2.1;
+                b.scan_in("bark_debris_01", &[node], 220, ry(a * 57.0), vec3(a.cos() * 0.34, 0.05, a.sin() * 0.34), Vec3::splat(0.26));
+            }
+            for (i, node) in ["_a", "_b", "_c"].iter().enumerate() {
+                let a = i as f32 * 2.1 + 1.0;
+                b.scan_in("dry_branches_medium_01", &[node], 300, ry(a * 57.0), vec3(a.cos() * 0.3, 0.05, a.sin() * 0.3), vec3(0.45, 0.06, 0.45));
+            }
+        }
+        "deco_roots" => {
+            b.scan("root_cluster_01", &[], 3600, t(0.0, -0.12, 0.0));
+        }
+        "deco_stump" => {
+            b.scan("tree_stump_02", &[], 2200, Affine3A::IDENTITY);
+        }
+        "deco_stones" => {
+            for (i, (x, z, s)) in [(0.0f32, 0.0f32, 0.26f32), (0.42, 0.18, 0.15), (-0.32, 0.3, 0.12), (0.2, -0.4, 0.17), (-0.42, -0.2, 0.09), (0.7, -0.25, 0.08), (-0.1, 0.66, 0.07)].iter().enumerate() {
+                let node = ["rock08", "rock09", "rock12", "rock10", "rock08", "rock12", "rock09"][i];
+                b.scan_in("rock_moss_set_02", &[node], 260, ry(97.0 * i as f32), vec3(*x, s * 0.45, *z), vec3(*s, s * 0.7, *s));
+            }
+        }
+        "outcrop_a" => {
+            b.scan("namaqualand_cliff_01", &[], 7000, t(0.0, 0.0, 1.4));
+        }
+        "outcrop_b" => {
+            b.scan("namaqualand_cliff_02", &[], 11000, t(0.0, 0.0, 1.1));
+        }
+        "outcrop_c" => {
+            b.scan("rock_face_01", &[], 4200, t(-0.35, 0.0, 1.55));
+        }
         "stump" => {
             b.scan_fit("tree_stump_01", &[], 2600, ry(0.0), vec3(0.0, 0.21, 0.0), vec3(0.62, 0.29, 0.66));
         }
@@ -372,50 +419,6 @@ fn roots(b: &mut B, r: f32, count: usize) {
     }
 }
 
-fn dead_tree(b: &mut B, h: f32, r: f32, bark: &str, count: usize, spread: f32) {
-    b.mat(bark);
-    roots(b, r, 6);
-    let (path, radii) = limb(b, Vec3::NEG_Y * 0.15, Vec3::Y, h, r, r * 0.13, 0.09, 0.05, 11);
-    let n = path.len() - 1;
-    let mut tips: Vec<(Vec3, Vec3, f32)> = vec![(path[n], (path[n] - path[n - 1]).normalize(), 1.1)];
-    for i in 0..count {
-        let f = 0.32 + 0.64 * i as f32 / count as f32;
-        let at = f * n as f32;
-        let (k, g) = (at as usize, at.fract());
-        let p = path[k].lerp(path[k + 1], g);
-        let a = i as f32 * 2.4 + b.rng.range(-0.4, 0.4);
-        let len = (1.0 - f * 0.62) * h * 0.38 * spread * b.rng.range(0.7, 1.1);
-        let d = vec3(a.cos(), b.rng.range(0.25, 0.75), a.sin());
-        b.mat(bark);
-        // Some are snapped off.
-        if i % 4 == 1 {
-            limb(b, p, d, len * 0.22, radii[k] * 0.42, radii[k] * 0.3, 0.1, 0.0, 6);
-            continue;
-        }
-        let (sub, sr) = limb(b, p, d, len, radii[k] * 0.52, 0.012, 0.2, 0.05, 7);
-        for j in 1..sub.len() {
-            if j % 2 == 1 || j + 1 == sub.len() {
-                let along = (sub[j] - sub[j - 1]).normalize();
-                let out = (along + b.rng.dir() * 0.8 + Vec3::Y * 0.25).normalize();
-                let l = len * b.rng.range(0.25, 0.42);
-                b.mat(bark);
-                let (q, _) = limb(b, sub[j], out, l, sr[j] * 0.6 + 0.004, 0.006, 0.25, 0.04, 5);
-                tips.push((q[q.len() / 2], out, l * 1.5));
-                tips.push((q[q.len() - 1], out, l * 1.1));
-            }
-        }
-        tips.push((sub[sub.len() - 1], (sub[sub.len() - 1] - sub[sub.len() - 2]).normalize(), len * 0.5));
-    }
-    b.mat("twigs");
-    for (p, d, l) in tips {
-        for k in 0..2 {
-            let side = d.any_orthonormal_vector();
-            let side = Quat::from_axis_angle(d, k as f32 * PI / 2.0 + b.rng.range(-0.4, 0.4)) * side;
-            sprig(b, p - d * 0.05, d, side, l * 1.05, l, FULL, 0.05, None);
-        }
-    }
-}
-
 fn burnt_tree(b: &mut B) {
     b.mat("bark_burnt");
     roots(b, 0.2, 6);
@@ -443,63 +446,6 @@ fn burnt_tree(b: &mut B) {
     }
     b.mat("soil");
     mound(b, 0.6, 0.58, 0.07, 0.04, 4);
-}
-
-fn pine(b: &mut B, h: f32, r: f32, clear: f32, whorls: usize) {
-    b.mat("bark_pine");
-    roots(b, r, 5);
-    let (path, _) = limb(b, Vec3::NEG_Y * 0.15, Vec3::Y, h, r, 0.018, 0.02, 0.06, 10);
-    let n = path.len() - 1;
-    let on = |f: f32| {
-        let at = (f * n as f32).min(n as f32 - 0.001);
-        path[at as usize].lerp(path[at as usize + 1], at.fract())
-    };
-    let widest = h * 0.23;
-    // Bare stubs below the crown
-    for i in 0..5 {
-        let a = i as f32 * 2.4;
-        let p = on(clear * (0.4 + 0.12 * i as f32));
-        let l = b.rng.range(0.15, 0.6);
-        b.cyl(p, p + vec3(a.cos(), -0.1, a.sin()) * l, 0.02, 0.005, 5);
-    }
-    let mut cards = Vec::new();
-    for w in 0..whorls {
-        let f = clear + (0.985 - clear) * (w as f32 / (whorls - 1) as f32).powf(0.9);
-        let g = (f - clear) / (1.0 - clear);
-        let len = widest * (1.0 - g).powf(0.8) * if w == 0 { 0.75 } else { 1.0 } + 0.22;
-        let count = if g > 0.85 { 4 } else { 6 };
-        for i in 0..count {
-            let a = i as f32 / count as f32 * TAU + w as f32 * 1.1 + b.rng.range(-0.25, 0.25);
-            let l = len * b.rng.range(0.72, 1.1);
-            // Sparse, a climate survivor
-            if b.rng.f() < 0.1 {
-                continue;
-            }
-            let rise = -0.28 + 0.75 * g + b.rng.range(-0.08, 0.08);
-            let d = vec3(a.cos(), rise, a.sin()).normalize();
-            let p = on(f);
-            b.mat("bark_pine").cyl(p, p + d * l * 0.7 - Vec3::Y * l * 0.05, 0.012 + 0.02 * (1.0 - g), 0.004, 4);
-            let dry = b.rng.f() < 0.16 + 0.2 * (1.0 - g).powi(3);
-            cards.push((p + d * l * 0.06, d, l, dry));
-        }
-    }
-    for (p, d, l, dry) in cards {
-        b.mat(if dry { "needles_dry" } else { "needles" });
-        let flat = d.cross(Vec3::Y).normalize_or(Vec3::X);
-        let out = vec3(d.x, 0.75, d.z).normalize();
-        sprig(b, p, d, flat, l * 0.95, l, FULL, 0.12, Some(out));
-        for s in [0.62f32, -0.62] {
-            let side = Quat::from_axis_angle(d, s) * flat;
-            sprig(b, p - Vec3::Y * 0.02, d, side, l * 0.8, l * 0.92, FULL, 0.16, Some(out));
-        }
-    }
-    // Leader
-    b.mat("needles");
-    let top = path[n];
-    for k in 0..3 {
-        let side = ry(60.0 * k as f32).transform_vector3(Vec3::X);
-        sprig(b, top - Vec3::Y * 0.45, Vec3::Y, side, 0.5, 0.75, FULL, 0.0, Some(vec3(side.z, 0.8, side.x).normalize()));
-    }
 }
 
 fn palm(b: &mut B) {
@@ -553,7 +499,6 @@ fn palm(b: &mut B) {
 
 fn mangrove(b: &mut B) {
     b.mat("bark_mangrove");
-    let base = 1.05;
     for i in 0..13 {
         let a = i as f32 * 2.4;
         let d = vec3(a.cos(), 0.0, a.sin());
@@ -561,33 +506,7 @@ fn mangrove(b: &mut B) {
         let y = b.rng.range(0.75, 1.5);
         b.vary().tube_r(&spline(&[d * 0.06 + Vec3::Y * y, d * l * 0.45 + Vec3::Y * y * 0.92, d * l * 0.85 + Vec3::Y * y * 0.45, d * l - Vec3::Y * 0.3], 4), &(0..13).map(|k| 0.055 - 0.0022 * k as f32).collect::<Vec<_>>(), 7);
     }
-    let (path, _) = limb(b, Vec3::Y * (base - 0.45), vec3(0.08, 1.0, 0.05), 2.4, 0.13, 0.045, 0.14, 0.05, 9);
-    let mut tips = vec![path[path.len() - 1]];
-    for i in 0..9 {
-        let a = i as f32 * 2.4;
-        let k = 2 + i % (path.len() - 2);
-        b.mat("bark_mangrove");
-        let l = b.rng.range(0.9, 1.5);
-        let (sub, _) = limb(b, path[k], vec3(a.cos(), 0.55, a.sin()), l, 0.05, 0.015, 0.2, 0.08, 6);
-        tips.push(sub[sub.len() - 1]);
-        tips.push(sub[sub.len() / 2] + Vec3::Y * 0.1);
-        for _ in 0..2 {
-            let d = (vec3(a.cos(), 0.3, a.sin()) + b.rng.dir()).normalize();
-            let (q, _) = limb(b, sub[sub.len() / 2], d, l * 0.55, 0.022, 0.008, 0.2, 0.1, 5);
-            tips.push(q[q.len() - 1]);
-        }
-    }
-    let heart = Vec3::Y * 2.7;
-    for (i, p) in tips.into_iter().enumerate() {
-        for _ in 0..8 {
-            let d = (b.rng.dir() + (p - heart).normalize_or(Vec3::Y) * 0.6 + Vec3::Y * 0.35).normalize();
-            let q = b.rng.below(4);
-            b.mat(if i % 7 == 3 { "leaves_dry" } else { "leaves" });
-            let l = b.rng.range(0.42, 0.68);
-            let n = ((p + d * 0.3 - heart).normalize_or(Vec3::Y) + Vec3::Y * 0.4).normalize();
-            spray(b, p - d * 0.06, d, l, l, [0.5 * (q % 2) as f32, 0.5 * (q / 2) as f32, 0.5, 0.5], 0.08, Some(n));
-        }
-    }
+    b.plant("mangrove");
 }
 
 fn cactus(b: &mut B) {

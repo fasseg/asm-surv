@@ -394,6 +394,28 @@ static void landmarks(builder *b) {
     }
 }
 
+/* Outcrops on steep ground. Come last and keep off everything else, so nothing moves in regions that are already played. */
+static void outcrops(builder *b) {
+    static const struct { const char *id; float hx, hz, tall; } kinds[] = { { "outcrop_a", 4, 2.2f, 4.6f }, { "outcrop_b", 9.5f, 3.2f, 7 }, { "outcrop_c", 2.4f, 1.8f, 3.5f } };
+    world_layout *o = b->out;
+    rng r = rng_seed(b->t->seed ^ 0x0c70b5ull);
+    for (int i = 0; i < 14000; i++) {
+        const float x = rng_range(&r, -1900, 1900), z = rng_range(&r, -1900, 1900), k = rng_f(&r), grow = rng_range(&r, 0.7f, 1.35f), turn = rng_range(&r, -0.5f, 0.5f);
+        const biome w = terrain_biome(b->t, x, z); const vec3 n = terrain_normal(b->t, x, z); const float h = terrain_height(b->t, x, z);
+        if (h < 2 || n.y > 0.93f || n.y < 0.6f || k > (w == BIOME_HIGHLAND ? 0.5f : w == BIOME_DESERT ? 0.6f : 0.35f)) continue;
+        const int kind = rng_f(&r) < 0.45f ? 2 : rng_f(&r) < 0.7f ? 0 : 1;
+        const float yaw = atan2f(n.x, n.z) + turn, hx = kinds[kind].hx * grow, hz = kinds[kind].hz * grow;     /* the face looks downhill */
+        const solid s = { x, z, hx, hz, sinf(yaw), cosf(yaw) };
+        if (on_mask(b, &s, MASK_ROAD | MASK_BUILT | MASK_THING)) continue;
+        int free_ = 1;
+        for (int j = 0; j < o->node_count && free_; j++) free_ = fabsf(o->nodes[j].pos.x - x) > hx + 2.5f || fabsf(o->nodes[j].pos.z - z) > hx + 2.5f;
+        for (int j = 0; j < o->loot_count && free_; j++) free_ = fabsf(o->loot[j].pos.x - x) > hx + 3 || fabsf(o->loot[j].pos.z - z) > hx + 3;
+        if (!free_) continue;
+        mark(b, &s, 1.5f, MASK_BUILT);
+        prop_at(b, kinds[kind].id, (place){ v3(x, h - (1 - n.y) * hz * 2.2f - 0.25f, z), yaw }, grow);
+    }
+}
+
 /* ---- nature ---- */
 enum { SCATTER_CELL = 8, SCATTER_N = 4096 / SCATTER_CELL, PATCH_CELL = 4, PATCH_N = SCATTER_N / PATCH_CELL + 1 };
 typedef struct species { u16 type; float density[BIOME_COUNT]; float min_y, room; const node_def *n; } species;
@@ -503,5 +525,6 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     roadside(b);
     landmarks(b);
     nature(b);
+    outcrops(b);
     free(mask); free(b); free(plan);
 }

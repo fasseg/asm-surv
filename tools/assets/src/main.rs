@@ -17,6 +17,7 @@ mod rig;
 mod scan;
 mod tex;
 mod texgen;
+mod tuft;
 #[cfg(test)]
 mod tests;
 
@@ -105,7 +106,8 @@ fn init() -> Result<()> {
     font::init()?;
     human::init()?;
     scan::init()?;
-    flora::init()
+    flora::init()?;
+    tuft::init()
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {

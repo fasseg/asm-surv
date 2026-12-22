@@ -52,6 +52,14 @@ int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend o
 struct content;
 void world_populate(world_layout *out, const terrain *t, const struct content *c);
 
+/* Decoration, made up on the fly around the camera: no collision, not part of the layout. */
+typedef enum decor_kind { DECOR_FIR, DECOR_OAK, DECOR_SNAG, DECOR_KAREE_A, DECOR_KAREE_B, DECOR_KAREE_C, DECOR_TAAIBOS_A, DECOR_TAAIBOS_B, DECOR_QUIVER,
+                          DECOR_SHRUB, DECOR_BARK, DECOR_ROOTS, DECOR_STUMP, DECOR_STONES, DECOR_SAPLING, DECOR_COUNT } decor_kind;
+extern const char *const decor_models[DECOR_COUNT];
+typedef struct decor { u8 kind; vec3 pos, up; float yaw, scale; } decor;
+/* What stands in the square from (x0, z0): bushes and young trees, or the small things only seen from near. */
+int world_decor(const terrain *t, float x0, float z0, float size, int near, decor *out, int max);
+
 /* Weather. Seasons last `season_days`. */
 typedef enum season { SEASON_THAW, SEASON_SCORCH, SEASON_STORM, SEASON_FROST, SEASON_COUNT } season;
 typedef enum weather_kind { WEATHER_CLEAR, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_ACID_RAIN, WEATHER_DUST_STORM,
