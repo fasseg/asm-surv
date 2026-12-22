@@ -9,6 +9,8 @@ SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omi
 ASFLAGS := -f elf64 -g -F dwarf -w+all -w-reloc-rel-dword -w-reloc-abs-qword -I$(ENGINE)/src/inc/ -I$(ENGINE)/include/
 PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3 vorbisfile vorbis)
 PW_LIBS := $(shell pkg-config --libs libpipewire-0.3 vorbisfile vorbis)
+SODIUM_CFLAGS := $(shell pkg-config --cflags libsodium)
+SODIUM_LIBS := $(shell pkg-config --libs libsodium)
 
 # Engine-free code: everything the tests link
 CORE_SRC := $(wildcard src/core/*.c src/world/*.c src/phys/*.c src/sim/*.c)
@@ -16,6 +18,8 @@ CORE_ASM := $(wildcard src/core/*.asm src/world/*.asm src/phys/*.asm src/sim/*.a
 AUDIO_SRC := $(wildcard src/audio/*.c)
 AUDIO_ASM := $(wildcard src/audio/*.asm)
 APP_SRC := $(wildcard src/ui/*.c src/app/*.c)
+# The network transport stands alone: it needs base.c and libsodium, nothing of the game
+NET_SRC := $(wildcard src/net/*.c) src/core/base.c
 ASM_OBJ  = $(1:%.asm=$(BUILD)/%.o)
 OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
@@ -32,6 +36,7 @@ $(ENGINE)/build/libengine.a: engine
 
 $(BUILD)/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
 $(BUILD)/san/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
+$(BUILD)/src/net/%.o $(BUILD)/san/src/net/%.o: CFLAGS += $(SODIUM_CFLAGS)
 $(BUILD)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -51,6 +56,10 @@ TEST_SRC ?= $(CORE_SRC) $(AUDIO_SRC)
 $(BUILD)/tests/test_%: $(BUILD)/san/tests/test_%.o $(call SAN_OBJ,$(TEST_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM))
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ $(PW_LIBS) -lm
+# tests/test_net_X.c link the transport only (the shorter stem wins over the rule above)
+$(BUILD)/tests/test_net_%: $(BUILD)/san/tests/test_net_%.o $(call SAN_OBJ,$(NET_SRC))
+	@mkdir -p $(@D)
+	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
 $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
 test: $(TESTS:%=test-%)
