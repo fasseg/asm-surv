@@ -1,4 +1,5 @@
 #include "ui/ui.h"
+#include "ui/textedit.h"
 #include <stdio.h>
 
 ui_state ui;
@@ -7,6 +8,7 @@ static u32 count, clip_stack[8], clip_depth;
 static int modal_now, modal_before, modal_layer;
 static u32 active, hovered, hovered_before;
 static u32 buttons_before;
+static int typing_next;
 static char tip_title[96], tip_body[1200];
 static color tip_color;
 static void (*sound)(int);
@@ -42,7 +44,9 @@ void ui_begin(const eng_input *in, float width, float height, float scale, float
     buttons_before = ui.down;
     ui.shift = (in->keys_down[0] >> 42 & 1) | (in->keys_down[0] >> 54 & 1);
     ui.ctrl = (in->keys_down[0] >> 29 & 1) | (in->keys_down[97 >> 6] >> (97 & 63) & 1);
-    ui.mouse_used = ui.typing = 0;
+    ui.mouse_used = 0;
+    ui.typing = typing_next;
+    typing_next = 0;
     if (!(ui.down & 1) && !(ui.released & 1)) active = 0;
     hovered_before = hovered;
     hovered = 0;
@@ -53,6 +57,8 @@ void ui_begin(const eng_input *in, float width, float height, float scale, float
 }
 
 void ui_modal(int on) { modal_layer = on; if (on) modal_now = 1; }
+
+void ui_typing(void) { ui.typing = typing_next = 1; }
 
 int ui_key(int k) { return !!(ui.in->keys_pressed[k >> 6] >> (k & 63) & 1); }
 int ui_key_typed(int k) { return !!(ui.in->keys_typed[k >> 6] >> (k & 63) & 1); }
@@ -183,25 +189,42 @@ float ui_textf(float x, float y, float size, color c, align a, const char *fmt, 
     va_end(v);
     return ui_text(x, y, size, c, a, s);
 }
-float ui_wrap(float x, float y, float width, float size, color c, const char *s) {
+float ui_wrap_from(float x, float y, float indent, float width, float size, color c, const char *s) {
     const pak_font *f = g_assets.fonts[FONT_UI];
     const float line = size * 1.32f, y0 = y;
     while (*s) {
         const char *end = s, *fit = s;
+        const float room = width - indent;
         for (;;) {                                         /* greedy, word by word */
             while (*end && *end != ' ' && *end != '\n') end++;
-            if (measure(f, s, end, size) > width && fit > s) break;
+            if (measure(f, s, end, size) > room) break;
             fit = end;
             if (!*end || *end == '\n') break;
             end++;
         }
-        draw(f, x, y, size, c, s, fit);
+        if (fit == s && *s != '\n' && (indent <= 0 || measure(f, s, end, size) > width)) {   /* a word wider than the line is cut */
+            do (void)utf8(&fit); while (fit < end && measure(f, s, fit, size) <= room);
+            if (measure(f, s, fit, size) > room) { const char *p = fit; do p--; while (((u8)*p & 0xc0) == 0x80); if (p > s) fit = p; }
+        }
+        draw(f, x + indent, y, size, c, s, fit);
         y += line;
         s = fit;
+        indent = 0;
         while (*s == ' ') s++;
         if (*s == '\n') s++;
     }
     return y - y0;
+}
+float ui_wrap(float x, float y, float width, float size, color c, const char *s) { return ui_wrap_from(x, y, 0, width, size, c, s); }
+/* One line, with dots where it had to be cut */
+float ui_fit(float x, float y, float width, float size, color c, const char *s) {
+    const pak_font *f = g_assets.fonts[FONT_UI];
+    const char *end = s + strlen(s);
+    if (measure(f, s, end, size) <= width) return draw(f, x, y, size, c, s, end);
+    const float dots = ui_width("\u2026", size);
+    while (end > s && measure(f, s, end, size) + dots > width) do end--; while (end > s && ((u8)*end & 0xc0) == 0x80);
+    const float w = draw(f, x, y, size, c, s, end);
+    return w + ui_text(x + w, y, size, c, LEFT, "\u2026");
 }
 
 /* --- interaction --- */
@@ -323,25 +346,93 @@ int ui_slider(rect r, float *value, float lo, float hi) {
     return 1;
 }
 
-int ui_field(rect r, char *buffer, int size, int *focus, const char *placeholder) {
-    const int h = ui_hover(r);
-    if (ui.pressed & 1) *focus = h;
-    ui_box(r, C_SLOT, 3);
-    ui_border(r, *focus ? C_ACCENT : C_LINE, 3, 1);
-    const float ts = minf(18, r.h * 0.55f), y = r.y + (r.h - ts * 1.25f) * 0.5f;
-    if (!*buffer && !*focus) ui_text(r.x + 8, y, ts, fade(C_DIM, 0.7f), LEFT, placeholder);
-    const float w = ui_text(r.x + 8, y, ts, C_TEXT, LEFT, buffer);
-    if (!*focus) return 0;
-    ui.typing = 1;
-    if (fmodf((float)(eng_time_ns() / 1000000 % 1000), 1000) < 500) ui_box((rect){ r.x + 9 + w, y, 2, ts * 1.2f }, C_ACCENT, 0);
-    size_t n = strlen(buffer);
-    const size_t add = strnlen(ui.in->text, sizeof ui.in->text);
-    if (n + add < (size_t)size) { memcpy(buffer + n, ui.in->text, add); n += add; buffer[n] = 0; }
-    if (ui_key_typed(14) && n) { do n--; while (n && ((u8)buffer[n] & 0xc0) == 0x80); buffer[n] = 0; }
-    if (ui_key(28)) { *focus = 0; return 1; }
-    if (ui_key(1)) *focus = 0;
-    return 0;
+/* The one field that has the keyboard. A copied text stays within the game: the engine has no clipboard. */
+static struct { const char *of; text_edit e; float shift, touched, clicked; int drag; } field;
+static char clip[512];
+
+/* Where a byte of the text is drawn, and the byte closest to a place. A masked text shows a dot for every letter. */
+static float field_at(const char *s, int byte, float size, int mask) {
+    if (!mask) return measure(g_assets.fonts[FONT_UI], s, s + byte, size);
+    int n = 0;
+    for (int i = 0; i < byte; i++) n += ((u8)s[i] & 0xc0) != 0x80;
+    return (float)n * ui_width("\u2022", size);
 }
+static int field_byte(const char *s, float x, float size, int mask) {
+    float before = 0;
+    for (const char *p = s; *p;) {
+        const char *next = p;
+        (void)utf8(&next);
+        const float to = field_at(s, (int)(next - s), size, mask);
+        if (x < (before + to) * 0.5f) return (int)(p - s);
+        before = to;
+        p = next;
+    }
+    return (int)strlen(s);
+}
+
+static void field_keys(char *buffer, int size, int mask) {
+    static const struct { u8 key, plain, word; } keys[] = { { 105, TE_LEFT, TE_WORD_LEFT }, { 106, TE_RIGHT, TE_WORD_RIGHT }, { 102, TE_HOME, TE_HOME }, { 107, TE_END, TE_END },
+        { 14, TE_BACKSPACE, TE_WORD_BACKSPACE }, { 111, TE_DELETE, TE_WORD_DELETE } };
+    text_edit *const e = &field.e;
+    for (size_t i = 0; i < COUNT(keys); i++) if (ui_key_typed(keys[i].key)) { te_apply(e, buffer, (text_op)(ui.ctrl ? keys[i].word : keys[i].plain), ui.shift); field.touched = ui.now; }
+    const int alt_gr = ui.in->keys_down[100 >> 6] >> (100 & 63) & 1;
+    int from, to;
+    if (ui.ctrl && !alt_gr) {
+        if (ui_key(30)) te_apply(e, buffer, TE_ALL, 0);                                     /* A C X V U */
+        if ((ui_key(46) || ui_key(45)) && !mask && te_selection(e, &from, &to)) {
+            snprintf(clip, sizeof clip, "%.*s", mini(to - from, (int)sizeof clip - 1), buffer + from);
+            if (ui_key(45)) te_apply(e, buffer, TE_BACKSPACE, 0);
+        }
+        if (ui_key(47)) te_insert(e, buffer, size, clip);
+        if (ui_key(22)) { buffer[0] = 0; te_fix(e, buffer); }
+        return;
+    }
+    if (ui.in->text[0]) { te_insert(e, buffer, size, ui.in->text); field.touched = ui.now; }
+}
+
+int ui_field_as(rect r, char *buffer, int size, int *focus, const char *placeholder, u32 flags) {
+    const int h = ui_hover(r), mask = !!(flags & FIELD_MASKED);
+    const float ts = minf(18, r.h * 0.55f), y = r.y + (r.h - ts * 1.25f) * 0.5f, x = r.x + 10, room = r.w - 20;
+    if (ui.pressed & 1) *focus = h;
+    if (*focus && field.of != buffer) {
+        field.of = buffer; field.shift = 0; field.touched = ui.now; field.clicked = -1; field.drag = 0;
+        field.e.cursor = field.e.anchor = (int)strlen(buffer);
+    }
+    if (!*focus && field.of == buffer) field.of = 0;
+    ui_box(r, *focus ? RGBA(28, 31, 34, 240) : C_SLOT, 3);
+    ui_border(r, flags & FIELD_WRONG ? C_BAD : *focus ? C_ACCENT : h ? C_DIM : C_LINE, 3, 1);
+    int enter = 0, from = 0, to = 0;
+    float shift = 0;
+    if (*focus) {
+        text_edit *const e = &field.e;
+        ui_typing();
+        te_fix(e, buffer);
+        if (h && ui.pressed & 1) {
+            e->cursor = field_byte(buffer, ui.mx - x + field.shift, ts, mask);
+            if (!ui.shift) e->anchor = e->cursor;
+            field.drag = 1;
+            if (field.clicked >= 0 && ui.now - field.clicked < 0.35f) { te_apply(e, buffer, mask ? TE_ALL : TE_WORD, 0); field.drag = 0; }
+            field.clicked = field.touched = ui.now;
+        } else if (field.drag && ui.down & 1) e->cursor = field_byte(buffer, ui.mx - x + field.shift, ts, mask);
+        else field.drag = 0;
+        field_keys(buffer, size, mask);
+        const float at = field_at(buffer, e->cursor, ts, mask), full = field_at(buffer, (int)strlen(buffer), ts, mask);
+        field.shift = clampf(clampf(field.shift, at - room, at), 0, maxf(full - room, 0));
+        shift = field.shift;
+        te_selection(e, &from, &to);
+        enter = ui_key(28) || ui_key(96);
+        if (enter || ui_key(1)) { *focus = 0; field.of = 0; }
+    }
+    ui_clip((rect){ x - 2, r.y, room + 4, r.h });
+    if (to > from) { const float a = field_at(buffer, from, ts, mask), b = field_at(buffer, to, ts, mask); ui_box((rect){ x + a - shift, y - 1, b - a, ts * 1.3f }, RGBA(186, 108, 38, 170), 1); }
+    if (!*buffer) ui_text(x, y, ts, fade(C_DIM, *focus ? 0.4f : 0.7f), LEFT, placeholder);
+    else if (mask) { float mx = x - shift; for (const char *p = buffer; *p;) { (void)utf8(&p); mx += ui_text(mx, y, ts, C_TEXT, LEFT, "\u2022"); } }
+    else ui_text(x - shift, y, ts, C_TEXT, LEFT, buffer);
+    if (*focus && fmodf(ui.now - field.touched, 1) < 0.55f) ui_box((rect){ x + field_at(buffer, field.e.cursor, ts, mask) - shift, y, 2, ts * 1.2f }, C_ACCENT, 0);
+    ui_unclip();
+    return enter;
+}
+int ui_field(rect r, char *buffer, int size, int *focus, const char *placeholder) { return ui_field_as(r, buffer, size, focus, placeholder, 0); }
 
 float ui_scroll(rect r, float *offset, float full) {
     const float most = maxf(full - r.h, 0);

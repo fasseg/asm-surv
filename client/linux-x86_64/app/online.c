@@ -1,6 +1,7 @@
 #include "app/online.h"
 #include "net/client.h"
 #include "net/server.h"
+#include "ui/online.h"
 #include "ui/screens.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -16,6 +17,7 @@ static struct {
     pthread_t thread; atomic_int job;           /* 0 idle 1 busy 2 done */
     u64 seed; sim *made; server_config scfg;
     double left, server_left;
+    char password[PASSWORD_SIZE], server_name[HOST_NAME], save[640]; u8 pin[SEC_KEY]; int has_pin, cancelled;
 } o;
 
 int online_active(void) { return o.on; }
@@ -27,20 +29,33 @@ int online_say(int kind, const char *text) { return o.cl ? client_say(o.cl, kind
 int online_chat(proto_chat *out) { return o.cl ? client_chat_next(o.cl, out) : 0; }
 int online_admin(const char *line) { return o.cl ? client_admin(o.cl, line) : -1; }
 int online_aiming(u32 who) { return o.cl && (client_acts(o.cl, who) & ACT_AIM) != 0; }
-const char *online_text(void) {
-    if (!o.cl) return o.hosting ? "Drowning the coast, burning the woods" : "Looking for the server";
+int online_hosting(void) { return o.on && o.hosting; }
+sim *online_world(void) { return o.on && o.sv && g.mode == MODE_GAME ? server_sim(o.sv) : 0; }
+online_stage online_stage_now(void) {
+    if (o.cancelled) return ONLINE_STOPPING;
+    if (!o.cl) return o.hosting ? ONLINE_WORLD : ONLINE_KNOCK;
     switch (client_state_of(o.cl)) {
-    case CL_CONNECTING: return "Knocking";
-    case CL_MAKING: return "Drowning the coast, burning the woods";
-    default: return "Walking in";
+    case CL_CONNECTING: return ONLINE_KNOCK;
+    case CL_MAKING: return o.hosting ? ONLINE_ENTER : ONLINE_WORLD;
+    default: return ONLINE_ENTER;
     }
 }
 
 static void *make(void *arg) {
     (void)arg;
     if (o.hosting) {
+        if (o.save[0]) {
+            double time;
+            if (save_peek(o.save, &o.seed, &time) || !(o.scfg.world = sim_create(&g.c, o.seed)) || sim_load(o.scfg.world, o.save, o.error, sizeof o.error)) {
+                if (!o.error[0]) snprintf(o.error, sizeof o.error, "The save can't be read");
+                if (o.scfg.world) sim_destroy(o.scfg.world);
+                atomic_store(&o.job, 2);
+                return 0;
+            }
+        }
         o.sv = server_create(&o.scfg);
-        if (!o.sv) snprintf(o.error, sizeof o.error, "Port %d is taken", o.port);
+        if (!o.sv && o.scfg.world) sim_destroy(o.scfg.world);
+        if (!o.sv) snprintf(o.error, sizeof o.error, "UDP port %d is already in use, perhaps by another server on this computer. Choose another port.", o.port);
         else {
             /* the same ground twice: copied, not worked out again */
             terrain *t = malloc(sizeof *t);
@@ -62,31 +77,47 @@ static int connect_now(void) {
     client_config cfg = { .c = &g.c, .address = o.address, .port = (u16)o.port, .name = o.name };
     host_defaults(&cfg.host, 0);
     cfg.host.identity = &o.id;
+    cfg.password = o.password;
+    cfg.pinned = o.hosting ? o.id.pk : o.has_pin ? o.pin : 0;
     o.cl = client_create(&cfg);
+    sec_wipe(o.password, sizeof o.password);                 /* nobody needs it any more */
     return o.cl ? 0 : -1;
 }
 
+/* Not even begun: the screens say why */
+static int refuse(const char *why) {
+    log_msg("%s", why);
+    online_ended(FAIL_LOCAL, 0, why);
+    return -1;
+}
+
 int online_start(const online_options *opt) {
+    char text[700];
     if (o.on) return -1;
     memset(&o, 0, sizeof o);
-    if (sec_init()) { log_msg("no cryptography"); return -1; }
+    if (sec_init()) return refuse("No cryptography: libsodium doesn't work on this computer.");
     /* Who we are: a key in the data folder. Without one (--headless) somebody new each time */
-    if (opt->key) { if (sec_identity_load(&o.id, opt->key, 1)) { log_msg("the key %s cannot be read or made (it must be readable by its owner only)", opt->key); return -1; } }
+    if (opt->key) { if (sec_identity_load(&o.id, opt->key, 1)) { snprintf(text, sizeof text, "Your key %s can't be read or made. Nobody but you may have the right to read that file.", opt->key); return refuse(text); } }
     else sec_identity_make(&o.id);
     snprintf(o.name, sizeof o.name, "%s", opt->name && opt->name[0] ? opt->name : "Survivor");
     o.port = opt->port > 0 ? opt->port : PROTO_PORT;
     o.hosting = opt->host;
+    snprintf(o.password, sizeof o.password, "%s", opt->password ? opt->password : "");
+    snprintf(o.save, sizeof o.save, "%s", opt->save ? opt->save : "");
+    snprintf(o.server_name, sizeof o.server_name, "%s", opt->server_name && opt->server_name[0] ? opt->server_name : o.name);
+    if (opt->pinned) { memcpy(o.pin, opt->pinned, SEC_KEY); o.has_pin = 1; }
     o.on = 1;
     if (o.hosting) {
         o.seed = opt->seed;
         snprintf(o.address, sizeof o.address, "127.0.0.1");
-        o.scfg = (server_config){ .c = &g.c, .seed = o.seed, .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 }, .owner = o.id.pk };
+        o.scfg = (server_config){ .c = &g.c, .seed = o.seed, .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 }, .owner = o.id.pk, .rules = { .pvp = opt->pvp != 0, .raze = opt->raze != 0 } };
         host_defaults(&o.scfg.host, 1);
-        o.scfg.host.identity = &o.id; o.scfg.host.port = (u16)o.port; o.scfg.host.name = o.name; o.scfg.host.max_conns = 8;
-        if (start_job()) { o.on = 0; return -1; }
+        o.scfg.host.identity = &o.id; o.scfg.host.port = (u16)o.port; o.scfg.host.name = o.server_name; o.scfg.host.max_conns = (u16)(opt->slots ? clampi(opt->slots, 2, MAX_PLAYERS) : 8);
+        o.scfg.host.password = o.password[0] ? o.password : 0;
+        if (start_job()) { o.on = 0; return refuse("The computer has no thread to spare."); }
     } else {
         snprintf(o.address, sizeof o.address, "%s", opt->address);
-        if (connect_now()) { log_msg("no network"); o.on = 0; return -1; }
+        if (connect_now()) { o.on = 0; return refuse("There is no network on this computer."); }
     }
     return 0;
 }
@@ -100,20 +131,31 @@ void online_leave(void) {
     memset(&o, 0, sizeof o);
 }
 
-static void fail(const char *why) {
+static void fail(int reason, const char *why) {
     char text[200];
+    const int playing = g.mode == MODE_GAME;
     snprintf(text, sizeof text, "%s", why);
+    if (text[0]) log_msg("%s", text);
     online_leave();
-    app_leave_world(text);
+    app_leave_world();
+    online_ended(reason, playing, text);
+}
+void online_cancel(void) {
+    if (!o.on || g.mode == MODE_GAME) return;
+    if (atomic_load(&o.job) != 1) { fail(NET_OK, ""); return; }
+    o.cancelled = 1;                            /* a world in the making can't be stopped, but the server need not wait */
+    client_destroy(o.cl);
+    o.cl = 0;
 }
 
 void online_frame(float dt) {
     if (!o.on) return;
     if (atomic_load(&o.job) == 2) {
+        if (o.cancelled) { fail(NET_OK, ""); return; }
         pthread_join(o.thread, 0);
         atomic_store(&o.job, 0);
-        if (o.error[0] || !o.made) { fail(o.error); return; }
-        if (o.hosting && !o.cl && connect_now()) { fail("no network"); return; }
+        if (o.error[0] || !o.made) { fail(FAIL_LOCAL, o.error); return; }
+        if (o.hosting && !o.cl && connect_now()) { fail(FAIL_LOCAL, "There is no network on this computer."); return; }
         if (o.cl && client_state_of(o.cl) == CL_MAKING) client_attach(o.cl, o.made);
     }
     if (o.sv && !atomic_load(&o.job)) {
@@ -125,10 +167,10 @@ void online_frame(float dt) {
     const client_state before = client_state_of(o.cl), st = client_update(o.cl);
     if (st == CL_MAKING && !atomic_load(&o.job)) {
         if (o.made) client_attach(o.cl, o.made);
-        else { o.seed = client_seed(o.cl); if (start_job()) { fail("cannot start a thread"); return; } }
+        else { o.seed = client_seed(o.cl); if (start_job()) { fail(FAIL_LOCAL, "The computer has no thread to spare."); return; } }
     }
-    if (st == CL_PLAYING && before != CL_PLAYING) { o.left = 0; app_enter_world(o.made, client_me(o.cl)); }
-    if (st == CL_ENDED) { const char *text; client_reason(o.cl, &text); fail(text); }
+    if (st == CL_PLAYING && before != CL_PLAYING) { o.left = 0; app_enter_world(o.made, client_me(o.cl)); online_joined(host_key(client_host(o.cl), client_conn(o.cl))); }
+    if (st == CL_ENDED) { const char *text; const int reason = client_reason(o.cl, &text); fail(reason, text); }
 }
 
 float online_ticks(sim_input *held, float dt) {
@@ -147,3 +189,37 @@ float online_ticks(sim_input *held, float dt) {
     }
     return (float)(o.left / (double)SIM_DT);
 }
+
+/* --- what the screens show and what they ask for ---
+ * TODO(multi-net): chat, pings and permanent ids of others, crews and where their members are, how long a body
+ * stays, bans. Until messages carry them the fields stay empty and the screens leave them out. */
+
+static u16 ping_of(host *h, host_conn c) {
+    host_stats st;
+    return h && c && !host_get_stats(h, c, &st) ? (u16)clampf(st.chan.rtt_ms + 0.5f, 1, 9999) : 0;
+}
+void online_feed_frame(void) {
+    online_feed *const f = &online_now;
+    memset(f, 0, sizeof *f);
+    if (!o.cl || g.mode != MODE_GAME) return;
+    f->on = 1;
+    f->hosting = f->can_kick = o.hosting;
+    if (o.hosting) { snprintf(f->server, sizeof f->server, "%s", o.server_name); f->slots = o.scfg.host.max_conns; }
+    for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        online_person *const p = &f->people[i];
+        text_clean(p->name, sizeof p->name, client_name(o.cl, i));
+        p->here = p->name[0] || i == client_me(o.cl);
+        if (o.sv && p->here) p->ping_ms = ping_of(server_host(o.sv), server_conn(o.sv, i));
+    }
+    f->people[client_me(o.cl)].ping_ms = ping_of(client_host(o.cl), client_conn(o.cl));
+    f->people[client_me(o.cl)].admin = (u8)o.hosting;
+}
+int online_say(int crew, const char *text) { (void)crew; (void)text; return -1; }
+int online_kick(u32 who, const char *why) {
+    const host_conn c = o.sv && who < MAX_PLAYERS && who != client_me(o.cl) ? server_conn(o.sv, who) : 0;
+    if (!c) return -1;
+    host_kick(server_host(o.sv), c, NET_KICKED, why);
+    return 0;
+}
+int online_ban_player(u32 who) { (void)who; return -1; }
+int online_unban(u64 id) { (void)id; return -1; }

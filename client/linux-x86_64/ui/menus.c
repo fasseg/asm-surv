@@ -1,3 +1,6 @@
+#include "app/lobby.h"
+#include "app/online.h"
+#include "ui/online.h"
 #include "ui/screens.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,10 +31,14 @@ static void ash(void) {
     }
 }
 
+void menu_back_drop(float strength) { scrim(strength); ash(); }
+
 /* One line of a menu column. Reacts to the mouse and to the arrow keys. */
+static float line_h = LINE_H;                        /* less when the column would run off the screen */
+static void column_fit(float y, int lines, float extra) { line_h = clampf((ui.h - 24 - y - extra) / (float)lines, 30, LINE_H); }
 static int menu_line(float x, float *y, int index, const char *label, int enabled) {
-    const int hit = ui_item((rect){ x, *y, COLUMN_W, LINE_H - 6 }, label, enabled, cursor == index) || (enabled && cursor == index && ui_key(28));
-    *y += LINE_H;
+    const int hit = ui_item((rect){ x, *y, COLUMN_W, line_h - 6 }, label, enabled, cursor == index) || (enabled && cursor == index && ui_key(28));
+    *y += line_h;
     return hit;
 }
 static void menu_keys(int count) {
@@ -50,28 +57,35 @@ static void ago(char *out, size_t size, i64 then) {
     else snprintf(out, size, "%.0f days ago", s / 86400);
 }
 
+/* A shared world isn't played alone: it goes to the page for hosting */
+static void load_or_host(const char *name) { if (online_save_is(name)) online_host_save(name); else game_load(name); }
+
 void title_draw(void) {
     static float shown;
     shown = minf(shown + ui.dt, 10);
     scrim(1);
     ash();
-    const float x = COLUMN_X, top = ui.h * 0.15f, in = smoothf(0.3f, 1.8f, shown);
+    const int covered = g.win == WIN_ONLINE && ui.w < 1860;     /* the wide sheet lies over the column */
+    if (covered) { submenu_draw(); return; }
+    const float x = COLUMN_X, top = ui.h > 900 ? ui.h * 0.15f : ui.h * 0.06f, in = smoothf(0.3f, 1.8f, shown);
     ui_head(x - 6, top, 172, 0.02f + 0.05f * (1 - in), fade(RGBA(240, 232, 214, 255), in), LEFT, "ASM SURV");
     ui_across((rect){ x, top + 206, 470 * in, 2 }, C_ACCENT, fade(C_ACCENT, 0));
     ui_head(x, top + 220, 27, 0.16f, fade(RGBA(214, 190, 156, 255), 0.9f * smoothf(1, 2.4f, shown)), LEFT, "AFTER THE CLIMATE GAVE UP ON US");
     if (save_count < 0) save_count = saves_list(saves, 64);
     float y = top + 318;
     int n = 0;
-    if (!g.win) menu_keys(save_count > 0 ? 6 : 5);
+    if (!g.win) menu_keys(save_count > 0 ? 7 : 6);
+    column_fit(y, save_count > 0 ? 7 : 6, save_count > 0 ? 26 : 0);
     if (save_count > 0) {
         char when[32];
         ago(when, sizeof when, saves[0].written);
-        if (menu_line(x, &y, n++, "CONTINUE", 1)) game_load(saves[0].name);
+        if (menu_line(x, &y, n++, "CONTINUE", 1)) load_or_host(saves[0].name);
         ui_textf(x + 2, y - 8, 16, fade(C_DIM, 0.95f), LEFT, "%s, day %d, %s", saves[0].name, day_index(saves[0].time) + 1, when);
         y += 26;
     }
     if (menu_line(x, &y, n++, "NEW GAME", 1)) go(WIN_NEW);
     if (menu_line(x, &y, n++, "LOAD", save_count > 0)) go(WIN_LOAD);
+    if (menu_line(x, &y, n++, "MULTIPLAYER", 1)) { go(WIN_ONLINE); online_open(); }
     if (menu_line(x, &y, n++, "SETTINGS", 1)) go(WIN_SETTINGS);
     if (menu_line(x, &y, n++, "CONTROLS", 1)) go(WIN_HELP);
     if (menu_line(x, &y, n++, "QUIT", 1)) eng_quit();
@@ -100,11 +114,49 @@ void loading_draw(float progress, const char *what) {
     ui_box((rect){ x, y + 121, (ui.w - 2 * x) * progress, 4 }, C_ACCENT, 0);
 }
 
+/* The world goes on for the others, so nothing here is called a pause */
+static void online_pause_draw(void) {
+    const float x = COLUMN_X, top = ui.h * (ui.h > 900 ? 0.2f : 0.08f);
+    const int hosting = online_now.hosting;
+    int others = 0;
+    for (u32 i = 0; i < MAX_PLAYERS; i++) others += online_now.people[i].here && i != g.me;
+    float y = top + 72, right = 760;
+    char text[200];
+    ui_head(x - 1, top, 62, 0.03f, C_TEXT, LEFT, "THE WORLD GOES ON");
+    y = top + 92;
+    ui_across((rect){ x, y, 380, 2 }, C_ACCENT, fade(C_ACCENT, 0));
+    y += 12;
+    ui_fit(x, y, right - x, 19, RGBA(206, 190, 162, 255), online_server_name());
+    if (others) snprintf(text, sizeof text, "Day %d, you and %d other%s", day_index(g.s->time) + 1, others, others > 1 ? "s" : ""); else snprintf(text, sizeof text, "Day %d, nobody else is here", day_index(g.s->time) + 1);
+    ui_text(x, y + 26, 16, C_DIM, LEFT, text);
+    y += 72;
+    const int lines = hosting ? 6 : 5;
+    int n = 0;
+    column_fit(y, lines, 60);
+    menu_keys(lines);
+    if (menu_line(x, &y, n++, "RESUME", 1)) app_open(WIN_NONE);
+    if (hosting && menu_line(x, &y, n++, "SAVE", 1)) { hud_note(game_save(g.save_name) ? C_BAD : C_GOOD, "Saving"); app_open(WIN_NONE); }
+    if (menu_line(x, &y, n++, "PLAYERS", 1)) go(WIN_PLAYERS);
+    if (menu_line(x, &y, n++, "SETTINGS", 1)) go(WIN_SETTINGS);
+    if (menu_line(x, &y, n++, "CONTROLS", 1)) go(WIN_HELP);
+    if (menu_line(x, &y, n++, hosting ? "SAVE AND CLOSE" : "LEAVE", 1)) { if (hosting) game_save(g.save_name); game_leave(); return; }
+    text[0] = 0;
+    if (hosting) snprintf(text, sizeof text, others ? "This game runs on your computer. Closing it sends everybody out." : "This game runs on your computer and ends with you.");
+    else if (online_now.stay > 0) {
+        snprintf(text, sizeof text, "Your body stays in the world for another %.0f seconds and can be attacked", (double)online_now.stay);
+        if (online_now.stay_fight > online_now.stay) snprintf(text + strlen(text), sizeof text - strlen(text), ", after a fight for %.0f minutes", (double)(online_now.stay_fight / 60));
+        snprintf(text + strlen(text), sizeof text - strlen(text), ".");
+    }
+    if (text[0]) ui_wrap(x + 2, y, 440, 16, C_DIM, text);
+}
+
 void pause_draw(void) {
     ui_modal(1);
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(5, 7, 9, 105), 0);
     scrim(1);
+    if (online_now.on) { online_pause_draw(); ui_modal(0); return; }
     const float x = COLUMN_X, top = ui.h * 0.2f;
+    line_h = LINE_H;
     ui_head(x - 3, top, 96, 0.03f, C_TEXT, LEFT, "PAUSED");
     ui_across((rect){ x, top + 118, 380, 2 }, C_ACCENT, fade(C_ACCENT, 0));
     ui_textf(x, top + 132, 19, RGBA(206, 190, 162, 255), LEFT, "%s, day %d", g.save_name, day_index(g.s->time) + 1);
@@ -171,7 +223,7 @@ static void settings_rows(rect r, const row *rows, int n) {
 
 static const char *const help_lines[][2] = {
     { "W A S D", "move" }, { "Shift", "run" }, { "Ctrl", "crouch" }, { "Space", "jump, swim up" }, { "Mouse left", "hit, shoot, draw a bow" }, { "Mouse right", "aim" }, { "R", "reload" },
-    { "E", "take, open, use" }, { "F", "eat or use the held item" }, { "1 to 8, wheel", "hotbar" }, { "Tab", "inventory" }, { "C", "crafting" }, { "B", "building" }, { "N", "research" }, { "M", "map" },
+    { "E", "take, open, use" }, { "F", "eat or use the held item" }, { "1 to 8, wheel", "hotbar" }, { "Tab", "inventory. With others: tap it, or hold it to see who is here" }, { "Enter", "with others: chat" }, { "C", "crafting" }, { "B", "building" }, { "N", "research" }, { "M", "map" },
     { "Q", "in build mode: next tool" }, { "V", "third person" }, { "G", "drop what you hold" }, { "F5", "quick save" }, { "F9", "load the last save" }, { "F11", "fullscreen" }, { "F12", "screenshot" }, { "^ or `, left of 1", "console" }, { "Esc", "close, pause" } };
 
 void submenu_draw(void) {
@@ -179,7 +231,9 @@ void submenu_draw(void) {
     if (g.mode != MODE_TITLE) { ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(5, 7, 9, 105), 0); scrim(1); }
     /* The sheet slides in beside the column */
     const float in = ui_ease(0x5ee7u + (u32)g.win, 1, 11), left = g.mode == MODE_TITLE ? 790 : maxf(ui.w * 0.5f - 560, 60);
-    const rect r = { left + 60 * (1 - in), ui.h * 0.1f, minf(ui.w - left - 90, 1120), ui.h * 0.8f };
+    const int wide = g.win == WIN_ONLINE || g.win == WIN_PLAYERS;   /* tables need room, also on a small or enlarged screen */
+    const float at = wide ? maxf(minf(left, ui.w - 60 - 1030), 40) : left, high = wide && ui.h < 900 ? 0.93f : 0.8f;
+    const rect r = { at + 60 * (1 - in), ui.h * (1 - high) * 0.5f, minf(ui.w - at - (wide ? 60 : 90), 1120), ui.h * high };
     ui_panel(r);
     const float x = r.x + 40, w = r.w - 80;
     row_help = 0;
@@ -209,7 +263,7 @@ void submenu_draw(void) {
             if (localtime_r(&t, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
             ui_textf(x + 20, y + 44, 15, C_DIM, LEFT, "Day %d, seed %llu", day_index(saves[i].time) + 1, (unsigned long long)saves[i].seed);
             ui_text(x + w - 34, y + 25, 16, C_DIM, RIGHT, when);
-            if (h && ui.pressed & 1) { ui_beep(1); game_load(saves[i].name); }
+            if (h && ui.pressed & 1) { ui_beep(1); load_or_host(saves[i].name); }
         }
         ui_scroll_end();
         if (!save_count) ui_text(x, r.y + 90, 18, C_DIM, LEFT, "No saves yet");
@@ -235,6 +289,7 @@ void submenu_draw(void) {
         for (size_t i = 0; i < COUNT(help_lines); i++, y += 32) { ui_text(x + 240, y, 19, C_ACCENT, RIGHT, help_lines[i][0]); ui_text(x + 274, y, 19, C_TEXT, LEFT, help_lines[i][1]); }
         ui_scroll_end();
     }
+    if (wide) { if (g.win == WIN_ONLINE) online_page(r); else online_players_page(r); ui_modal(0); return; }   /* these have a foot and dialogs of their own */
     if (ui_button((rect){ r.x + r.w - 200, r.y + r.h - 64, 160, 42 }, "Back", 1)) g.win = g.mode == MODE_TITLE ? WIN_NONE : WIN_PAUSE;
     ui_modal(0);
 }

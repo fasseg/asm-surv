@@ -1,3 +1,4 @@
+#include "ui/online.h"
 #include "ui/screens.h"
 #include <stdio.h>
 
@@ -21,6 +22,7 @@ void map_draw(sim *s, rect r) {
         }
         if (i == 1) { const float lw = ui_width(poi_names[p->kind], 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 180), 3); ui_text(x, y + 9, 15, k, CENTER, poi_names[p->kind]); }
     }
+    online_map(x0, y0, size);
     const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);
     const float hx = -sinf(g.yaw), hy = -cosf(g.yaw);
     ui_box((rect){ MX(me()->spawn.x) - 5, MY(me()->spawn.z) - 5, 10, 10 }, C_GOOD, 5);

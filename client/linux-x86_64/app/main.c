@@ -1,6 +1,8 @@
 /* Start-up, the main loop, input and saves. */
 #include "app/commands.h"
+#include "app/lobby.h"
 #include "app/online.h"
+#include "ui/online.h"
 #include "ui/screens.h"
 #include <dirent.h>
 #include <errno.h>
@@ -66,6 +68,7 @@ static void drop_world(void) {
 
 static void start_job(u64 seed, const char *path) {
     if (atomic_load(&maker.state)) return;
+    online_leave();
     drop_world();
     g.mode = MODE_LOADING;
     g.win = WIN_NONE;
@@ -81,13 +84,25 @@ static void start_job(u64 seed, const char *path) {
 
 void game_new(u64 seed) { start_job(seed, ""); }
 
-static int save_path(char *out, size_t size, const char *name) {
+void game_online(const online_options *want) {
+    if (atomic_load(&maker.state) || online_active()) return;
+    online_options opt = *want;
+    drop_world();
+    g.win = WIN_NONE;
+    g.console = g.building = 0;
+    g.won = 0;
+    opt.key = net.key;
+    maker_time = 0;
+    g.mode = online_start(&opt) ? MODE_TITLE : MODE_LOADING;
+}
+
+int game_save_path(char *out, size_t size, const char *name) {
     if (!name[0] || name[0] == '.' || strchr(name, '/')) return -1;
     return snprintf(out, size, "%s/%s.sav", save_dir, name) < (int)size ? 0 : -1;
 }
 void game_load(const char *name) {
     char path[640];
-    if (save_path(path, sizeof path, name) || access(path, R_OK)) { log_msg("no save called '%s'", name); return; }
+    if (game_save_path(path, sizeof path, name) || access(path, R_OK)) { log_msg("no save called '%s'", name); return; }
     snprintf(g.save_name, sizeof g.save_name, "%s", name);
     start_job(0, path);
 }
@@ -115,11 +130,12 @@ static void saver_poll(int wait) {
     if (st != 2) log_msg("could not write %s", saver.path);
 }
 int game_save(const char *name) {
-    if (!g.s) return -1;
+    const sim *const hosted = online_world();
+    if (!g.s || (online_active() && !hosted)) return -1;       /* a world on somebody else's server is theirs to keep */
     saver_poll(1);
-    if (save_path(saver.path, sizeof saver.path, name)) return -1;
-    if (!saver.copy && !(saver.copy = malloc(sizeof(sim)))) return -1;
-    memcpy(saver.copy, g.s, sizeof(sim));
+    if (game_save_path(saver.path, sizeof saver.path, name)) return -1;
+    if (!saver.copy && !(saver.copy = calloc(1, sizeof(sim)))) return -1;
+    if (hosted) sim_copy_state(hosted, saver.copy); else memcpy(saver.copy, g.s, sizeof(sim));
     atomic_store(&saver.state, 1);
     if (pthread_create(&saver.thread, 0, write_save, 0)) { atomic_store(&saver.state, 0); return -1; }
     return 0;
@@ -308,7 +324,7 @@ static void on_init(void *user) {
     } else if (!g.headless && audio_init(sound_dir)) log_msg("no sound: PipeWire can't be reached");
     ui_sound(ui_noise);
     if (script_path && !(script = fopen(script_path, "r"))) die("cannot read %s", script_path);
-    if (net.address || net.host) { if (!online_start(&net)) { g.mode = MODE_LOADING; maker_time = 0; } }
+    if (net.address || net.host) game_online(&net);
     else if (start_load) game_load(start_load);
     else if (start_seed_given || bench) game_new(start_seed);
 }
@@ -316,16 +332,17 @@ static void on_init(void *user) {
 static void on_shutdown(void *user) {
     (void)user;
     if (atomic_load(&maker.state)) { pthread_join(maker.thread, 0); if (maker.result) sim_destroy(maker.result); }
-    if (g.s && !g.headless && !online_active() && !me()->life.dead) game_save(g.save_name);
+    if (g.s && !g.headless && (online_world() || (!online_active() && !me()->life.dead))) game_save(g.save_name);
     saver_poll(1);
     online_leave();
+    lobby_close();
     if (!g.headless) cvar_save(config_path);
     if (record) { record_header(); fclose(record); }
     audio_shutdown();
 }
 
 /* --- input --- */
-static int free_mouse(void) { return g.mode != MODE_GAME || g.win || g.console || g.won > 0 || (g.s && me()->life.dead); }
+static int free_mouse(void) { return g.mode != MODE_GAME || g.win || g.console || g.won > 0 || online_chatting() || (g.s && me()->life.dead); }
 
 static void build_click(void) {
     sim *s = g.s;
@@ -351,16 +368,17 @@ static void build_click(void) {
 static void game_keys(const eng_input *in, sim_input *held) {
     sim *s = g.s;
     #define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
+    if (online_keys(in)) return;
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
     if (me()->life.dead || g.won > 0) return;
     if (!ui.typing) {
         const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP } };
-        for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
+        for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
         if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
     }
-    if (ui_key(K_ESC)) {
+    if (ui_key(K_ESC) && !online_escape() && !ui.typing) {     /* in a text field Esc only leaves the field */
         if (g.building && !g.win) g.building = 0;
-        else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP) g.win = WIN_PAUSE;
+        else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.win == WIN_PLAYERS) g.win = WIN_PAUSE;
         else app_open(g.win ? WIN_NONE : WIN_PAUSE);
     }
     if (g.win) return;
@@ -399,12 +417,12 @@ static void game_keys(const eng_input *in, sim_input *held) {
 }
 
 static void common_keys(const eng_input *in) {
-    if (ui_key(K_GRAVE)) { g.console = !g.console; ui_beep(g.console ? 3 : 4); }
+    if (ui_key(K_GRAVE) && (g.console || !ui.typing)) { g.console = !g.console; ui_beep(g.console ? 3 : 4); }
     if (g.console) { if (ui_key(K_ESC)) g.console = 0; return; }
     if (ui_key(K_F11)) cvar_set("r.fullscreen", set.fullscreen > 0 ? 0 : 1);
     if (ui_key(K_F12)) console_exec("screenshot");
-    if (g.s && !me()->life.dead && ui_key(K_F5)) game_save(g.save_name);
-    if (g.mode != MODE_LOADING && ui_key(K_F9)) { static save_info l[64]; if (saves_list(l, 64)) game_load(l[0].name); }
+    if (g.s && (online_world() || (!online_active() && !me()->life.dead)) && ui_key(K_F5)) game_save(g.save_name);
+    if (g.mode != MODE_LOADING && !online_active() && ui_key(K_F9)) { static save_info l[64]; if (saves_list(l, 64)) { if (online_save_is(l[0].name)) online_host_save(l[0].name); else game_load(l[0].name); } }
     if (!ui.typing) for (int w = 0; w < 4; w++) for (u64 bits = in->keys_pressed[w]; bits; bits &= bits - 1) {
         const char *bound = console_bound(w * 64 + __builtin_ctzll(bits));
         if (bound) console_exec(bound);
@@ -428,11 +446,9 @@ void app_enter_world(sim *s, u32 who) {
     hud_reset();
     scene_attach(g.s);
 }
-void app_leave_world(const char *why) {
-    if (why && why[0]) log_msg("%s", why);
+void app_leave_world(void) {
     drop_world();
     g.me = 0; g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0;
-    g.console = why && why[0];
 }
 
 static void run_ticks(sim_input *held, double dt) {
@@ -515,6 +531,9 @@ static void on_update(void *user, const eng_frame *f) {
     saver_poll(0);
 
     if (online_active()) online_frame(dt);
+    online_feed_frame();
+    online_demo_frame();
+    if (g.mode == MODE_LOADING && online_active() && ui_key(K_ESC) && !g.console) online_cancel();
     if (g.mode == MODE_LOADING) {
         maker_time += dt;
         if (atomic_load(&maker.state) == 2) {
@@ -528,22 +547,27 @@ static void on_update(void *user, const eng_frame *f) {
     if (g.mode == MODE_GAME) {
         sim_input held = { 0 };
         if (!g.console) game_keys(in, &held);
-        if (online_active()) alpha = online_ticks(&held, dt);
-        else {
+        if (online_active()) {
+            alpha = online_ticks(&held, dt);
+            save_timer += dt;
+            if (set.autosave > 0 && save_timer > set.autosave * 60 && online_world() && !g.headless) { save_timer = 0; game_save(g.save_name); }
+        } else {
             run_ticks(&held, (double)dt);
             alpha = (float)(left_over / (double)SIM_DT);
             save_timer += dt;
             if (set.autosave > 0 && save_timer > set.autosave * 60 && !me()->life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
         }
-    } else if (g.win && ui_key(K_ESC)) g.win = WIN_NONE;
+    } else if (g.mode == MODE_TITLE && g.win && ui_key(K_ESC) && !online_escape() && !ui.typing) g.win = WIN_NONE;
     settings_apply();
     scene_frame(g.s, alpha, dt);
 
     if (g.mode == MODE_TITLE) title_draw();
-    if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), online_active() ? online_text() : maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
+    if (g.mode == MODE_LOADING && online_active()) online_loading();
+    else if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
         game_windows(g.s);
+        online_hud(g.s);
         if (g.s && me()->life.dead) dead_draw(g.s);
         else if (g.s && g.won > 0) won_draw(g.s);
     }
@@ -649,9 +673,12 @@ int main(int argc, char **argv) {
     user_dir(save_dir, sizeof save_dir - 8, "XDG_DATA_HOME", ".local/share");
     snprintf(config_path, sizeof config_path, "%s/config.cfg", config_dir);
     snprintf(app_shot_dir, sizeof app_shot_dir, "%s/screenshots", save_dir);
-    static char key_path[560];
+    static char key_path[560], book_path[560];
+    snprintf(book_path, sizeof book_path, "%s/multiplayer.cfg", config_dir);
+    online_ui_init(book_path, net.name);
     snprintf(key_path, sizeof key_path, "%s/identity.key", save_dir);
     if (!net.key && !g.headless) net.key = key_path;
+    net.server_name = "asm-surv";
     net.seed = start_seed_given ? start_seed : 1;
     strcat(save_dir, "/saves");
     make_dirs(app_shot_dir);

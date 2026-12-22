@@ -109,6 +109,15 @@ kick); per tick `sim_tick` with `CMD_LOCK`, `CMD_CREW` (`cmd.text` is the crew's
 commands; `sim_copy_state` + `sim_save`, `sim_load`. Clients need, to offer only what is allowed: owner and lock of
 pieces, holder of bases, their own person, crew and the crews' names, and `EV_LOCK`, `EV_CREW`, `EV_PLAYER_GONE`.
 
+## Multiplayer screens
+- `ui/online.c` draws them, `ui/online_data.c` (addresses, `multiplayer.cfg`, chat log, error texts) and `ui/textedit.c`
+  have no graphics and are tested by `make test-online_ui`. `app/lobby.c` asks servers how they are, on a socket and
+  with a key of its own, so asking tells nobody who the player is.
+- The screens read one struct, `online_now` (`ui/online.h`), filled once a frame by `online_feed_frame` in `app/online.c`.
+  What is empty there is not shown. Chat comes in through `online_heard`; the server sends a player's own line back too.
+- Texts from the network pass `text_clean` before anything keeps them: one line, only letters the font has.
+- `ui.demo` puts made-up data into the same struct (`ui/online_demo.c`).
+
 ## A full server
 Built and measured for 128 players, 30,000 pieces and 500 creatures: `make bench-sim` (`tests/bench_sim.c`) builds that
 town on the real world and fails above 6 ms a tick on average or 14 ms in the worst tick.

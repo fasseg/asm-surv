@@ -5,7 +5,7 @@
 /* evdev codes */
 enum { K_ESC = 1, K_1 = 2, K_BACKSPACE = 14, K_TAB = 15, K_Q = 16, K_W, K_E, K_R, K_T, K_Y, K_U, K_I, K_O, K_P, K_ENTER = 28, K_LCTRL = 29,
        K_A = 30, K_S, K_D, K_F, K_G, K_H, K_J, K_K, K_L, K_GRAVE = 41, K_LSHIFT = 42, K_Z = 44, K_X, K_C, K_V, K_B, K_N, K_M, K_SPACE = 57,
-       K_F1 = 59, K_F2, K_F3, K_F5 = 63, K_F9 = 67, K_F11 = 87, K_F12 = 88, K_HOME = 102, K_UP = 103, K_PGUP = 104, K_LEFT = 105, K_RIGHT = 106,
+       K_F1 = 59, K_F2, K_F3, K_F5 = 63, K_F9 = 67, K_F11 = 87, K_F12 = 88, K_KP_ENTER = 96, K_HOME = 102, K_UP = 103, K_PGUP = 104, K_LEFT = 105, K_RIGHT = 106,
        K_END = 107, K_DOWN = 108, K_PGDN = 109, K_DELETE = 111 };
 
 /* hud.c */
@@ -34,7 +34,8 @@ void map_draw(sim *s, rect r);
 void title_draw(void);
 void loading_draw(float progress, const char *what);
 void pause_draw(void);
-void submenu_draw(void);                                /* settings, load, new game, help */
+void submenu_draw(void);                                /* settings, load, new game, help, multiplayer, players */
+void menu_back_drop(float strength);                    /* dark behind the text of a menu, ash in the air */
 void dead_draw(sim *s);
 void won_draw(sim *s);
 /* console_ui.c */
@@ -45,5 +46,8 @@ void game_new(u64 seed);
 void game_load(const char *name);
 int game_save(const char *name);
 void game_leave(void);
+struct online_options;
+void game_online(const struct online_options *o);       /* joins or hosts; the loading screen shows until the world is entered */
+int game_save_path(char *out, size_t size, const char *name);   /* 0 ok. -1: no name for a file */
 typedef struct save_info { char name[64]; u64 seed; double time; i64 written; } save_info;
 int saves_list(save_info *out, int max);                /* newest first */

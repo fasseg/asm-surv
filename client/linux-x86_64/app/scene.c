@@ -651,6 +651,7 @@ static human crowd[CROWD_MAX];
 static int crowd_count;
 static vec3 crowd_at;
 static float crowd_yaw, crowd_time;
+static vec3 crowd_head[CROWD_MAX];
 
 void scene_crowd(int count) {
     crowd_count = attached ? clampi(count, 0, CROWD_MAX) : 0;
@@ -696,7 +697,20 @@ static void crowd_frame(const sim *s, float dt) {
             st.worn[w] = wears[w] && k % 10 < 7 ? wear[w][(k >> 8) % (u32)wears[w]] : NONE16;
         }
         human_show(&crowd[i], s->c, &st, dt, human_due(&crowd[i], v3_dist(st.pos, g.eye) * scope, (u32)i, frame));
+        crowd_head[i] = v3_add(st.pos, v3(0, st.crouching ? 1.25f : 1.75f, 0));
     }
+}
+
+/* Where the heads of others are on the screen right now, for their names. The measuring crowd stands in for people in ui.demo */
+static vec3 person_head[MAX_PLAYERS]; static u8 person_here[MAX_PLAYERS];
+int scene_person(u32 who, vec3 *head) {
+    if (who >= MAX_PLAYERS || !person_here[who]) return 0;
+    *head = person_head[who];
+    return 1;
+}
+static void person_at(u32 who, const human *h, const human_state *st) {
+    person_here[who] = h->shown && !st->dead;
+    person_head[who] = v3_add(st->pos, v3(0, st->crouching ? 1.25f : 1.75f, 0));
 }
 
 /* Everybody else: the same body the third-person view shows of oneself */
@@ -710,12 +724,14 @@ static void others_frame(const sim *s, float alpha, float dt) {
         const int here = i != g.me && (int)i < s->player_top && player_active(s, i);
         const vec3 feet = here ? (v3_dist(other_prev[i], p->body.pos) > 5 ? p->body.pos : v3_lerp(other_prev[i], p->body.pos, alpha)) : v3(0, 0, 0);
         const float dist = here ? v3_dist(feet, g.eye) : 0;
-        if (!here || dist > 320) { if (h->shown) human_free(h); continue; }
+        person_here[i] = 0;
+        if (!here || dist > 320) { if (h->shown) human_free(h); if ((int)i < crowd_count && i != g.me) { person_here[i] = 1; person_head[i] = crowd_head[i]; } continue; }
         human_state st = human_of(p, feet);
         st.swinging = p->swing > 0;
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));
+        person_at(i, h, &st);
     }
 }
 

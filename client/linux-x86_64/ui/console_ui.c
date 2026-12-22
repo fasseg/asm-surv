@@ -2,7 +2,7 @@
 
 void console_draw(void) {
     ui_modal(1);
-    ui.typing = 1;
+    ui_typing();
     if (ui.in->text[0]) {
         char t[33] = { 0 };
         size_t n = 0;                                          /* the key that opens the console types something too */

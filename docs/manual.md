@@ -215,7 +215,17 @@ The blue marker on the compass and the map leads to it. The core takes five part
 
 You can bring the first in the Stone era. The station is guarded by drones, so prepare for cold and a fight. After the fifth part you may keep playing.
 
-## With others on a server
+## Playing with others
+
+**Join.** Multiplayer on the title screen. Type an address (`example.org`, `192.168.1.20:24642`, `[2001:db8::7]:24642`) or pick a server. Servers in your home network appear by themselves if they use port 24642. *Add favourite* keeps one for next time. A password is only stored if you tick the box, and then readable in your own files.
+
+**Host.** Choose a new world or a save, a name, perhaps a password, and how many may join. Your own save stays as it is; the shared world gets a save called "... online". The world ends when you close it. Friends outside your home network can only join if your router forwards the UDP port to your computer; the game cannot do that for you.
+
+**"This is not the server you know."** Every server has a key, and the game remembers it. If another one answers at the same address, either the owner set the server up anew or somebody pretends to be it. Ask the owner for the new fingerprint, not over that server, and compare all of it before you trust it.
+
+**In the world.** The world never pauses. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
+
+**Rules on a server**
 
 - **Yours.** What you build is yours. Others cannot take it apart, upgrade or wire it, and find your doors, crates and machines locked. Anybody may repair.
 - **Crews.** Up to 16 people. A crew shares doors, crates, machines and the right to build and take apart; its turrets and traps spare its members. Beds stay private. The founder invites, removes and can hand the crew over.
@@ -252,6 +262,7 @@ Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` o
 | F | Eat or use the held item | F11 | Fullscreen |
 | 1 to 8, wheel | Hotbar | F12 | Screenshot |
 | G | Drop one, with Shift all | Key left of 1 | Console |
+| Hold Tab | Who is here (with others) | Enter | Chat (with others) |
 
 In the inventory: drag moves, Ctrl-drag takes half, Shift-click moves over, right click uses or wears, G drops the stack, 1 to 8 puts it on the hotbar.
 

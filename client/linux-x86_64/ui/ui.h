@@ -19,6 +19,7 @@ static inline color fade(color c, float a) { return (c & 0xffffffu) | (u32)((flo
 #define C_COLD    RGBA(96, 178, 196, 255)
 #define C_GOOD    RGBA(132, 186, 96, 255)
 #define C_BAD     RGBA(212, 82, 62, 255)
+#define C_CREW    RGBA(142, 172, 240, 255)
 
 typedef struct ui_state {
     float w, h, scale, dt, now;                           /* virtual screen size */
@@ -27,7 +28,7 @@ typedef struct ui_state {
     int shift, ctrl;
     const eng_input *in;
     int mouse_used;                                   /* the pointer is over something */
-    int typing;                                       /* a text field has the keyboard */
+    int typing;                                       /* a text field had the keyboard in the last frame, or has it in this one */
 } ui_state;
 extern ui_state ui;
 
@@ -59,6 +60,8 @@ float ui_mono(float x, float y, float size, color c, const char *s);
 float ui_width(const char *s, float size);
 float ui_mono_width(const char *s, int bytes, float size);
 float ui_wrap(float x, float y, float width, float size, color c, const char *s);            /* returns the height. Alpha 0 only measures */
+float ui_wrap_from(float x, float y, float indent, float width, float size, color c, const char *s); /* the first line starts further right */
+float ui_fit(float x, float y, float width, float size, color c, const char *s);             /* one line, cut with dots. Returns the width */
 
 void ui_clip(rect r);
 void ui_unclip(void);
@@ -72,6 +75,9 @@ int ui_tab(rect r, const char *label, int selected);
 int ui_check(rect r, const char *label, int *value);
 int ui_slider(rect r, float *value, float lo, float hi);
 int ui_field(rect r, char *buffer, int size, int *focus, const char *placeholder); /* 1 on enter */
+enum { FIELD_MASKED = 1 /* a password: shows dots and can't be copied */, FIELD_WRONG = 2 };
+int ui_field_as(rect r, char *buffer, int size, int *focus, const char *placeholder, u32 flags);
+void ui_typing(void);                                 /* whoever takes the keyboard says so in every frame */
 /* Scroll area: offset is moved by the wheel, content is the full height. Clips until ui_scroll_end. Returns the y to draw at. */
 float ui_scroll(rect r, float *offset, float content);
 void ui_scroll_end(void);

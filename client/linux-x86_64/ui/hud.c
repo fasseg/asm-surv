@@ -1,3 +1,4 @@
+#include "ui/online.h"
 #include "ui/screens.h"
 #include <stdio.h>
 
@@ -116,6 +117,7 @@ static void compass(const sim *s) {
         best = off; label_x = x; label_c = C_TEXT;
         snprintf(label, sizeof label, "%s %.0f m", s->c->nodes[n->type].name, (double)scan_marks[i].dist);
     }
+    online_compass(p, cx, y, half, &best, label, sizeof label, &label_x, &label_c);
     if (label[0]) ui_text(label_x, y + 30, 14, label_c, CENTER, label);
     ui_unclip();
 }

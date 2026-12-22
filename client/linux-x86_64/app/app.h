@@ -5,7 +5,8 @@
 #include "audio/audio.h"
 
 typedef enum mode { MODE_TITLE, MODE_LOADING, MODE_GAME } mode;
-typedef enum window { WIN_NONE, WIN_INVENTORY, WIN_CRAFT, WIN_RESEARCH, WIN_MAP, WIN_BUILD, WIN_STATION, WIN_PAUSE, WIN_SETTINGS, WIN_LOAD, WIN_NEW, WIN_HELP } window;
+typedef enum window { WIN_NONE, WIN_INVENTORY, WIN_CRAFT, WIN_RESEARCH, WIN_MAP, WIN_BUILD, WIN_STATION, WIN_PAUSE, WIN_SETTINGS, WIN_LOAD, WIN_NEW, WIN_HELP,
+    WIN_ONLINE, WIN_PLAYERS } window;                       /* from WIN_PAUSE on: menus, no part of the game */
 typedef enum build_tool { BUILD_PLACE, BUILD_LINK_POWER, BUILD_LINK_WATER, BUILD_LINK_ITEM, BUILD_REPAIR, BUILD_UPGRADE, BUILD_REMOVE } build_tool;
 
 typedef struct app {
@@ -44,6 +45,7 @@ void scene_attach(sim *s);                                 /* a new or loaded wo
 void scene_before_tick(const sim *s);
 void scene_after_tick(sim *s);                             /* events to sounds and particles */
 void scene_frame(sim *s, float alpha, float dt);           /* camera, instances, weather, lights */
+int scene_person(u32 who, vec3 *head);                     /* another player's head as shown in this frame. 0: not to be seen */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count);                               /* up to 128 dressed people ahead of the player, to measure with. 0 removes them */
 

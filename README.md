@@ -91,7 +91,7 @@ The [player manual](docs/manual.md) explains everything. In short:
 | E, F, R, G | use, eat or apply, reload, drop | V | third person |
 | F5, F9 | save, load | F11, F12 | fullscreen, screenshot |
 
-The key left of 1 opens the console.
+The key left of 1 opens the console. With others, **Enter** opens the chat and holding **Tab** shows who is here.
 
 ## Playing together (in progress)
 
@@ -105,6 +105,9 @@ build/asm-surv --connect HOST[:PORT] --name Ada # join it (UDP port 24642 unless
 build/asm-surv --host --seed 7                  # play and let up to 8 others join
 ```
 
+In the game all of this is under **Multiplayer** on the title screen: address, favourites, servers in the local
+network, and hosting a new world or a save. A router needs its UDP port forwarded before friends elsewhere can join.
+
 The server's key is made on first start (`~/.local/share/asm-surv/server.key`), the player's too (`identity.key`):
 the key is who you are on a server. On the dedicated server `--pvp` and `--raze` allow fights and damage to what others built.
 
@@ -113,6 +116,7 @@ the key is who you are on a server. On the dedicated server `--pvp` and `--raze`
 `help` lists everything, Tab completes. Cheats must be allowed first: `cheats 1`.
 
 - Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect crowd`
+- `ui.demo 1` fills the multiplayer screens with made-up people and servers; `ui.demo error 5`, `ui.demo key`, `ui.demo chat`, `ui.demo crowd 40`
 - Looking inside: `inspect net.dump prof mem stat show.model show.boxes show.nets show.ai show.cull freeze`
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`
@@ -123,6 +127,7 @@ the key is who you are on a server. On the dedicated server `--pvp` and `--raze`
 | | |
 |---|---|
 | `~/.config/asm-surv/config.cfg` | settings, binds |
+| `~/.config/asm-surv/multiplayer.cfg` | your name, servers and their keys, muted players; passwords only if you said so |
 | `~/.local/share/asm-surv/saves/` | saves, three older copies each |
 | `~/.local/share/asm-surv/screenshots/` | F12 |
 
