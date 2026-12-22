@@ -204,11 +204,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "char_scavenger_b" => {
             let h = &CAST.raider;
             let mut o = outfit(h, BIPED);
-            o.dress(b, "male_casualsuit02", "suit_wool", 4200);
+            o.dress(b, "male_casualsuit02", "suit_wool", 4000);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             eyes(&mut o, b, "brown");
             o.brows(b, 1, [0.35, 0.28, 0.24]);
-            o.skin(b, dress::material("skin_raider"), 6000);
+            o.skin(b, dress::material("skin_raider"), 5200);
             dress::put(b, "beanie", 2400);
             dress::put(b, "rig", 3000);
             dress::put(b, "gloves", 1200);

@@ -77,15 +77,15 @@ const fn slot(name: &'static str, make: fn() -> Piece) -> Slot {
 }
 
 static SLOTS: [Slot; 21] = [
-    slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.0, dirt: 0.35, scar: false, size: 2048 })),
+    slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.95, dirt: 0.35, scar: false, size: 2048 })),
     slot("skin_raider", || skin(&CAST.raider, "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", Face { tint: vec3(0.66, 0.57, 0.5), stubble: 1.0, scalp: 0.75, dirt: 0.85, scar: true, size: 2048 })),
-    slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true, size: 1024 })),
+    slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true, size: 2048 })),
     slot("skin_mutant", mutant_skin),
     slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", 2048, Cloth { top: Dye::Tint(vec3(0.62, 0.6, 0.52), 0.6), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
     slot("suit_jacket", || suit(&CAST.survivor, "male_casualsuit05", 2048, Cloth { top: Dye::Tint(vec3(1.5, 1.3, 0.95), 0.5), legs: Dye::Into(vec3(0.095, 0.08, 0.058)), grime: 0.85, blood: 0.15 })),
-    slot("suit_wool", || suit(&CAST.survivor, "male_casualsuit02", 1024, Cloth { top: Dye::Into(vec3(0.062, 0.066, 0.052)), legs: Dye::Into(vec3(0.05, 0.05, 0.05)), grime: 0.8, blood: 0.0 })),
-    slot("suit_overall", || suit(&CAST.survivor, "male_worksuit01", 1024, Cloth { top: Dye::Into(vec3(0.15, 0.095, 0.048)), legs: Dye::Into(vec3(0.15, 0.095, 0.048)), grime: 0.9, blood: 0.2 })),
-    slot("suit_rags", || suit(&CAST.mutant, "male_casualsuit01", 1024, Cloth { top: Dye::Tint(vec3(0.6, 0.5, 0.4), 0.7), legs: Dye::Into(vec3(0.07, 0.062, 0.05)), grime: 1.3, blood: 0.9 })),
+    slot("suit_wool", || suit(&CAST.survivor, "male_casualsuit02", 2048, Cloth { top: Dye::Into(vec3(0.062, 0.066, 0.052)), legs: Dye::Into(vec3(0.05, 0.05, 0.05)), grime: 0.8, blood: 0.0 })),
+    slot("suit_overall", || suit(&CAST.survivor, "male_worksuit01", 2048, Cloth { top: Dye::Into(vec3(0.15, 0.095, 0.048)), legs: Dye::Into(vec3(0.15, 0.095, 0.048)), grime: 0.9, blood: 0.2 })),
+    slot("suit_rags", || suit(&CAST.mutant, "male_casualsuit01", 2048, Cloth { top: Dye::Tint(vec3(0.6, 0.5, 0.4), 0.7), legs: Dye::Into(vec3(0.07, 0.062, 0.05)), grime: 1.3, blood: 0.9 })),
     slot("hood", hood),
     slot("beanie", beanie),
     slot("wraps", wraps),
@@ -152,13 +152,7 @@ fn combine(under: &mut Image, over: &Picture) {
 }
 
 pub fn material(name: &str) -> MatId {
-    // Painted large, shipped small: faces keep their pores, small things need little.
-    let limit = match name {
-        "skin_survivor" | "skin_raider" => 2048,
-        "beanie" | "wraps" | "gloves" | "growths" | "knit_mask" | "rig" | "bag" | "suit_rags" | "hull_scout" => 512,
-        _ => 1024,
-    };
-    let key = |map: &str| format!("body:{name}:{map}#s{}", if map == "base" { limit } else { limit.min(1024) });
+    let key = |map: &str| format!("body:{name}:{map}");
     let metal = matches!(name, "armor_heavy" | "helmet_heavy" | "hull_scout" | "hull_assault");
     Mat::register(Mat {
         name: format!("own_{name}"),
@@ -771,7 +765,7 @@ fn armor_heavy() -> Piece {
     v.push(s("lower_leg_r", (knee + vec3(0.0, 0.02, -0.05)).into(), (knee + vec3(0.0, -0.03, -0.056)).into(), 0.066, 0.063).sq(1.1, 1.0, 0.7).group(12).pair());
     let shin = |f: f32| (knee.lerp(foot, f) + vec3(0.0, 0.0, -0.026)).to_array();
     v.push(s("lower_leg_r", shin(0.24), shin(0.86), 0.082, 0.067).sq(1.02, 1.0, 0.85).group(13).pair());
-    let (mesh, body) = sculpted(h, &v, 0.02, 0.0048, 7600, 1024, |b| b.crease = 0.003);
+    let (mesh, body) = sculpted(h, &v, 0.02, 0.0048, 7600, 2048, |b| b.crease = 0.003);
     let painter = move |at: &Point| {
         let p = at.pos;
         let normal = body.normal(p, 0.002);
@@ -795,7 +789,7 @@ fn armor_heavy() -> Piece {
         }
         x
     };
-    Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
+    Piece { mesh, size: 2048, painter: Box::new(painter), relief: None }
 }
 
 fn helmet_heavy() -> Piece {

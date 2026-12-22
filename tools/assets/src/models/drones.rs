@@ -95,7 +95,7 @@ pub fn drone(b: &mut B, kind: usize) {
     let big = kind == 1;
     let k = if big { 2.0f32 } else { 1.0 };
     let r = if big { 0.23 } else { 0.115 };
-    let (hull, triangles) = if big { ("hull_assault", 4800) } else { ("hull_scout", 4600) };
+    let (hull, triangles) = if big { ("hull_assault", 3500) } else { ("hull_scout", 4600) };
     b.bone(Some(1));
     dress::put(b, hull, triangles);
     for (i, c) in rotors(big).into_iter().enumerate() {

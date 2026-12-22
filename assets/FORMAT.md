@@ -115,8 +115,8 @@ the origin facing -z, their right is +x. Standing devices, furniture and buildin
 conveyors carry towards -z.
 
 ## Textures
-- Bodies, clothes and hulls are painted by the asset tool (`body:<piece>:<map>` keys). Faces are 2k,
-  what is seen near 1k, small things 512.
+- Bodies, clothes and hulls are painted by the asset tool (`body:<piece>:<map>` keys). Bodies, faces and clothes
+  are 2k, smaller pieces 1k.
 - Ground layers: beach sand, cracked dust, dry grass, forest floor, rock, snow, mud, rubble.
 - `noise_texture` (tileable, linear): r soft fractal noise, g foam cells, b fine noise.
 - `grass_texture`, `grass_normal_texture`: tufts for `eng_grass_set`, eight variants side by side in
