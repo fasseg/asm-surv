@@ -104,6 +104,7 @@ static void test_snap(void) {
     build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(NAN, 10, 0) });
     CHECK(!strcmp(last_message(s), "Outside the region"), "%s", last_message(s));
     s->creatures[0] = (creature){ .used = 1, .body.pos = LOCAL(3, 0, 0) };
+    s->creature_top = 1;
     C.creatures[0].radius = 0.4f; C.creatures[0].height = 1;
     CHECK(put(s, "table", LOCAL(3, 0, 0), 0) < 0);
     s->creatures[0].used = 0;

@@ -12,9 +12,11 @@
 #define SIM_DT (1.0f / SIM_HZ)
 #define SLEEP_RATE 40.0f                  /* single player: day time and body run this much faster while life.sleeping */
 enum { MAX_CMDS_TICK = 64, MAX_SIGHT_TICK = 8 /* of them such that need a look: sim_cmd_looks */, MAX_BATCH = 99 /* units of one crafting order */ };
-enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 8192, MAX_DEVICES = 2048, MAX_LINKS = 4096, MAX_CONTAINERS = 1536, CONTAINER_SLOTS = 32,
-       MAX_CREATURES = 128, MAX_DROPS = 512, MAX_PROJECTILES = 256, MAX_EVENTS = 512, QUEUE_LEN = 6, MAX_ROOMS = 256, STACK_PARTS = 5,
-       MAX_PLAYERS = 128, MAX_BASES = 256, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH };
+/* Sized for a server with MAX_PLAYERS people. Indices of devices, containers, bases and rooms are kept in 16 bits with
+ * NONE16 for "none", so those four stay below 65535. */
+enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 65536, MAX_DEVICES = 16384, MAX_LINKS = 32768, MAX_CONTAINERS = 16384, CONTAINER_SLOTS = 32,
+       MAX_CREATURES = 1024, MAX_DROPS = 4096, MAX_PROJECTILES = 2048, MAX_EVENTS = 4096, QUEUE_LEN = 6, MAX_ROOMS = 4096, STACK_PARTS = 5,
+       MAX_PLAYERS = 128, MAX_BASES = 1024, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH };
 #define NONE32 0xffffffffu
 /* Where a player index is stored or passed and there is none: the world, a creature, a turret. Anything >= MAX_PLAYERS means nobody. */
 #define NOBODY 0xffffu
@@ -84,8 +86,8 @@ typedef struct piece {
 typedef enum raid_state { RAID_NONE, RAID_WARNING, RAID_FIRST_WAVE } raid_state;   /* RAID_FIRST_WAVE + n: n more waves were sent */
 typedef struct base_state {
     u8 used, raid;                         /* raid: raid_state */
-    u16 pieces;                            /* how many belong to it */
     u16 who;                               /* the player the running raid came for */
+    u32 pieces;                            /* how many belong to it */
     float heat, timer;                     /* heat: attention drawn so far. timer: seconds left of the warning or of the raid */
     vec3 pos;                              /* middle of its pieces */
 } base_state;
@@ -199,6 +201,8 @@ typedef struct sim {
     u8 cmd_load[MAX_PLAYERS], sight_load[MAX_PLAYERS];     /* commands each player gave this tick, and those that need a look */
     u8 refusal_load[MAX_PLAYERS + 1];      /* refusals listed for each this tick; the last entry is for orders in nobody's name */
     int structure_dirty, network_dirty, rooms_dirty;
+    int creature_top, drop_top, projectile_top;   /* one past the highest slot that may be used: loops stop here. Whoever fills
+                                              a slot by hand (tests) raises them or calls sim_tops */
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
     u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */
     /* Saved */
@@ -239,6 +243,7 @@ void sim_message(sim *s, u32 who, const char *fmt, ...) __attribute__((format(pr
 void sim_message_at(sim *s, vec3 pos, const char *fmt, ...) __attribute__((format(printf, 3, 4)));  /* text for whoever is near pos */
 int sim_event_for(const sim *s, const sim_event *e, u32 who);    /* does this player get to know of it? */
 void sim_rebuild(sim *s);                                  /* after loading: physics bodies, networks, rooms */
+void sim_tops(sim *s);                                     /* counts creature_top, drop_top and projectile_top again from the slots */
 float sim_rate(const sim *s);                              /* how fast time runs now: SLEEP_RATE while the single player sleeps, else 1 */
 
 /* Players. A slot keeps its bag, skills, research and bed while its owner is away. */

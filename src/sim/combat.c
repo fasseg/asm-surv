@@ -51,7 +51,7 @@ static int trace(const sim *s, vec3 o, vec3 d, float max_t, int by, u32 who, u32
     if (phys_raycast(s->phys, o, d, max_t, BODY_SOLID, ignore_body, &h))
         *out = (strike){ h.kind, h.owner, h.t, h.pos, h.normal };
     if (by) {
-        for (u32 i = 0; i < MAX_CREATURES; i++) {
+        for (u32 i = 0; i < (u32)s->creature_top; i++) {
             const creature *c = &s->creatures[i];
             if (!alive(c)) continue;
             const creature_def *def = &s->c->creatures[c->def];
@@ -138,7 +138,7 @@ void explosion(sim *s, vec3 pos, float radius, float damage, u32 by) {
     sim_emit(s, EV_EXPLOSION, pos, NONE32, 0, radius);
     noise_at(s, pos, 60 + radius * 12);
     const vec3 from = v3_add(pos, v3(0, 0.25f, 0));      /* so small bumps in the ground give no cover */
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    for (u32 i = 0; i < (u32)s->creature_top; i++) {
         const creature *c = &s->creatures[i];
         if (!alive(c)) continue;
         const creature_def *def = &s->c->creatures[c->def];
@@ -211,14 +211,19 @@ float shield_absorb(sim *s, vec3 pos, float dmg) {
 /* --- projectiles --- */
 
 projectile *projectile_launch(sim *s, const projectile *p) {
-    for (int i = 0; i < MAX_PROJECTILES; i++) {
+    for (int i = 0; i < s->projectile_top; i++) {
         if (s->projectiles[i].used) continue;
         s->projectiles[i] = *p;
         s->projectiles[i].used = 1;
         if (!p->from_player) s->projectiles[i].owner = NOBODY;      /* a creature's: no player to credit or to spare */
         return &s->projectiles[i];
     }
-    return 0;
+    if (s->projectile_top >= MAX_PROJECTILES) return 0;
+    projectile *const q = &s->projectiles[s->projectile_top++];
+    *q = *p;
+    q->used = 1;
+    if (!p->from_player) q->owner = NOBODY;
+    return q;
 }
 
 /* Arrows and thrown weapons can often be picked up again. */
@@ -240,7 +245,7 @@ static void fire_burn(sim *s, projectile *p) {
     const u32 phase = (u32)(p - s->projectiles);
     if ((s->tick + phase) % 20) return;
     const u32 thrower = p->from_player == 1 ? p->owner : NOBODY;
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    for (u32 i = 0; i < (u32)s->creature_top; i++) {
         const creature *c = &s->creatures[i];
         if (!alive(c)) continue;
         const vec3 d = v3_sub(c->body.pos, p->pos);
@@ -260,7 +265,7 @@ static void fire_burn(sim *s, projectile *p) {
 
 static void mine_check(sim *s, projectile *p) {
     if (p->life > MINE_LIFE - 1.5f) return;             /* arming */
-    for (int i = 0; i < MAX_CREATURES; i++) {
+    for (int i = 0; i < s->creature_top; i++) {
         const creature *c = &s->creatures[i];
         if (!alive(c) || v3_dist(c->body.pos, p->pos) > 1.4f + s->c->creatures[c->def].radius) continue;
         p->used = 0;
@@ -323,7 +328,7 @@ static void projectile_move(sim *s, projectile *p) {
 }
 
 static void projectiles_tick(sim *s) {
-    for (int i = 0; i < MAX_PROJECTILES; i++) {
+    for (int i = 0; i < s->projectile_top; i++) {
         projectile *p = &s->projectiles[i];
         if (!p->used) continue;
         p->life -= SIM_DT;
@@ -358,7 +363,7 @@ static void turret_tick(sim *s, u32 index) {
     if ((s->tick + index) % 15 == 0) {
         float best = range;
         d->target = NONE32;
-        for (u32 i = 0; i < MAX_CREATURES; i++) {
+        for (u32 i = 0; i < (u32)s->creature_top; i++) {
             const creature *c = &s->creatures[i];
             if (!hostile(s, c)) continue;
             const vec3 mid = v3_add(c->body.pos, v3(0, s->c->creatures[c->def].height * 0.6f, 0));
@@ -419,7 +424,7 @@ static void turret_tick(sim *s, u32 index) {
 
 /* Spikes hurt whatever walks into them, and wear out doing so. The one piece that has to be known by name. */
 static void spikes_tick(sim *s) {
-    for (u32 i = (u32)(s->tick % 20); i < MAX_CREATURES; i += 20) {
+    for (u32 i = (u32)(s->tick % 20); i < (u32)s->creature_top; i += 20) {
         const creature *c = &s->creatures[i];
         if (!alive(c) || s->c->creatures[c->def].flying) continue;
         u32 bodies[8];
@@ -608,7 +613,7 @@ static void beam_fire(sim *s, u32 who, item_stack *st, const item_stats *w, cons
         for (int jump = 0; jump < 2; jump++) {
             u32 next = NONE32;
             float best = 6;
-            for (u32 i = 0; i < MAX_CREATURES; i++) {
+            for (u32 i = 0; i < (u32)s->creature_top; i++) {
                 if (i == last || i == h.index || !alive(&s->creatures[i])) continue;
                 const vec3 mid = v3_add(s->creatures[i].body.pos, v3(0, s->c->creatures[s->creatures[i].def].height * 0.5f, 0));
                 const float d = v3_dist(mid, at);
@@ -692,7 +697,7 @@ static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_
     trace(s, eye, dir, reach, 1, who, PHYS_NONE, &h);
     if (h.kind != BODY_CREATURE) {
         float best = reach;
-        for (u32 i = 0; i < MAX_CREATURES; i++) {
+        for (u32 i = 0; i < (u32)s->creature_top; i++) {
             const creature *c = &s->creatures[i];
             if (!alive(c)) continue;
             const creature_def *def = &s->c->creatures[c->def];
@@ -805,6 +810,7 @@ static void weapon_use(sim *s, u32 who, const sim_input *in) {
 }
 
 void combat_tick(sim *s) {
+    while (s->projectile_top > 0 && !s->projectiles[s->projectile_top - 1].used) s->projectile_top--;
     projectiles_tick(s);
     defences_tick(s);
 }

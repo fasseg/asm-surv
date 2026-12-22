@@ -135,6 +135,7 @@ static void add_rare_state(sim *s) {
     s->players[0].known[0] = 1; s->players[0].known[3] = 2;
     s->rooms[2] = (room){ .used = 1, .airtight = 1, .cells = 4, .max = { 3, 3, 3 }, .temperature = 21, .clean = 0.5f };
     s->room_count = 3;
+    sim_tops(s);                                 /* a projectile was put in by hand */
 }
 
 static void test_rare_state(sim *a, sim *b) {

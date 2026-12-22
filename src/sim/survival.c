@@ -258,7 +258,7 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
 static int danger_near(const sim *s, u32 who) {
     const vec3 pos = s->players[who].body.pos;
     if (raid_near(s, pos)) return 1;
-    for (int i = 0; i < MAX_CREATURES; i++) {
+    for (int i = 0; i < s->creature_top; i++) {
         const creature *const c = &s->creatures[i];
         if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, pos) < 40) return 1;
     }

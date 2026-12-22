@@ -136,7 +136,7 @@ static void find_target(sim *s, u32 who) {
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
     ray_hit hit;
     if (phys_raycast(s->phys, eye, dir, REACH, BODY_SOLID, PHYS_NONE, &hit)) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    for (u32 i = 0; i < (u32)s->creature_top; i++) {
         const creature *const c = &s->creatures[i];
         if (!c->used || v3_dist(c->body.pos, eye) > REACH + 4) continue;
         const creature_def *const d = &s->c->creatures[c->def];
@@ -152,7 +152,7 @@ static void find_target(sim *s, u32 who) {
     if (plant >= 0) t = (sim_target){ BODY_NODE, (u32)plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1), at_plant };
     /* Drops are small and lie on things, so they win over what is just behind them */
     float best = t.distance + 0.15f;
-    for (u32 i = 0; i < MAX_DROPS; i++) {
+    for (u32 i = 0; i < (u32)s->drop_top; i++) {
         const drop *const d = &s->drops[i];
         if (!d->used) continue;
         const float at = ray_sphere(eye, dir, v3_add(d->pos, v3(0, 0.1f, 0)), 0.25f);
@@ -196,7 +196,7 @@ static void go_to_sleep(sim *s, u32 who) {
     if (p->bed_piece >= MAX_PIECES || !s->pieces[p->bed_piece].used || !near_player(s, who, s->pieces[p->bed_piece].pos)) { sim_message(s, who, "You need a bed"); return; }
     if (is_day(s)) { sim_message(s, who, "You can only sleep at night"); return; }
     if (raid_near(s, p->body.pos)) { sim_message(s, who, "Not during a raid"); return; }
-    for (int i = 0; i < MAX_CREATURES; i++) {
+    for (int i = 0; i < s->creature_top; i++) {
         const creature *const c = &s->creatures[i];
         if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, p->body.pos) < 40) { sim_message(s, who, "You are not safe here"); return; }
     }
@@ -303,7 +303,7 @@ static void interact(sim *s, u32 who) {
     /* Nothing in the way: take what lies around */
     int nearest = -1;
     float best = 1.6f;
-    for (int i = 0; i < MAX_DROPS; i++) {
+    for (int i = 0; i < s->drop_top; i++) {
         if (!s->drops[i].used) continue;
         const float r = v3_dist(s->drops[i].pos, p->body.pos);
         if (r < best) { best = r; nearest = i; }

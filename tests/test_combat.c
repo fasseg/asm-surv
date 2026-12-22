@@ -157,7 +157,7 @@ static void stage(void) {
     for (int i = 0; i < MAX_PIECES; i++) S->pieces[i].def = S->pieces[i].device = NONE16;
     for (int i = 0; i < MAX_DROPS; i++) S->drops[i] = (drop){ .stack = EMPTY_STACK };
     for (int i = 0; i < MAX_CREATURES; i++) S->creatures[i].body_id = PHYS_NONE;
-    S->piece_top = S->device_top = S->container_top = 0;
+    S->piece_top = S->device_top = S->container_top = S->creature_top = S->drop_top = S->projectile_top = 0;
     S->bases[0].raid = 0;
     S->bases[0].heat = 0;
     S->nodes[0] = (node_state){ .hp = 50, .body = PHYS_NONE };

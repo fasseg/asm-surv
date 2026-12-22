@@ -320,7 +320,7 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
         if (!player_active(s, k) || o->cheats.noclip || o->life.dead || !hits_capsule(&leaf, boxes, n, o->body.pos, 0.3f, 1.75f)) continue;
         return k == who ? "You are in the way" : "Somebody is in the way";
     }
-    for (int i = 0; i < MAX_CREATURES; i++) {
+    for (int i = 0; i < s->creature_top; i++) {
         const creature *cr = &s->creatures[i];
         if (!cr->used || cr->mode == CM_DEAD) continue;
         const creature_def *cd = &s->c->creatures[cr->def];
@@ -591,8 +591,8 @@ static void base_merge(sim *s, u32 to, u32 from) {
     base_cell *g = cells(s);
     for (int i = 0; i < s->piece_top; i++)
         if (s->pieces[i].used && s->pieces[i].base == from) { s->pieces[i].base = (u16)to; g[cell_of(s->pieces[i].pos)].base = (u16)to; }
-    for (int i = 0; i < MAX_CREATURES; i++) if (s->creatures[i].used && s->creatures[i].base == from) s->creatures[i].base = (u16)to;
-    a->pieces = (u16)(a->pieces + b->pieces);
+    for (int i = 0; i < s->creature_top; i++) if (s->creatures[i].used && s->creatures[i].base == from) s->creatures[i].base = (u16)to;
+    a->pieces += b->pieces;
     /* One raid at most: the one that is further along goes on, with its strength */
     if (b->raid > a->raid) { a->raid = b->raid; a->who = b->who; a->heat = b->heat; a->timer = b->timer; a->pos = b->pos; }
     else if (!a->raid) a->heat = maxf(a->heat, b->heat);
@@ -669,7 +669,7 @@ void bases_rebuild(sim *s) {
         base_state *b = &s->bases[0];
         b->raid = old.raid; b->who = old.who; b->heat = old.heat; b->timer = old.timer;   /* pos: that piece, where a raid would go */
     }
-    for (int i = 0; i < MAX_CREATURES; i++) if (s->creatures[i].used && s->creatures[i].raid) s->creatures[i].base = 0;
+    for (int i = 0; i < s->creature_top; i++) if (s->creatures[i].used && s->creatures[i].raid) s->creatures[i].base = 0;
 }
 
 u32 base_at(sim *s, vec3 pos) {
@@ -848,7 +848,7 @@ static void cmd_repair(sim *s, u32 who, u32 i) {
 static int anyone_at(const sim *s, const part *leaf, const box *b, int n) {
     for (u32 k = 0; k < (u32)s->player_top; k++)
         if (player_active(s, k) && hits_capsule(leaf, b, n, s->players[k].body.pos, 0.28f, 1.75f)) return 1;
-    for (int k = 0; k < MAX_CREATURES; k++) {
+    for (int k = 0; k < s->creature_top; k++) {
         const creature *c = &s->creatures[k];
         if (c->used && c->mode != CM_DEAD && hits_capsule(leaf, b, n, c->body.pos, s->c->creatures[c->def].radius, s->c->creatures[c->def].height)) return 1;
     }

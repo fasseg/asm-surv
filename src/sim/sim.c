@@ -148,7 +148,15 @@ static void add_bodies(sim *s) {
     s->structure_dirty = s->network_dirty = s->rooms_dirty = 1;
 }
 
+void sim_tops(sim *s) {
+    s->creature_top = s->drop_top = s->projectile_top = 0;
+    for (int i = 0; i < MAX_CREATURES; i++) if (s->creatures[i].used) s->creature_top = i + 1;
+    for (int i = 0; i < MAX_DROPS; i++) if (s->drops[i].used) s->drop_top = i + 1;
+    for (int i = 0; i < MAX_PROJECTILES; i++) if (s->projectiles[i].used) s->projectile_top = i + 1;
+}
+
 void sim_rebuild(sim *s) {
+    sim_tops(s);
     phys_destroy(s->phys);
     s->phys = phys_create(s->ground);
     if (!s->phys) die("out of memory");
@@ -492,20 +500,20 @@ u64 sim_hash(const sim *s) {
         h = hash_stacks(c->slot, mini(c->slots, CONTAINER_SLOTS), h);
     }
     for (int i = 0; i < s->layout->node_count; i++) { MIX(s->nodes[i].hp); MIX(s->nodes[i].respawn); MIX(s->nodes[i].gone); }
-    for (int i = 0; i < MAX_CREATURES; i++) {
+    for (int i = 0; i < s->creature_top; i++) {
         const creature *const c = &s->creatures[i];
         if (!c->used) continue;
         MIX(i); MIX(c->mode); MIX(c->raid); MIX(c->def); MIX(c->group); MIX(c->target); MIX(c->base);
         h = hash_body(&c->body, h);
         MIX(c->yaw); MIX(c->target_yaw); MIX(c->hp); MIX(c->timer); MIX(c->attack_timer); MIX(c->stun); MIX(c->burn); MIX(c->goal); MIX(c->home); MIX(c->target_piece);
     }
-    for (int i = 0; i < MAX_DROPS; i++) {
+    for (int i = 0; i < s->drop_top; i++) {
         const drop *const d = &s->drops[i];
         if (!d->used) continue;
         MIX(i); h = hash_stack(&d->stack, h);
         MIX(d->pos); MIX(d->vel); MIX(d->age);
     }
-    for (int i = 0; i < MAX_PROJECTILES; i++) {
+    for (int i = 0; i < s->projectile_top; i++) {
         const projectile *const p = &s->projectiles[i];
         if (!p->used) continue;
         MIX(i); MIX(p->from_player); MIX(p->owner); MIX(p->damage_type); MIX(p->kind); MIX(p->pos); MIX(p->vel); MIX(p->damage); MIX(p->penetration);

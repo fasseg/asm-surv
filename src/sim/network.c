@@ -526,7 +526,7 @@ static void look_around(sim *s, device *d) {
         const float range = p->range > 0 ? p->range : 30;
         int seen = 0;
         if (run_share(s, d, p) > 0)
-            for (int i = 0; i < MAX_CREATURES && !seen; i++) {
+            for (int i = 0; i < s->creature_top && !seen; i++) {
                 const creature *c = &s->creatures[i];
                 seen = c->used && c->mode != CM_DEAD && s->c->creatures[c->def].mind != MIND_PREY && v3_dist(c->body.pos, pos) < range;
             }

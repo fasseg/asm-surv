@@ -8,7 +8,7 @@ typedef enum body_kind { BODY_NONE, BODY_TERRAIN, BODY_PROP, BODY_PIECE, BODY_NO
 #define BODY_BIT(k) (1u << (k))
 #define BODY_SOLID (BODY_BIT(BODY_TERRAIN) | BODY_BIT(BODY_PROP) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_NODE) | BODY_BIT(BODY_LOOT))
 
-enum { PHYS_MAX_BODIES = 81920, PHYS_NONE = 0xffffffff };
+enum { PHYS_MAX_BODIES = 262144, PHYS_NONE = 0xffffffff };
 typedef struct phys_body {
     vec3 pos; float yaw, scale;
     const box *boxes;        /* owned by the caller, must outlive the body */

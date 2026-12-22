@@ -425,7 +425,7 @@ static void dismantle(sim *s, u32 who, u32 slot) {
 void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
     if (stack_empty(&st)) return;
     /* Piles merge, so that a full table is rare */
-    for (int i = 0; i < MAX_DROPS; i++) {
+    for (int i = 0; i < s->drop_top; i++) {
         drop *const d = &s->drops[i];
         if (!d->used || !can_merge(s->c, &d->stack, &st) || v3_dist(d->pos, pos) > 1.5f) continue;
         merge_into(s->c, &d->stack, &st, st.count);
@@ -434,11 +434,12 @@ void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
     }
     while (!stack_empty(&st)) {
         int slot = -1;
-        for (int i = 0; i < MAX_DROPS && slot < 0; i++)
+        for (int i = 0; i < s->drop_top && slot < 0; i++)
             if (!s->drops[i].used) slot = i;
+        if (slot < 0 && s->drop_top < MAX_DROPS) slot = s->drop_top++;
         if (slot < 0) {
             slot = 0;
-            for (int i = 1; i < MAX_DROPS; i++)
+            for (int i = 1; i < s->drop_top; i++)
                 if (s->drops[i].age > s->drops[slot].age) slot = i;
         }
         drop *const d = &s->drops[slot];
@@ -470,7 +471,7 @@ static void drop_move(sim *s, drop *d) {
 }
 
 static void drops_tick(sim *s) {
-    for (int i = 0; i < MAX_DROPS; i++) {
+    for (int i = 0; i < s->drop_top; i++) {
         drop *const d = &s->drops[i];
         if (!d->used) continue;
         d->age += SIM_DT;
@@ -513,12 +514,13 @@ static int keeps_cold(const sim *s, const container *crate) {
 }
 
 void items_tick(sim *s) {
+    while (s->drop_top > 0 && !s->drops[s->drop_top - 1].used) s->drop_top--;
     drops_tick(s);
     if (s->tick % SPOIL_PERIOD == 0) {
         /* Food in the bag of somebody who is away keeps: the world does not go on in their pockets */
         for (u32 who = 0; who < (u32)s->player_top; who++)
             if (player_active(s, who)) spoil(s, s->players[who].bag, BAG_SLOTS, who);
-        for (int i = 0; i < MAX_DROPS; i++)
+        for (int i = 0; i < s->drop_top; i++)
             if (s->drops[i].used) spoil(s, &s->drops[i].stack, 1, NOBODY);
     }
     for (int i = (int)(s->tick % SPOIL_PERIOD); i < s->container_top; i += SPOIL_PERIOD) {
