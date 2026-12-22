@@ -34,7 +34,9 @@ Layer layerAt(Fx fx, uint i, vec2 uv, vec2 dx, vec2 dy, float far) {
 void main() {
     Globals g = pc.g;
     Fx fx = fxParams();
-    const vec3 n0 = smoothNormal(fx, worldPos.xz);
+    // Coarse far triangles can show a crest whose fine normal belongs to the slope behind it: use the triangle's own there
+    const vec3 fine = smoothNormal(fx, worldPos.xz), flat_ = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
+    const vec3 n0 = normalize(mix(flat_.y < 0.0 ? -flat_ : flat_, fine, smoothstep(-0.02, 0.12, dot(fine, normalize(g.camPos - worldPos)))));
     const float viewZ = 1.0 / gl_FragCoord.w;
 
     // Bilinear layer weights, the borders roughened by noise

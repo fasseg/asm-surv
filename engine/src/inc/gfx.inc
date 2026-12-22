@@ -17,9 +17,9 @@
 %define STALE_COMMANDS 4               ; only some chunks have new meshes
 %define SCENE_CHUNK      1024
 %define MAX_CHUNKS       128
-%define DYN_MESHES       256              ; ENG_FX: skinned copies
-%define DYN_MASKED       64               ; of those, with cut-out materials
-%define DYN_VERTICES     1048576
+%define DYN_MESHES       1024             ; ENG_FX: skinned copies
+%define DYN_MASKED       128              ; of those, with cut-out materials
+%define DYN_VERTICES     2097152
 %define DEPTH_FORMAT     VK_FORMAT_D32_SFLOAT
 
 struc gpu_buffer         ; device-local and persistently mapped

@@ -26,7 +26,7 @@
 %define MAX_LINES       8192
 %define MAX_QUADS       16384
 %define MAX_BONES       8192
-%define MAX_SKIN_JOBS   512
+%define MAX_SKIN_JOBS   1024
 %define WEATHER_PARTICLES 12000
 
 struc fx_params                        ; matches Fx in shaders/fx.glsl
