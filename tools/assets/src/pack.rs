@@ -18,9 +18,9 @@ const GROUND: [(&str, &str, f32); 8] = [
     ("sand_01", "#d45#m.4,.32,.21", 3.0),
     ("mud_cracked_dry_riverbed_002", "", 3.5),
     ("withered_grass", "#d10#m.165,.145,.092", 2.5),
-    ("forest_leaves_03", "#d20", 3.0),
-    ("rock_face", "#d50", 4.0),
-    ("snow_02", "", 4.0),
+    ("forrest_ground_01", "#d40#m.115,.1,.062", 3.0),
+    ("rock_face", "#d50", 6.5),
+    ("snow_02", "#c75", 5.0),
     ("brown_mud_03", "", 2.5),
     ("concrete_debris", "#d30", 3.0),
 ];

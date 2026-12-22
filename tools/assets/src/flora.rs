@@ -853,7 +853,7 @@ impl B {
             let c = vec3(x, y + 0.1, 0.05 + 0.1 * rng.f());
             let cell = rng.below(EXAMPLES) * 2;
             let origin = vec2((cell % CELLS) as f32, (cell / CELLS) as f32) + 0.004;
-            let whole = vec2(rng.range(3.0, 7.0).round(), rng.below(8) as f32);
+            let whole = vec2(rng.range(0.0, 4.4).round(), rng.below(8) as f32);
             for (level, m) in levels.iter_mut().enumerate() {
                 if i % (1 << level) != 0 {
                     continue;

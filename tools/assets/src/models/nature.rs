@@ -76,10 +76,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "rock_b" => stone(b, "rock_09", &[], 3200, vec3(1.32, 0.98, 1.12)),
         "rock_c" => stone(b, "stone_01", &[], 1600, vec3(0.52, 0.41, 0.52)),
         "boulder" => stone(b, "namaqualand_boulder_05", &[], 4800, vec3(2.25, 1.75, 2.05)),
-        "ore_iron" => ore(b, "rock_moss_set_01", &["rock02"], vec3(0.82, 0.66, 0.82), "ore_iron", 60, 0.13),
-        "ore_copper" => ore(b, "rock_moss_set_01", &["rock04"], vec3(0.82, 0.66, 0.82), "ore_copper", 60, 0.12),
-        "ore_coal" => ore(b, "rock_moss_set_01", &["rock03"], vec3(0.82, 0.66, 0.82), "ore_coal", 80, 0.14),
-        "ore_titanium" => ore(b, "rock_moss_set_01", &["rock05"], vec3(0.82, 0.76, 0.82), "ore_titanium", 60, 0.12),
+        "ore_iron" => ore(b, "rock_moss_set_01", &["rock02"], vec3(0.82, 0.66, 0.82), "ore_iron", 130, 0.1),
+        "ore_copper" => ore(b, "rock_moss_set_01", &["rock04"], vec3(0.82, 0.66, 0.82), "ore_copper", 130, 0.095),
+        "ore_coal" => ore(b, "rock_moss_set_01", &["rock03"], vec3(0.82, 0.66, 0.82), "ore_coal", 150, 0.11),
+        "ore_titanium" => ore(b, "rock_moss_set_01", &["rock05"], vec3(0.82, 0.76, 0.82), "ore_titanium", 130, 0.095),
         "ore_lithium" => {
             let points = seeds(b, "namaqualand_boulder_05", &[], vec3(0.72, 0.62, 0.72), 70);
             for (i, (p, n)) in points.into_iter().enumerate() {
@@ -587,7 +587,7 @@ fn seeds(b: &mut B, id: &str, filter: &[&str], h: Vec3, count: usize) -> Vec<(Ve
         let i = b.rng.below(mesh.pos.len());
         let (p, n) = (mesh.pos[i], mesh.nrm[i]);
         let near = centres.iter().map(|c| c.distance(p)).fold(f32::INFINITY, f32::min);
-        let free = out.iter().all(|o| o.0.distance(p) > 0.05);
+        let free = out.iter().all(|o| o.0.distance(p) > 0.03);
         if p.y > 0.1 && n.y > -0.3 && free && b.rng.f() < (1.0 - near / 0.45).max(0.02) {
             out.push((p, n));
         }
@@ -600,9 +600,9 @@ fn seeds(b: &mut B, id: &str, filter: &[&str], h: Vec3, count: usize) -> Vec<(Ve
 
 fn ore(b: &mut B, id: &str, filter: &[&str], h: Vec3, mat: &str, count: usize, size: f32) {
     for (p, n) in seeds(b, id, filter, h, count) {
-        let r = size * b.rng.range(0.45, 1.1);
+        let r = size * b.rng.range(0.3, 1.1);
         b.mat(mat).vary();
-        chunk(b, p, n, r);
+        chunk(b, p - n * r * 0.3, n, r);
     }
 }
 

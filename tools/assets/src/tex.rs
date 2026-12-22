@@ -2,7 +2,7 @@
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
 //! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
-//! saturation, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
+//! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -178,6 +178,17 @@ fn apply(image: &mut Image, op: &str) -> Option<()> {
             let gain: [f32; 3] =
                 std::array::from_fn(|i| *want.get(i).unwrap_or(&0.5) / (sum[i] / count).max(1e-4) as f32);
             map_linear(image, |c| std::array::from_fn(|i| c[i] * gain[i]));
+        }
+        // Pulls every texel towards the mean
+        "c" => {
+            let amount = value.parse::<f32>().ok()? / 100.0;
+            let mut sum = [0.0f64; 3];
+            map_linear(image, |c| {
+                (0..3).for_each(|i| sum[i] += f64::from(c[i]));
+                c
+            });
+            let mean = sum.map(|s| (s / f64::from(image.width * image.height)) as f32);
+            map_linear(image, |c| std::array::from_fn(|i| c[i] + (mean[i] - c[i]) * amount));
         }
         // Repaints what is green and leaves the rust.
         "p" => {

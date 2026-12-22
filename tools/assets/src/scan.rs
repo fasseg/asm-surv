@@ -244,10 +244,11 @@ pub fn atlas_image(key: &str) -> Result<Image> {
             }
         }
         if ROCKS.iter().any(|r| cell.dir.ends_with(r)) {
+            let gain = if cell.dir.ends_with("boulder_05") { 0.74 } else if cell.dir.ends_with("moss_set_01") { 1.75 } else { 1.12 };
             for p in image.pixels.as_chunks_mut::<4>().0 {
                 if map == "diff" {
                     let l = p[0] as f32 * 0.3 + p[1] as f32 * 0.55 + p[2] as f32 * 0.15;
-                    (0..3).for_each(|k| p[k] = ((p[k] as f32 * 0.35 + l * 0.65) * 1.12).min(255.0) as u8);
+                    (0..3).for_each(|k| p[k] = ((p[k] as f32 * 0.35 + l * 0.65) * gain).min(255.0) as u8);
                 } else if map == "arm" {
                     p[1] = 150 + (p[1] as u32 * 105 / 255) as u8;
                 }
