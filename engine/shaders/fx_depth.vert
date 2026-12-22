@@ -12,6 +12,6 @@ void main() {
     const Vertex v = g.vertices.v[gl_VertexIndex];
     material = g.meshes.v[g.meshIds.v[id]].material;
     uv = v.uv;
-    const vec3 p = meshPosition(g, fx, g.transforms.v[id], v.pos, g.materials.v[material].flags, g.time, id);
+    const vec3 p = meshPosition(g, fx, g.transforms.v[id], v, g.materials.v[material].flags, g.time);
     gl_Position = phaseMatrix(g) * vec4(p, 1.0);
 }

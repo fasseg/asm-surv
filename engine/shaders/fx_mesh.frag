@@ -36,7 +36,9 @@ void main() {
     s.emissive = m.emissive;
     if (m.emissiveTex != NO_TEXTURE) s.emissive *= tex(fx, m.emissiveTex).rgb;
 
-    const float side = gl_FrontFacing ? 1.0 : -1.0;
+    // Leaf cards bend their normals around the crown, whichever side is seen
+    const bool card = (m.flags & 24u) != 0;
+    const float side = gl_FrontFacing || card ? 1.0 : -1.0;
     s.geoN = normalize(normal) * side;
     vec3 n = normalize(normal);
     if (m.normalTex != NO_TEXTURE) {
@@ -49,6 +51,12 @@ void main() {
     s.n = n * side;
     s.v = normalize(g.camPos - worldPos);
     s.translucent = (m.flags & 2u) != 0 ? 1.0 : 0.0;
+    if ((m.flags & 8u) != 0) {
+        const float shade = floor(uv.x) / 7.0;
+        s.ao = 0.3 + 0.7 * shade;
+        s.albedo *= 0.55 + 0.45 * shade;
+        s.translucent = shade;
+    }
     const float exposed = float(tint >> 31);
     if (exposed > 0.0) weatherSurface(fx, s, exposed, 1.0 - s.metallic);
     // Highlights: bits 24..30 add a glow in the tint colour

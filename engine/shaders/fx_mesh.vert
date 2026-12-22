@@ -18,12 +18,18 @@ void main() {
     const Transform t = g.transforms.v[id];
     material = g.meshes.v[g.meshIds.v[id]].material;
     const uint flags = g.materials.v[material].flags;
-    worldPos = meshPosition(g, fx, t, v.pos, flags, g.time, id);
+    worldPos = meshPosition(g, fx, t, v, flags, g.time);
     normal = toWorld(t, vec4(octDecode(v.normal), 0.0));
     tangent = vec4(toWorld(t, vec4(octDecode(v.tangent), 0.0)), v.handedness);
+    if ((flags & IMPOSTOR) != 0) {
+        bool shown;
+        const vec3 d = impostorAxis(g, t, octDecode(v.normal), shown);
+        normal = toWorld(t, vec4(d, 0.0));
+        tangent = vec4(toWorld(t, vec4(d.z, 0.0, -d.x, 0.0)), v.handedness);
+    }
     uv = v.uv;
     tint = fx.tints.v[id];
     clipNow = fx.view * vec4(worldPos, 1.0);
-    clipBefore = fx.prevView * vec4(meshPosition(g, fx, fx.prevTransforms.v[id], v.pos, flags, fx.prevTime, id), 1.0);
+    clipBefore = fx.prevView * vec4(meshPosition(g, fx, fx.prevTransforms.v[id], v, flags, fx.prevTime), 1.0);
     gl_Position = phaseMatrix(g) * vec4(worldPos, 1.0);
 }
