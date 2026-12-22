@@ -51,13 +51,22 @@ void main() {
     const float time = now ? g.time : fx.state.v[state];
     const vec2 cam = now ? g.camPos.xz : vec2(fx.state.v[state + 1], fx.state.v[state + 2]);
 
-    const Env e = fx.env;
+    // The light of the first frame counts for the whole map: a sudden change would leave a pattern of old and new
+    Env e = fx.env;
+    vec3 sunDir = g.sunDir, cube[6];
+    #define KEEP(at, x) if (now) fx.state.v[ST_CLOUD_LIGHT + (at)] = x; else x = fx.state.v[ST_CLOUD_LIGHT + (at)]
+    for (uint i = 0; i < 6; i++) for (uint k = 0; k < 3; k++) {
+        cube[i][k] = fx.state.v[ST_AMBIENT + i * 3 + k];
+        KEEP(i * 3 + k, cube[i][k]);
+    }
+    for (uint k = 0; k < 3; k++) { KEEP(18 + k, sunDir[k]); KEEP(21 + k, e.sunColor[k]); }
+    KEEP(24, e.ambient); KEEP(25, e.cloudCover); KEEP(26, e.cloudDark); KEEP(27, e.fogDensity);
     const vec3 d = cloudDir((vec2(px) + 0.5) / float(CLOUD_SIZE));
     vec3 color = vec3(0.0);
     float through = 1.0;
     if (d.y > 0.012 && e.cloudCover > 0.01) {
-        const vec3 up = ambientCube(fx, vec3(0, 1, 0)) * e.ambient, side = ambientCube(fx, vec3(d.x, 0, d.z)) * e.ambient;
-        const float mu = dot(d, g.sunDir);
+        const vec3 up = cube[2] * e.ambient, side = (cube[d.x < 0.0 ? 1 : 0] * d.x * d.x + cube[d.z < 0.0 ? 5 : 4] * d.z * d.z) * e.ambient;
+        const float mu = dot(d, sunDir);
         const vec3 from = vec3(cam.x - CLOUD_DRIFT.x * time, 0.0, cam.y - CLOUD_DRIFT.y * time);
         const float near_ = CLOUD_BASE / d.y, deep = min(CLOUD_DEEP / d.y, 9000.0);
         const int steps = 30 + int(26.0 * (1.0 - d.y));
@@ -71,7 +80,7 @@ void main() {
             if (n <= 0.0) continue;
             float sun = 0.0, reach = 45.0;
             vec3 q = p;
-            for (int k = 0; k < 5; k++) { q += g.sunDir * reach; sun += density(q, e.cloudCover, k < 1) * reach; reach *= 1.8; }
+            for (int k = 0; k < 5; k++) { q += sunDir * reach; sun += density(q, e.cloudCover, k < 1) * reach; reach *= 1.8; }
             // Light scattered once, twice, three times, each softer and deeper
             float s = 0.0, a = 1.0, b = 1.0, c = 1.0;
             for (int k = 0; k < 3; k++) {

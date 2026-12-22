@@ -91,6 +91,7 @@ layout(set = 1, binding = 10) uniform writeonly image3D fogImg[2];
 
 const uint ST_EXPOSURE = 0, ST_AMBIENT = 4;    // ambient cube: +x -x +y -y +z -z, 3 floats each
 const uint ST_CLOUDS = 24;                     // time and camera xz of each cloud map slot
+const uint ST_CLOUD_LIGHT = 36;                // the light the map in work is drawn with, 28 floats, ends at FXG_DRAWS
 const uint TERRAIN_LEVELS = 6, TERRAIN_BLOCKS = 256;
 const float BLOCK_QUADS = 32.0;
 const uint FOG_W = 128, FOG_H = 72, FOG_D = 64;

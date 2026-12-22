@@ -15,6 +15,7 @@ spv v_mesh, "fx_mesh.vert.spv"
 spv v_terrain, "fx_terrain.vert.spv"
 spv v_grass, "fx_grass.vert.spv"
 spv v_tuft, "fx_tuft.vert.spv"
+spv v_tuft_depth, "fx_tuft_depth.vert.spv"
 spv v_sprite, "fx_sprite.vert.spv"
 spv v_ui, "fx_ui.vert.spv"
 spv v_full, "fullscreen.vert.spv"
@@ -74,7 +75,7 @@ gfx_row g_fxp_terrain_shadow, v_terrain, 0, VK_CULL_MODE_BACK_BIT, P_SHADOW
 gfx_row g_fxp_terrain, v_terrain, f_terrain, VK_CULL_MODE_BACK_BIT, P_COLOR
 gfx_row g_fxp_grass_depth, v_grass, 0, VK_CULL_MODE_NONE, P_DEPTH
 gfx_row g_fxp_grass, v_grass, f_grass, VK_CULL_MODE_NONE, P_COLOR
-gfx_row g_fxp_tuft_depth, v_tuft, f_tuft_mask, VK_CULL_MODE_NONE, P_DEPTH
+gfx_row g_fxp_tuft_depth, v_tuft_depth, f_tuft_mask, VK_CULL_MODE_NONE, P_DEPTH
 gfx_row g_fxp_tuft, v_tuft, f_tuft, VK_CULL_MODE_NONE, P_COLOR
 gfx_row g_fxp_sprite, v_sprite, f_sprite, VK_CULL_MODE_NONE, P_BLEND
 gfx_row g_fxp_final, v_full, f_final, VK_CULL_MODE_NONE, P_SCREEN
