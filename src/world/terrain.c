@@ -309,8 +309,8 @@ static void lay_roads(terrain *t, const world_plan *p, strokes *s, u8 *road) {
         for (int i = 0; i < n; i++) {
             fixed[i] = i == 0 || i == n - 1;
             for (int k = 0; k < p->poi_count && !fixed[i]; k++) {
-                const float dx = line[i].x - p->pois[k].pos.x, dz = line[i].z - p->pois[k].pos.z, in = p->pois[k].radius * 0.92f;
-                fixed[i] = dx * dx + dz * dz < in * in;
+                const float dx = line[i].x - p->pois[k].pos.x, dz = line[i].z - p->pois[k].pos.z, in = p->pois[k].radius + 10;
+                if (dx * dx + dz * dz < in * in) fixed[i] = 1, raw[i] = p->pois[k].pos.y;
             }
             if (!fixed[i]) continue;
             line[i].y = raw[i];
@@ -358,6 +358,12 @@ static void raise_rim(terrain *t, u32 seed) {
         float *h = t->height + z * TERRAIN_N + x;
         const float dry = smoothf(-7, -4.5f, *h);                       /* ends in the sea just as steeply */
         *h += dry * (88 * (1 - smoothf(26, 66, d)) + 10 * noise2(wx / 30, wz / 30, seed + 1) * (1 - smoothf(20, 40, d)));
+    }
+    /* Where the land falls towards the edge the wall could end up walkable, so force a climb of 52 degrees. */
+    for (int k = 22; k >= 8; k--) for (int i = 0; i < TERRAIN_N; i++) {
+        float *n = t->height + k * TERRAIN_N + i, *w = t->height + i * TERRAIN_N + k;
+        if (n[TERRAIN_N] > -4.5f) *n = maxf(*n, n[TERRAIN_N] + 2.6f);
+        if (w[1] > -4.5f) *w = maxf(*w, w[1] + 2.6f);
     }
 }
 

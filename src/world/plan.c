@@ -141,6 +141,7 @@ static void rivers(world_plan *p, u32 seed) {
 }
 
 /* ---- points of interest ---- */
+static int cell_at(vec3 v) { return (int)((v.z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((v.x + WORLD_HALF) / PLAN_STEP + 0.5f); }
 static float steepness(const world_plan *p, int c, float radius) {
     const int r = maxi(1, (int)(radius / PLAN_STEP + 0.5f)), x = c % PLAN_N, z = c / PLAN_N;
     float lo = 1e9f, hi = -1e9f;
@@ -160,6 +161,28 @@ static float water_distance(const world_plan *p, float x, float z) {
     float best = 1e9f, f;
     for (int r = 0; r < p->rivers; r++) for (int i = 0; i + 1 < p->river_count[r] && p->river_points[r][i].y < -1; i++) best = minf(best, segment_distance(x, z, p->river_points[r] + i, p->river_points[r] + i + 1, &f) - p->river_points[r][i].w);
     return best;
+}
+/* To the nearest lake, sea or river that holds water, as far as 200 m or so. */
+static float open_water(const world_plan *p, int c) {
+    float best = water_distance(p, pos_x(c), pos_z(c));
+    for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) {
+        const int o = clampi(c / PLAN_N + j, 0, PLAN_N - 1) * PLAN_N + clampi(c % PLAN_N + i, 0, PLAN_N - 1);
+        if (p->h[o] < -2.2f) best = minf(best, PLAN_STEP * sqrtf((float)(i * i + j * j)) - 8);
+    }
+    return best;
+}
+/* A few seeds have no water by the forest: the start gets a pond in the lowest spot nearby. */
+static void dig_pond(world_plan *p, int start) {
+    if (open_water(p, start) < 110) return;
+    int low = start + 6;
+    for (int k = 0; k < 16; k++) {
+        const float a = (float)k * PI_F / 8; const int c = start + (int)roundf(6 * sinf(a)) * PLAN_N + (int)roundf(6 * cosf(a));
+        if (p->h[c] < p->h[low]) low = c;
+    }
+    for (int j = -8; j <= 8; j++) for (int i = -8; i <= 8; i++) {
+        const int c = low + j * PLAN_N + i; const float d = PLAN_STEP * sqrtf((float)(i * i + j * j));
+        p->h[c] = minf(p->h[c], -4.5f + d * d * 0.0042f);
+    }
 }
 static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
     const float radius = poi_radius[kind];
@@ -182,11 +205,7 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
             float score = jitter * 0.6f - steep * 7 - maxf(steep - 0.25f, 0) * 30 - (p->purity[c] < 200 ? 0.6f : 0);
             switch (kind) {
             case POI_START: {
-                float water = water_distance(p, x, z);
-                for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) {       /* a lake or the sea will do too */
-                    const int o = clampi(c / PLAN_N + j, 0, PLAN_N - 1) * PLAN_N + clampi(c % PLAN_N + i, 0, PLAN_N - 1);
-                    if (p->h[o] < -1.3f) water = minf(water, PLAN_STEP * sqrtf((float)(i * i + j * j)) - 8);
-                }
+                const float water = open_water(p, c);
                 score = jitter * 0.2f - steep * 9 - fabsf(water - 55) * 0.03f - fabsf(x) * 0.0006f - maxf(h - 9, 0) * 0.12f + (p->purity[c] < 235 ? 0.5f : 0); break; }
             case POI_RADIO_TOWER: score += h * 0.012f; break;
             case POI_CLIMATE_STATION: score += clampf(h, 0, 230) * 0.006f; break;
@@ -217,11 +236,11 @@ static void choose_pois(world_plan *p, rng *r) {
         const int n = p->poi_count;
         place(p, r, (poi_kind)list[i][0], (biome)list[i][1]);
         if (i < 2 && p->poi_count == n) die("world seed %llu has no room for %s", (unsigned long long)p->seed, poi_names[list[i][0]]);
+        if (i == 0) dig_pond(p, cell_at(p->pois[0].pos));
     }
 }
 
 /* ---- roads ---- */
-static int cell_at(vec3 v) { return (int)((v.z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((v.x + WORLD_HALF) / PLAN_STEP + 0.5f); }
 
 static float road_nearest(const world_plan *p, float x, float z, path_point *out) {
     float best = 1e9f;

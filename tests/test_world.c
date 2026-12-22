@@ -97,7 +97,7 @@ static u32 check_world(u64 seed, int pictures) {
         if (t->biome[i] == BIOME_COAST && t->height[i] > -5) { city++; wet += t->height[i] < 0; flat_city += fabsf(t->height[i]) < 4; }
     }
     for (int k = 0; k < BIOME_COUNT; k++) CHECK(count[k] > TERRAIN_N * TERRAIN_N / 25, "%s covers only %ld samples", biome_names[k], count[k]);
-    CHECK(top > 280 && top < 430 && bottom > -20, "heights %f..%f", bottom, top);
+    CHECK(top > 280 && top < 460 && bottom > -30, "heights %f..%f", bottom, top);
     CHECK(flat_city > city * 13 / 20 && wet > city / 5, "city: %ld flat, %ld wet of %ld", flat_city, wet, city);
     CHECK(terrain_biome(t, -1500, 0) == BIOME_DESERT && terrain_biome(t, 0, -1800) == BIOME_HIGHLAND && terrain_biome(t, 1500, 1500) == BIOME_MARSH && terrain_biome(t, -200, 1650) == BIOME_COAST, "biomes in the wrong place");
     check_queries(t);
@@ -119,6 +119,9 @@ static u32 check_world(u64 seed, int pictures) {
         int props = 0, loot = 0;
         for (int k = 0; k < l->prop_count; k++) props += l->props[k].poi == i;
         for (int k = 0; k < l->loot_count; k++) loot += l->loot[k].poi == i;
+        static const char *const heart[POI_KIND_COUNT] = { [POI_CLIMATE_STATION] = "climate_station_hall", [POI_GAS_STATION] = "shop_ruin", [POI_BUNKER] = "bunker_shell", [POI_FACTORY] = "factory_hall", [POI_RADIO_TOWER] = "radio_tower", [POI_HOSPITAL] = "hospital_block", [POI_CRASH_SITE] = "helicopter_wreck", [POI_CAMP] = "tent" };
+        int main_one = !heart[p->kind]; for (int k = 0; k < l->prop_count && !main_one; k++) main_one = l->props[k].poi == i && !strcmp(con.models[l->props[k].model].id, heart[p->kind]);
+        CHECK(main_one, "%s at %.0f %.0f has no %s", poi_names[p->kind], p->pos.x, p->pos.z, heart[p->kind]);
         CHECK(props >= 8 && loot >= 3, "%s at %.0f %.0f: %d props, %d loot", poi_names[p->kind], p->pos.x, p->pos.z, props, loot);
         if (pictures) printf("  %-16s %-15s %6.0f %6.0f  h %6.1f  %3d props %2d loot\n", poi_names[p->kind], biome_names[p->biome], p->pos.x, p->pos.z, p->pos.y, props, loot);
     }
