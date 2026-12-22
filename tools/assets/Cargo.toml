@@ -8,7 +8,7 @@ description = "Builds the game pak: models, materials, characters, font and icon
 [dependencies]
 cooker = { path = "../../../engine-asm/tools/cooker" }
 glam = "0.34.4"
-gltf = { version = "1.4.1", default-features = false, features = ["utils", "names"] }
+gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "KHR_texture_transform"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 meshopt = "0.7"
 rayon = "1.12.0"

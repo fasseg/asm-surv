@@ -71,6 +71,10 @@ pub struct Part {
     pub mesh: MeshData,
     /// Rigid part that follows a bone.
     pub bone: Option<u32>,
+    /// Coarser versions made by hand and their errors, may be empty meshes.
+    pub levels: Vec<(MeshData, f32)>,
+    /// Shared by parts that change level together.
+    pub sphere: Option<[f32; 4]>,
 }
 
 impl Model {
@@ -98,6 +102,8 @@ pub struct B {
     /// Added to every uv of the current primitive, in metres.
     uv_shift: Vec2,
     pub skeleton: Option<usize>,
+    /// Finished parts with their own levels.
+    pub ready: Vec<Part>,
 }
 
 pub fn t(x: f32, y: f32, z: f32) -> Affine3A {
@@ -125,6 +131,7 @@ impl B {
             rng: Rng::from_name(name),
             uv_shift: Vec2::ZERO,
             skeleton: None,
+            ready: Vec::new(),
         }
     }
 
@@ -133,7 +140,8 @@ impl B {
             .parts
             .into_iter()
             .filter(|(_, mesh)| !mesh.idx.is_empty())
-            .map(|((mat, bone), mesh)| Part { mat, mesh, bone })
+            .map(|((mat, bone), mesh)| Part { mat, mesh, bone, levels: Vec::new(), sphere: None })
+            .chain(self.ready)
             .collect();
         // Ids depend on which thread was first, names do not.
         parts.sort_by(|a, b| (&Mat::get(a.mat).name, a.bone).cmp(&(&Mat::get(b.mat).name, b.bone)));

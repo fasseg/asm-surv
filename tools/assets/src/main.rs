@@ -3,6 +3,7 @@
 mod biped;
 mod blob;
 mod defs;
+mod flora;
 mod font;
 mod human;
 mod icon;
@@ -103,7 +104,8 @@ fn run() -> Result<()> {
 fn init() -> Result<()> {
     font::init()?;
     human::init()?;
-    scan::init()
+    scan::init()?;
+    flora::init()
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {

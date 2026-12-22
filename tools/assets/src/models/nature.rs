@@ -9,11 +9,11 @@ use crate::noise::fbm;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
-        "tree_dead_a" => dead_tree(b, 6.0, 0.2, "bark_dead", 9, 1.0),
-        "tree_dead_b" => dead_tree(b, 7.2, 0.25, "bark_dead", 12, 1.15),
+        "tree_dead_a" => drop(b.plant("oak_dead")),
+        "tree_dead_b" => drop(b.plant("olive_dead")),
         "tree_burnt" => burnt_tree(b),
-        "tree_pine_a" => pine(b, 8.2, 0.17, 0.18, 15),
-        "tree_pine_b" => pine(b, 10.4, 0.23, 0.26, 18),
+        "tree_pine_a" => drop(b.plant("pine_a")),
+        "tree_pine_b" => drop(b.plant("pine_b")),
         "tree_palm" => palm(b),
         "tree_mangrove" => mangrove(b),
         "stump" => {

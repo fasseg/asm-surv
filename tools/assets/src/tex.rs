@@ -1,7 +1,7 @@
 //! Textures by key, with a cache of compressed results.
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
-//! `scan:<atlas>:<diff|nor|arm>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
+//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
 
 use std::fs;
@@ -14,7 +14,7 @@ use cooker::scene::{Image, Role};
 use glam::Vec3;
 
 use crate::noise::{fbm, hash_bytes};
-use crate::{Error, Result, scan, texgen};
+use crate::{Error, Result, flora, scan, texgen};
 
 /// Bump when cooking or decoding changes.
 const CACHE_VERSION: u64 = 2;
@@ -46,7 +46,7 @@ pub fn role_of(key: &str) -> Role {
     match map {
         "nor" => Role::Normal,
         "arm" | "mr" | "data" => Role::MetallicRoughness,
-        _ if key.starts_with("file:") && key.contains("_normal") => Role::Normal,
+        _ if key.starts_with("file:") && (key.contains("_normal") || key.contains("_nor_gl")) => Role::Normal,
         _ => Role::Color,
     }
 }
@@ -134,6 +134,8 @@ pub fn load(key: &str) -> Result<Image> {
         read_image(&path)?
     } else if let Some(rest) = plain.strip_prefix("scan:") {
         scan::atlas_image(rest)?
+    } else if let Some(rest) = plain.strip_prefix("bake:") {
+        flora::image(rest)?
     } else if let Some(rest) = plain.strip_prefix("gen:") {
         texgen::generate(rest)?
     } else {

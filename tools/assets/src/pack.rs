@@ -58,7 +58,7 @@ fn material(m: &Mat, t: &mut Textures) -> Material {
         normal_scale: m.normal_scale,
         alpha_cutoff: m.cutoff,
         double_sided: m.double,
-        plant: 0,
+        plant: m.plant,
         base_color_texture: t.opt(&m.base),
         metallic_roughness_texture: t.opt(&m.mr),
         normal_texture: t.opt(&m.normal),
@@ -78,20 +78,24 @@ fn materials(set: &Set, t: &mut Textures) -> (Vec<Material>, HashMap<MatId, u32>
     (list, used.values().enumerate().map(|(i, &id)| (id, i as u32)).collect())
 }
 
-fn geometry(name: &str, m: &crate::mb::MeshData) -> Geometry {
+fn primitive(m: &crate::mb::MeshData) -> Primitive {
+    Primitive {
+        positions: m.pos.iter().map(Vec3::to_array).collect(),
+        normals: Some(m.nrm.iter().map(Vec3::to_array).collect()),
+        uvs: Some(m.uv.iter().map(|v| v.to_array()).collect()),
+        tangents: None,
+        skin: (!m.skin.is_empty()).then(|| m.skin.clone()),
+        indices: m.idx.clone(),
+    }
+}
+
+fn geometry(name: &str, p: &crate::mb::Part) -> Geometry {
     Geometry {
         name: name.into(),
-        primitive: Primitive {
-            positions: m.pos.iter().map(Vec3::to_array).collect(),
-            normals: Some(m.nrm.iter().map(Vec3::to_array).collect()),
-            uvs: Some(m.uv.iter().map(|v| v.to_array()).collect()),
-            tangents: None,
-            skin: (!m.skin.is_empty()).then(|| m.skin.clone()),
-            indices: m.idx.clone(),
-        },
+        primitive: primitive(&p.mesh),
         bake: None,
-        lods: Vec::new(),
-        sphere: None,
+        lods: p.levels.iter().map(|(m, error)| (primitive(m), *error)).collect(),
+        sphere: p.sphere,
     }
 }
 
@@ -102,7 +106,7 @@ fn scene(set: &Set, t: &mut Textures) -> Scene {
     for model in &set.models {
         for part in &model.parts {
             scene.meshes.push(Mesh { geometry: scene.geometries.len(), material: index[&part.mat] });
-            scene.geometries.push(geometry(&model.name, &part.mesh));
+            scene.geometries.push(geometry(&model.name, part));
         }
     }
     scene

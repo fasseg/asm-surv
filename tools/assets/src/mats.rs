@@ -21,6 +21,8 @@ pub struct Mat {
     pub normal_scale: f32,
     pub cutoff: f32,
     pub double: bool,
+    /// `pak::FLAG_PLANT` and the like
+    pub plant: u32,
     /// Metres one texture repeat covers.
     pub tile: f32,
 }
@@ -40,6 +42,7 @@ impl Default for Mat {
             normal_scale: 1.0,
             cutoff: 0.0,
             double: false,
+            plant: 0,
             tile: 1.0,
         }
     }
