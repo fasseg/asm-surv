@@ -47,7 +47,7 @@ static const struct { place rest, run, back, hit, after; const char *right; } st
     [HOLD_CARRY] = { { { 0.20f, -0.20f, -0.46f }, { 4, 16, -4 } }, { { 0, -0.04f, 0.05f }, { -4, 14, 0 } }, { { 0.03f, 0.08f, 0.10f }, { 20, 0, 0 } }, { { -0.08f, 0.02f, -0.16f }, { -20, 0, 0 } }, { { -0.09f, -0.08f, -0.05f }, { -26, 8, 0 } }, "grip_wide" },
     [HOLD_STICK] = { { { 0.23f, -0.22f, -0.46f }, { 30, 18, -10 } }, { { -0.02f, -0.05f, 0.05f }, { -6, 16, 0 } }, { { 0.04f, 0.14f, 0.10f }, { 40, -10, -8 } }, { { -0.15f, 0.03f, -0.16f }, { -45, 10, 14 } }, { { -0.22f, -0.12f, -0.06f }, { -62, 20, 20 } }, "grip_haft" },
     [HOLD_HAFT] = { { { 0.23f, -0.23f, -0.46f }, { 52, 14, -12 } }, { { -0.03f, -0.05f, 0.06f }, { 10, 14, -6 } }, { { 0.06f, 0.18f, 0.13f }, { 46, -12, -8 } }, { { -0.17f, 0.05f, -0.15f }, { -60, 6, 16 } }, { { -0.25f, -0.13f, -0.05f }, { -84, 18, 24 } }, "grip_haft" },
-    [HOLD_HEAVY] = { { { 0.20f, -0.27f, -0.36f }, { 44, 24, -6 } }, { { -0.04f, -0.05f, 0.06f }, { 8, 16, 0 } }, { { 0.02f, 0.26f, 0.15f }, { 44, -24, -6 } }, { { -0.13f, 0.06f, -0.16f }, { -52, -14, 8 } }, { { -0.17f, -0.10f, -0.06f }, { -72, -4, 12 } }, "grip_haft" },
+    [HOLD_HEAVY] = { { { 0.24f, -0.34f, -0.40f }, { 48, 26, -6 } }, { { -0.04f, -0.05f, 0.06f }, { 8, 16, 0 } }, { { 0.02f, 0.26f, 0.15f }, { 44, -24, -6 } }, { { -0.13f, 0.06f, -0.16f }, { -52, -14, 8 } }, { { -0.17f, -0.10f, -0.06f }, { -72, -4, 12 } }, "grip_haft" },
     [HOLD_BLADE] = { { { 0.23f, -0.24f, -0.44f }, { 46, 16, -14 } }, { { -0.03f, -0.05f, 0.06f }, { 10, 16, -6 } }, { { 0.13f, 0.15f, 0.09f }, { 22, -58, -44 } }, { { -0.16f, 0.07f, -0.17f }, { -42, 16, 62 } }, { { -0.42f, -0.08f, -0.01f }, { -58, 74, 78 } }, "grip_haft" },
     [HOLD_KNIFE] = { { { 0.19f, -0.19f, -0.46f }, { 24, 22, -14 } }, { { -0.02f, -0.05f, 0.05f }, { 8, 16, 0 } }, { { 0.08f, 0.10f, 0.12f }, { 26, -40, -30 } }, { { -0.14f, 0.05f, -0.20f }, { -26, 8, 46 } }, { { -0.30f, -0.07f, -0.05f }, { -36, 56, 60 } }, "grip_haft" },
     [HOLD_SPEAR] = { { { 0.20f, -0.21f, -0.26f }, { 7, 7, 0 } }, { { -0.02f, -0.04f, 0.04f }, { 20, 22, 0 } }, { { 0.04f, 0.05f, 0.20f }, { -2, -2, 0 } }, { { -0.10f, 0.05f, -0.34f }, { -5, -5, 0 } }, { { -0.09f, 0.03f, -0.26f }, { -7, -4, 4 } }, "grip_haft" },
@@ -77,7 +77,7 @@ typedef struct thing {
 static const thing things[] = {
     { "tool_hatchet_stone", HOLD_HAFT }, { "tool_hatchet_metal", HOLD_HAFT }, { "tool_hammer", HOLD_HAFT }, { "tool_hammer_stone", HOLD_HAFT },
     { "tool_wrench", HOLD_HAFT }, { "tool_sickle", HOLD_BLADE }, { "tool_knife", HOLD_KNIFE }, { "tool_knife_stone", HOLD_KNIFE }, { "wpn_dagger_bone", HOLD_KNIFE },
-    { "tool_pickaxe_stone", HOLD_HEAVY, HAFT, { 0, 0, -0.26f } }, { "tool_pickaxe_metal", HOLD_HEAVY, HAFT, { 0, 0, -0.28f } },
+    { "tool_pickaxe_stone", HOLD_HEAVY, HAFT, { 0, 0, -0.2f } }, { "tool_pickaxe_metal", HOLD_HEAVY, HAFT, { 0, 0, -0.22f } },
     { "tool_shovel", HOLD_HEAVY, HAFT, { 0, 0, -0.34f } }, { "tool_shovel_wood", HOLD_HEAVY, HAFT, { 0, 0, -0.34f } },
     { "tool_torch", HOLD_TORCH }, { "tool_flashlight", HOLD_LAMP }, { "tool_scanner", HOLD_LAMP, .right = "grip_pistol" },
     { "tool_drill", HOLD_POWER }, { "tool_chainsaw", HOLD_POWER, "grip_thick", { -0.02f, 0.09f, -0.18f }, { 0, 0, -80 } },

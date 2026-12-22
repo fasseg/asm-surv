@@ -77,7 +77,7 @@ fn finish(m: &Mat) -> Finish {
         Finish::Leather
     } else if starts(&["rope"]) {
         Finish::Rope
-    } else if starts(&["linen", "canvas", "burlap", "wool", "denim", "neoprene", "hazmat", "neutral_cloth"]) {
+    } else if starts(&["linen", "cotton", "canvas", "burlap", "wool", "denim", "neoprene", "hazmat", "neutral_cloth"]) {
         Finish::Cloth
     } else if starts(&["plastic", "composite", "rubber", "ceramic"]) {
         Finish::Plastic
@@ -124,6 +124,7 @@ struct Job {
     done: OnceLock<[Arc<Image>; 3]>,
 }
 
+static WORKERS: LazyLock<rayon::ThreadPool> = LazyLock::new(|| rayon::ThreadPoolBuilder::new().build().expect("threads"));
 static JOBS: LazyLock<RwLock<HashMap<String, Arc<Job>>>> = LazyLock::new(Default::default);
 type Slot = Arc<OnceLock<Arc<Image>>>;
 static SOURCES: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::default);
@@ -143,12 +144,21 @@ pub fn stamp(key: &str) -> Result<u64> {
 
 pub fn image(key: &str) -> Result<Image> {
     let (job, map) = job(key)?;
-    Ok(job.done.get_or_init(|| job.paint_all().map(Arc::new))[map].as_ref().clone())
+    // A waiting rayon worker could pick up another map of this model and wait for itself, so
+    // painting has its own workers and this thread just sleeps.
+    let maps = job.done.get_or_init(|| {
+        std::thread::scope(|s| s.spawn(|| {
+            let sources = job.sources();
+            WORKERS.install(|| job.paint_all(&sources).map(Arc::new))
+        }).join().expect("painting works"))
+    });
+    Ok(maps[map].as_ref().clone())
 }
 
+/// Not for the workers: it waits for them.
 fn source(key: &str) -> Arc<Image> {
     let slot = SOURCES.lock().expect("no panics while locked").entry(key.into()).or_default().clone();
-    slot.get_or_init(|| Arc::new(tex::load(key).unwrap_or_else(|e| panic!("{key}: {e}")))).clone()
+    slot.get_or_init(|| Arc::new(WORKERS.install(|| tex::load(key)).unwrap_or_else(|e| panic!("{key}: {e}")))).clone()
 }
 
 /// Replaces the bakeable parts of `model` by parts sharing one painted material.
@@ -416,12 +426,11 @@ impl Job {
         out
     }
 
-    fn paint_all(&self) -> [Image; 3] {
-        let texels = self.texels();
+    fn sources(&self) -> HashMap<MatId, Source> {
         let mut ids: Vec<MatId> = self.tris.iter().map(|t| t.mat).collect();
         ids.sort_unstable();
         ids.dedup();
-        let sources: HashMap<MatId, Source> = ids
+        ids
             .into_iter()
             .map(|id| {
                 let mat = Mat::get(id);
@@ -429,7 +438,11 @@ impl Job {
                 let get = |k: &Option<String>| if plain { None } else { k.as_ref().map(|k| source(k)) };
                 (id, Source { mat, finish: finish(mat), plain, base: get(&mat.base), mr: get(&mat.mr), nor: get(&mat.normal) })
             })
-            .collect();
+            .collect()
+    }
+
+    fn paint_all(&self, sources: &HashMap<MatId, Source>) -> [Image; 3] {
+        let texels = self.texels();
         let reach = (self.bvh.size() * 0.16).clamp(0.02, 0.12);
         // (openness, edge)
         let light: Vec<[f32; 2]> = texels
@@ -449,7 +462,7 @@ impl Job {
         let painted: Vec<[[u8; 4]; 3]> = texels
             .par_iter()
             .zip(&light)
-            .map(|(t, l)| if t.tri == NOTHING { [[0; 4]; 3] } else { self.shade(t, *l, &sources) })
+            .map(|(t, l)| if t.tri == NOTHING { [[0; 4]; 3] } else { self.shade(t, *l, sources) })
             .collect();
         std::array::from_fn(|k| {
             let mut m: Vec<[u8; 4]> = painted.iter().map(|p| p[k]).collect();

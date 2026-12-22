@@ -116,7 +116,7 @@ fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
                     let mut a: f32 = if k == 0 { -8.0 } else { 4.0 };
                     while a < limit {
                         let end = from + turned(hinge, a + 1.5) * world * bone;
-                        if gap(from, end, centre, axis, if k == 0 { 0.45 } else { 0.2 }) < hold.radius + FINGER[k] {
+                        if gap(from, end, centre, axis, if k == 0 { 0.45 } else { 0.2 }) < hold.radius + FINGER[k] - 0.002 {
                             break;
                         }
                         a += 1.5;
@@ -264,7 +264,7 @@ fn skin_paint(p: Vec3, n: Vec3) -> Touch {
     let (a, b) = worley(p * 620.0, 0, 4);
     height -= (1.0 - smooth(0.0, 0.2, b - a)) * 0.000_035;
     let blotch = fbm(p * 60.0, 3, 0, 21);
-    tint *= Vec3::ONE + vec3(0.05, -0.055, -0.07) * blotch;
+    tint *= Vec3::ONE + vec3(0.07, -0.09, -0.11) * blotch;
     tint *= 1.0 + fbm(p * 260.0, 3, 0, 22) * 0.1;
 
     let finger = (0..5)
@@ -378,8 +378,8 @@ fn skin_paint(p: Vec3, n: Vec3) -> Touch {
         }
     }
     // Dirt sits in the folds and where hands touch the ground.
-    let grime = smooth(0.08, 0.5, fbm(p * 45.0, 4, 0, 41) + fbm(p * 210.0, 3, 0, 42) * 0.45);
-    let dirty = (groove * 0.75 + grime * 0.42).min(0.85);
+    let grime = smooth(-0.02, 0.62, fbm(p * 38.0, 4, 0, 41) + fbm(p * 210.0, 3, 0, 42) * 0.45);
+    let dirty = (groove * 0.85 + grime * 0.42).min(0.88);
     tint *= Vec3::ONE.lerp(vec3(0.4, 0.31, 0.24), dirty);
     rough += grime * 0.14 - (1.0 - grime) * 0.05 * smooth(-0.3, 0.4, blotch);
     // A few healed scratches
@@ -398,7 +398,7 @@ pub fn paint(name: &str) -> Option<(Paint, u64)> {
         n if n.starts_with("arms_sleeve_") => Arc::new(sleeve_paint),
         _ => return None,
     };
-    Some((paint, 1))
+    Some((paint, 3))
 }
 
 /// Seams between the fingers, padded knuckles and creases.
@@ -478,7 +478,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let id = Mat::register(Mat {
                 name: "skin_arms".into(),
                 base: Some("file:makehuman_system/skins/young_caucasian_male/young_lightskinned_male_diffuse.png".into()),
-                tint: [0.74, 0.66, 0.6],
+                tint: [0.62, 0.575, 0.54],
                 metallic: 0.0,
                 rough: 0.56,
                 ..Mat::default()
@@ -503,9 +503,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 plates(b);
             }
         }
-        "arms_sleeve_shirt" => sleeves(b, "denim", 0.0055, 0.0034, 1.0),
-        "arms_sleeve_coat" => sleeves(b, "canvas_olive", 0.011, 0.0052, 0.8),
-        "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0066, 0.6),
+        "arms_sleeve_shirt" => sleeves(b, "cotton_worn", 0.0055, 0.0062, 1.0),
+        "arms_sleeve_coat" => sleeves(b, "canvas_olive", 0.0105, 0.0085, 0.75),
+        "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6),
         "arms_sleeve_exo" => {
             sleeves(b, "neoprene", 0.005, 0.0012, 1.4);
             bracers(b);
@@ -587,9 +587,9 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
         let shoulder = Vec3::from(world[s.find(&format!("upper_arm{side}"))].translation);
-        let path = spline(&[m.elbow.lerp(shoulder, 0.55), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 22);
+        let path = spline(&[m.elbow.lerp(shoulder, 0.55), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 30);
         let total: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
-        let seg = 44;
+        let seg = 52;
         // Skin radius by station and angle
         let frame = |i: usize| {
             let dir = (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
@@ -634,8 +634,9 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
                 let q = vec3(a.cos() * 0.9, a.sin() * 0.9, left * 34.0 * turns);
                 let skew = noise(vec3(a.cos(), a.sin(), left * 9.0), 0, 81 + u32::from(right)) * 1.6;
                 // Sharp crests, round valleys
-                let crease = 1.0 - noise(q + vec3(0.0, 0.0, skew + a.sin() * 0.7), 0, 83 + u32::from(right)).abs() * 2.0;
-                let r = at(i, k) + gap + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * 0.0042;
+                let crease = (1.0 - noise(q + vec3(0.0, 0.0, skew + a.sin() * 0.7), 0, 83 + u32::from(right)).abs() * 1.9).max(-0.4);
+                let crease = crease * crease.abs();
+                let r = at(i, k) + gap + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * 0.0055;
                 path[i] + (x * a.cos() + y * a.sin()) * r
             });
             rings.push(ring.collect());
