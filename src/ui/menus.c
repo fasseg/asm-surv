@@ -111,11 +111,11 @@ void pause_draw(void) {
     float y = top + 200;
     menu_keys(6);
     if (menu_line(x, &y, 0, "RESUME", 1)) app_open(WIN_NONE);
-    if (menu_line(x, &y, 1, "SAVE", !g.s->player.life.dead)) { hud_note(game_save(g.save_name) ? C_BAD : C_GOOD, "Saving"); app_open(WIN_NONE); }
+    if (menu_line(x, &y, 1, "SAVE", !me()->life.dead)) { hud_note(game_save(g.save_name) ? C_BAD : C_GOOD, "Saving"); app_open(WIN_NONE); }
     if (menu_line(x, &y, 2, "LOAD", 1)) go(WIN_LOAD);
     if (menu_line(x, &y, 3, "SETTINGS", 1)) go(WIN_SETTINGS);
     if (menu_line(x, &y, 4, "CONTROLS", 1)) go(WIN_HELP);
-    if (menu_line(x, &y, 5, "SAVE AND LEAVE", 1)) { if (!g.s->player.life.dead) game_save(g.save_name); game_leave(); }
+    if (menu_line(x, &y, 5, "SAVE AND LEAVE", 1)) { if (!me()->life.dead) game_save(g.save_name); game_leave(); }
     ui_modal(0);
 }
 
@@ -244,7 +244,7 @@ void dead_draw(sim *s) {
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(30, 4, 2, 150), 0);
     ui_head(ui.w * 0.5f, ui.h * 0.3f, 130, 0.06f, C_TEXT, CENTER, "YOU DIED");
     ui_textf(ui.w * 0.5f, ui.h * 0.3f + 158, 20, C_DIM, CENTER, "Day %d. Your things stay where you fell.", day_index(s->time) + 1);
-    if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, s->player.bed_piece != NONE32 ? "Wake up in bed" : "Start over at the shore", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
+    if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, me()->bed_piece != NONE32 ? "Wake up in bed" : "Start over at the shore", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f + 62, 280, 50 }, "Leave", 1)) game_leave();
     ui_modal(0);
 }
@@ -255,7 +255,7 @@ void won_draw(sim *s) {
     ui_head(ui.w * 0.5f, ui.h * 0.22f, 92, 0.04f, C_COLD, CENTER, "THE STATION IS RUNNING");
     const float w = 760;
     ui_wrap(ui.w * 0.5f - w / 2, ui.h * 0.26f + 90, w, 20, C_TEXT, "Fans the size of houses turn for the first time in forty years. It won't fix the world in your lifetime. But the next storm is a little weaker than the last one, and the one after that weaker still.");
-    ui_textf(ui.w * 0.5f, ui.h * 0.26f + 220, 20, C_DIM, CENTER, "%d days, %u things made, %u pieces built, %u kills, %u deaths", day_index(s->time) + 1, s->stats.crafted, s->stats.built, s->stats.kills, s->stats.deaths);
+    ui_textf(ui.w * 0.5f, ui.h * 0.26f + 220, 20, C_DIM, CENTER, "%d days, %u things made, %u pieces built, %u kills, %u deaths", day_index(s->time) + 1, me()->stats.crafted, me()->stats.built, me()->stats.kills, me()->stats.deaths);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.66f, 280, 50 }, "Keep going", 1)) g.won = 0;
     ui_modal(0);
 }

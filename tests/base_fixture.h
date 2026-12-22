@@ -117,19 +117,23 @@ static sim *make_sim(float (*height)(float, float)) {
     s->phys = phys_create(s->ground);
     s->rng = rng_seed(1);
     s->time = at_day(0.5f);
-    s->open_container = s->open_device = s->player.bed_piece = NONE32;
-    for (int i = 0; i < MAX_PIECES; i++) { s->pieces[i].def = s->pieces[i].device = NONE16; s->pieces[i].body = PHYS_NONE; }
+    /* A game of one's own, as sim_create leaves it: player 0 is there, and all that gets built is base 0 */
+    s->players[0].used = s->players[0].online = 1;
+    s->player_top = 1;
+    s->bases[0] = (base_state){ .used = 1, .who = NOBODY };
+    s->players[0].open_container = s->players[0].open_device = s->players[0].bed_piece = NONE32;
+    for (int i = 0; i < MAX_PIECES; i++) { s->pieces[i].def = s->pieces[i].device = s->pieces[i].owner = s->pieces[i].base = NONE16; s->pieces[i].body = PHYS_NONE; }
     for (int i = 0; i < MAX_DROPS; i++) s->drops[i].stack = EMPTY_STACK;
-    for (int i = 0; i < BAG_SLOTS; i++) s->player.bag[i] = EMPTY_STACK;
-    for (int i = 0; i < WEAR_COUNT; i++) s->player.worn[i] = EMPTY_STACK;
-    s->player.life.health = 100; s->player.life.water = 50;
-    s->player.carry_max = 1000;
-    s->cheats.build_free = 1;
+    for (int i = 0; i < BAG_SLOTS; i++) s->players[0].bag[i] = EMPTY_STACK;
+    for (int i = 0; i < WEAR_COUNT; i++) s->players[0].worn[i] = EMPTY_STACK;
+    s->players[0].life.health = 100; s->players[0].life.water = 50;
+    s->players[0].carry_max = 1000;
+    s->players[0].cheats.build_free = 1;
     return s;
 }
 static void free_sim(sim *s) { phys_destroy(s->phys); free(s->ground); free(s->layout); free(s); }
 
-static void stand(sim *s, float x, float y, float z) { s->player.body.pos = v3(x, y, z); }
+static void stand(sim *s, float x, float y, float z) { s->players[0].body.pos = v3(x, y, z); }
 static const char *last_message(const sim *s) { for (int i = s->event_count; i--;) if (s->events[i].kind == EV_MESSAGE) return s->events[i].text; return ""; }
 static int count_events(const sim *s, int kind) { int n = 0; for (int i = 0; i < s->event_count; i++) n += s->events[i].kind == kind; return n; }
 
@@ -142,18 +146,18 @@ static void run(sim *s, float seconds) { for (int i = 0; i < (int)(seconds * SIM
 
 /* Places by command from next to the spot. Returns the piece index or -1. */
 static int put(sim *s, const char *id, vec3 pos, float yaw) {
-    const vec3 before = s->player.body.pos;
-    const u8 ghost = s->cheats.noclip;
-    s->cheats.noclip = 1;
+    const vec3 before = s->players[0].body.pos;
+    const u8 ghost = s->players[0].cheats.noclip;
+    s->players[0].cheats.noclip = 1;
     stand(s, pos.x + 1, pos.y, pos.z + 1);
     s->event_count = 0;
-    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P(id), .pos = pos, .yaw = yaw });
-    s->player.body.pos = before;
-    s->cheats.noclip = ghost;
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P(id), .pos = pos, .yaw = yaw });
+    s->players[0].body.pos = before;
+    s->players[0].cheats.noclip = ghost;
     for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_PIECE_PLACED) return (int)s->events[i].index;
     return -1;
 }
 static device *dev(sim *s, int piece_index) { return &s->devices[s->pieces[piece_index].device]; }
 static u32 id_of(const sim *s, int piece_index) { return s->pieces[piece_index].device; }
-static void wire(sim *s, int a, int b, int kind) { network_command(s, &(sim_cmd){ .kind = CMD_LINK, .a = id_of(s, a), .b = id_of(s, b), .n = (u32)kind }); }
+static void wire(sim *s, int a, int b, int kind) { network_command(s, 0, &(sim_cmd){ .kind = CMD_LINK, .a = id_of(s, a), .b = id_of(s, b), .n = (u32)kind }); }
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6; }

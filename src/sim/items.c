@@ -169,14 +169,28 @@ int slots_take(item_stack *slots, int n, int item, int count) {
 
 /* --- slots --- */
 
-item_stack *slot_ptr(sim *s, u32 slot) {
-    if (slot < BAG_SLOTS) return &s->player.bag[slot];
-    if (slot >= 100 && slot < 100 + WEAR_COUNT) return &s->player.worn[slot - 100];
-    if (slot >= 200 && s->open_container < MAX_CONTAINERS) {
-        container *const crate = &s->containers[s->open_container];
+/* Only this player's own bag and clothes, and the one container this player has open: the slot numbers of a command
+ * can never name anything else. */
+item_stack *slot_ptr(sim *s, u32 who, u32 slot) {
+    player *const p = &s->players[who];
+    if (slot < BAG_SLOTS) return &p->bag[slot];
+    if (slot >= 100 && slot < 100 + WEAR_COUNT) return &p->worn[slot - 100];
+    if (slot >= 200 && p->open_container < MAX_CONTAINERS) {
+        container *const crate = &s->containers[p->open_container];
         if (crate->used && slot - 200 < crate->slots && slot - 200 < CONTAINER_SLOTS) return &crate->slot[slot - 200];
     }
     return 0;
+}
+
+int container_open(const sim *s, u32 index) {
+    for (int i = 0; i < s->player_top; i++)
+        if (s->players[i].used && s->players[i].open_container == index) return 1;
+    return 0;
+}
+
+void container_closed(sim *s, u32 index) {
+    for (int i = 0; i < s->player_top; i++)
+        if (s->players[i].open_container == index) s->players[i].open_container = NONE32;
 }
 
 static int is_worn_slot(u32 slot) { return slot >= 100 && slot < 100 + WEAR_COUNT; }
@@ -187,25 +201,26 @@ static int slot_accepts(const content *c, u32 slot, const item_stack *st) {
     return st->count == 1 && d->kind == ITEM_WEARABLE && d->wear == slot - 100;
 }
 
-int player_give(sim *s, item_stack st) {
-    if (stack_empty(&st)) return 0;
+int player_give(sim *s, u32 who, item_stack st) {
+    if (stack_empty(&st) || who >= MAX_PLAYERS) return 0;
+    player *const p = &s->players[who];
     const int before = st.count, item = st.item;
-    slots_add(s->c, s->player.bag, BAG_SLOTS, &st);
+    slots_add(s->c, p->bag, BAG_SLOTS, &st);
     const int kept = before - st.count;
-    if (kept) sim_emit(s, EV_PICKUP, s->player.body.pos, (u32)item, (u16)item, (float)kept);
-    if (st.count) drop_spawn(s, st, v3_add(s->player.body.pos, v3(0, 0.5f, 0)), v3(0, 0, 0));
+    if (kept) sim_emit_to(s, who, EV_PICKUP, p->body.pos, (u32)item, (u16)item, (float)kept);
+    if (st.count) drop_spawn(s, st, v3_add(p->body.pos, v3(0, 0.5f, 0)), v3(0, 0, 0));
     return kept;
 }
 
-static void move_stack(sim *s, u32 a, u32 b, u32 n) {
+static void move_stack(sim *s, u32 who, u32 a, u32 b, u32 n) {
     const content *const c = s->c;
-    item_stack *const from = slot_ptr(s, a), *const to = slot_ptr(s, b);
+    item_stack *const from = slot_ptr(s, who, a), *const to = slot_ptr(s, who, b);
     if (!from || !to || from == to || stack_empty(from)) return;
     int count = n && n < from->count ? (int)n : from->count;
     if (is_worn_slot(b)) count = 1;
     item_stack part = *from;
     part.count = (u16)count;
-    if (!slot_accepts(c, b, &part)) { sim_message(s, "That does not go there"); return; }
+    if (!slot_accepts(c, b, &part)) { sim_message(s, who, "That does not go there"); return; }
     if (stack_empty(to)) {
         *to = part;
         from->count = (u16)(from->count - count);
@@ -218,21 +233,21 @@ static void move_stack(sim *s, u32 a, u32 b, u32 n) {
         *to = *from;
         *from = t;
     }
-    if (is_worn_slot(b)) sim_emit(s, EV_EQUIP, s->player.body.pos, b - 100, to->item, 1);
+    if (is_worn_slot(b)) sim_emit_by(s, who, EV_EQUIP, s->players[who].body.pos, b - 100, to->item, 1);
 }
 
-static void quick_move(sim *s, u32 slot) {
-    item_stack *const st = slot_ptr(s, slot);
+static void quick_move(sim *s, u32 who, u32 slot) {
+    item_stack *const st = slot_ptr(s, who, slot);
     if (!st || stack_empty(st)) return;
-    player *const p = &s->player;
+    player *const p = &s->players[who];
     if (slot >= 100) { slots_add(s->c, p->bag, BAG_SLOTS, st); return; }
-    if (slot_ptr(s, 200)) {
-        container *const crate = &s->containers[s->open_container];
+    if (slot_ptr(s, who, 200)) {
+        container *const crate = &s->containers[p->open_container];
         slots_add(s->c, crate->slot, crate->slots, st);
         return;
     }
     const item_def *const d = &s->c->items[st->item];
-    if (d->kind == ITEM_WEARABLE && d->wear < WEAR_COUNT) { move_stack(s, slot, 100u + d->wear, 1); return; }
+    if (d->kind == ITEM_WEARABLE && d->wear < WEAR_COUNT) { move_stack(s, who, slot, 100u + d->wear, 1); return; }
     if (slot < HOTBAR) slots_add(s->c, p->bag + HOTBAR, BAG_SLOTS - HOTBAR, st);
     else slots_add(s->c, p->bag, HOTBAR, st);
 }
@@ -247,13 +262,13 @@ static int sorts_before(const content *c, const item_stack *a, const item_stack 
     return a->count > b->count;
 }
 
-static void sort_bag(sim *s) {
-    item_stack *const bag = s->player.bag + HOTBAR, old[BAG_SLOTS - HOTBAR];
+static void sort_bag(sim *s, u32 who) {
+    item_stack *const bag = s->players[who].bag + HOTBAR, old[BAG_SLOTS - HOTBAR];
     const int n = BAG_SLOTS - HOTBAR;
     memcpy(old, bag, sizeof old);
     for (int i = 0; i < n; i++) bag[i] = EMPTY_STACK;
     for (int i = 0; i < n; i++)
-        if (slots_add(s->c, bag, n, &old[i])) player_give(s, old[i]);
+        if (slots_add(s->c, bag, n, &old[i])) player_give(s, who, old[i]);
     for (int i = 1; i < n; i++) {
         const item_stack x = bag[i];
         int j = i;
@@ -265,20 +280,20 @@ static void sort_bag(sim *s) {
 /* --- parts, repair, salvage --- */
 
 /* Hands back `rounds` taken out of a weapon. An energy weapon only returns its cell while that is full. */
-static void unload(sim *s, const item_def *d, int rounds, int size, int by_cell) {
-    if (d->ammo != NONE16 && rounds > 0 && (!by_cell || rounds >= size)) player_give(s, stack_make(s->c, d->ammo, by_cell ? 1 : rounds, 50));
+static void unload(sim *s, u32 who, const item_def *d, int rounds, int size, int by_cell) {
+    if (d->ammo != NONE16 && rounds > 0 && (!by_cell || rounds >= size)) player_give(s, who, stack_make(s->c, d->ammo, by_cell ? 1 : rounds, 50));
 }
 
 static int magazine_of(const item_stats *st) { return st->v[STAT_magazine] >= 1 ? (int)st->v[STAT_magazine] : st->v[STAT_energy_use] > 0 ? 100 : 0; }
 
 /* Rounds that no longer fit after losing a magazine go back to the bag. */
-static void trim_charge(sim *s, item_stack *w) {
+static void trim_charge(sim *s, u32 who, item_stack *w) {
     item_stats st;
     stack_stats(s->c, w, &st);
     const int size = magazine_of(&st), extra = w->charge - size;
     if (extra <= 0) return;
     w->charge = (u16)size;
-    if (st.v[STAT_energy_use] <= 0) unload(s, &s->c->items[w->item], extra, size, 0);
+    if (st.v[STAT_energy_use] <= 0) unload(s, who, &s->c->items[w->item], extra, size, 0);
 }
 
 static int part_index(const content *c, const item_stack *w, int part) {
@@ -300,17 +315,17 @@ static item_stack take_part(const content *c, item_stack *w, int index) {
     return out;
 }
 
-static void attach_part(sim *s, u32 a, u32 b) {
+static void attach_part(sim *s, u32 who, u32 a, u32 b) {
     const content *const c = s->c;
-    item_stack *const w = slot_ptr(s, a), *const p = slot_ptr(s, b);
+    item_stack *const w = slot_ptr(s, who, a), *const p = slot_ptr(s, who, b);
     if (!w || !p || w == p || stack_empty(w) || stack_empty(p)) return;
     const item_def *const wd = &c->items[w->item], *const pd = &c->items[p->item];
-    if (w->count != 1 || pd->kind != ITEM_PART || pd->part >= PART_SLOT_COUNT || !wd->slots[pd->part]) { sim_message(s, "That part does not fit"); return; }
+    if (w->count != 1 || pd->kind != ITEM_PART || pd->part >= PART_SLOT_COUNT || !wd->slots[pd->part]) { sim_message(s, who, "That part does not fit"); return; }
     item_stack old = EMPTY_STACK;
     int index = part_index(c, w, pd->part);
     if (index >= 0) old = take_part(c, w, index);
     else for (int i = STACK_PARTS - 1; i >= 0; i--) if (w->parts[i].item == NONE16) index = i;
-    if (index < 0) { sim_message(s, "No room for another part"); return; }
+    if (index < 0) { sim_message(s, who, "No room for another part"); return; }
     const int part_max = max_durability(c, p), before = max_durability(c, w);
     const float part_ratio = part_max > 0 ? minf((float)p->durability / (float)part_max, 1) : 1;
     w->parts[index] = (part_ref){ p->item, p->material, p->quality };
@@ -318,19 +333,19 @@ static void attach_part(sim *s, u32 a, u32 b) {
     w->durability = (u16)clampf((float)w->durability + (float)(after - before) * (after > before ? part_ratio : 1), after > 0, (float)after);
     p->count--;
     if (!p->count) *p = EMPTY_STACK;
-    trim_charge(s, w);
-    sim_emit(s, EV_EQUIP, s->player.body.pos, a, w->parts[index].item, 1);
-    player_give(s, old);
+    trim_charge(s, who, w);
+    sim_emit_by(s, who, EV_EQUIP, s->players[who].body.pos, a, w->parts[index].item, 1);
+    player_give(s, who, old);
 }
 
-static void detach_part(sim *s, u32 a, u32 index) {
-    item_stack *const w = slot_ptr(s, a);
+static void detach_part(sim *s, u32 who, u32 a, u32 index) {
+    item_stack *const w = slot_ptr(s, who, a);
     if (!w || stack_empty(w) || w->count != 1 || index >= STACK_PARTS || w->parts[index].item >= s->c->item_count) return;
     const u8 part = s->c->items[w->parts[index].item].part;
-    if (part < PART_SLOT_COUNT && s->c->items[w->item].slots[part] == 2) { sim_message(s, "It needs this part. Swap it for another one"); return; }
+    if (part < PART_SLOT_COUNT && s->c->items[w->item].slots[part] == 2) { sim_message(s, who, "It needs this part. Swap it for another one"); return; }
     const item_stack out = take_part(s->c, w, (int)index);
-    trim_charge(s, w);
-    player_give(s, out);
+    trim_charge(s, who, w);
+    player_give(s, who, out);
 }
 
 static int repairs_with(const content *c, const item_stack *broken, const item_stack *st) {
@@ -340,21 +355,22 @@ static int repairs_with(const content *c, const item_stack *broken, const item_s
     return c->items[broken->item].salvage[0].count && st->item == c->items[broken->item].salvage[0].item;
 }
 
-static void repair(sim *s, u32 slot) {
+static void repair(sim *s, u32 who, u32 slot) {
     const content *const c = s->c;
-    item_stack *const st = slot_ptr(s, slot);
+    player *const p = &s->players[who];
+    item_stack *const st = slot_ptr(s, who, slot);
     if (!st || stack_empty(st) || st->count != 1 || c->items[st->item].spoil_hours > 0) return;
     const int max = max_durability(c, st);
-    if (max <= 0 || st->durability >= max) { sim_message(s, "It is not damaged"); return; }
-    if (st->quality < 5) { sim_message(s, "It is too worn out to repair"); return; }
+    if (max <= 0 || st->durability >= max) { sim_message(s, who, "It is not damaged"); return; }
+    if (st->quality < 5) { sim_message(s, who, "It is too worn out to repair"); return; }
     const float missing = 1 - (float)st->durability / (float)max;
     const int need = maxi(1, (int)ceilf(missing * REPAIR_UNITS));
     int have = 0;
     for (int i = 0; i < BAG_SLOTS; i++)
-        if (&s->player.bag[i] != st && repairs_with(c, st, &s->player.bag[i])) have += s->player.bag[i].count;
-    if (have < need && !s->cheats.craft_free) { sim_message(s, "Repairing needs %d of its material", need); return; }
-    for (int i = 0, left = s->cheats.craft_free ? 0 : need; i < BAG_SLOTS && left; i++) {
-        item_stack *const m = &s->player.bag[i];
+        if (&p->bag[i] != st && repairs_with(c, st, &p->bag[i])) have += p->bag[i].count;
+    if (have < need && !p->cheats.craft_free) { sim_message(s, who, "Repairing needs %d of its material", need); return; }
+    for (int i = 0, left = p->cheats.craft_free ? 0 : need; i < BAG_SLOTS && left; i++) {
+        item_stack *const m = &p->bag[i];
         if (m == st || !repairs_with(c, st, m)) continue;
         const int k = mini(left, m->count);
         m->count = (u16)(m->count - k);
@@ -362,22 +378,23 @@ static void repair(sim *s, u32 slot) {
         left -= k;
     }
     /* Lower quality is what lowers the maximum for good. Skilled hands lose less. */
-    const float loss = missing * (6 - 0.04f * s->player.skill[SKILL_CRAFTING]);
+    const float loss = missing * (6 - 0.04f * p->skill[SKILL_CRAFTING]);
     st->quality = (u8)(st->quality - clampi((int)ceilf(loss), 1, st->quality));
     st->durability = (u16)max_durability(c, st);
-    skill_gain(s, SKILL_CRAFTING, 0.3f);
-    sim_emit(s, EV_CRAFTED, s->player.body.pos, NONE32, st->item, 0);
+    skill_gain(s, who, SKILL_CRAFTING, 0.3f);
+    sim_emit_to(s, who, EV_CRAFTED, p->body.pos, NONE32, st->item, 0);
 }
 
-static void dismantle(sim *s, u32 slot) {
+static void dismantle(sim *s, u32 who, u32 slot) {
     const content *const c = s->c;
-    item_stack *const st = slot_ptr(s, slot);
+    player *const p = &s->players[who];
+    item_stack *const st = slot_ptr(s, who, slot);
     if (!st || stack_empty(st)) return;
     const item_def *const d = &c->items[st->item];
-    int useful = d->insight && !s->studied[st->item];
+    int useful = d->insight && !p->studied[st->item];
     for (int i = 0; i < 4; i++) useful |= d->salvage[i].count && d->salvage[i].item < c->item_count;
     for (int i = 0; i < STACK_PARTS; i++) useful |= st->parts[i].item != NONE16;
-    if (!useful) { sim_message(s, "Nothing to gain from taking this apart"); return; }
+    if (!useful) { sim_message(s, who, "Nothing to gain from taking this apart"); return; }
 
     item_stack one = *st;
     one.count = 1;
@@ -387,20 +404,20 @@ static void dismantle(sim *s, u32 slot) {
     const float ratio = max > 0 ? minf((float)one.durability / (float)max, 1) : 1;
     item_stats full;
     stack_stats(c, &one, &full);
-    unload(s, d, one.charge, magazine_of(&full), full.v[STAT_energy_use] > 0);
+    unload(s, who, d, one.charge, magazine_of(&full), full.v[STAT_energy_use] > 0);
     for (int i = 0; i < STACK_PARTS; i++)
-        if (one.parts[i].item < c->item_count) player_give(s, take_part(c, &one, i));
+        if (one.parts[i].item < c->item_count) player_give(s, who, take_part(c, &one, i));
     for (int i = 0; i < 4; i++) {
         if (d->salvage[i].item >= c->item_count) continue;
         const int n = (int)((float)d->salvage[i].count * ratio + rng_f(&s->rng));
-        if (n > 0) player_give(s, stack_make(c, d->salvage[i].item, n, 50));
+        if (n > 0) player_give(s, who, stack_make(c, d->salvage[i].item, n, 50));
     }
-    if (d->insight && !s->studied[one.item]) {
-        s->studied[one.item] = 1;
-        s->insight += d->insight;
-        sim_message(s, "Learned from %s: +%d insight", d->name, d->insight);
+    if (d->insight && !p->studied[one.item]) {
+        p->studied[one.item] = 1;
+        p->insight += d->insight;
+        sim_message(s, who, "Learned from %s: +%d insight", d->name, d->insight);
     }
-    skill_gain(s, SKILL_CRAFTING, 0.2f);
+    skill_gain(s, who, SKILL_CRAFTING, 0.2f);
 }
 
 /* --- drops --- */
@@ -467,7 +484,8 @@ static void drops_tick(sim *s) {
 
 /* --- spoilage and weight --- */
 
-static void spoil(sim *s, item_stack *slots, int n, int in_bag) {
+/* bag_of: the player whose bag this is and who is told, NOBODY for everything else */
+static void spoil(sim *s, item_stack *slots, int n, u32 bag_of) {
     const content *const c = s->c;
     const u64 k = s->tick / SPOIL_PERIOD;
     for (int i = 0; i < n; i++) {
@@ -484,7 +502,7 @@ static void spoil(sim *s, item_stack *slots, int n, int in_bag) {
         if (left && rest.item < c->item_count) {
             slots[i] = stack_make(c, rest.item, mini(left, maxi(c->items[rest.item].stack_max, 1)), 30);
         }
-        if (in_bag) sim_message(s, "%s has spoiled", d->name);
+        if (bag_of < MAX_PLAYERS) sim_message(s, bag_of, "%s has spoiled", d->name);
     }
 }
 
@@ -497,15 +515,17 @@ static int keeps_cold(const sim *s, const container *crate) {
 void items_tick(sim *s) {
     drops_tick(s);
     if (s->tick % SPOIL_PERIOD == 0) {
-        spoil(s, s->player.bag, BAG_SLOTS, 1);
+        /* Food in the bag of somebody who is away keeps: the world does not go on in their pockets */
+        for (u32 who = 0; who < (u32)s->player_top; who++)
+            if (player_active(s, who)) spoil(s, s->players[who].bag, BAG_SLOTS, who);
         for (int i = 0; i < MAX_DROPS; i++)
-            if (s->drops[i].used) spoil(s, &s->drops[i].stack, 1, 0);
+            if (s->drops[i].used) spoil(s, &s->drops[i].stack, 1, NOBODY);
     }
     for (int i = (int)(s->tick % SPOIL_PERIOD); i < s->container_top; i += SPOIL_PERIOD) {
         container *const crate = &s->containers[i];
         if (!crate->used) continue;
-        if (!keeps_cold(s, crate)) spoil(s, crate->slot, crate->slots, 0);
-        if (crate->kind != 2 || crate->owner != NONE32 || s->open_container == (u32)i) continue; /* creatures.c clears its own */
+        if (!keeps_cold(s, crate)) spoil(s, crate->slot, crate->slots, NOBODY);
+        if (crate->kind != 2 || crate->owner != NONE32 || container_open(s, (u32)i)) continue; /* creatures.c clears its own */
         int left = 0;
         for (int k = 0; k < crate->slots; k++) left |= !stack_empty(&crate->slot[k]);
         if (left) continue;
@@ -513,56 +533,60 @@ void items_tick(sim *s) {
         *crate = (container){ .body = PHYS_NONE };
     }
 
-    player *const p = &s->player;
-    float weight = 0, carry = 0;
-    item_stats st;
-    for (int i = 0; i < BAG_SLOTS + WEAR_COUNT; i++) {
-        const item_stack *const it = i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS];
-        if (stack_empty(it)) continue;
-        stack_stats(s->c, it, &st);
-        weight += st.v[STAT_weight] * (float)it->count * (i < BAG_SLOTS ? 1.0f : 0.5f); /* worn things carry easier */
-        if (i >= BAG_SLOTS) carry += st.v[STAT_carry];
+    for (u32 who = 0; who < (u32)s->player_top; who++) {
+        if (!player_active(s, who)) continue;
+        player *const p = &s->players[who];
+        float weight = 0, carry = 0;
+        item_stats st;
+        for (int i = 0; i < BAG_SLOTS + WEAR_COUNT; i++) {
+            const item_stack *const it = i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS];
+            if (stack_empty(it)) continue;
+            stack_stats(s->c, it, &st);
+            weight += st.v[STAT_weight] * (float)it->count * (i < BAG_SLOTS ? 1.0f : 0.5f); /* worn things carry easier */
+            if (i >= BAG_SLOTS) carry += st.v[STAT_carry];
+        }
+        p->carry_weight = weight;
+        p->carry_max = 40 + carry;
     }
-    p->carry_weight = weight;
-    p->carry_max = 40 + carry;
 }
 
-void items_command(sim *s, const sim_cmd *cmd) {
+void items_command(sim *s, u32 who, const sim_cmd *cmd) {
+    player *const p = &s->players[who];
     switch (cmd->kind) {
-    case CMD_MOVE_STACK: move_stack(s, cmd->a, cmd->b, cmd->n); break;
+    case CMD_MOVE_STACK: move_stack(s, who, cmd->a, cmd->b, cmd->n); break;
     case CMD_DROP_STACK: {
-        item_stack *const st = slot_ptr(s, cmd->a);
+        item_stack *const st = slot_ptr(s, who, cmd->a);
         if (!st || stack_empty(st)) break;
         item_stack out = *st;
         if (cmd->n && cmd->n < st->count) out.count = (u16)cmd->n;
         st->count = (u16)(st->count - out.count);
         if (!st->count) *st = EMPTY_STACK;
-        const vec3 dir = look_dir(s->player.yaw, s->player.pitch * 0.5f);
-        drop_spawn(s, out, v3_mad(v3_sub(player_eye(s), v3(0, 0.3f, 0)), dir, 0.3f), v3_add(v3_mul(dir, 3), v3(0, 1, 0)));
+        const vec3 dir = look_dir(p->yaw, p->pitch * 0.5f);
+        drop_spawn(s, out, v3_mad(v3_sub(player_eye(s, who), v3(0, 0.3f, 0)), dir, 0.3f), v3_add(v3_mul(dir, 3), v3(0, 1, 0)));
         break;
     }
     case CMD_USE_ITEM: {
-        const item_stack *const st = slot_ptr(s, cmd->a);
+        const item_stack *const st = slot_ptr(s, who, cmd->a);
         if (!st || stack_empty(st)) break;
         const u8 kind = s->c->items[st->item].kind;
-        if (kind == ITEM_BLUEPRINT) research_learn(s, cmd->a);
-        else if (kind == ITEM_WEARABLE && cmd->a < BAG_SLOTS) move_stack(s, cmd->a, 100u + s->c->items[st->item].wear, 1);
-        else consume_item(s, cmd->a);
+        if (kind == ITEM_BLUEPRINT) research_learn(s, who, cmd->a);
+        else if (kind == ITEM_WEARABLE && cmd->a < BAG_SLOTS) move_stack(s, who, cmd->a, 100u + s->c->items[st->item].wear, 1);
+        else consume_item(s, who, cmd->a);
         break;
     }
     case CMD_SELECT_HOTBAR:
-        if (cmd->a < HOTBAR && cmd->a != s->player.hotbar) {
-            s->player.hotbar = (u8)cmd->a;
-            s->player.reload = s->player.draw = 0;
-            sim_emit(s, EV_EQUIP, s->player.body.pos, NONE32, s->player.bag[cmd->a].item, 0);
+        if (cmd->a < HOTBAR && cmd->a != p->hotbar) {
+            p->hotbar = (u8)cmd->a;
+            p->reload = p->draw = 0;
+            sim_emit_by(s, who, EV_EQUIP, p->body.pos, NONE32, p->bag[cmd->a].item, 0);
         }
         break;
-    case CMD_QUICK_MOVE: quick_move(s, cmd->a); break;
-    case CMD_SORT_BAG: sort_bag(s); break;
-    case CMD_ATTACH_PART: attach_part(s, cmd->a, cmd->b); break;
-    case CMD_DETACH_PART: detach_part(s, cmd->a, cmd->b); break;
-    case CMD_REPAIR: repair(s, cmd->a); break;
-    case CMD_DISMANTLE: dismantle(s, cmd->a); break;
+    case CMD_QUICK_MOVE: quick_move(s, who, cmd->a); break;
+    case CMD_SORT_BAG: sort_bag(s, who); break;
+    case CMD_ATTACH_PART: attach_part(s, who, cmd->a, cmd->b); break;
+    case CMD_DETACH_PART: detach_part(s, who, cmd->a, cmd->b); break;
+    case CMD_REPAIR: repair(s, who, cmd->a); break;
+    case CMD_DISMANTLE: dismantle(s, who, cmd->a); break;
     default: break;
     }
 }

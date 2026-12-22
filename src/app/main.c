@@ -25,13 +25,13 @@ static char next_shot[512];
 void app_shot(const char *path) { snprintf(next_shot, sizeof next_shot, "%s", path); }
 
 /* --- commands to the simulation --- */
-void app_command(const sim_cmd *cmd) { if (g.s && g.cmd_count < (int)COUNT(g.cmds)) g.cmds[g.cmd_count++] = *cmd; }
+void app_command(const sim_cmd *cmd) { if (g.s && g.cmd_count < (int)COUNT(g.cmds)) { g.cmds[g.cmd_count] = *cmd; g.cmds[g.cmd_count++].who = (u8)g.me; } }
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n) { const sim_cmd c = { .kind = kind, .a = a, .b = b, .n = n, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } }; app_command(&c); }
 
 void app_open(window w) {
     if (g.win == w) return;
     if (g.win == WIN_NONE || w == WIN_NONE) ui_beep(w ? 3 : 4);
-    if (w == WIN_NONE && g.s && (g.s->open_container != NONE32 || g.s->open_device != NONE32)) app_cmd(CMD_CLOSE, 0, 0, 0);
+    if (w == WIN_NONE && g.s && (me()->open_container != NONE32 || me()->open_device != NONE32)) app_cmd(CMD_CLOSE, 0, 0, 0);
     g.win = w;
 }
 
@@ -283,7 +283,7 @@ static void on_init(void *user) {
 static void on_shutdown(void *user) {
     (void)user;
     if (atomic_load(&maker.state)) { pthread_join(maker.thread, 0); if (maker.result) sim_destroy(maker.result); }
-    if (g.s && !g.headless && !g.s->player.life.dead) game_save(g.save_name);
+    if (g.s && !g.headless && !me()->life.dead) game_save(g.save_name);
     saver_poll(1);
     if (!g.headless) cvar_save(config_path);
     if (record) { record_header(); fclose(record); }
@@ -291,18 +291,18 @@ static void on_shutdown(void *user) {
 }
 
 /* --- input --- */
-static int free_mouse(void) { return g.mode != MODE_GAME || g.win || g.console || g.won > 0 || (g.s && g.s->player.life.dead); }
+static int free_mouse(void) { return g.mode != MODE_GAME || g.win || g.console || g.won > 0 || (g.s && me()->life.dead); }
 
 static void build_click(void) {
     sim *s = g.s;
     if (g.build_tool == BUILD_PLACE) {
-        if (!g.ghost.ok && !s->cheats.build_free) { ui_beep(2); return; }
+        if (!g.ghost.ok && !me()->cheats.build_free) { ui_beep(2); return; }
         const sim_cmd c = { .kind = CMD_BUILD, .a = (u32)g.build_def, .pos = g.ghost.pos, .yaw = g.ghost.yaw };
         app_command(&c);
         return;
     }
-    if (s->target.kind != BODY_PIECE || !s->pieces[s->target.index].used) { ui_beep(2); return; }
-    const u32 at = s->target.index;
+    if (me()->target.kind != BODY_PIECE || !s->pieces[me()->target.index].used) { ui_beep(2); return; }
+    const u32 at = me()->target.index;
     if (g.build_tool == BUILD_REPAIR) app_cmd(CMD_REPAIR_PIECE, at, 0, 0);
     else if (g.build_tool == BUILD_UPGRADE) app_cmd(CMD_UPGRADE_PIECE, at, 0, 0);
     else if (g.build_tool == BUILD_REMOVE) app_cmd(CMD_REMOVE_PIECE, at, 0, 0);
@@ -317,8 +317,8 @@ static void build_click(void) {
 static void game_keys(const eng_input *in, sim_input *held) {
     sim *s = g.s;
     #define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
-    if (s->player.life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
-    if (s->player.life.dead || g.won > 0) return;
+    if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
+    if (me()->life.dead || g.won > 0) return;
     if (!ui.typing) {
         const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP } };
         for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
@@ -344,7 +344,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
         if (in->wheel != 0) g.build_yaw += (in->wheel > 0 ? 1.0f : -1.0f) * PI_F / 12;
         if (ui_key(K_R)) {
             if (g.build_tool == BUILD_PLACE) g.build_yaw += PI_F / 2;
-            else if (g.build_tool <= BUILD_LINK_ITEM && s->target.kind == BODY_PIECE && s->pieces[s->target.index].device != NONE16) app_cmd(CMD_UNLINK, s->pieces[s->target.index].device, 0, 0);
+            else if (g.build_tool <= BUILD_LINK_ITEM && me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].device != NONE16) app_cmd(CMD_UNLINK, s->pieces[me()->target.index].device, 0, 0);
         }
         if (ui_key(K_Q)) { g.build_tool = (build_tool)((g.build_tool + 1) % 7); g.link_from = NONE32; if (g.build_tool == BUILD_PLACE && g.build_def < 0) g.build_tool = BUILD_LINK_POWER; }
         if (in->buttons_pressed & 1) build_click();
@@ -355,10 +355,10 @@ static void game_keys(const eng_input *in, sim_input *held) {
         for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_SELECT_HOTBAR, (u32)i, 0, 0);
         static float roll;
         roll += in->wheel;
-        if (fabsf(roll) >= 9) { app_cmd(CMD_SELECT_HOTBAR, (u32)((s->player.hotbar + (roll > 0 ? 1 : HOTBAR - 1)) % HOTBAR), 0, 0); roll = 0; }
+        if (fabsf(roll) >= 9) { app_cmd(CMD_SELECT_HOTBAR, (u32)((me()->hotbar + (roll > 0 ? 1 : HOTBAR - 1)) % HOTBAR), 0, 0); roll = 0; }
         if (ui_key(K_R)) app_cmd(CMD_RELOAD, 0, 0, 0);
-        if (ui_key(K_F)) app_cmd(CMD_USE_ITEM, s->player.hotbar, 0, 0);
-        if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, s->player.hotbar, 0, DOWN(K_LSHIFT) ? 0 : 1);
+        if (ui_key(K_F)) app_cmd(CMD_USE_ITEM, me()->hotbar, 0, 0);
+        if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, me()->hotbar, 0, DOWN(K_LSHIFT) ? 0 : 1);
     }
     if (ui_key(K_E)) app_cmd(CMD_INTERACT, 0, 0, 0);
     if (ui_key(K_V)) g.third_person = !g.third_person;
@@ -369,7 +369,7 @@ static void common_keys(const eng_input *in) {
     if (g.console) { if (ui_key(K_ESC)) g.console = 0; return; }
     if (ui_key(K_F11)) cvar_set("r.fullscreen", set.fullscreen > 0 ? 0 : 1);
     if (ui_key(K_F12)) console_exec("screenshot");
-    if (g.s && !g.s->player.life.dead && ui_key(K_F5)) game_save(g.save_name);
+    if (g.s && !me()->life.dead && ui_key(K_F5)) game_save(g.save_name);
     if (g.mode != MODE_LOADING && ui_key(K_F9)) { static save_info l[64]; if (saves_list(l, 64)) game_load(l[0].name); }
     if (!ui.typing) for (int w = 0; w < 4; w++) for (u64 bits = in->keys_pressed[w]; bits; bits &= bits - 1) {
         const char *bound = console_bound(w * 64 + __builtin_ctzll(bits));
@@ -391,19 +391,19 @@ static void run_ticks(sim_input *held, double dt) {
     while (left_over >= (double)SIM_DT) {
         left_over -= (double)SIM_DT;
         const u64 t0 = eng_time_ns();
-        const u32 box_before = s->open_container, dev_before = s->open_device;
+        const u32 box_before = me()->open_container, dev_before = me()->open_device;
         scene_before_tick(s);
-        sim_tick(s, held, g.cmds, g.cmd_count);
+        sim_tick(s, held, 1, g.cmds, g.cmd_count);              /* a game of one's own: the local player is number 0 */
         g.cmd_count = 0;
-        for (int i = 0; i < s->event_count; i++) hud_event(s, &s->events[i]);
+        for (int i = 0; i < s->event_count; i++) if (sim_event_for(s, &s->events[i], g.me)) hud_event(s, &s->events[i]);
         scene_after_tick(s);
-        const float up = s->player.recoil_pitch, side = s->player.recoil_yaw;
+        const float up = me()->recoil_pitch, side = me()->recoil_yaw;
         (void)up; (void)side;
-        if ((s->open_device != dev_before && s->open_device != NONE32) || (s->open_container != box_before && s->open_container != NONE32)) {
-            const int bench_open = s->open_device != NONE32 && s->devices[s->open_device].kind == DEVICE_STATION;
+        if ((me()->open_device != dev_before && me()->open_device != NONE32) || (me()->open_container != box_before && me()->open_container != NONE32)) {
+            const int bench_open = me()->open_device != NONE32 && s->devices[me()->open_device].kind == DEVICE_STATION;
             if (!g.win) app_open(bench_open ? WIN_CRAFT : WIN_INVENTORY);
         }
-        if (box_before != NONE32 && s->open_container == NONE32 && s->open_device == NONE32 && g.win == WIN_INVENTORY) app_open(WIN_NONE);   /* walked away */
+        if (box_before != NONE32 && me()->open_container == NONE32 && me()->open_device == NONE32 && g.win == WIN_INVENTORY) app_open(WIN_NONE);   /* walked away */
         tick_ms += ((double)(eng_time_ns() - t0) / 1e6 - tick_ms) * 0.05;
     }
 }
@@ -465,8 +465,8 @@ static void on_update(void *user, const eng_frame *f) {
             atomic_store(&maker.state, 0);
             if (maker.result) {
                 g.s = maker.result;
-                g.yaw = g.s->player.yaw;
-                g.pitch = g.s->player.pitch;
+                g.yaw = me()->yaw;
+                g.pitch = me()->pitch;
                 g.mode = MODE_GAME;
                 g.link_from = NONE32;
                 g.build_def = -1;
@@ -485,7 +485,7 @@ static void on_update(void *user, const eng_frame *f) {
         run_ticks(&held, (double)dt);
         alpha = (float)(left_over / (double)SIM_DT);
         save_timer += dt;
-        if (set.autosave > 0 && save_timer > set.autosave * 60 && !g.s->player.life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
+        if (set.autosave > 0 && save_timer > set.autosave * 60 && !me()->life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
     } else if (g.win && ui_key(K_ESC)) g.win = WIN_NONE;
     settings_apply();
     scene_frame(g.s, alpha, dt);
@@ -495,7 +495,7 @@ static void on_update(void *user, const eng_frame *f) {
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
         game_windows(g.s);
-        if (g.s && g.s->player.life.dead) dead_draw(g.s);
+        if (g.s && me()->life.dead) dead_draw(g.s);
         else if (g.s && g.won > 0) won_draw(g.s);
     }
     if (g.stat) timings(f);

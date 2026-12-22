@@ -1,17 +1,21 @@
 /* Creature spawning, senses, minds, navigation, corpses and raids.
- * Every decision follows from saved state, so there are no caches here: a creature re-plans from where it stands. */
+ * Every decision follows from saved state, so there are no caches here: a creature re-plans from where it stands.
+ * With many players a creature is busy with one of them at a time (creature.target), wildlife gathers around groups of
+ * players rather than around each of them, and a raid is a matter between one base and whoever built it. */
 #include "sim/sim.h"
 
 enum { MAX_LIVE = 72, MAX_AMBIENT = 34, MAX_CORPSES = 32, THINK_TICKS = 12, STEER_TICKS = 4, SPAWN_TICKS = 120, HEAT_TICKS = 600 };
 enum { ANIM_IDLE, ANIM_WALK, ANIM_RUN, ANIM_ATTACK, ANIM_HIT, ANIM_DIE };
-/* sim.raid_active: 0 none, 1 warning, n >= 2 means wave n-1 is on the field. While it is set, raid_heat holds the raid's strength. */
-enum { RAID_NONE, RAID_WARNING, RAID_FIRST_WAVE };
+/* base.raid: 0 none, 1 warning, n >= 2 means wave n-1 is on the field. While it is set, base.heat holds the raid's strength. */
+enum { SENSE_NEAR = 3, VIEW_RAYS = 12 };
 
 #define GRAVITY 9.81f
 #define DEG (PI_F / 180)
 #define SPAWN_MIN 40.0f
 #define SPAWN_MAX 140.0f
 #define DESPAWN 210.0f
+#define VIEW_FAR 400.0f             /* further away nobody notices something appear */
+#define RAID_NEAR 150.0f            /* a raid only comes while one of the builders is this close, and is felt this far */
 #define STEP_HEIGHT 0.55f
 #define CORPSE_TIME 300.0f
 #define RAID_LIMIT 420.0f           /* seconds until raiders give up */
@@ -20,9 +24,10 @@ enum { RAID_NONE, RAID_WARNING, RAID_FIRST_WAVE };
 #define RAID_FIRST_DAY 2
 #define OBSTACLES (BODY_SOLID & ~BODY_BIT(BODY_TERRAIN))
 
-/* Things computed once per tick */
-typedef struct tick_ctx { float light, water, haze; int paths, picks; } tick_ctx;
-typedef struct senses { float dist; int sees, hears; vec3 player; } senses;
+/* Things computed once per tick. who/at: everybody who is in the game, dead or alive, in the order of their numbers.
+ * near: for each creature the place in that list of whoever is closest, -1 not known. */
+typedef struct tick_ctx { float light, water, haze; int paths, picks, count; u16 who[MAX_PLAYERS]; vec3 at[MAX_PLAYERS]; i16 near[MAX_CREATURES]; } tick_ctx;
+typedef struct senses { float dist; int sees, hears; vec3 player; u32 who; } senses;   /* who: the player all of it is about, or NOBODY */
 
 static const creature_def *cdef(const sim *s, const creature *c) { return &s->c->creatures[c->def]; }
 static int alive(const creature *c) { return c->used && c->mode != CM_DEAD; }
@@ -38,7 +43,29 @@ static int is_scout(const sim *s, const creature_def *d) {
 static float flat_dist(vec3 a, vec3 b) { const float x = a.x - b.x, z = a.z - b.z; return sqrtf(x * x + z * z); }
 static float yaw_to(vec3 from, vec3 to) { return atan2f(from.x - to.x, from.z - to.z); }
 static vec3 ground_at(const sim *s, float x, float z) { return v3(x, terrain_height(s->ground, x, z), z); }
-static vec3 player_chest(const sim *s) { return v3_add(s->player.body.pos, v3(0, s->player.crouching ? 0.7f : 1.2f, 0)); }
+static vec3 chest_of(const player *p) { return v3_add(p->body.pos, v3(0, p->crouching ? 0.7f : 1.2f, 0)); }
+/* The player a creature is busy with: at first the nearest, then whoever it noticed last. 0 once they have left the game */
+static const player *prey(const sim *s, const creature *c) { return player_active(s, c->target) ? &s->players[c->target] : 0; }
+static int raider_of(const sim *s, const creature *c, u32 b) { return c->raid && (!s->rules.online || c->base == b); }
+/* The player a raid came for. Alone in the world there is no doubt who that is */
+static u32 raided(const sim *s, u32 b) { return s->rules.online ? s->bases[b].who : 0; }
+
+/* Place in the tick's list of the player closest to pos, -1 when the world is empty. */
+static int nearest(const tick_ctx *t, vec3 pos, int flat, float *dist) {
+    int best = -1;
+    float least = 1e30f;
+    for (int k = 0; k < t->count; k++) {
+        const float x = pos.x - t->at[k].x, y = flat ? 0 : pos.y - t->at[k].y, z = pos.z - t->at[k].z, d = x * x + y * y + z * z;
+        if (d < least) { least = d; best = k; }
+    }
+    if (dist) *dist = best < 0 ? 1e9f : flat ? flat_dist(pos, t->at[best]) : v3_dist(pos, t->at[best]);
+    return best;
+}
+
+static int anyone_within(const tick_ctx *t, vec3 pos, float range) {
+    for (int k = 0; k < t->count; k++) if (flat_dist(pos, t->at[k]) < range) return 1;
+    return 0;
+}
 static vec3 creature_eye(const creature *c, const creature_def *d) { return v3_add(c->body.pos, v3(0, d->height * 0.85f, 0)); }
 
 static int line_clear(const sim *s, vec3 a, vec3 b, u32 kinds) {
@@ -87,6 +114,7 @@ static void creature_free(sim *s, u32 i) {
     memset(&s->creatures[i], 0, sizeof s->creatures[i]);
     s->creatures[i].body_id = PHYS_NONE;
     s->creatures[i].target_piece = NONE32;
+    s->creatures[i].target = s->creatures[i].base = NOBODY;
 }
 
 /* --- corpses --- */
@@ -115,7 +143,7 @@ static void corpse_body(sim *s, u32 i, int k) {
 static void corpse_remove(sim *s, u32 i) {
     const int k = corpse_container(s, i);
     if (k >= 0) {
-        if (s->open_container == (u32)k) s->open_container = NONE32;
+        container_closed(s, (u32)k);
         if (corpse_body_ok(s, k)) phys_remove(s->phys, s->containers[k].body);
         memset(&s->containers[k], 0, sizeof s->containers[k]);
         s->containers[k].body = PHYS_NONE;
@@ -154,14 +182,15 @@ static void corpse_loot(sim *s, u32 i) {
     }
 }
 
-static void creature_die(sim *s, u32 i, int by_player) {
+static void creature_die(sim *s, u32 i, u32 by) {
+    const int by_player = by < MAX_PLAYERS && s->players[by].used;
     creature *c = &s->creatures[i];
     set_mode(c, CM_DEAD, CORPSE_TIME);
     set_anim(c, ANIM_DIE);
     c->hp = c->burn = c->stun = 0;
     c->body.vel = v3(0, c->body.vel.y, 0);
-    if (by_player) { s->stats.kills++; skill_gain(s, SKILL_COMBAT, 0.4f + cdef(s, c)->hp * 0.005f); }
-    sim_emit(s, EV_CREATURE_DIED, c->body.pos, i, c->def, (float)by_player);
+    if (by_player) { s->players[by].stats.kills++; skill_gain(s, by, SKILL_COMBAT, 0.4f + cdef(s, c)->hp * 0.005f); }
+    sim_emit_by(s, by_player ? by : NOBODY, EV_CREATURE_DIED, c->body.pos, i, c->def, (float)by_player);
     body_remove(s, i);
     corpse_loot(s, i);
 }
@@ -179,7 +208,7 @@ static void corpse_tick(sim *s, u32 i) {
     if (k >= 0) corpse_body(s, i, k);
     int empty = 1;
     if (k >= 0) for (int j = 0; j < s->containers[k].slots; j++) empty &= stack_empty(&s->containers[k].slot[j]);
-    if (c->timer <= 0 || (empty && c->timer < CORPSE_TIME - 20 && (k < 0 || s->open_container != (u32)k))) corpse_remove(s, i);
+    if (c->timer <= 0 || (empty && c->timer < CORPSE_TIME - 20 && (k < 0 || !container_open(s, (u32)k)))) corpse_remove(s, i);
 }
 
 /* --- spawning --- */
@@ -217,6 +246,12 @@ int creature_spawn(sim *s, int def, vec3 pos, int raid) {
     c->yaw = c->target_yaw = rng_range(&s->rng, -PI_F, PI_F);
     c->target_piece = NONE32;
     c->body_id = PHYS_NONE;
+    c->target = c->base = NOBODY;
+    float least = 1e30f;
+    for (u32 k = 0; k < (u32)s->player_top; k++) {   /* whoever is closest is the one it will mind first */
+        const vec3 to = v3_sub(s->players[k].body.pos, pos);
+        if (player_active(s, k) && v3_dot(to, to) < least) { least = v3_dot(to, to); c->target = (u16)k; }
+    }
     c->group = (u16)(0x8000 | slot);             /* alone, callers put groups together */
     set_mode(c, raid ? CM_RAID : CM_IDLE, rng_range(&s->rng, 0.5f, 4));
     body_sync(s, (u32)slot);
@@ -233,18 +268,26 @@ static int place_ok(const sim *s, vec3 *pos, const creature_def *d, float water)
     return !phys_sphere(s->phys, v3_add(*pos, v3(0, d->height * 0.5f + 0.6f, 0)), maxf(d->radius, d->height * 0.5f), OBSTACLES, &hit, 1);
 }
 
-static int in_view(const sim *s, vec3 pos) {
-    const vec3 eye = player_eye(s), to = v3_norm(v3_sub(pos, eye));
-    return v3_dot(to, look_dir(s->player.yaw, 0)) > 0.35f && line_clear(s, eye, v3_add(pos, v3(0, 1.5f, 0)), BODY_SOLID);
+/* Would anybody see something appear or vanish there? */
+static int in_view(const sim *s, const tick_ctx *t, vec3 pos) {
+    int rays = 0;
+    for (int k = 0; k < t->count; k++) {
+        if (flat_dist(pos, t->at[k]) > VIEW_FAR) continue;
+        const vec3 eye = player_eye(s, t->who[k]), to = v3_norm(v3_sub(pos, eye));
+        if (v3_dot(to, look_dir(s->players[t->who[k]].yaw, 0)) <= 0.35f) continue;
+        if (++rays > VIEW_RAYS || line_clear(s, eye, v3_add(pos, v3(0, 1.5f, 0)), BODY_SOLID)) return 1;   /* a crowd looking that way: take it as seen */
+    }
+    return 0;
 }
 
-static int spawn_group(sim *s, int def, vec3 center, int count, int raid, float spread, float water) {
+static int spawn_group(sim *s, int def, vec3 center, int count, int raid, float spread, const tick_ctx *t) {
+    const float water = t->water;
     const creature_def *d = &s->c->creatures[def];
     int first = -1, made = 0;
     for (int k = 0; k < count * 3 && made < count; k++) {
         vec3 p = v3(center.x + rng_range(&s->rng, -spread, spread), 0, center.z + rng_range(&s->rng, -spread, spread));
         if (k == 0) { p.x = center.x; p.z = center.z; }
-        if (!place_ok(s, &p, d, water) || (!raid && in_view(s, p))) continue;
+        if (!place_ok(s, &p, d, water) || (!raid && in_view(s, t, p))) continue;
         const int i = creature_spawn(s, def, p, raid);
         if (i < 0) break;
         if (first < 0) first = i;
@@ -265,12 +308,12 @@ static int group_size(sim *s, const creature_def *d) {
 }
 
 /* Scavengers hold camps and other places with loot, drones patrol the technical ones. */
-static void spawn_at_pois(sim *s, const tick_ctx *t) {
+static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from) {
     if (!s->layout) return;
     for (int k = 1; k < s->layout->poi_count; k++) {
         const poi *place = &s->layout->pois[k];
-        const float dist = flat_dist(place->pos, s->player.body.pos);
-        if (place->kind == POI_START || dist < 85 || dist > SPAWN_MAX || rng_f(&s->rng) > 0.4f) continue;
+        const float dist = flat_dist(place->pos, from);
+        if (place->kind == POI_START || anyone_within(t, place->pos, 85) || dist > SPAWN_MAX || rng_f(&s->rng) > 0.4f) continue;
         const int technical = place->kind == POI_CLIMATE_STATION || place->kind == POI_FACTORY || place->kind == POI_RADIO_TOWER || place->kind == POI_BUNKER;
         const creature_mind mind = technical && rng_f(&s->rng) < 0.5f ? MIND_DRONE : MIND_HUMAN;
         int held = 0;
@@ -288,8 +331,8 @@ static void spawn_at_pois(sim *s, const tick_ctx *t) {
         if (pick < 0) continue;
         vec3 p = place->pos;
         for (int attempt = 0; attempt < 6; attempt++) {
-            if (place_ok(s, &p, &s->c->creatures[pick], t->water) && !in_view(s, p)) {
-                spawn_group(s, pick, p, maxi(group_size(s, &s->c->creatures[pick]), place->kind == POI_CAMP ? 3 : 1), 0, 8, t->water);
+            if (place_ok(s, &p, &s->c->creatures[pick], t->water) && !in_view(s, t, p)) {
+                spawn_group(s, pick, p, maxi(group_size(s, &s->c->creatures[pick]), place->kind == POI_CAMP ? 3 : 1), 0, 8, t);
                 return;
             }
             const float a = rng_range(&s->rng, 0, 2 * PI_F), r = place->radius * rng_f(&s->rng);
@@ -298,71 +341,109 @@ static void spawn_at_pois(sim *s, const tick_ctx *t) {
     }
 }
 
-/* A density of 1 stands for ABUNDANCE groups per km2. The ring around the player holds about that many,
- * and refills about as fast as somebody walks through it. */
-#define ABUNDANCE 2.5f
-#define REFILL_SECONDS 45.0f
-static void spawn_ambient(sim *s, const tick_ctx *t) {
-    int live = 0, groups = 0;
+/* The base with the most advanced raid that is on around here. A game of one's own has the one base, wherever one is. */
+const base_state *raid_at(const sim *s, vec3 pos) {
+    if (!s->rules.online) return s->bases[0].raid ? &s->bases[0] : 0;
+    const base_state *most = 0;
+    for (int b = 0; b < MAX_BASES; b++)
+        if (s->bases[b].used && s->bases[b].raid > (most ? most->raid : RAID_NONE) && flat_dist(s->bases[b].pos, pos) < RAID_NEAR) most = &s->bases[b];
+    return most;
+}
+static int raid_level(const sim *s, vec3 pos) { const base_state *b = raid_at(s, pos); return b ? b->raid : RAID_NONE; }
+int raid_near(const sim *s, vec3 pos) { return raid_at(s, pos) != 0; }
+
+/* Wildlife that nobody is near any more goes. */
+static void despawn_far(sim *s, const tick_ctx *t) {
     for (u32 i = 0; i < MAX_CREATURES; i++) {
         const creature *c = &s->creatures[i];
         if (!alive(c) || c->raid) continue;
-        const float d = flat_dist(c->body.pos, s->player.body.pos);
-        if (d > DESPAWN || (d > SPAWN_MAX + 20 && c->mode <= CM_WANDER && rng_f(&s->rng) < 0.1f && !in_view(s, c->body.pos))) { creature_free(s, i); continue; }
+        float d;
+        nearest(t, c->body.pos, 1, &d);
+        if (d > DESPAWN || (d > SPAWN_MAX + 20 && c->mode <= CM_WANDER && rng_f(&s->rng) < 0.1f && !in_view(s, t, c->body.pos))) creature_free(s, i);
+    }
+}
+
+/* People who stand together share the wildlife around them: it gathers around the one with the lowest number, the centre
+ * of their area. So a crowd in one place has no more animals around it than one person, and people far apart each have
+ * their own. area[k] is the place in the tick's list of the centre that list entry k belongs to. */
+static void areas(const tick_ctx *t, i16 *area) {
+    for (int k = 0; k < t->count; k++) {
+        area[k] = (i16)k;
+        for (int j = 0; j < k; j++) {
+            const float x = t->at[k].x - t->at[j].x, z = t->at[k].z - t->at[j].z;
+            if (area[j] == j && x * x + z * z < SPAWN_MAX * SPAWN_MAX) { area[k] = (i16)j; break; }
+        }
+    }
+}
+
+/* A density of 1 stands for ABUNDANCE groups per km2. The ring around the centre of an area holds about that many,
+ * and refills about as fast as somebody walks through it. A creature counts for the area whose people it is closest to. */
+#define ABUNDANCE 2.5f
+#define REFILL_SECONDS 45.0f
+static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
+    const vec3 from = t->at[centre];
+    int live = 0, groups = 0;
+    #define MINE(i) (area[t->near[i] >= 0 ? t->near[i] : (t->near[i] = (i16)nearest(t, s->creatures[i].body.pos, 0, 0))] == centre)
+    for (u32 i = 0; i < MAX_CREATURES; i++) {
+        const creature *c = &s->creatures[i];
+        if (!alive(c) || c->raid || !MINE(i)) continue;
         live++;
         int first = 1;
         for (u32 k = 0; k < i && first; k++) first = !(alive(&s->creatures[k]) && !s->creatures[k].raid && s->creatures[k].group == c->group);
         groups += first;
     }
-    if (live >= MAX_AMBIENT || s->raid_active >= RAID_FIRST_WAVE) return;
-    spawn_at_pois(s, t);
+    if (live >= MAX_AMBIENT || raid_level(s, from) >= RAID_FIRST_WAVE) return;
+    spawn_at_pois(s, t, from);
 
-    const float area = PI_F * (SPAWN_MAX * SPAWN_MAX - SPAWN_MIN * SPAWN_MIN) * 1e-6f;   /* km2 */
+    const float area_km2 = PI_F * (SPAWN_MAX * SPAWN_MAX - SPAWN_MIN * SPAWN_MIN) * 1e-6f;
     const float a = rng_range(&s->rng, 0, 2 * PI_F), r = rng_range(&s->rng, SPAWN_MIN + 10, SPAWN_MAX);
-    const vec3 at = v3(s->player.body.pos.x + r * cosf(a), 0, s->player.body.pos.z + r * sinf(a));
+    const vec3 at = v3(from.x + r * cosf(a), 0, from.z + r * sinf(a));
     if (fabsf(at.x) > WORLD_HALF - 30 || fabsf(at.z) > WORLD_HALF - 30) return;
     const u32 bit = 1u << terrain_biome(s->ground, at.x, at.z);
     float total = 0, open = 0;
     int pick = -1;
     for (int d = 0; d < s->c->creature_count; d++) {
         const creature_def *def = &s->c->creatures[d];
-        const float want = def->density * time_factor(def, t->light) * area * ABUNDANCE;
+        const float want = def->density * time_factor(def, t->light) * area_km2 * ABUNDANCE;
         if (!(def->biomes & bit) || want <= 0) continue;
         total += want;
         int have = 0;
-        for (int i = 0; i < MAX_CREATURES; i++) have += alive(&s->creatures[i]) && s->creatures[i].def == d;
+        for (int i = 0; i < MAX_CREATURES; i++) have += alive(&s->creatures[i]) && s->creatures[i].def == d && MINE(i);
         if ((float)have >= maxf(want, 1) * def->group) continue;     /* rare kinds: one group at a time */
         open += want;
         if (rng_f(&s->rng) * open < want) pick = d;
     }
+    #undef MINE
     if (pick < 0 || (float)groups >= total + 1 || rng_f(&s->rng) > total * (SPAWN_TICKS * SIM_DT / REFILL_SECONDS)) return;
     vec3 p = at;
     u32 near;
-    if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, p)) return;
-    if (phys_sphere(s->phys, p, 22, BODY_BIT(BODY_PIECE), &near, 1)) return;              /* not on the player's doorstep */
-    spawn_group(s, pick, p, group_size(s, &s->c->creatures[pick]), 0, 7, t->water);
+    if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, t, p)) return;
+    if (anyone_within(t, p, SPAWN_MIN)) return;                                           /* not next to another of the group */
+    if (phys_sphere(s->phys, p, 22, BODY_BIT(BODY_PIECE), &near, 1)) return;              /* not on anybody's doorstep */
+    spawn_group(s, pick, p, group_size(s, &s->c->creatures[pick]), 0, 7, t);
 }
 
 /* --- senses --- */
 
-static float player_light(const sim *s, float light) {
-    const item_stack *held = &s->player.bag[s->player.hotbar % HOTBAR];
+static float light_on(const sim *s, const player *p, float light) {
+    const item_stack *held = &p->bag[p->hotbar % HOTBAR];
     if (!stack_empty(held) && s->c->items[held->item].stats.v[STAT_light] > 0) return 1;   /* a torch gives you away */
     return light;
 }
 
-static senses sense(const sim *s, const creature *c, const tick_ctx *t) {
-    const player *p = &s->player;
-    senses out = { .dist = 1e9f, .player = p->body.pos };
-    if (p->life.dead || s->cheats.noclip) return out;
+/* What the creature makes of one player. */
+static senses sense_one(const sim *s, const creature *c, u32 who, const tick_ctx *t) {
+    const player *p = &s->players[who];
+    senses out = { .dist = 1e9f, .player = p->body.pos, .who = who };
+    if (p->life.dead || p->cheats.noclip) return out;
     const creature_def *d = cdef(s, c);
-    const vec3 eye = creature_eye(c, d), chest = player_chest(s), to = v3_sub(chest, eye);
+    const vec3 eye = creature_eye(c, d), chest = chest_of(p), to = v3_sub(chest, eye);
     out.dist = v3_len(to);
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const float steps = p->crouching ? speed * 0.8f : speed * 2.5f;               /* metres that footsteps carry */
     out.hears = out.dist < steps * clampf(d->hearing / 30, 0.2f, 2.5f);
 
-    float range = d->sight * lerpf(0.3f, 1, player_light(s, t->light)) * t->haze;
+    float range = d->sight * lerpf(0.3f, 1, light_on(s, p, t->light)) * t->haze;
     if (d->mind == MIND_DRONE) range = maxf(range, d->sight * 0.8f);               /* thermal cameras */
     if (p->crouching) range *= 0.55f;
     const int aware = c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_ALERT || c->mode == CM_RAID;
@@ -375,6 +456,39 @@ static senses sense(const sim *s, const creature *c, const tick_ctx *t) {
     return out;
 }
 
+/* Whom does it mind? The one it is after for as long as it notices them, else the closest it does notice. Only that one
+ * and the SENSE_NEAR closest are looked at properly, so a crowd costs no more rays than a few people.
+ * When it notices nobody: a creature on a trail stays with the one it was after, the others know about whoever is closest. */
+static senses sense(const sim *s, const creature *c, const tick_ctx *t) {
+    int near[SENSE_NEAR], n = 0, any = -1;
+    float nd[SENSE_NEAR], any_d = 1e30f;
+    for (int k = 0; k < t->count; k++) {
+        const vec3 to = v3_sub(t->at[k], c->body.pos);
+        const float d = v3_dot(to, to);
+        if (d < any_d) { any_d = d; any = k; }
+        const player *p = &s->players[t->who[k]];
+        if (p->life.dead || p->cheats.noclip || (n == SENSE_NEAR && d >= nd[n - 1])) continue;
+        int j = n < SENSE_NEAR ? n++ : n - 1;
+        for (; j > 0 && nd[j - 1] > d; j--) { nd[j] = nd[j - 1]; near[j] = near[j - 1]; }
+        nd[j] = d; near[j] = k;
+    }
+    const player *after = prey(s, c);
+    senses kept = { .dist = 1e9f, .player = after ? after->body.pos : c->body.pos, .who = after ? c->target : NOBODY };
+    if (after && !after->life.dead && !after->cheats.noclip) {
+        kept = sense_one(s, c, c->target, t);
+        if (kept.sees || kept.hears) return kept;
+    }
+    senses closest = { .dist = 1e9f, .player = any < 0 ? c->body.pos : t->at[any], .who = any < 0 ? NOBODY : t->who[any] };
+    for (int j = 0; j < n; j++) {
+        const u32 who = t->who[near[j]];
+        const senses w = who == c->target ? kept : sense_one(s, c, who, t);
+        if (w.sees || w.hears) return w;
+        if (j == 0) closest = w;
+    }
+    const int on_trail = c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_ALERT || c->mode == CM_RAID || c->mode == CM_SEARCH;
+    return on_trail ? kept : closest;
+}
+
 static void call_group(sim *s, u32 i, float radius) {
     const creature *c = &s->creatures[i];
     sim_emit(s, EV_CREATURE_CALL, c->body.pos, i, c->def, radius);
@@ -384,7 +498,7 @@ static void call_group(sim *s, u32 i, float radius) {
         const int kin = o->group == c->group || (cdef(s, o)->mind == cdef(s, c)->mind && cdef(s, c)->mind >= MIND_HUMAN);
         if (!kin || v3_dist(o->body.pos, c->body.pos) > radius) continue;
         if (cdef(s, c)->mind == MIND_PREY) {
-            const vec3 away = v3_norm(v3_sub(o->body.pos, s->player.body.pos));
+            const vec3 away = v3_norm(v3_sub(o->body.pos, prey(s, c) ? prey(s, c)->body.pos : c->body.pos));
             o->goal = v3_mad(o->body.pos, v3(away.x, 0, away.z), 35);
             set_mode(o, CM_FLEE, rng_range(&s->rng, 5, 9));
         } else if (cdef(s, o)->mind == MIND_PREDATOR) set_mode(o, CM_ALERT, rng_range(&s->rng, 1, 5));
@@ -394,7 +508,10 @@ static void call_group(sim *s, u32 i, float radius) {
 
 void noise_at(sim *s, vec3 pos, float loudness) {
     if (loudness <= 0) return;
-    if (!s->raid_active && loudness >= 30) s->raid_heat = minf(s->raid_heat + loudness * 0.0008f, RAID_HEAT_FULL * 1.5f);
+    if (loudness >= 30) {                         /* a loud base gets known */
+        const u32 b = base_at(s, pos);
+        if (b < MAX_BASES && !s->bases[b].raid) s->bases[b].heat = minf(s->bases[b].heat + loudness * 0.0008f, RAID_HEAT_FULL * 1.5f);
+    }
     for (int i = 0; i < MAX_CREATURES; i++) {
         creature *c = &s->creatures[i];
         if (!alive(c) || c->mode >= CM_CHASE) continue;
@@ -419,14 +536,16 @@ void noise_at(sim *s, vec3 pos, float loudness) {
 
 /* --- damage --- */
 
-static void hurt(sim *s, u32 i, float dmg, damage_type type, vec3 from, int by_player, int burning) {
+static void hurt(sim *s, u32 i, float dmg, damage_type type, vec3 from, u32 by, int burning) {
     creature *c = &s->creatures[i];
     const creature_def *d = cdef(s, c);
+    const int by_player = player_active(s, by);
     dmg *= 1 - clampf(d->resist[type], 0, 1);
     if (dmg <= 0) return;
     c->hp -= dmg;
-    if (c->hp <= 0) { creature_die(s, i, by_player); return; }
+    if (c->hp <= 0) { creature_die(s, i, by); return; }
     if (burning) return;
+    if (by_player) c->target = (u16)by;          /* whoever hurts it has its attention */
     if (type == DMG_FIRE) c->burn = maxf(c->burn, 4);
     /* A blow that takes a good part of its health stops it for a moment. Shocks do so more easily, machines most of all. */
     const float share = dmg / maxf(d->hp, 1) * (type == DMG_BLUNT || type == DMG_EXPLOSIVE ? 1.6f : 1);
@@ -448,12 +567,12 @@ static void hurt(sim *s, u32 i, float dmg, damage_type type, vec3 from, int by_p
     } else if (d->mind == MIND_TERRITORIAL) set_mode(c, CM_CHASE, 9);
 }
 
-void creature_damage(sim *s, u32 creature_index, float dmg, damage_type type, vec3 from, int by_player) {
+void creature_damage(sim *s, u32 creature_index, float dmg, damage_type type, vec3 from, u32 by) {
     if (creature_index >= MAX_CREATURES || !alive(&s->creatures[creature_index]) || dmg <= 0 || type >= DMG_COUNT) return;
     const creature *c = &s->creatures[creature_index];
     const float shown = dmg * (1 - clampf(cdef(s, c)->resist[type], 0, 1));
-    sim_emit(s, EV_HIT_CREATURE, v3_add(c->body.pos, v3(0, cdef(s, c)->height * 0.6f, 0)), creature_index, (u16)type, shown);
-    hurt(s, creature_index, dmg, type, from, by_player, 0);
+    sim_emit_by(s, by, EV_HIT_CREATURE, v3_add(c->body.pos, v3(0, cdef(s, c)->height * 0.6f, 0)), creature_index, (u16)type, shown);
+    hurt(s, creature_index, dmg, type, from, by, 0);
 }
 
 /* --- navigation --- */
@@ -619,10 +738,10 @@ static void steer(const sim *s, creature *c, u32 index, const tick_ctx *t) {
 
 static int bad_luck(sim *s, float chance) { return chance > 0 && rng_f(&s->rng) < chance; }
 
-static void bite_player(sim *s, const creature *c, const creature_def *d) {
-    player_damage(s, d->damage, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT, c->body.pos);
-    if (s->cheats.god || s->player.life.dead) return;
-    survival *l = &s->player.life;
+static void bite_player(sim *s, const creature *c, const creature_def *d, u32 who) {
+    player_damage(s, who, d->damage, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT, c->body.pos, NOBODY);
+    if (s->players[who].cheats.god || s->players[who].life.dead) return;
+    survival *l = &s->players[who].life;
     const float through = 1 - clampf(l->armor / 200, 0, 0.7f);
     if (bad_luck(s, d->bleed * through)) l->bleeding = minf(l->bleeding + 20, 100);
     if (bad_luck(s, d->infect * through)) l->infection = minf(l->infection + 12, 100);
@@ -652,10 +771,11 @@ static void shoot(sim *s, u32 i, vec3 target) {
     const creature_def *d = cdef(s, c);
     const vec3 muzzle = v3_mad(v3_add(c->body.pos, v3(0, d->height * (d->flying ? 0.4f : 0.75f), 0)), look_dir(c->yaw, 0), d->radius * 0.8f);
     const vec3 to = v3_sub(target, muzzle);
-    const float dist = v3_len(to), moving = v3_len(s->player.body.vel);
-    const float error = (1.6f + moving * 0.35f + (s->player.crouching ? 0.6f : 0)) * DEG;
+    const player *at = prey(s, c);                /* someone who runs or ducks is harder to hit */
+    const float dist = v3_len(to), moving = at ? v3_len(at->body.vel) : 0;
+    const float error = (1.6f + moving * 0.35f + (at && at->crouching ? 0.6f : 0)) * DEG;
     vec3 dir = v3_norm(v3_add(v3_mul(to, 1 / maxf(dist, 0.1f)), v3(rng_range(&s->rng, -error, error), rng_range(&s->rng, -error, error), rng_range(&s->rng, -error, error))));
-    projectile p = { .damage_type = d->damage_type < DMG_COUNT ? d->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .damage = d->damage,
+    projectile p = { .owner = NOBODY, .damage_type = d->damage_type < DMG_COUNT ? d->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .damage = d->damage,
                      .gravity = GRAVITY, .item = NONE16, .thrown = EMPTY_STACK };
     float speed = 180;
     if (d->attack == ATTACK_BEAM) { p.kind = PROJ_PLASMA; p.gravity = 0; speed = 70; }
@@ -677,10 +797,11 @@ static void shoot(sim *s, u32 i, vec3 target) {
 static void attack_player(sim *s, u32 i, const senses *w) {
     creature *c = &s->creatures[i];
     const creature_def *d = cdef(s, c);
-    if (c->attack_timer > 0 || c->stun > 0 || harmless(d) || s->player.life.dead) return;
+    const player *p = prey(s, c);
+    if (c->attack_timer > 0 || c->stun > 0 || harmless(d) || !p || p->life.dead) return;
     if (ranged(d)) {
         if (!w->sees || w->dist > d->attack_range) return;
-        const vec3 chest = player_chest(s);
+        const vec3 chest = chest_of(p);
         c->target_yaw = yaw_to(c->body.pos, chest);
         if (fabsf(remainderf(c->target_yaw - c->yaw, 2 * PI_F)) > 0.35f) return;
         c->attack_timer = 1 / d->attack_rate + (rng_f(&s->rng) < 0.2f ? 1.4f : 0);      /* bursts */
@@ -689,13 +810,13 @@ static void attack_player(sim *s, u32 i, const senses *w) {
         shoot(s, i, chest);
         return;
     }
-    const float reach = flat_dist(c->body.pos, s->player.body.pos) - d->radius - 0.35f, rise = s->player.body.pos.y - c->body.pos.y;
+    const float reach = flat_dist(c->body.pos, p->body.pos) - d->radius - 0.35f, rise = p->body.pos.y - c->body.pos.y;
     if (reach > d->attack_range || rise > d->height + 0.6f || rise < -2.2f) return;
     c->attack_timer = 1 / d->attack_rate;
     set_anim(c, ANIM_ATTACK);
     c->anim_time = 0;
     c->target_piece = NONE32;
-    sim_emit(s, EV_CREATURE_ATTACK, c->body.pos, i, c->def, 0)->pos2 = s->player.body.pos;
+    sim_emit(s, EV_CREATURE_ATTACK, c->body.pos, i, c->def, 0)->pos2 = p->body.pos;
 }
 
 static void attack_piece(sim *s, u32 i, vec3 at, float dist) {
@@ -729,15 +850,16 @@ static void land_blow(sim *s, u32 i) {
         if (dmg <= 0) return;
         const u16 def = s->pieces[c->target_piece].def;
         const u32 target = c->target_piece;
-        piece_damage(s, target, dmg, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT);
+        piece_damage(s, target, dmg, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT, NOBODY);
         sim_emit(s, EV_HIT_PIECE, at, target, def, dmg);
         return;
     }
-    if (ranged(d) || s->player.life.dead) return;
-    const float reach = flat_dist(c->body.pos, s->player.body.pos) - d->radius - 0.35f;
-    if (reach > d->attack_range * 1.25f + 0.2f || fabsf(s->player.body.pos.y - c->body.pos.y) > d->height + 1) return;
-    if (!line_clear(s, creature_eye(c, d), player_chest(s), BODY_SOLID)) return;
-    bite_player(s, c, d);
+    const player *p = prey(s, c);
+    if (ranged(d) || !p || p->life.dead) return;
+    const float reach = flat_dist(c->body.pos, p->body.pos) - d->radius - 0.35f;
+    if (reach > d->attack_range * 1.25f + 0.2f || fabsf(p->body.pos.y - c->body.pos.y) > d->height + 1) return;
+    if (!line_clear(s, creature_eye(c, d), chest_of(p), BODY_SOLID)) return;
+    bite_player(s, c, d, c->target);
 }
 
 /* --- minds --- */
@@ -850,15 +972,15 @@ static void think_territorial(sim *s, u32 i, const senses *w, tick_ctx *t) {
     idle_about(s, c, 12);
 }
 
-/* A place within a few steps that the player can't see, best one it can walk to directly. */
-static int find_cover(sim *s, const creature *c, const creature_def *d, const tick_ctx *t, vec3 *out) {
-    const vec3 eye = player_eye(s);
+/* A place within a few steps that the one it fights can't see, best one it can walk to directly. */
+static int find_cover(sim *s, const creature *c, const creature_def *d, const tick_ctx *t, const senses *w, vec3 *out) {
+    const vec3 eye = player_active(s, w->who) ? player_eye(s, w->who) : v3_add(w->player, v3(0, 1.6f, 0));
     float best = 1e9f;
     const float turn = rng_range(&s->rng, 0, 0.5f);
     for (int k = 0; k < 14; k++) {
         const float a = turn + (float)k * 2 * PI_F / 14, r = 4 + 3.2f * (float)(k % 3);
         vec3 p = ground_at(s, c->body.pos.x + r * cosf(a), c->body.pos.z + r * sinf(a));
-        if (fabsf(p.y - c->body.pos.y) > 3 || flat_dist(p, s->player.body.pos) < 6) continue;
+        if (fabsf(p.y - c->body.pos.y) > 3 || flat_dist(p, w->player) < 6) continue;
         if (line_clear(s, v3_add(p, v3(0, d->height * 0.7f, 0)), eye, BODY_SOLID)) continue;
         const float score = r + (walk_clear(s, c->body.pos, p, d->radius) ? 0 : 8);
         if (score >= best || !nav_stand(s, p.x, p.z, p.y, d, t->water, &p.y)) continue;
@@ -869,8 +991,7 @@ static int find_cover(sim *s, const creature *c, const creature_def *d, const ti
 }
 
 /* Keeps its distance and moves sideways while shooting. */
-static void strafe(sim *s, creature *c, const creature_def *d, u32 i) {
-    const vec3 from = s->player.body.pos;
+static void strafe(sim *s, creature *c, const creature_def *d, u32 i, vec3 from) {
     const float dist = flat_dist(c->body.pos, from), keep = clampf(dist, minf(6, d->attack_range * 0.4f), d->attack_range * 0.8f);
     const float turn = ((s->tick / 150 + i) & 1 ? 1 : -1) * 3.5f / maxf(keep, 3);
     const vec3 out = yaw_rotate(v3_norm(v3(c->body.pos.x - from.x, 0, c->body.pos.z - from.z)), turn);
@@ -885,14 +1006,14 @@ static void think_human(sim *s, u32 i, const senses *w, tick_ctx *t) {
     case CM_CHASE:
         if (w->sees) c->timer = maxf(c->timer, 6);
         if (c->timer <= 0) { lose_track(s, c, w); return; }
-        if (ranged(d) && w->sees && w->dist < d->attack_range * 0.85f) { set_mode(c, CM_ATTACK, rng_range(&s->rng, 2, 5)); strafe(s, c, d, i); return; }
+        if (ranged(d) && w->sees && w->dist < d->attack_range * 0.85f) { set_mode(c, CM_ATTACK, rng_range(&s->rng, 2, 5)); strafe(s, c, d, i, w->player); return; }
         if (!navigate(s, c, w->player, t) && c->timer < 3) lose_track(s, c, w);
         return;
     case CM_ATTACK:
         if (!w->sees || w->dist > d->attack_range) { set_mode(c, CM_CHASE, 7); return; }
-        strafe(s, c, d, i);
+        strafe(s, c, d, i, w->player);
         if (c->timer > 0) return;
-        if (find_cover(s, c, d, t, &c->goal)) set_mode(c, CM_ALERT, rng_range(&s->rng, 2, 4));
+        if (find_cover(s, c, d, t, w, &c->goal)) set_mode(c, CM_ALERT, rng_range(&s->rng, 2, 4));
         else c->timer = 2;
         return;
     case CM_ALERT:                               /* behind cover */
@@ -912,7 +1033,7 @@ static void think_human(sim *s, u32 i, const senses *w, tick_ctx *t) {
     else idle_about(s, c, 11);
 }
 
-static void scout_call(sim *s, u32 i, const tick_ctx *t) {
+static void scout_call(sim *s, u32 i, const senses *w, const tick_ctx *t) {
     creature *c = &s->creatures[i];
     call_group(s, i, 90);
     int pick = -1, n = 0, near = 0;
@@ -925,11 +1046,12 @@ static void scout_call(sim *s, u32 i, const tick_ctx *t) {
     if (pick < 0) return;
     const u32 count = 1 + rng_below(&s->rng, 2);
     for (u32 k = 0, sent = 0; k < 12 && sent < count; k++) {
-        vec3 p = around(s, s->player.body.pos, 70, 100);
-        if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, p)) continue;
+        vec3 p = around(s, w->player, 70, 100);
+        if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, t, p)) continue;
         const int made = creature_spawn(s, pick, p, 0);
         if (made < 0) return;
         sent++;
+        s->creatures[made].target = c->target;
         s->creatures[made].group = c->group;
         s->creatures[made].home = c->home;
         set_mode(&s->creatures[made], CM_CHASE, 25);
@@ -941,14 +1063,14 @@ static void think_drone(sim *s, u32 i, const senses *w, tick_ctx *t) {
     const creature_def *d = cdef(s, c);
     switch (c->mode) {
     case CM_ALERT:                               /* a scout watching its find */
-        strafe(s, c, d, i);
+        strafe(s, c, d, i, w->player);
         if (!w->sees) { if (c->timer < -5) lose_track(s, c, w); return; }
-        if (c->timer <= 0) { scout_call(s, i, t); c->timer = 40; if (!harmless(d)) set_mode(c, CM_CHASE, 10); }
+        if (c->timer <= 0) { scout_call(s, i, w, t); c->timer = 40; if (!harmless(d)) set_mode(c, CM_CHASE, 10); }
         return;
     case CM_CHASE: case CM_ATTACK:
         if (w->sees) {
             c->timer = maxf(c->timer, 8);
-            if (w->dist < d->attack_range * 0.8f) { c->mode = CM_ATTACK; strafe(s, c, d, i); }
+            if (w->dist < d->attack_range * 0.8f) { c->mode = CM_ATTACK; strafe(s, c, d, i, w->player); }
             else { c->mode = CM_CHASE; c->goal = w->player; }
         } else if (c->timer <= 0) lose_track(s, c, w);
         else c->goal = w->player;
@@ -971,15 +1093,18 @@ static void think_drone(sim *s, u32 i, const senses *w, tick_ctx *t) {
 
 /* The climate core belongs to the world, not to anybody's base. */
 static int base_piece(const sim *s, int i) { return s->pieces[i].used && s->c->pieces[s->pieces[i].def].device != DEVICE_CLIMATE_CORE; }
+/* In a single-player game everything that stands is the one base */
+static int in_base(const sim *s, int i, u32 b) { return base_piece(s, i) && (!s->rules.online || s->pieces[i].base == b); }
 
-/* The bed marks the base, else the piece closest to the player. */
-static int base_anchor(const sim *s, vec3 *out) {
-    const player *p = &s->player;
-    if (p->bed_piece < (u32)s->piece_top && s->pieces[p->bed_piece].used) { *out = s->pieces[p->bed_piece].pos; return 1; }
+/* Where the base is for one of its people: their bed if it stands there, else the piece closest to them. */
+static int base_anchor(const sim *s, u32 b, u32 who, vec3 *out) {
+    const player *p = who < MAX_PLAYERS && s->players[who].used ? &s->players[who] : 0;
+    if (p && p->bed_piece < (u32)s->piece_top && in_base(s, (int)p->bed_piece, b)) { *out = s->pieces[p->bed_piece].pos; return 1; }
+    const vec3 from = p ? p->body.pos : s->bases[b].pos;
     float best = 1e18f;
     for (int i = 0; i < s->piece_top; i++) {
-        if (!base_piece(s, i)) continue;
-        const vec3 d = v3_sub(s->pieces[i].pos, p->body.pos);
+        if (!in_base(s, i, b)) continue;
+        const vec3 d = v3_sub(s->pieces[i].pos, from);
         const float l = v3_dot(d, d);
         if (l < best) { best = l; *out = s->pieces[i].pos; }
     }
@@ -992,7 +1117,7 @@ static u32 raid_pick(const sim *s, const creature *c) {
     float best = 1e9f;
     for (int i = 0; i < s->piece_top; i++) {
         const piece *p = &s->pieces[i];
-        if (!base_piece(s, i)) continue;
+        if (!in_base(s, i, c->base)) continue;
         const vec3 d = v3_sub(p->pos, c->body.pos);
         float score = d.x * d.x + d.z * d.z;
         if (score > 90 * 90) continue;
@@ -1013,7 +1138,7 @@ static void think_raider(sim *s, u32 i, const senses *w, tick_ctx *t) {
     const float interest = ranged(d) ? minf(d->attack_range * 0.8f, 30) : 14;
     if (w->sees && w->dist < interest) {
         c->target_piece = NONE32;
-        if (ranged(d) && w->dist < d->attack_range * 0.8f) strafe(s, c, d, i);
+        if (ranged(d) && w->dist < d->attack_range * 0.8f) strafe(s, c, d, i, w->player);
         else navigate(s, c, w->player, t);
         return;
     }
@@ -1042,8 +1167,8 @@ static void think_raider(sim *s, u32 i, const senses *w, tick_ctx *t) {
     else c->goal = around(s, c->body.pos, 3, 8);
 }
 
-static void raid_wave(sim *s, vec3 base, int wave, int waves, const tick_ctx *t) {
-    const float strength = s->raid_heat;
+static void raid_wave(sim *s, u32 bi, vec3 at, int wave, int waves, const tick_ctx *t) {
+    const float strength = s->bases[bi].heat;
     float budget = strength * (0.7f + 0.6f * (float)wave / (float)waves) / sqrtf((float)waves);
     const float side = rng_range(&s->rng, 0, 2 * PI_F);
     float cheapest = 1e9f;
@@ -1060,108 +1185,160 @@ static void raid_wave(sim *s, vec3 base, int wave, int waves, const tick_ctx *t)
         }
         if (pick < 0) break;
         const float a = side + rng_range(&s->rng, -0.45f, 0.45f) + (made % 4 == 3 ? PI_F : 0), r = rng_range(&s->rng, 52, 75);
-        vec3 p = v3(base.x + r * cosf(a), 0, base.z + r * sinf(a));
+        vec3 p = v3(at.x + r * cosf(a), 0, at.z + r * sinf(a));
         if (!place_ok(s, &p, &s->c->creatures[pick], t->water)) continue;
         const int i = creature_spawn(s, pick, p, 1);
         if (i < 0) break;
-        s->creatures[i].home = base;
+        s->creatures[i].home = at;
         s->creatures[i].group = 0x7fff;
+        s->creatures[i].base = (u16)bi;
+        if (raided(s, bi) < MAX_PLAYERS) s->creatures[i].target = (u16)raided(s, bi);     /* they came for somebody */
         budget -= s->c->creatures[pick].raid_cost;
         made++;
     }
 }
 
-static int has_alarm(const sim *s) {
+static int has_alarm(const sim *s, u32 bi) {
     for (int i = 0; i < s->device_top; i++) {
         const device *d = &s->devices[i];
-        if (d->used && d->kind == DEVICE_ALARM && d->satisfied >= 0.5f && d->piece < MAX_PIECES && s->pieces[d->piece].on) return 1;
+        if (d->used && d->kind == DEVICE_ALARM && d->satisfied >= 0.5f && d->piece < MAX_PIECES && s->pieces[d->piece].on && in_base(s, (int)d->piece, bi)) return 1;
     }
     return 0;
 }
 
-void raid_start(sim *s, float strength) {
-    if (s->raid_active) return;
-    s->raid_active = RAID_WARNING;
-    s->player.life.sleeping = 0;
-    s->raid_heat = clampf(strength, 1, 1000);
-    const int alarm = has_alarm(s);
-    s->raid_timer = alarm ? 90 : 30;
-    sim_message(s, alarm ? "ALARM: raiders are on their way" : "You hear distant engines. Someone is coming");
+static void raid_begin(sim *s, u32 bi, u32 who, float strength) {
+    base_state *b = &s->bases[bi];
+    if (b->raid) return;
+    vec3 at = s->players[who].body.pos;
+    base_anchor(s, bi, who, &at);
+    b->raid = RAID_WARNING;
+    b->who = (u16)who;
+    b->pos = at;
+    for (u32 k = 0; k < (u32)s->player_top; k++)      /* nobody sleeps through the warning */
+        if (!s->rules.online || flat_dist(s->players[k].body.pos, at) < EVENT_RANGE) s->players[k].life.sleeping = 0;
+    b->heat = clampf(strength, 1, 1000);
+    const int alarm = has_alarm(s, bi);
+    b->timer = alarm ? 90 : 30;
+    sim_message_at(s, at, alarm ? "ALARM: raiders are on their way" : "You hear distant engines. Someone is coming");
 }
 
-static void raid_end(sim *s, int beaten) {
-    vec3 base = s->player.body.pos;
-    base_anchor(s, &base);
+void raid_start(sim *s, u32 who, float strength) {
+    if (who >= MAX_PLAYERS || !s->players[who].used) return;
+    u32 b = 0;
+    if (s->rules.online) {                           /* where they sleep, else where they stand */
+        const player *p = &s->players[who];
+        b = p->bed_piece < (u32)s->piece_top && s->pieces[p->bed_piece].used ? s->pieces[p->bed_piece].base : NONE32;
+        if (b >= MAX_BASES) b = base_at(s, p->body.pos);
+        if (b >= MAX_BASES) return;
+    }
+    raid_begin(s, b, who, strength);
+}
+
+static void raid_end(sim *s, u32 bi, int beaten) {
+    base_state *b = &s->bases[bi];
+    const u32 who = raided(s, bi);
+    vec3 at = who < MAX_PLAYERS && s->players[who].used ? s->players[who].body.pos : b->pos;
+    base_anchor(s, bi, who, &at);
     for (u32 i = 0; i < MAX_CREATURES; i++) {
         creature *c = &s->creatures[i];
-        if (!alive(c) || !c->raid) continue;
+        if (!alive(c) || !raider_of(s, c, bi)) continue;
         c->raid = 0;
+        c->base = NOBODY;
         c->target_piece = NONE32;
-        start_flee(s, i, base);
+        start_flee(s, i, at);
         c->timer = 25;
     }
-    s->raid_active = RAID_NONE;
-    s->raid_timer = 0;
-    s->raid_heat = 0;
-    s->stats.raids_survived++;
-    sim_emit(s, EV_RAID_END, base, NONE32, 0, (float)beaten);
-    sim_message(s, beaten ? "The raid is beaten" : "The raiders pull back");
+    b->raid = RAID_NONE;
+    b->timer = 0;
+    b->heat = 0;
+    b->who = NOBODY;
+    for (u32 k = 0; k < (u32)s->player_top; k++) {    /* whoever stood it through */
+        if (!player_active(s, k) || (s->rules.online && (s->players[k].life.dead || flat_dist(s->players[k].body.pos, at) > EVENT_RANGE))) continue;
+        s->players[k].stats.raids_survived++;
+    }
+    sim_emit(s, EV_RAID_END, at, NONE32, 0, (float)beaten);
+    sim_message_at(s, at, beaten ? "The raid is beaten" : "The raiders pull back");
+    if (s->rules.online && !b->pieces) *b = (base_state){ 0 };     /* nothing left of it */
 }
 
-static float base_value(const sim *s) {
-    float value = 0;
+/* Bases grow known by what stands there and what runs. When one is known well enough and one of its builders is
+ * around, the raiders come for that builder: never behind everybody's back. */
+static void raid_heat(sim *s, const u8 *busy) {
+    const int online = s->rules.online, count = online ? MAX_BASES : 1;
+    float value[MAX_BASES], shown[MAX_BASES];    /* shown: running machines are heard and seen from afar */
+    u16 around[MAX_BASES];
+    for (int b = 0; b < count; b++) { value[b] = shown[b] = 0; around[b] = online ? NOBODY : 0; }
     for (int i = 0; i < s->piece_top; i++) {
         if (!base_piece(s, i)) continue;
-        const piece_def *d = &s->c->pieces[s->pieces[i].def];
-        value += 1 + 2.0f * d->tier + (d->device != DEVICE_NONE ? 6 : 0);
+        const piece *p = &s->pieces[i];
+        const u32 b = online ? p->base : 0;
+        if (b >= MAX_BASES) continue;
+        const piece_def *d = &s->c->pieces[p->def];
+        value[b] += 1 + 2.0f * d->tier + (d->device != DEVICE_NONE ? 6 : 0);
+        if (online && around[b] == NOBODY && player_active(s, p->owner) && !s->players[p->owner].life.dead && flat_dist(p->pos, s->players[p->owner].body.pos) < RAID_NEAR)
+            around[b] = p->owner;
     }
-    return value;
+    for (int i = 0; i < s->device_top; i++) {
+        const device *d = &s->devices[i];
+        if (!d->used || !d->active || d->piece >= MAX_PIECES || !s->pieces[d->piece].used) continue;
+        const u32 b = online ? s->pieces[d->piece].base : 0;
+        if (b >= MAX_BASES) continue;
+        const piece_def *def = &s->c->pieces[s->pieces[d->piece].def];
+        shown[b] += def->noise * 0.2f + maxf(def->heat, 0) * 0.002f;
+    }
+    const float days = HEAT_TICKS * SIM_DT / DAY_SECONDS;
+    for (u32 bi = 0; bi < (u32)count; bi++) {
+        base_state *b = &s->bases[bi];
+        if (!b->used || busy[bi]) continue;
+        const float v = value[bi], gain = v < 15 ? 0 : 8 + minf(v * 0.08f, 40) + minf(shown[bi], 30);
+        b->heat = clampf(b->heat + (gain - b->heat * 0.12f) * days, 0, RAID_HEAT_FULL * 1.5f);
+        const u32 who = around[bi];
+        vec3 at;
+        if (b->heat < RAID_HEAT_FULL || day_index(s->time) < RAID_FIRST_DAY || v < 15 || !player_active(s, who) || s->players[who].life.dead) continue;
+        if (!base_anchor(s, bi, who, &at) || flat_dist(at, s->players[who].body.pos) > RAID_NEAR) continue;
+        raid_begin(s, bi, who, 4 + minf(v * 0.04f, 40) + 0.8f * (float)day_index(s->time));
+    }
 }
 
-static void raid_tick(sim *s, const tick_ctx *t) {
-    if (!s->raid_active) {
-        if (s->tick % HEAT_TICKS) return;
-        const float value = base_value(s), days = HEAT_TICKS * SIM_DT / DAY_SECONDS;
-        float shown = 0;                         /* running machines are heard and seen from afar */
-        for (int i = 0; i < s->device_top; i++) {
-            const device *d = &s->devices[i];
-            if (!d->used || !d->active || d->piece >= MAX_PIECES || !s->pieces[d->piece].used) continue;
-            const piece_def *def = &s->c->pieces[s->pieces[d->piece].def];
-            shown += def->noise * 0.2f + maxf(def->heat, 0) * 0.002f;
-        }
-        const float gain = value < 15 ? 0 : 8 + minf(value * 0.08f, 40) + minf(shown, 30);
-        s->raid_heat = clampf(s->raid_heat + (gain - s->raid_heat * 0.12f) * days, 0, RAID_HEAT_FULL * 1.5f);
-        vec3 base;
-        if (s->raid_heat < RAID_HEAT_FULL || day_index(s->time) < RAID_FIRST_DAY || value < 15 || s->player.life.dead) return;
-        if (!base_anchor(s, &base) || flat_dist(base, s->player.body.pos) > 150) return;   /* never behind the player's back */
-        raid_start(s, 4 + minf(value * 0.04f, 40) + 0.8f * (float)day_index(s->time));
-        return;
-    }
-    s->raid_timer -= SIM_DT;
-    vec3 base = s->player.body.pos;
-    const int waves = clampi(1 + (int)(s->raid_heat / 12), 1, 5);
-    if (s->raid_active == RAID_WARNING) {
-        if (s->raid_timer > 0) return;
-        base_anchor(s, &base);
-        s->raid_active = RAID_FIRST_WAVE;
-        s->raid_timer = RAID_LIMIT;
-        sim_emit(s, EV_RAID_START, base, NONE32, (u16)waves, s->raid_heat);
-        raid_wave(s, base, 0, waves, t);
+/* A raid that is on: the warning runs out, waves come, it ends. */
+static void raid_run(sim *s, u32 bi, const tick_ctx *t) {
+    base_state *b = &s->bases[bi];
+    b->timer -= SIM_DT;
+    const u32 who = raided(s, bi);
+    vec3 at = who < MAX_PLAYERS && s->players[who].used ? s->players[who].body.pos : b->pos;
+    const int waves = clampi(1 + (int)(b->heat / 12), 1, 5);
+    if (b->raid == RAID_WARNING) {
+        if (b->timer > 0) return;
+        base_anchor(s, bi, who, &at);
+        b->raid = RAID_FIRST_WAVE;
+        b->timer = RAID_LIMIT;
+        b->pos = at;
+        sim_emit(s, EV_RAID_START, at, NONE32, (u16)waves, b->heat);
+        raid_wave(s, bi, at, 0, waves, t);
         return;
     }
     if (s->tick % 30) return;
     int left = 0;
-    for (int i = 0; i < MAX_CREATURES; i++) left += alive(&s->creatures[i]) && s->creatures[i].raid;
-    const int wave = s->raid_active - RAID_FIRST_WAVE + 1;       /* waves sent so far */
-    if (wave < waves && (left == 0 || (float)wave * RAID_WAVE_GAP < RAID_LIMIT - s->raid_timer)) {
-        base_anchor(s, &base);
-        s->raid_active++;
-        sim_message(s, "Wave %d of %d", wave + 1, waves);
-        raid_wave(s, base, wave, waves, t);
+    for (int i = 0; i < MAX_CREATURES; i++) left += alive(&s->creatures[i]) && raider_of(s, &s->creatures[i], bi);
+    const int wave = b->raid - RAID_FIRST_WAVE + 1;              /* waves sent so far */
+    if (wave < waves && (left == 0 || (float)wave * RAID_WAVE_GAP < RAID_LIMIT - b->timer)) {
+        base_anchor(s, bi, who, &at);
+        b->raid++;
+        b->pos = at;
+        sim_message_at(s, at, "Wave %d of %d", wave + 1, waves);
+        raid_wave(s, bi, at, wave, waves, t);
         return;
     }
-    if (left == 0) raid_end(s, 1);
-    else if (s->raid_timer <= 0) raid_end(s, 0);
+    if (left == 0) raid_end(s, bi, 1);
+    else if (b->timer <= 0) raid_end(s, bi, 0);
+}
+
+static void raid_tick(sim *s, const tick_ctx *t) {
+    const int count = s->rules.online ? MAX_BASES : 1;
+    u8 busy[MAX_BASES];                          /* as the tick began: a raid that ends now gathers no heat yet, one that starts does not run yet */
+    for (int b = 0; b < count; b++) busy[b] = s->bases[b].used && s->bases[b].raid;
+    for (int b = 0; b < count; b++) if (busy[b]) raid_run(s, (u32)b, t);
+    if (s->tick % HEAT_TICKS == 0) raid_heat(s, busy);
 }
 
 /* --- one creature --- */
@@ -1178,14 +1355,15 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
     }
     if (flat_dist(c->body.pos, c->goal) < 0.35f || c->stun > 0) speed = 0;
     /* Biting distance is close enough */
-    if (c->mode >= CM_CHASE && c->mode != CM_FLEE && !d->flying && flat_dist(c->body.pos, s->player.body.pos) < d->radius + 0.35f + d->attack_range * 0.4f &&
-        !ranged(d) && c->target_piece == NONE32 && !s->player.life.dead) speed = 0;
+    const player *p = prey(s, c);
+    if (c->mode >= CM_CHASE && c->mode != CM_FLEE && !d->flying && p && flat_dist(c->body.pos, p->body.pos) < d->radius + 0.35f + d->attack_range * 0.4f &&
+        !ranged(d) && c->target_piece == NONE32 && !p->life.dead) speed = 0;
     if (c->anim == ANIM_ATTACK && !d->flying) speed *= 0.35f;
 
     const float turn = remainderf(c->target_yaw - c->yaw, 2 * PI_F), rate = (c->mode >= CM_CHASE ? 7 : 3.5f) * dt;
     if (c->stun <= 0) c->yaw = remainderf(c->yaw + clampf(turn, -rate, rate), 2 * PI_F);
     if (fabsf(turn) > 1.2f) speed *= 0.3f;                      /* turn first */
-    /* Shooters face the player but walk sideways, everything else goes where it looks */
+    /* Shooters face their target but walk sideways, everything else goes where it looks */
     vec3 dir = look_dir(c->yaw, 0);
     if (ranged(d) && (c->mode == CM_ATTACK || c->mode == CM_RAID)) dir = v3_norm(v3(c->goal.x - c->body.pos.x, 0, c->goal.z - c->body.pos.z));
     const float grip = minf((c->body.grounded || d->flying ? 9 : 1) * dt, 1);
@@ -1220,12 +1398,13 @@ static void creature_tick(sim *s, u32 i, float dt, int far, tick_ctx *t) {
     c->stun = maxf(c->stun - dt, 0);
     if (c->burn > 0) {
         c->burn = maxf(c->burn - dt, 0);
-        hurt(s, i, 7 * dt, DMG_FIRE, c->body.pos, 1, 1);
+        hurt(s, i, 7 * dt, DMG_FIRE, c->body.pos, c->target, 1);     /* the kill goes to the one it was fighting */
         if (!alive(c)) return;
     }
     const int think = far || (s->tick + i) % THINK_TICKS == 0;
     if (think) {
         const senses w = sense(s, c, t);
+        c->target = w.who < MAX_PLAYERS ? (u16)w.who : NOBODY;
         if (c->burn > 0 && c->mode != CM_RAID && d->mind <= MIND_TERRITORIAL && c->mode != CM_FLEE) start_flee(s, i, w.player);
         else if (c->mode == CM_RAID) think_raider(s, i, &w, t);
         else switch (d->mind) {
@@ -1245,7 +1424,7 @@ static void creature_tick(sim *s, u32 i, float dt, int far, tick_ctx *t) {
     }
     if ((far || (s->tick + i) % STEER_TICKS == 0) && c->mode != CM_IDLE && flat_dist(c->goal, c->body.pos) > 0.35f) {
         steer(s, c, i, t);
-        if (ranged(d) && c->mode == CM_ATTACK) c->target_yaw = yaw_to(c->body.pos, s->player.body.pos);
+        if (ranged(d) && c->mode == CM_ATTACK && prey(s, c)) c->target_yaw = yaw_to(c->body.pos, prey(s, c)->body.pos);
     }
     if (c->anim == ANIM_ATTACK && anim_before < 0.3f && c->anim_time >= 0.3f) land_blow(s, i);
     move(s, c, d, dt, t);
@@ -1258,20 +1437,31 @@ void creatures_tick(sim *s) {
                    .haze = 1 - 0.6f * clampf(maxf(s->weather.dust, s->weather.snow), 0, 1) - 0.15f * clampf(s->weather.rain, 0, 1),
                    .paths = s->tick % 3 == 0, .picks = 1 };
     t.light = maxf(t.light * (1 - 0.3f * clampf(s->weather.cloud, 0, 1)), 0.1f);
+    for (u32 k = 0; k < (u32)s->player_top; k++)
+        if (player_active(s, k)) { t.who[t.count] = (u16)k; t.at[t.count++] = s->players[k].body.pos; }
     /* A different one goes first each tick, so the path budget reaches everybody */
     const u32 first = (u32)(s->tick * 7 % MAX_CREATURES);
     for (u32 k = 0; k < MAX_CREATURES; k++) {
         const u32 i = (first + k) % MAX_CREATURES;
         const creature *c = &s->creatures[i];
+        t.near[i] = -1;
         if (!c->used) continue;
         if (c->mode == CM_DEAD) { corpse_tick(s, i); continue; }
         if (s->cheats.no_ai) { body_sync(s, i); continue; }
-        const float dist = v3_dist(c->body.pos, s->player.body.pos);
-        const u32 stride = dist < 55 ? 1 : dist < 100 ? 3 : 8;   /* far ones are updated less often, in larger steps */
+        float dist;
+        t.near[i] = (i16)nearest(&t, c->body.pos, 0, &dist);
+        const u32 stride = dist < 55 ? 1 : dist < 100 ? 3 : 8;   /* far from everybody they are updated less often, in larger steps */
         if ((s->tick + i) % stride) continue;
         creature_tick(s, i, (float)stride * SIM_DT, stride == 8, &t);
     }
     if (s->cheats.no_ai) return;
-    if (s->tick % SPAWN_TICKS == 0) spawn_ambient(s, &t);
+    if (s->tick % SPAWN_TICKS == 0) despawn_far(s, &t);
+    /* Everybody's surroundings are looked at once in SPAWN_TICKS, each at their own tick */
+    i16 area[MAX_PLAYERS];
+    for (int k = 0, known = 0; k < t.count; k++) {
+        if (t.who[k] % SPAWN_TICKS != s->tick % SPAWN_TICKS) continue;
+        if (!known++) areas(&t, area);
+        if (area[k] == k) spawn_ambient(s, &t, k, area);
+    }
     raid_tick(s, &t);
 }

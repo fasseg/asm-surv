@@ -27,7 +27,7 @@ static void ingredient_name(const content *c, const ingredient *q, char *out, si
 
 static int have(const sim *s, const ingredient *q) {
     int n = 0;
-    for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&s->player.bag[i]) && ingredient_matches(s->c, q, &s->player.bag[i])) n += s->player.bag[i].count;
+    for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&me()->bag[i]) && ingredient_matches(s->c, q, &me()->bag[i])) n += me()->bag[i].count;
     return n;
 }
 
@@ -37,7 +37,7 @@ static void queue_draw(sim *s, float x, float y, float w, u32 dev) {
     int any = 0;
     for (int i = 0; i < QUEUE_LEN; i++) {
         const int hand = dev == NONE32;
-        const u16 id = hand ? s->player.craft[i].recipe : s->devices[dev].queue[i].recipe, n = hand ? s->player.craft[i].count : s->devices[dev].queue[i].count;
+        const u16 id = hand ? me()->craft[i].recipe : s->devices[dev].queue[i].recipe, n = hand ? me()->craft[i].count : s->devices[dev].queue[i].count;
         if (!n) continue;
         any = 1;
         const recipe_def *r = &s->c->recipes[id];
@@ -45,7 +45,7 @@ static void queue_draw(sim *s, float x, float y, float w, u32 dev) {
         ui_box(row, C_SLOT, 4);
         ui_model_icon((rect){ x + 4, y + 3, 32, 32 }, s->c->items[r->outputs[0].item].model, 0xffffffff);
         ui_textf(x + 44, y + 6, 15, C_TEXT, LEFT, n > 1 ? "%s x%u" : "%s", r->name, n);
-        if (!i) ui_bar((rect){ x + 44, y + 28, w - 120, 5 }, (hand ? s->player.craft[0].progress : s->devices[dev].progress) / maxf(r->seconds, 0.01f), C_ACCENT);
+        if (!i) ui_bar((rect){ x + 44, y + 28, w - 120, 5 }, (hand ? me()->craft[0].progress : s->devices[dev].progress) / maxf(r->seconds, 0.01f), C_ACCENT);
         if (ui_button((rect){ x + w - 66, y + 6, 60, 26 }, "Cancel", 1)) app_cmd(CMD_CRAFT_CANCEL, (u32)i, dev, 0);
         y += 42;
     }
@@ -67,8 +67,8 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
     if (p->power < 0) { ui_textf(x, y, 15, d->satisfied > 0.95f ? C_DIM : C_BAD, LEFT, "Power  %.0f%% of %.0f W", (double)(d->satisfied * 100), (double)-p->power); y += 22; }
     if (ui_button((rect){ x, y + 4, 120, 30 }, s->pieces[d->piece].on ? "Turn off" : "Turn on", 1)) app_cmd(CMD_TOGGLE_DEVICE, dev, 0, 0);
     y += 46;
-    if (d->container != NONE16 && s->open_container < MAX_CONTAINERS) {
-        const container *k = &s->containers[s->open_container];
+    if (d->container != NONE16 && me()->open_container < MAX_CONTAINERS) {
+        const container *k = &s->containers[me()->open_container];
         ui_text(x, y, 15, C_DIM, LEFT, "Inside. Shift-click moves items over.");
         y += 24;
         for (int i = 0; i < k->slots; i++) slot_draw(s, (rect){ x + (float)(i % 6) * 58, y + (float)(i / 6) * 58, 54, 54 }, 200 + (u32)i, 0);
@@ -83,7 +83,7 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
 
 void craft_draw(sim *s, rect r) {
     const content *c = s->c;
-    const u32 dev = s->open_device < MAX_DEVICES && s->devices[s->open_device].used && s->devices[s->open_device].kind == DEVICE_STATION ? s->open_device : NONE32;
+    const u32 dev = me()->open_device < MAX_DEVICES && s->devices[me()->open_device].used && s->devices[me()->open_device].kind == DEVICE_STATION ? me()->open_device : NONE32;
     const piece_def *bench = dev == NONE32 ? 0 : &c->pieces[s->pieces[s->devices[dev].piece].def];
     static u32 last_dev = NONE32;
     if (last_dev != dev) { last_dev = dev; tab = -1; scroll = 0; craft_select(-1); }
@@ -102,11 +102,11 @@ void craft_draw(sim *s, rect r) {
     for (int i = 0; i < c->recipe_count; i++) {
         const recipe_def *q = &c->recipes[i];
         if (bench ? q->station != bench->station : q->station != STATION_HAND) continue;
-        if (!recipe_known(s, i)) continue;
+        if (!recipe_known(s, g.me, i)) continue;
         if (tab >= 0 && c->items[q->outputs[0].item].kind != tab) continue;
         if (!has_text(q->name, filter)) continue;
         const char *why;
-        if (only_possible && !recipe_can(s, i, dev, &why)) continue;
+        if (only_possible && !recipe_can(s, g.me, i, dev, &why)) continue;
         shown[n++] = i;
     }
     float ly = ui_scroll(list, &scroll, (float)n * 46);
@@ -114,7 +114,7 @@ void craft_draw(sim *s, rect r) {
         if (ly > list.y + list.h || ly < list.y - 46) continue;
         const recipe_def *q = &c->recipes[shown[i]];
         const char *why = "";
-        const int can = recipe_can(s, shown[i], dev, &why);
+        const int can = recipe_can(s, g.me, shown[i], dev, &why);
         const rect row = { x, ly, left - 12, 42 };
         const int h = ui_hover(row);
         ui_box(row, recipe == shown[i] ? RGBA(82, 58, 34, 235) : h ? C_HOVER : C_SLOT, 4);
@@ -141,7 +141,7 @@ void craft_draw(sim *s, rect r) {
         if (q->temperature > 0) k += (size_t)snprintf(line + k, sizeof line - k, ",  %.0f\u00b0C", (double)q->temperature);
         if (q->power > 0) k += (size_t)snprintf(line + k, sizeof line - k, ",  %.0f W", (double)q->power);
         if (q->station_tier) k += (size_t)snprintf(line + k, sizeof line - k, ",  %s tier %u", station_names[q->station], q->station_tier);
-        snprintf(line + k, sizeof line - k, ",  %s %.0f", skill_names[q->skill], (double)s->player.skill[q->skill]);
+        snprintf(line + k, sizeof line - k, ",  %s %.0f", skill_names[q->skill], (double)me()->skill[q->skill]);
         ui_text(mx, r.y + 150, 15, C_DIM, LEFT, line);
         float iy = r.y + 180;
         ui_text(mx, iy, 17, C_DIM, LEFT, q->assembles ? "Parts, they stay on the weapon" : "Needs");
@@ -158,7 +158,7 @@ void craft_draw(sim *s, rect r) {
             /* Which stack to use, best first by default */
             float bx = mx + mw - 6;
             for (int b = BAG_SLOTS - 1; b >= 0; b--) {
-                const item_stack *st = &s->player.bag[b];
+                const item_stack *st = &me()->bag[b];
                 if (stack_empty(st) || !ingredient_matches(c, g_, st)) continue;
                 bx -= 46;
                 if (bx < mx + 300) break;
@@ -169,10 +169,10 @@ void craft_draw(sim *s, rect r) {
                 if (ui_hover(pick)) { item_tooltip(s, st); if (ui.pressed & 1) { chosen[i] = chosen[i] == b ? NONE16 : (u16)b; ui_beep(1); } }
             }
         }
-        for (int i = 0; i < 6; i++) if (chosen[i] != NONE16 && (i >= q->input_count || stack_empty(&s->player.bag[chosen[i]]) || !ingredient_matches(c, &q->inputs[i], &s->player.bag[chosen[i]]))) chosen[i] = NONE16;
+        for (int i = 0; i < 6; i++) if (chosen[i] != NONE16 && (i >= q->input_count || stack_empty(&me()->bag[chosen[i]]) || !ingredient_matches(c, &q->inputs[i], &me()->bag[chosen[i]]))) chosen[i] = NONE16;
         item_stack made;
         iy += 6;
-        if (recipe_preview(s, recipe, chosen, dev, &made)) {
+        if (recipe_preview(s, g.me, recipe, chosen, dev, &made)) {
             const rect pr = { mx, iy, mw, 54 };
             ui_box(pr, C_PANEL2, 4);
             stack_icon(s, (rect){ mx + 4, iy + 3, 48, 48 }, &made);
@@ -182,7 +182,7 @@ void craft_draw(sim *s, rect r) {
             iy += 64;
         }
         const char *why = "";
-        const int can = recipe_can(s, recipe, dev, &why);
+        const int can = recipe_can(s, g.me, recipe, dev, &why);
         ui_textf(mx, iy + 8, 17, C_TEXT, LEFT, "x%d", many);
         float f = (float)many;
         if (ui_slider((rect){ mx + 50, iy + 4, mw - 250, 28 }, &f, 1, 50)) many = clampi((int)roundf(f), 1, 50);

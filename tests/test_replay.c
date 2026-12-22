@@ -19,26 +19,36 @@
 #undef link
 
 /* --- everything that knows where things are in sim --- */
-#define ME(s) (&(s)->player)
-#define MY_TARGET(s) ((s)->target)
-#define OPEN_BOX(s) ((s)->open_container)
-#define OPEN_DEVICE(s) ((s)->open_device)
-#define KNOWN(s) ((s)->known)
-#define STUDIED(s) ((s)->studied)
-#define INSIGHT(s) ((s)->insight)
-#define STATS(s) (&(s)->stats)
-#define GOD(s) ((s)->cheats.god)
-#define NOCLIP(s) ((s)->cheats.noclip)
-#define BUILD_FREE(s) ((s)->cheats.build_free)
-#define CRAFT_FREE(s) ((s)->cheats.craft_free)
-#define RAID_HEAT(s) ((s)->raid_heat)
-#define RAID_TIMER(s) ((s)->raid_timer)
-#define RAID_ACTIVE(s) ((s)->raid_active)
-static void tick_one(sim *s, const sim_input *in, const sim_cmd *cmds, int n) { sim_tick(s, in, cmds, n); }
-static void give(sim *s, item_stack st) { player_give(s, st); }
-static vec3 eye_of(const sim *s) { return player_eye(s); }
-static void snap(const sim *s, int def, vec3 origin, vec3 dir, float yaw, placement *out) { build_snap(s, def, origin, dir, yaw, out); }
-static void begin_raid(sim *s, float strength) { raid_start(s, strength); }
+#define ME(s) (&(s)->players[0])
+#define MY_TARGET(s) ((s)->players[0].target)
+#define OPEN_BOX(s) ((s)->players[0].open_container)
+#define OPEN_DEVICE(s) ((s)->players[0].open_device)
+#define KNOWN(s) ((s)->players[0].known)
+#define STUDIED(s) ((s)->players[0].studied)
+#define INSIGHT(s) ((s)->players[0].insight)
+#define STATS(s) (&(s)->players[0].stats)
+#define GOD(s) ((s)->players[0].cheats.god)
+#define NOCLIP(s) ((s)->players[0].cheats.noclip)
+#define BUILD_FREE(s) ((s)->players[0].cheats.build_free)
+#define CRAFT_FREE(s) ((s)->players[0].cheats.craft_free)
+#define RAID_HEAT(s) ((s)->bases[0].heat)
+#define RAID_TIMER(s) ((s)->bases[0].timer)
+#define RAID_ACTIVE(s) ((s)->bases[0].raid)
+/* Every command goes through the checks a server makes of a stranger. The script is an honest client that never lags:
+ * nothing it sends may be refused, except a key pressed in the moment of dying. */
+static int refused_dead, refused_else;
+static void tick_one(sim *s, const sim_input *in, const sim_cmd *cmds, int n) {
+    sim_tick(s, in, 1, cmds, n);
+    for (int i = 0; i < s->refusal_count; i++) {
+        const sim_refusal *r = &s->refusals[i];
+        if (r->reason == REFUSE_DEAD) refused_dead++; else refused_else++;
+        if (getenv("REPLAY_LOG")) fprintf(stderr, "  refused at tick %llu: command %d, reason %d\n", (unsigned long long)r->tick, r->cmd, r->reason);
+    }
+}
+static void give(sim *s, item_stack st) { player_give(s, 0, st); }
+static vec3 eye_of(const sim *s) { return player_eye(s, 0); }
+static void snap(const sim *s, int def, vec3 origin, vec3 dir, float yaw, placement *out) { build_snap(s, 0, def, origin, dir, yaw, out); }
+static void begin_raid(sim *s, float strength) { raid_start(s, 0, strength); }
 static int mine(const sim_event *e) { (void)e; return 1; }                   /* is this event for the player? */
 /* --- end of the accessors --- */
 
@@ -1041,6 +1051,8 @@ int main(void) {
     CHECK(n[EV_PLAYER_DIED] >= 1 && n[EV_RAID_START] == 1 && n[EV_RAID_END] == 1 && n[EV_OBJECTIVE] == 1, "%d deaths, %d raids begun, %d ended, %d repairs", n[EV_PLAYER_DIED], n[EV_RAID_START], n[EV_RAID_END], n[EV_OBJECTIVE]);
     CHECK(n[EV_DOOR] >= 4 && n[EV_SWITCH] >= 2 && n[EV_LINKED] == 4 && n[EV_EAT] >= 2 && n[EV_DRINK] >= 2 && n[EV_EXPLOSION] >= 1 && n[EV_JUMP] >= 1 && n[EV_PIECE_REMOVED] >= 2 && n[EV_PIECE_UPGRADED] >= 1,
           "%d doors, %d switches, %d links, %d meals, %d drinks, %d blasts", n[EV_DOOR], n[EV_SWITCH], n[EV_LINKED], n[EV_EAT], n[EV_DRINK], n[EV_EXPLOSION]);
+
+    CHECK(refused_else == 0 && refused_dead <= 4, "the checks at the door refused an honest client: %d times, and %d times for being dead", refused_else, refused_dead);
 
     if (recording) {
         printf("/* Written by REPLAY_RECORD=1 build/tests/test_replay. Checkpoints of the recorded game in tests/test_replay.c. */\n");

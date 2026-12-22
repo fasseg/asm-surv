@@ -63,10 +63,10 @@ static void compass(const sim *s) {
         if (i % 3 == 0) ui_text(x, y - 4, i % 6 == 0 ? 20 : 15, fade(i == 0 ? C_ACCENT : C_TEXT, a), CENTER, names[i / 3]);
         else ui_box((rect){ x - 1, y + 4, 2, 7 }, fade(C_DIM, a * 0.7f), 0);
     }
-    const vec3 p = s->player.body.pos;
+    const vec3 p = me()->body.pos;
     float best = 40; char label[64] = ""; float label_x = 0; color label_c = 0;
     for (int i = -1; i < s->layout->poi_count; i++) {
-        const vec3 at = i < 0 ? s->player.spawn : s->layout->pois[i].pos;
+        const vec3 at = i < 0 ? me()->spawn : s->layout->pois[i].pos;
         const float dist = sqrtf((at.x - p.x) * (at.x - p.x) + (at.z - p.z) * (at.z - p.z));
         if (i == 0 || dist < 12 || (i >= 2 && dist > 700)) continue;
         float d = atan2f(p.x - at.x, p.z - at.z) - g.yaw;
@@ -84,7 +84,7 @@ static void compass(const sim *s) {
 }
 
 static void vitals(const sim *s) {
-    const survival *l = &s->player.life;
+    const survival *l = &me()->life;
     const float x = 34, y = ui.h - 150;
     const struct { const char *name; float v; color c; } bars[] = {
         { "Health", l->health, RGBA(196, 76, 60, 255) }, { "Stamina", l->stamina, RGBA(206, 180, 84, 255) },
@@ -108,7 +108,7 @@ static void vitals(const sim *s) {
     STATE(l->wetness > 25, C_COLD, "Wet %.0f", (double)l->wetness)
     STATE(l->body_temp < 35.6f, C_COLD, "Freezing %.1f\u00b0", (double)l->body_temp)
     STATE(l->body_temp > 38.4f, C_ACCENT, "Overheating %.1f\u00b0", (double)l->body_temp)
-    STATE(s->player.carry_weight > s->player.carry_max, C_ACCENT, "Overloaded %.0f/%.0f kg", (double)s->player.carry_weight, (double)s->player.carry_max)
+    STATE(me()->carry_weight > me()->carry_max, C_ACCENT, "Overloaded %.0f/%.0f kg", (double)me()->carry_weight, (double)me()->carry_max)
     STATE(l->sheltered, C_GOOD, "Sheltered")
     #undef STATE
 }
@@ -119,21 +119,21 @@ static void clock_box(const sim *s) {
     const int minutes = (int)(f * 1440);
     ui_textf(x, 24, 30, C_TEXT, RIGHT, "%02d:%02d", minutes / 60, minutes % 60);
     ui_textf(x, 60, 16, C_DIM, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_names[s->weather.season]);
-    ui_textf(x, 82, 16, C_DIM, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)s->player.life.air_temp);
-    ui_textf(x, 104, 16, C_COLD, RIGHT, "%u insight", s->insight);
+    ui_textf(x, 82, 16, C_DIM, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)me()->life.air_temp);
+    ui_textf(x, 104, 16, C_COLD, RIGHT, "%u insight", me()->insight);
 }
 
 static void hotbar(sim *s) {
     const float size = 62, gap = 6, w = HOTBAR * (size + gap) - gap, x = (ui.w - w) * 0.5f, y = ui.h - size - 24;
     for (int i = 0; i < HOTBAR; i++) {
         const rect r = { x + (float)i * (size + gap), y, size, size };
-        const item_stack *st = &s->player.bag[i];
+        const item_stack *st = &me()->bag[i];
         ui_box(r, RGBA(20, 22, 24, 170), 4);
         if (!stack_empty(st)) stack_icon(s, r, st);
-        ui_border(r, i == s->player.hotbar ? C_ACCENT : RGBA(90, 94, 92, 110), 4, i == s->player.hotbar ? 2 : 1);
+        ui_border(r, i == me()->hotbar ? C_ACCENT : RGBA(90, 94, 92, 110), 4, i == me()->hotbar ? 2 : 1);
         ui_textf(r.x + 5, r.y + 2, 13, C_DIM, LEFT, "%d", i + 1);
     }
-    const item_stack *h = &s->player.bag[s->player.hotbar];
+    const item_stack *h = &me()->bag[me()->hotbar];
     if (stack_empty(h)) return;
     const item_def *d = &s->c->items[h->item];
     ui_text(ui.w * 0.5f, y - 28, 17, fade(quality_color(h->quality), 0.9f), CENTER, d->name);
@@ -142,14 +142,14 @@ static void hotbar(sim *s) {
         stack_stats(s->c, h, &st);
         const float ax = ui.w - 34, ay = ui.h - 86;
         ui_textf(ax, ay, 40, h->charge ? C_TEXT : C_BAD, RIGHT, "%u", h->charge);
-        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_DIM, RIGHT, "%s %d", s->c->items[d->ammo].name, slots_count(s->player.bag, BAG_SLOTS, d->ammo));
+        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_DIM, RIGHT, "%s %d", s->c->items[d->ammo].name, slots_count(me()->bag, BAG_SLOTS, d->ammo));
         else ui_text(ax, ay + 44, 18, C_DIM, RIGHT, "charge");
-        if (s->player.reload > 0) ui_arc(ui.w * 0.5f, ui.h * 0.5f, 24, 4, 0, 1 - s->player.reload / maxf(st.v[STAT_reload], 0.1f), C_TEXT);
+        if (me()->reload > 0) ui_arc(ui.w * 0.5f, ui.h * 0.5f, 24, 4, 0, 1 - me()->reload / maxf(st.v[STAT_reload], 0.1f), C_TEXT);
     }
 }
 
 static const char *prompt(sim *s, char *name, size_t size) {
-    const sim_target *t = &s->target;
+    const sim_target *t = &me()->target;
     const content *c = s->c;
     name[0] = 0;
     switch (t->kind) {
@@ -159,7 +159,7 @@ static const char *prompt(sim *s, char *name, size_t size) {
         if (d->pickup) return "E  Take";
         static char need[64];
         item_stats st = { 0 };
-        const item_stack *h = &s->player.bag[s->player.hotbar];
+        const item_stack *h = &me()->bag[me()->hotbar];
         if (!stack_empty(h)) stack_stats(c, h, &st);
         const float power = d->tool <= TOOL_HAMMER ? st.v[STAT_chop + d->tool] : 0;
         if (power + 0.001f < d->min_power) { snprintf(need, sizeof need, "Needs %s %d, you have %.1f", tool_names[d->tool], d->min_power, (double)power); return need; }
@@ -190,7 +190,7 @@ static const char *prompt(sim *s, char *name, size_t size) {
         const creature *k = &s->creatures[t->index];
         snprintf(name, size, "%s", c->creatures[k->def].name);
         return k->mode == CM_DEAD ? "E  Search" : 0; }
-    default: return s->player.in_water || (t->kind == BODY_TERRAIN && t->pos.y < SEA_LEVEL + s->weather.flood - 0.05f) ? "E  Drink, probably unwise" : 0;
+    default: return me()->in_water || (t->kind == BODY_TERRAIN && t->pos.y < SEA_LEVEL + s->weather.flood - 0.05f) ? "E  Drink, probably unwise" : 0;
     }
 }
 
@@ -214,8 +214,8 @@ static void scope_view(float a) {
 
 static void crosshair(sim *s) {
     const float cx = ui.w * 0.5f, cy = ui.h * 0.5f;
-    if (s->player.draw > 0) ui_arc(cx, cy, 16, 3, 0, s->player.draw, C_ACCENT);
-    if (s->player.draw < 0) ui_arc(cx, cy, 16, 3, 0, -s->player.draw, s->player.draw <= -0.99f ? C_BAD : C_ACCENT);   /* beam heat */
+    if (me()->draw > 0) ui_arc(cx, cy, 16, 3, 0, me()->draw, C_ACCENT);
+    if (me()->draw < 0) ui_arc(cx, cy, 16, 3, 0, -me()->draw, me()->draw <= -0.99f ? C_BAD : C_ACCENT);   /* beam heat */
     if (g.scope < 0.5f) {
         ui_box((rect){ cx - 2, cy - 2, 4, 4 }, RGBA(255, 255, 255, 190), 2);
         ui_border((rect){ cx - 3.5f, cy - 3.5f, 7, 7 }, RGBA(0, 0, 0, 110), 3.5f, 1);
@@ -231,9 +231,9 @@ static void crosshair(sim *s) {
     if (what) ui_text(cx, cy + 60, 16, C_DIM, CENTER, what);
     /* Health of what is under the crosshair */
     float hp = -1;
-    if (s->target.kind == BODY_PIECE && s->pieces[s->target.index].used) hp = s->pieces[s->target.index].hp / s->c->pieces[s->pieces[s->target.index].def].hp;
-    if (s->target.kind == BODY_CREATURE) hp = s->creatures[s->target.index].hp / s->c->creatures[s->creatures[s->target.index].def].hp;
-    if (s->target.kind == BODY_NODE) hp = s->nodes[s->target.index].hp / s->c->nodes[s->layout->nodes[s->target.index].type].hp;
+    if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
+    if (me()->target.kind == BODY_CREATURE) hp = s->creatures[me()->target.index].hp / s->c->creatures[s->creatures[me()->target.index].def].hp;
+    if (me()->target.kind == BODY_NODE) hp = s->nodes[me()->target.index].hp / s->c->nodes[s->layout->nodes[me()->target.index].type].hp;
     if (hp >= 0 && hp < 0.999f) ui_bar((rect){ cx - 60, cy + 84, 120, 7 }, hp, C_BAD);
 }
 
@@ -251,8 +251,8 @@ static void build_help(sim *s) {
         cost_line(s, cx, y + 20, d->cost, d->cost_count, 15);
         if (!g.ghost.ok) ui_text(cx, ui.h * 0.5f + 34, 18, C_BAD, CENTER, g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
         else ui_textf(cx, ui.h * 0.5f + 34, 16, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, CENTER, "Stability %.0f%%", (double)(g.ghost.stability * 100));
-    } else if (s->target.kind == BODY_PIECE && s->pieces[s->target.index].used) {
-        const piece *p = &s->pieces[s->target.index];
+    } else if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) {
+        const piece *p = &s->pieces[me()->target.index];
         const piece_def *d = &s->c->pieces[p->def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         ui_textf(cx, ui.h * 0.5f + 34, 16, C_TEXT, CENTER, "Condition %.0f%%   Stability %.0f%%", (double)(p->hp / d->hp * 100), (double)(p->stability * 100));
@@ -273,7 +273,7 @@ static void build_help(sim *s) {
 /* The first steps, each shown until it is done */
 static void hints(sim *s) {
     if (set.hints <= 0 || hint_step > 8) return;
-    const player *p = &s->player;
+    const player *p = me();
     int tool = 0, bench = 0, roof = p->life.sheltered, fire = 0;
     for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&p->bag[i]) && s->c->items[p->bag[i].item].kind == ITEM_TOOL) tool = 1;
     for (int i = 0; i < s->device_top; i++) if (s->devices[i].used) {
@@ -281,16 +281,16 @@ static void hints(sim *s) {
         if (d->device == DEVICE_STATION) { if (d->station == STATION_CAMPFIRE) fire = 1; else bench = 1; }
     }
     u32 studied = 0;
-    for (int i = 0; i < s->c->research_count; i++) studied += s->known[i] == 1;
+    for (int i = 0; i < s->c->research_count; i++) studied += me()->known[i] == 1;
     const struct { const char *title, *text; int done; } steps[] = {
-        { "Look around", "WASD to walk, Shift to run, Space to jump. Pick up stones, sticks and plants with E.", s->stats.harvested > 3 },
+        { "Look around", "WASD to walk, Shift to run, Space to jump. Pick up stones, sticks and plants with E.", me()->stats.harvested > 3 },
         { "Make a tool", "Press C to craft by hand. A stone hatchet cuts trees, a pickaxe breaks rock.", tool },
-        { "Gather wood", "Put the hatchet on your hotbar in the inventory (Tab), select it with 1 to 8 and hit a dead tree.", s->stats.harvested > 25 },
+        { "Gather wood", "Put the hatchet on your hotbar in the inventory (Tab), select it with 1 to 8 and hit a dead tree.", me()->stats.harvested > 25 },
         { "Fire", "Press B to build. A campfire keeps you warm, cooks food and boils water. Light it with E and put wood in.", fire },
-        { "Shelter", "Build a foundation, walls and a roof. Weather hurts out in the open.", roof && s->stats.built > 4 },
+        { "Shelter", "Build a foundation, walls and a roof. Weather hurts out in the open.", roof && me()->stats.built > 4 },
         { "A place to work", "Build a workbench. Better stations unlock better recipes.", bench },
         { "Learn", "Dismantle finds in the inventory to gain insight, then spend it at N. Ruins hold blueprints.", studied > 3 },
-        { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", s->stats.raids_survived > 0 },
+        { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", me()->stats.raids_survived > 0 },
         { "The climate station", "Follow the blue marker. The core needs five parts from every era. Repair it to end this.", s->climate_stage >= 5 },
     };
     while (hint_step < 9 && steps[hint_step].done) hint_step++;
@@ -312,7 +312,7 @@ void hud_draw(sim *s) {
         if (i == 1) ui_gradient((rect){ 0, ui.h - d, ui.w, d }, o, c, 0);
     }
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
-    if (s->player.life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
+    if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
     if (g.scope > 0.02f && !g.win) scope_view(g.scope);
     if (set.hud <= 0) return;
     compass(s);
@@ -329,12 +329,12 @@ void hud_draw(sim *s) {
         ui_box((rect){ 34, y, ui_width(t, 17) + 22, 24 }, RGBA(14, 16, 17, (u32)(150 * a)), 4);
         ui_text(45, y + 1, 17, fade(n->c, a), LEFT, t);
     }
-    if (s->player.craft[0].count && !g.win) {
-        const recipe_def *r = &s->c->recipes[s->player.craft[0].recipe];
+    if (me()->craft[0].count && !g.win) {
+        const recipe_def *r = &s->c->recipes[me()->craft[0].recipe];
         ui_textf(ui.w * 0.5f, ui.h - 160 - (g.building ? 90 : 0), 16, C_TEXT, CENTER, "Making %s", r->name);
-        ui_bar((rect){ ui.w * 0.5f - 90, ui.h - 136 - (g.building ? 90 : 0), 180, 8 }, s->player.craft[0].progress / maxf(r->seconds, 0.01f), C_ACCENT);
+        ui_bar((rect){ ui.w * 0.5f - 90, ui.h - 136 - (g.building ? 90 : 0), 180, 8 }, me()->craft[0].progress / maxf(r->seconds, 0.01f), C_ACCENT);
     }
-    const vec3 p = s->player.body.pos;
+    const vec3 p = me()->body.pos;
     for (int i = 1; i < s->layout->poi_count; i++) {           /* a name when a place is reached */
         const poi *q = &s->layout->pois[i];
         const float dx = q->pos.x - p.x, dz = q->pos.z - p.z;
@@ -348,6 +348,7 @@ void hud_draw(sim *s) {
         ui_box((rect){ ui.w * 0.5f - 90 * a, ui.h * 0.2f + 60, 180 * a, 2 }, fade(C_ACCENT, a), 1);
         ui_text(ui.w * 0.5f, ui.h * 0.2f + 70, 20, fade(C_DIM, a), CENTER, banner_sub);
     }
-    if (s->raid_active == 1) ui_textf(ui.w * 0.5f, 92, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)s->raid_timer);
-    if (s->raid_active > 1) ui_textf(ui.w * 0.5f, 92, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", s->raid_active - 1);
+    const base_state *const raided = raid_at(s, me()->body.pos);
+    if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, 92, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
+    if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, 92, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
 }

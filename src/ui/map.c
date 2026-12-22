@@ -40,21 +40,21 @@ void map_draw(sim *s, rect r) {
         ui_box((rect){ x - 4, y - 4, 8, 8 }, k, 2);
         if (ui_hover((rect){ x - 12, y - 12, 24, 24 })) {
             char t[128];
-            snprintf(t, sizeof t, "%s\n%.0f m away", biome_names[p->biome], (double)v3_dist(p->pos, s->player.body.pos));
+            snprintf(t, sizeof t, "%s\n%.0f m away", biome_names[p->biome], (double)v3_dist(p->pos, me()->body.pos));
             ui_tooltip(poi_names[p->kind], k, t);
         }
         if (i == 1) { const float lw = ui_width(poi_names[p->kind], 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 180), 3); ui_text(x, y + 9, 15, k, CENTER, poi_names[p->kind]); }
     }
-    const float px = MX(s->player.body.pos.x), py = MY(s->player.body.pos.z);
+    const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);
     const float hx = -sinf(g.yaw), hy = -cosf(g.yaw);
-    ui_box((rect){ MX(s->player.spawn.x) - 5, MY(s->player.spawn.z) - 5, 10, 10 }, C_GOOD, 5);
+    ui_box((rect){ MX(me()->spawn.x) - 5, MY(me()->spawn.z) - 5, 10, 10 }, C_GOOD, 5);
     ui_line(px, py, px + hx * 18, py + hy * 18, 3, C_BAD);
     ui_box((rect){ px - 6, py - 6, 12, 12 }, C_BAD, 6);
 
     const float x = x0 + size + 30, w = r.x + r.w - x - 20;
     float y = r.y + 20;
-    ui_head(x, y - 4, 32, 0.02f, C_TEXT, LEFT, biome_names[terrain_biome(s->ground, s->player.body.pos.x, s->player.body.pos.z)]);
-    ui_textf(x, y + 32, 15, C_DIM, LEFT, "%.0f, %.0f   altitude %.0f m", (double)s->player.body.pos.x, (double)s->player.body.pos.z, (double)s->player.body.pos.y);
+    ui_head(x, y - 4, 32, 0.02f, C_TEXT, LEFT, biome_names[terrain_biome(s->ground, me()->body.pos.x, me()->body.pos.z)]);
+    ui_textf(x, y + 32, 15, C_DIM, LEFT, "%.0f, %.0f   altitude %.0f m", (double)me()->body.pos.x, (double)me()->body.pos.z, (double)me()->body.pos.y);
     y += 76;
     ui_text(x, y, 20, C_COLD, LEFT, "Climate station");
     ui_bar((rect){ x, y + 30, minf(w, 260), 10 }, (float)s->climate_stage / 5, C_COLD);
@@ -66,7 +66,7 @@ void map_draw(sim *s, rect r) {
         ui_text(x, y + 76 + (float)i * 22, 15, i < s->climate_stage ? C_GOOD : i == s->climate_stage ? C_TEXT : C_DIM, LEFT, item < 0 ? id : s->c->items[item].name);
     }
     y += 210;
-    const struct { const char *n; double v; } rows[] = { { "Kills", s->stats.kills }, { "Things made", s->stats.crafted }, { "Pieces built", s->stats.built }, { "Harvested", s->stats.harvested },
-        { "Raids survived", s->stats.raids_survived }, { "Deaths", s->stats.deaths }, { "Kilometres walked", (double)s->stats.distance / 1000 } };
+    const struct { const char *n; double v; } rows[] = { { "Kills", me()->stats.kills }, { "Things made", me()->stats.crafted }, { "Pieces built", me()->stats.built }, { "Harvested", me()->stats.harvested },
+        { "Raids survived", me()->stats.raids_survived }, { "Deaths", me()->stats.deaths }, { "Kilometres walked", (double)me()->stats.distance / 1000 } };
     for (size_t i = 0; i < COUNT(rows); i++) { ui_text(x, y + (float)i * 24, 16, C_DIM, LEFT, rows[i].n); ui_textf(x + minf(w, 260), y + (float)i * 24, 16, C_TEXT, RIGHT, i == 6 ? "%.1f" : "%.0f", rows[i].v); }
 }

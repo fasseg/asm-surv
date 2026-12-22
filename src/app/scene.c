@@ -91,8 +91,8 @@ static void sounds_frame(const sim *s, float dt) {
     float want[AMB_COUNT] = { 0 };
     if (s) {
         const weather *w = &s->weather;
-        const vec3 p = s->player.body.pos;
-        const float roof = s->player.life.sheltered ? 1 : 0, sun = sun_height(s->time), open = 1 - 0.6f * roof;
+        const vec3 p = me()->body.pos;
+        const float roof = me()->life.sheltered ? 1 : 0, sun = sun_height(s->time), open = 1 - 0.6f * roof;
         const biome b = terrain_biome(s->ground, p.x, p.z);
         want[AMB_WIND] = clampf(w->wind / 14, 0.12f, 0.9f) * open;
         want[AMB_STORM] = smoothf(12, 24, w->wind) * open;
@@ -105,10 +105,10 @@ static void sounds_frame(const sim *s, float dt) {
         want[AMB_NIGHT] = smoothf(0, -0.2f, sun) * (1 - maxf(w->rain, w->snow)) * open;
         want[AMB_MARSH] = b == BIOME_MARSH ? 0.8f * open : 0;
         want[AMB_CAVE] = 0.25f * roof;
-        danger = maxf(danger - dt / 14, s->raid_active ? 1 : 0);
+        danger = maxf(danger - dt / 14, raid_near(s, me()->body.pos) ? 1 : 0);
         mood = danger > 0.45f ? MOOD_DANGER : sun > 0 ? MOOD_DAY : MOOD_NIGHT;
         audio_muffle(roof);
-        body_sounds(&s->player, dt);
+        body_sounds(me(), dt);
     } else { want[AMB_SEA] = 0.6f; want[AMB_WIND] = 0.3f; audio_muffle(0); }
     music_frame(mood, dt);
     for (int i = 0; i < AMB_COUNT; i++) {
@@ -161,10 +161,10 @@ void scene_attach(sim *s) {
         return;
     }
     eng_terrain_set(s->ground->height, s->ground->splat, TERRAIN_N, TERRAIN_STEP, g_assets.ground);
-    player_prev = s->player.body.pos;
-    eye_prev = eye_now = player_eye(s).y - player_prev.y;
+    player_prev = me()->body.pos;
+    eye_prev = eye_now = player_eye(s, g.me).y - player_prev.y;
     for (int i = 0; i < s->layout->node_count; i++) shown_gone[i] = s->nodes[i].gone;
-    const vec3 eye = player_eye(s);
+    const vec3 eye = player_eye(s, g.me);
     stream_update(s, eye, set.view_distance, 1);
     eng_gfx_reset_history();
 }
@@ -209,7 +209,7 @@ static void node_felled(const sim *s, u32 node) {
     }
     sound_at("tree_fall", n->pos, 1, 90);
     for (size_t i = 0; i < COUNT(fallers); i++) if (!fallers[i].v.count) {
-        const vec3 away = v3_sub(n->pos, s->player.body.pos);
+        const vec3 away = v3_sub(n->pos, me()->body.pos);
         fallers[i] = (faller){ vis_create_content(d->model, n->pos, n->yaw, n->scale, TINT_DEFAULT), n->pos, n->yaw, n->scale, 0, atan2f(away.x, away.z) };
         break;
     }
@@ -228,7 +228,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_RESEARCHED: sound("research_done", BUS_UI, 1); break;
     case EV_SKILL_UP: sound("skill_up", BUS_UI, 0.7f); break;
     case EV_ITEM_BROKE: sound("item_break", BUS_SFX, 1); break;
-    case EV_SWING: swing_t = 0; swing_time = maxf(s->player.swing, 0.2f); sound("swing", BUS_SFX, 0.7f); break;
+    case EV_SWING: if (e->who == g.me) { swing_t = 0; swing_time = maxf(me()->swing, 0.2f); } sound("swing", BUS_SFX, 0.7f); break;
     case EV_HIT_NODE: {
         const node_def *d = &c->nodes[e->id];
         const int chop = d->tool == TOOL_CHOP, mine = d->tool == TOOL_MINE;
@@ -300,7 +300,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_FOOTSTEP: {
         const phys_body *b = e->index == PHYS_NONE ? 0 : phys_get(s->phys, e->index);
         const char *name = ground_sound(e->id);
-        if (s->player.in_water) name = "footstep_water";
+        if (me()->in_water) name = "footstep_water";
         else if (b && b->kind == BODY_PIECE) { const u8 tier = c->pieces[s->pieces[b->owner].def].tier; name = tier == 0 ? "footstep_wood" : tier == 2 ? "footstep_rock" : "footstep_metal"; }
         sound(name, BUS_SFX, clampf(0.25f + e->value * 0.03f, 0.2f, 0.7f));
         break; }
@@ -326,20 +326,20 @@ static void on_event(sim *s, const sim_event *e) {
 }
 
 /* After a jump the new surroundings must be there at once */
-static void arrived(const sim *s) { player_prev = s->player.body.pos; eng_gfx_reset_history(); stream_update(s, player_prev, set.view_distance, 1); }
+static void arrived(const sim *s) { player_prev = me()->body.pos; eng_gfx_reset_history(); stream_update(s, player_prev, set.view_distance, 1); }
 
 void scene_before_tick(const sim *s) {
-    if (v3_dist(player_prev, s->player.body.pos) > 5) arrived(s);   /* the console moved you */
-    player_prev = s->player.body.pos;
+    if (v3_dist(player_prev, me()->body.pos) > 5) arrived(s);   /* the console moved you */
+    player_prev = me()->body.pos;
     eye_prev = eye_now;
     for (int i = 0; i < MAX_CREATURES; i++) { creatures[i].prev = s->creatures[i].body.pos; creatures[i].prev_yaw = s->creatures[i].yaw; }
     for (int i = 0; i < MAX_PROJECTILES; i++) shot_prev[i] = s->projectiles[i].pos;
 }
 
 void scene_after_tick(sim *s) {
-    for (int i = 0; i < s->event_count; i++) on_event(s, &s->events[i]);
-    eye_now = player_eye(s).y - s->player.body.pos.y;
-    if (v3_dist(player_prev, s->player.body.pos) > 5) arrived(s);
+    for (int i = 0; i < s->event_count; i++) if (sim_event_for(s, &s->events[i], g.me)) on_event(s, &s->events[i]);
+    eye_now = player_eye(s, g.me).y - me()->body.pos.y;
+    if (v3_dist(player_prev, me()->body.pos) > 5) arrived(s);
     /* A share of the nodes each tick, regrowth is slow */
     const int n = s->layout->node_count, part = (int)(s->tick % 16);
     for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_NODE_GONE) { shown_gone[s->events[i].index] = 1; stream_node_changed(s->events[i].index); }
@@ -470,7 +470,7 @@ static float creature_lunge(const creature *k, const creature_def *d, const rig 
 static void creatures_frame(const sim *s, float alpha, float dt) {
     static u32 frame;
     frame++;
-    const vec3 face = player_eye(s);
+    const vec3 face = player_eye(s, g.me);
     for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *k = &s->creatures[i];
         creature_vis *v = &creatures[i];
@@ -591,7 +591,7 @@ static void devices_frame(const sim *s, float dt) {
         if (d->kind == DEVICE_WIND) loop_want(LOOP_TURBINE, top);
         if (d->kind == DEVICE_PUMP) loop_want(LOOP_PUMP, p->pos);
         if (d->kind == DEVICE_REACTOR || d->kind == DEVICE_SHIELD) loop_want(LOOP_HUM, p->pos);
-        if (d->kind == DEVICE_ALARM && s->raid_active) loop_want(LOOP_ALARM, p->pos);
+        if (d->kind == DEVICE_ALARM && raid_near(s, p->pos)) loop_want(LOOP_ALARM, p->pos);
     }
 }
 
@@ -605,7 +605,7 @@ static human_state human_of(const player *p, vec3 feet) {
 }
 
 static void self_frame(const sim *s, vec3 feet, float dt) {
-    const player *p = &s->player;
+    const player *p = me();
     const item_stack *h = &p->bag[p->hotbar];
     const int item = stack_empty(h) ? NONE16 : h->item;
     swing_t = minf(1, swing_t + dt / swing_time);
@@ -628,9 +628,9 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building,
         .hidden = g.scope > 0.5f || (!set.hud && item == NONE16) };      /* a clean picture */
     hands_frame(s, &v, dt);
-    const item_stack *held_now = &s->player.bag[s->player.hotbar];
+    const item_stack *held_now = &me()->bag[me()->hotbar];
     vec3 tip;
-    if (!stack_empty(held_now) && strcmp(s->c->models[s->c->items[held_now->item].model].id, "tool_torch") == 0 && hands_tip(&tip)) fx_torch(tip, s->player.body.vel, 0.6f, dt);
+    if (!stack_empty(held_now) && strcmp(s->c->models[s->c->items[held_now->item].model].id, "tool_torch") == 0 && hands_tip(&tip)) fx_torch(tip, me()->body.vel, 0.6f, dt);
 }
 
 static void ghost_frame(const sim *s) {
@@ -638,7 +638,7 @@ static void ghost_frame(const sim *s) {
     const int model = show ? s->c->pieces[g.build_def].model : -1;
     if (model != ghost_model) { vis_free(&ghost); ghost_model = model; if (show) ghost = vis_create_content(model, v3(0, -1000, 0), 0, 1, TINT_INDOOR); }
     if (!show) return;
-    build_snap(s, g.build_def, player_eye(s), look_dir(g.yaw, g.pitch), g.build_yaw, &g.ghost);
+    build_snap(s, g.me, g.build_def, player_eye(s, g.me), look_dir(g.yaw, g.pitch), g.build_yaw, &g.ghost);
     /* Shown through the pose a real piece would get, doors turn about their hinge */
     piece fake = { .def = (u16)g.build_def, .used = 1, .pos = g.ghost.pos, .yaw = g.ghost.yaw };
     vec3 pos; float yaw;
@@ -708,7 +708,7 @@ static void env_frame(const sim *s, float dt, int snap) {
     if (snap) { e->wetness = e->rain; e->snow_cover = clampf(maxf(w->snow, smoothf(-3, -16, air) * 0.7f), 0, 1); }
     e->exposure = 0; e->saturation = 1.04f; e->vignette = 0.16f; e->grain = 0.22f;
     if (s) {                                                   /* the body shows in the picture */
-        const survival *l = &s->player.life;
+        const survival *l = &me()->life;
         const float weak = 1 - smoothf(5, 40, l->health);
         e->saturation -= 0.6f * weak + 0.25f * smoothf(30, 90, l->radiation);
         e->vignette += 0.5f * weak + g.hurt * 0.5f + (l->sleeping ? 1.5f : 0);
@@ -794,7 +794,7 @@ static void overlays(const sim *s) {
         if (l->kind == LINK_ITEM) { const vec3 m = v3_lerp(pa, pb, fmodf(g.time * 0.7f, 1)); scene_line(m, v3_add(m, v3(0, 0.12f, 0)), 0xffffffff, 0.06f); }
     }
     if (linking && g.link_from != NONE32 && g.link_from < (u32)s->device_top && s->devices[g.link_from].used)
-        scene_line(v3_add(s->pieces[s->devices[g.link_from].piece].pos, v3(0, 0.6f, 0)), s->target.pos, colors[tool], 0.02f);
+        scene_line(v3_add(s->pieces[s->devices[g.link_from].piece].pos, v3(0, 0.6f, 0)), me()->target.pos, colors[tool], 0.02f);
     if (g.debug_ai) for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *c = &s->creatures[i];
         if (!c->used) continue;
@@ -807,11 +807,11 @@ static void overlays(const sim *s) {
 
 static void lights_frame(const sim *s) {
     if (s) {
-        const item_stack *h = &s->player.bag[s->player.hotbar];
+        const item_stack *h = &me()->bag[me()->hotbar];
         item_stats st;
         float shine = 0;
         if (!stack_empty(h)) { stack_stats(s->c, h, &st); shine = st.v[STAT_light]; }
-        for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&s->player.worn[i])) { stack_stats(s->c, &s->player.worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
+        for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&me()->worn[i])) { stack_stats(s->c, &me()->worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
         if (shine > 0) {
             vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 1.5f), v3(0, 0.15f, 0)), tip;
             const int torch = !stack_empty(h) && strstr(s->c->items[h->item].id, "torch");
@@ -839,7 +839,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         g.fov = 58;
         env_frame(0, dt, snap);
     } else {
-        const player *p = &s->player;
+        const player *p = me();
         const vec3 feet = v3_lerp(player_prev, p->body.pos, alpha);
         const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
         const float moving = p->body.grounded ? clampf(speed / 5, 0, 1.3f) : 0;

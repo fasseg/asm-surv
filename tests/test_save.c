@@ -30,15 +30,15 @@ static void play(sim *s, int ticks, u64 seed) {
             cmd[k] = (sim_cmd){ .kind = (u16)rng_below(&r, CMD_SLEEP), .a = rng_below(&r, 60), .b = rng_below(&r, 60), .n = rng_below(&r, 4), .yaw = 0 };
             for (int j = 0; j < 6; j++) cmd[k].slots[j] = NONE16;
             const float away = rng_range(&r, 2, 5), side = rng_range(&r, -3, 3);
-            cmd[k].pos = v3_add(s->player.body.pos, v3(away, 0, side));
+            cmd[k].pos = v3_add(s->players[0].body.pos, v3(away, 0, side));
             if (rng_below(&r, 3) == 0) { cmd[k].kind = CMD_BUILD; cmd[k].a = rng_below(&r, (u32)s->c->piece_count); }
             if (cmd[k].kind == CMD_CRAFT) { cmd[k].a = rng_below(&r, (u32)s->c->recipe_count); cmd[k].b = rng_below(&r, 2) ? NONE32 : rng_below(&r, 40); }
         }
-        if (i % 50 == 7) player_give(s, stack_make(s->c, (int)rng_below(&r, (u32)s->c->item_count), 1 + (int)rng_below(&r, 5), (int)rng_below(&r, 101)));
-        if (i % 90 == 11) drop_spawn(s, stack_make(s->c, (int)rng_below(&r, (u32)s->c->item_count), 1, 60), v3_add(s->player.body.pos, v3(6, 2, 0)), v3(1, 1, 0));
-        if (i % 200 == 13) creature_spawn(s, (int)rng_below(&r, (u32)s->c->creature_count), v3_add(s->player.body.pos, v3(rng_range(&r, -20, 20), 0, 25)), 0);
-        s->player.life.health = 100;
-        sim_tick(s, &in, cmd, 2);
+        if (i % 50 == 7) player_give(s, 0, stack_make(s->c, (int)rng_below(&r, (u32)s->c->item_count), 1 + (int)rng_below(&r, 5), (int)rng_below(&r, 101)));
+        if (i % 90 == 11) drop_spawn(s, stack_make(s->c, (int)rng_below(&r, (u32)s->c->item_count), 1, 60), v3_add(s->players[0].body.pos, v3(6, 2, 0)), v3(1, 1, 0));
+        if (i % 200 == 13) creature_spawn(s, (int)rng_below(&r, (u32)s->c->creature_count), v3_add(s->players[0].body.pos, v3(rng_range(&r, -20, 20), 0, 25)), 0);
+        s->players[0].life.health = 100;
+        sim_tick(s, &in, 1, cmd, 2);
     }
 }
 
@@ -125,14 +125,14 @@ static void add_rare_state(sim *s) {
     s->link_top = 11;
     device *d = &s->devices[found[3]];
     for (int q = 0; q < 2; q++) { d->queue[q].recipe = (u16)(q + 3); d->queue[q].count = 2; for (int k = 0; k < 6; k++) d->queue[q].inputs[k] = k < 2 ? stack_make(s->c, k, 2, 40) : EMPTY_STACK; }
-    s->player.craft[0].recipe = 1; s->player.craft[0].count = 3; s->player.craft[0].progress = 0.4f;
-    for (int k = 0; k < 6; k++) s->player.craft[0].inputs[k] = k ? EMPTY_STACK : stack_make(s->c, 1, 3, 70);
-    s->projectiles[3] = (projectile){ .used = 1, .from_player = 1, .kind = PROJ_SPEAR, .pos = v3_add(s->player.body.pos, v3(0, 30, 0)), .vel = { 1, 2, 3 }, .damage = 5, .life = 4, .gravity = 9, .item = NONE16, .thrown = stack_make(s->c, 2, 1, 33) };
-    s->player.bag[7] = stack_make(s->c, 4, 1, 90);
-    s->player.bag[7].parts[1] = (part_ref){ 6, 1, 55 };
-    s->player.bag[7].charge = 77;
+    s->players[0].craft[0].recipe = 1; s->players[0].craft[0].count = 3; s->players[0].craft[0].progress = 0.4f;
+    for (int k = 0; k < 6; k++) s->players[0].craft[0].inputs[k] = k ? EMPTY_STACK : stack_make(s->c, 1, 3, 70);
+    s->projectiles[3] = (projectile){ .used = 1, .from_player = 1, .kind = PROJ_SPEAR, .pos = v3_add(s->players[0].body.pos, v3(0, 30, 0)), .vel = { 1, 2, 3 }, .damage = 5, .life = 4, .gravity = 9, .item = NONE16, .thrown = stack_make(s->c, 2, 1, 33) };
+    s->players[0].bag[7] = stack_make(s->c, 4, 1, 90);
+    s->players[0].bag[7].parts[1] = (part_ref){ 6, 1, 55 };
+    s->players[0].bag[7].charge = 77;
     s->nodes[5].gone = 1; s->nodes[5].respawn = 500; s->nodes[9].hp = 0.5f;
-    s->known[0] = 1; s->known[3] = 2;
+    s->players[0].known[0] = 1; s->players[0].known[3] = 2;
     s->rooms[2] = (room){ .used = 1, .airtight = 1, .cells = 4, .max = { 3, 3, 3 }, .temperature = 21, .clean = 0.5f };
     s->room_count = 3;
 }
@@ -141,8 +141,8 @@ static void test_rare_state(sim *a, sim *b) {
     char error[128];
     add_rare_state(a);
     CHECK(sim_save(a, PATH) == 0 && sim_load(b, PATH, error, sizeof error) == 0 && sim_hash(a) == sim_hash(b));
-    CHECK(b->links[5].used && b->links[5].a == a->links[5].a && b->room_count == 3 && b->rooms[2].temperature == 21 && b->nodes[5].gone && b->known[3] == 2);
-    CHECK(b->player.bag[7].charge == 77 && b->player.bag[7].parts[1].item == 6 && b->projectiles[3].thrown.quality == 33 && b->player.craft[0].count == 3);
+    CHECK(b->links[5].used && b->links[5].a == a->links[5].a && b->room_count == 3 && b->rooms[2].temperature == 21 && b->nodes[5].gone && b->players[0].known[3] == 2);
+    CHECK(b->players[0].bag[7].charge == 77 && b->players[0].bag[7].parts[1].item == 6 && b->projectiles[3].thrown.quality == 33 && b->players[0].craft[0].count == 3);
 }
 
 static void test_refusal(sim *s) {
@@ -224,11 +224,11 @@ static void test_damage(sim *s) {
 static void test_changed_content(sim *s) {
     char error[128];
     const int last = g_c.item_count - 1;
-    s->player.bag[0] = stack_make(&g_c, 2, 3, 50);
-    s->player.bag[1] = stack_make(&g_c, last, 1, 50);
-    s->player.bag[2] = stack_make(&g_c, 5, 1, 50);
-    s->studied[2] = 1;
-    s->studied[last] = 0;
+    s->players[0].bag[0] = stack_make(&g_c, 2, 3, 50);
+    s->players[0].bag[1] = stack_make(&g_c, last, 1, 50);
+    s->players[0].bag[2] = stack_make(&g_c, 5, 1, 50);
+    s->players[0].studied[2] = 1;
+    s->players[0].studied[last] = 0;
     CHECK(sim_save(s, PATH) == 0);
     g_other = g_c;
     const item_def moved = g_other.items[2];
@@ -241,8 +241,8 @@ static void test_changed_content(sim *s) {
     for (int i = 0; i < s->piece_top; i++) pieces += s->pieces[i].used && s->pieces[i].def != gone;
     sim *b = make_sim(&g_other, s->seed);
     CHECK(sim_load(b, PATH, error, sizeof error) == 0);
-    CHECK(b->player.bag[0].item == last && b->player.bag[0].count == 3 && b->player.bag[1].item == 2 && stack_empty(&b->player.bag[2]));
-    CHECK(b->studied[last] == 1 && b->studied[2] == 0);
+    CHECK(b->players[0].bag[0].item == last && b->players[0].bag[0].count == 3 && b->players[0].bag[1].item == 2 && stack_empty(&b->players[0].bag[2]));
+    CHECK(b->players[0].studied[last] == 1 && b->players[0].studied[2] == 0);
     for (int i = 0; i < b->piece_top; i++) pieces_after += b->pieces[i].used;
     CHECK(pieces == pieces_after);
     for (int i = 0; i < b->device_top; i++) if (b->devices[i].used) CHECK(b->pieces[b->devices[i].piece].used);
@@ -254,7 +254,7 @@ int main(void) {
     mkdir("build/tests/save", 0755);
     if (content_load(&g_c, "data")) { printf("content: %s\n", g_c.error); return 1; }
     sim *a = make_sim(&g_c, 42), *b = make_sim(&g_c, 42);
-    a->cheats.build_free = a->cheats.craft_free = 1;
+    a->players[0].cheats.build_free = a->players[0].cheats.craft_free = 1;
     CHECK(sim_hash(a) != 0);
     play(b, 50, 9);
     play(a, 1500, 1);

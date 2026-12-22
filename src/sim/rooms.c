@@ -288,7 +288,7 @@ void rooms_tick(sim *s) {
     if (s->rooms_dirty && !s->structure_dirty) rooms_update(s);      /* not while pieces are still falling */
     if (s->tick % PERIOD || !s->room_count) return;
     static float heat[MAX_ROOMS], filters[MAX_ROOMS];
-    const float dt = PERIOD * SIM_DT * (s->player.life.sleeping ? SLEEP_RATE : 1);
+    const float dt = PERIOD * SIM_DT * sim_rate(s);
     memset(heat, 0, sizeof heat); memset(filters, 0, sizeof filters);
     for (int i = 0; i < s->device_top; i++) {
         const device *d = &s->devices[i];

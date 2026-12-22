@@ -144,9 +144,10 @@ void hands_reset(void) {
 }
 
 void hands_event(const sim *s, const sim_event *e) {
+    if (e->who != g.me && e->who != NOBODY) return;         /* these are one's own hands: what others do moves theirs */
     switch ((event_kind)e->kind) {
     case EV_SWING:
-        h.swing = 0; h.thrown = e->value > 0; h.period = maxf(s->player.swing, 0.2f);
+        h.swing = 0; h.thrown = e->value > 0; h.period = maxf(s->players[g.me].swing, 0.2f);
         h.contact = h.thrown ? 0.07f : minf(h.period * 0.3f, 0.25f);
         break;
     case EV_SHOT: case EV_BEAM:
@@ -328,7 +329,7 @@ static void bone_shift(bone_pose *local, const char *name, vec3 by, float scale)
 
 void hands_frame(const sim *s, const hands_view *v, float dt) {
     if (!prepare()) return;
-    const player *p = &s->player;
+    const player *p = me();
     const item_stack *stack = &p->bag[p->hotbar];
     const int item = stack_empty(stack) || v->building ? NONE16 : stack->item;
     dt = minf(dt, 0.05f);

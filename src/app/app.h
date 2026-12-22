@@ -13,6 +13,7 @@ typedef struct app {
     float scope;                                            /* 0..1: how far the eye is behind a telescopic sight */
     content c;
     sim *s;
+    u32 me;                                /* the player this screen shows and steers: 0 in a game of one's own */
     mode mode;
     window win, win_back;
     int console, third_person, headless, freeze;           /* freeze: the simulation stands still */
@@ -29,6 +30,8 @@ typedef struct app {
     char save_name[64];
 } app;
 extern app g;
+/* The local player. App and UI see the world through this one and through g.me; nothing else names a player. */
+static inline player *me(void) { return &g.s->players[g.me]; }
 
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n);
 void app_command(const sim_cmd *cmd);

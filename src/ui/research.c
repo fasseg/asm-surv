@@ -59,7 +59,7 @@ void research_draw(sim *s, rect r) {
         const int p = c->research[i].prereqs[k];
         const float x0 = ox + at[p].x + NODE_W, y0 = oy + at[p].y + NODE_H / 2, x1 = ox + at[i].x, y1 = oy + at[i].y + NODE_H / 2;
         if (x1 < view.x || x0 > view.x + view.w) continue;
-        const color l = i == chosen || p == chosen ? C_ACCENT : s->known[p] == 1 ? RGBA(140, 150, 130, 170) : RGBA(90, 94, 94, 110);
+        const color l = i == chosen || p == chosen ? C_ACCENT : me()->known[p] == 1 ? RGBA(140, 150, 130, 170) : RGBA(90, 94, 94, 110);
         const float m = x1 - 16;
         ui_line(x0, y0, m, y0, 2, l);
         ui_line(m, y0, m, y1, 2, l);
@@ -70,20 +70,20 @@ void research_draw(sim *s, rect r) {
         const rect n = { ox + at[i].x, oy + at[i].y, NODE_W, NODE_H };
         if (n.x + n.w < view.x || n.x > view.x + view.w) continue;
         const char *why = "";
-        const int done = s->known[i] == 1, can = !done && research_can(s, i, &why), h = ui_hover(n);
+        const int done = me()->known[i] == 1, can = !done && research_can(s, g.me, i, &why), h = ui_hover(n);
         ui_box(n, done ? RGBA(58, 78, 50, 245) : can ? RGBA(84, 60, 36, 245) : h ? C_HOVER : RGBA(38, 41, 44, 245), 5);
         ui_border(n, i == chosen ? C_TEXT : done ? C_GOOD : can ? C_ACCENT : C_LINE, 5, i == chosen ? 2 : 1);
         ui_clip((rect){ n.x + 8, n.y, n.w - 14, n.h });
         ui_text(n.x + 10, n.y + 6, 16, done || can ? C_TEXT : C_DIM, LEFT, d->name);
         if (done) ui_text(n.x + 10, n.y + 29, 13, C_GOOD, LEFT, "known");
-        else ui_textf(n.x + 10, n.y + 29, 13, s->insight >= d->cost ? C_COLD : C_DIM, LEFT, d->blueprint_only && !s->known[i] ? "needs a blueprint" : "%u insight", d->cost);
+        else ui_textf(n.x + 10, n.y + 29, 13, me()->insight >= d->cost ? C_COLD : C_DIM, LEFT, d->blueprint_only && !me()->known[i] ? "needs a blueprint" : "%u insight", d->cost);
         ui_unclip();
         if (h && ui.pressed & 1) { chosen = i; grabbed = 0; ui_beep(1); }
     }
     ui_unclip();
 
     const float x = r.x + r.w - 390, w = 370;
-    ui_textf(x, r.y + 16, 24, C_COLD, LEFT, "%u insight", s->insight);
+    ui_textf(x, r.y + 16, 24, C_COLD, LEFT, "%u insight", me()->insight);
     ui_wrap(x, r.y + 48, w, 14, C_DIM, "Dismantle finds you haven't studied yet to gain insight. Each era needs its own research bench.");
     if (chosen < 0 || chosen >= c->research_count) return;
     const research_def *d = &c->research[chosen];
@@ -92,8 +92,8 @@ void research_draw(sim *s, rect r) {
     y += 34;
     y += ui_wrap(x, y, w, 16, C_DIM, d->desc) + 10;
     const char *why = "";
-    const int can = s->known[chosen] != 1 && research_can(s, chosen, &why);
-    if (s->known[chosen] == 1) ui_text(x, y + 6, 17, C_GOOD, LEFT, "You know this");
+    const int can = me()->known[chosen] != 1 && research_can(s, g.me, chosen, &why);
+    if (me()->known[chosen] == 1) ui_text(x, y + 6, 17, C_GOOD, LEFT, "You know this");
     else {
         char label[48];
         snprintf(label, sizeof label, "Research, %u insight", d->cost);

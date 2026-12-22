@@ -10,16 +10,86 @@
 sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value) {
     /* When full the last one is replaced: events are for show, nothing depends on them */
     sim_event *const e = &s->events[s->event_count < MAX_EVENTS ? s->event_count++ : MAX_EVENTS - 1];
-    *e = (sim_event){ .kind = (u16)kind, .id = id, .index = index, .pos = pos, .pos2 = pos, .value = value };
+    *e = (sim_event){ .kind = (u16)kind, .id = id, .index = index, .pos = pos, .pos2 = pos, .value = value, .who = NOBODY, .to = TO_NEAR };
     return e;
 }
 
-void sim_message(sim *s, const char *fmt, ...) {
-    sim_event *const e = sim_emit(s, EV_MESSAGE, s->player.body.pos, 0, 0, 0);
+sim_event *sim_emit_by(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value) {
+    sim_event *const e = sim_emit(s, kind, pos, index, id, value);
+    e->who = who < MAX_PLAYERS ? (u16)who : NOBODY;
+    return e;
+}
+
+sim_event *sim_emit_to(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value) {
+    sim_event *const e = sim_emit_by(s, who, kind, pos, index, id, value);
+    e->to = e->who;                              /* nobody: lost, as it should be */
+    return e;
+}
+
+void sim_message(sim *s, u32 who, const char *fmt, ...) {
+    if (who >= MAX_PLAYERS) return;
+    sim_event *const e = sim_emit_to(s, who, EV_MESSAGE, s->players[who].body.pos, 0, 0, 0);
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(e->text, sizeof e->text, fmt, ap);
     va_end(ap);
+}
+
+void sim_message_at(sim *s, vec3 pos, const char *fmt, ...) {
+    sim_event *const e = sim_emit(s, EV_MESSAGE, pos, 0, 0, 0);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(e->text, sizeof e->text, fmt, ap);
+    va_end(ap);
+}
+
+int sim_event_for(const sim *s, const sim_event *e, u32 who) {
+    if (!player_active(s, who)) return 0;
+    if (!s->rules.online || e->to == TO_ALL) return 1;       /* alone in the world: all of it is yours */
+    if (e->to != TO_NEAR) return e->to == who;
+    return v3_dist(e->pos, s->players[who].body.pos) <= EVENT_RANGE;
+}
+
+void sim_refuse(sim *s, u32 who, cmd_kind cmd, refusal_reason why) {
+    if (s->refusal_count >= MAX_REFUSALS) { s->refusals_lost++; return; }
+    s->refusals[s->refusal_count++] = (sim_refusal){ .tick = s->tick, .who = who < MAX_PLAYERS ? (u16)who : NOBODY, .cmd = (u8)cmd, .reason = (u8)why, .late = why >= REFUSE_FIRST_LATE };
+}
+
+/* --- players --- */
+
+float sim_rate(const sim *s) { return !s->rules.online && s->players[0].used && s->players[0].life.sleeping ? SLEEP_RATE : 1; }
+
+u32 player_nearest(const sim *s, vec3 pos, float range, float *dist) {
+    u32 best = NONE32;
+    for (u32 i = 0; i < (u32)s->player_top; i++) {
+        const player *const p = &s->players[i];
+        if (!p->used || !p->online || p->life.dead) continue;
+        const float d = v3_dist(p->body.pos, pos);
+        if (d <= range) { range = d; best = i; }
+    }
+    if (dist && best != NONE32) *dist = range;
+    return best;
+}
+
+int player_near(const sim *s, vec3 pos, float range) {
+    for (u32 i = 0; i < (u32)s->player_top; i++)
+        if (player_active(s, i) && v3_dist(s->players[i].body.pos, pos) < range) return 1;
+    return 0;
+}
+
+int may_hurt(const sim *s, u32 by, u32 victim) { return by >= MAX_PLAYERS || by == victim || s->rules.pvp; }
+
+int may_break(const sim *s, u32 by, u32 piece_index) {
+    if (by >= MAX_PLAYERS || piece_index >= MAX_PIECES) return 1;               /* creatures, weather, the world */
+    const u32 owner = s->pieces[piece_index].owner;
+    return owner >= MAX_PLAYERS || owner == by || s->rules.raze;
+}
+
+/* The state of the dice is all an onlooker would need to know every roll ahead. Fresh bits from outside make
+ * whatever they worked out worthless. A recording has to keep the calls to play back the same game. */
+void sim_stir(sim *s, u64 entropy) {
+    s->rng.state ^= hash_bytes(&entropy, sizeof entropy, s->secret);
+    (void)rng_u32(&s->rng);
 }
 
 /* --- creation --- */
@@ -68,7 +138,10 @@ static void add_bodies(sim *s) {
     }
     for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].body = PHYS_NONE;
     for (int i = 0; i < MAX_CREATURES; i++) s->creatures[i].body_id = PHYS_NONE;
-    s->player.body.ground_body = PHYS_NONE;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        s->players[i].body.ground_body = PHYS_NONE;
+        s->players[i].target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
+    }
     s->structure_dirty = s->network_dirty = s->rooms_dirty = 1;
 }
 
@@ -77,8 +150,9 @@ void sim_rebuild(sim *s) {
     s->phys = phys_create(s->ground);
     if (!s->phys) die("out of memory");
     add_bodies(s);
-    s->event_count = 0;
-    s->target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
+    free(s->base_cells);                         /* the pieces may be others now */
+    s->base_cells = 0;
+    s->event_count = s->refusal_count = 0;
 }
 
 /* The one piece that the world itself owns: what the whole game is about repairing. */
@@ -90,7 +164,7 @@ static void place_core(sim *s) {
     const poi *const at = &s->layout->pois[1];
     vec3 pos = at->pos;
     pos.y = terrain_height(s->ground, pos.x, pos.z);
-    s->pieces[0] = (piece){ .def = (u16)def, .used = 1, .on = 1, .device = 0, .pos = pos, .yaw = at->yaw, .hp = s->c->pieces[def].hp, .stability = 1, .body = PHYS_NONE };
+    s->pieces[0] = (piece){ .def = (u16)def, .used = 1, .on = 1, .device = 0, .owner = NOBODY, .base = NONE16, .pos = pos, .yaw = at->yaw, .hp = s->c->pieces[def].hp, .stability = 1, .body = PHYS_NONE };
     s->piece_top = 1;
     device *const d = &s->devices[0];
     *d = (device){ .used = 1, .kind = DEVICE_CLIMATE_CORE, .container = NONE16, .power_net = NONE16, .water_net = NONE16, .target = NONE32, .timer = 1, .temperature = 15 };
@@ -101,29 +175,38 @@ static void place_core(sim *s) {
     s->device_top = 1;
 }
 
-/* A free spot near the middle of the start area */
-static vec3 find_start(const sim *s) {
+/* A free spot near the middle of the start area, clear of everybody who is already there */
+static vec3 find_start(const sim *s, u32 who) {
     vec3 at = s->layout->poi_count ? s->layout->pois[0].pos : v3(0, 0, 0);
     const vec3 middle = at;
-    for (int i = 0; i < 200; i++) {
+    const int tries = s->player_top > 1 ? 1500 : 200;        /* a crowd needs more room */
+    for (int i = 0; i < tries; i++) {
         const float r = 0.5f * sqrtf((float)i) * 1.5f, a = (float)i * 2.399963f;
         at = v3(middle.x + r * cosf(a), 0, middle.z + r * sinf(a));
         at.y = terrain_height(s->ground, at.x, at.z);
         u32 body[1];
-        if (at.y > SEA_LEVEL + 0.5f && !phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 1.2f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1)) return at;
+        if (at.y <= SEA_LEVEL + 0.5f || phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 1.2f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1)) continue;
+        int taken = 0;
+        for (u32 k = 0; k < (u32)s->player_top && !taken; k++) taken = k != who && player_active(s, k) && v3_dist(s->players[k].body.pos, at) < 2;
+        if (!taken) return at;
     }
     at = middle;
     at.y = terrain_height(s->ground, at.x, at.z);
     return at;
 }
 
-static void start_player(sim *s) {
-    player *const p = &s->player;
-    const vec3 at = find_start(s);
+/* A newcomer: empty-handed but for a light, knowing nothing */
+static void start_player(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    memset(p, 0, sizeof *p);
+    p->used = p->online = 1;
+    s->player_top = maxi(s->player_top, (int)who + 1);
+    const vec3 at = find_start(s, who);
     p->spawn = at;
     p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
     p->life = (survival){ .health = 100, .stamina = 100, .food = 80, .water = 80, .body_temp = 37 };
-    p->bed_piece = NONE32;
+    p->bed_piece = p->open_container = p->open_device = NONE32;
+    p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
     p->carry_max = 40;
     for (int i = 0; i < BAG_SLOTS; i++) p->bag[i] = EMPTY_STACK;
     for (int i = 0; i < WEAR_COUNT; i++) p->worn[i] = EMPTY_STACK;
@@ -138,6 +221,55 @@ static void start_player(sim *s) {
     }
 }
 
+void sim_go_online(sim *s) {
+    if (s->rules.online) return;
+    s->rules.online = 1;
+    for (int i = 0; i < s->player_top; i++) s->players[i].life.sleeping = 0;   /* no more skipping the night */
+    bases_rebuild(s);
+}
+
+int sim_player_add(sim *s) {
+    u32 who = 0;
+    while (who < MAX_PLAYERS && s->players[who].used) who++;
+    if (who >= MAX_PLAYERS || (who > 0 && !s->rules.online)) return -1;
+    start_player(s, who);
+    return (int)who;
+}
+
+void sim_player_leave(sim *s, u32 who) {
+    if (!player_active(s, who)) return;
+    player *const p = &s->players[who];
+    p->online = 0;
+    p->open_container = p->open_device = NONE32;
+    p->life.sleeping = 0;
+    p->body.vel = v3(0, 0, 0);
+    p->swing = p->reload = p->draw = 0;
+    p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
+}
+
+/* The world went on without them: where they stood there may be a wall now. */
+int sim_player_return(sim *s, u32 who) {
+    if (who >= MAX_PLAYERS || !s->players[who].used) return 0;
+    player *const p = &s->players[who];
+    if (p->online) return 1;
+    const vec3 left = p->body.pos;
+    for (int i = 0; i < 400; i++) {
+        const float r = 0.5f * sqrtf((float)i), a = (float)i * 2.399963f;
+        vec3 at = v3(left.x + r * cosf(a), left.y, left.z + r * sinf(a));
+        at.y = maxf(at.y, terrain_height(s->ground, at.x, at.z));
+        u32 body[1];
+        if (phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 0.7f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1)) continue;
+        int taken = 0;
+        for (u32 k = 0; k < (u32)s->player_top && !taken; k++) taken = k != who && player_active(s, k) && v3_dist(s->players[k].body.pos, at) < 0.8f;
+        if (taken) continue;
+        p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
+        break;
+    }
+    p->online = 1;
+    p->fall_speed = 0;
+    return 1;
+}
+
 sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     sim *const s = calloc(1, sizeof *s);
     world_layout *const w = calloc(1, sizeof *w);
@@ -149,12 +281,14 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     world_populate(w, t, c);
     s->phys = phys_create(t);
     if (!s->phys) die("out of memory");
-    s->rng = rng_seed(seed);
+    s->secret = seed;                            /* a server replaces it before anything is rolled: sim_set_secret */
+    s->rng = rng_seed(s->secret);
     s->time = day_fraction(0) > 0.2f ? 0 : 0.33 * DAY_SECONDS;
     weather_init(&s->weather, &s->rng);
-    s->open_container = s->open_device = NONE32;
 
-    for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].def = s->pieces[i].device = NONE16;
+    for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].def = s->pieces[i].device = s->pieces[i].owner = s->pieces[i].base = NONE16;
+    for (int i = 0; i < MAX_CREATURES; i++) s->creatures[i].target = s->creatures[i].base = NOBODY;
+    s->bases[0] = (base_state){ .used = 1, .who = NOBODY };        /* single player: all that gets built is one base */
     for (int i = 0; i < MAX_DROPS; i++) s->drops[i].stack = EMPTY_STACK;
     for (int i = 0; i < w->loot_count; i++) {
         container *const crate = &s->containers[i];
@@ -165,7 +299,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     for (int i = 0; i < w->node_count; i++) s->nodes[i].hp = maxf(c->nodes[w->nodes[i].type].hp * w->nodes[i].scale, 0.1f);
     place_core(s);
     add_bodies(s);
-    start_player(s);
+    start_player(s, 0);
     return s;
 }
 
@@ -180,46 +314,85 @@ sim *sim_create(const content *c, u64 seed) {
 void sim_destroy(sim *s) {
     if (!s) return;
     phys_destroy(s->phys);
+    free(s->base_cells);
     free(s->layout);
     free(s->ground);
     free(s);
 }
 
+void sim_set_secret(sim *s, u64 secret) {
+    s->secret = secret;
+    s->rng = rng_seed(secret);
+    weather_init(&s->weather, &s->rng);
+}
+
 /* --- tick --- */
 
-static void command(sim *s, const sim_cmd *cmd) {
-    if (s->player.life.dead) {
-        if (cmd->kind == CMD_RESPAWN) player_respawn(s);
+static void command(sim *s, const sim_cmd *sent) {
+    sim_cmd cmd = *sent;
+    const u32 who = cmd.who;
+    if (!player_active(s, who)) { sim_refuse(s, who, cmd.kind, REFUSE_INDEX); return; }
+    if (!cmd.trusted) {
+        const int looks = sim_cmd_looks(&cmd);
+        const refusal_reason why = s->cmd_load[who] >= MAX_CMDS_TICK || (looks && s->sight_load[who] >= MAX_SIGHT_TICK) ? REFUSE_FLOOD : sim_cmd_check(s, &cmd);
+        s->cmd_load[who] += s->cmd_load[who] < 255;
+        s->sight_load[who] += looks && s->sight_load[who] < 255;
+        if (why) {
+            sim_refuse(s, who, cmd.kind, why);
+            /* An honest player gets these now and then and should know why nothing happened */
+            if (why == REFUSE_REACH) sim_message(s, who, "Too far away");
+            else if (why == REFUSE_SIGHT) sim_message(s, who, "You can't see that from here");
+            return;
+        }
+    }
+    player *const p = &s->players[who];
+    if (p->life.dead) {
+        if (cmd.kind == CMD_RESPAWN) player_respawn(s, who);
         return;
     }
-    if (s->player.life.sleeping) { /* any deed wakes */
-        s->player.life.sleeping = 0;
-        if (cmd->kind == CMD_SLEEP) return;
+    if (p->life.sleeping) { /* any deed wakes */
+        p->life.sleeping = 0;
+        if (cmd.kind == CMD_SLEEP) return;
     }
-    switch (cmd->kind) {
+    switch (cmd.kind) {
     case CMD_MOVE_STACK: case CMD_DROP_STACK: case CMD_USE_ITEM: case CMD_SELECT_HOTBAR: case CMD_QUICK_MOVE: case CMD_SORT_BAG:
-    case CMD_ATTACH_PART: case CMD_DETACH_PART: case CMD_REPAIR: case CMD_DISMANTLE: items_command(s, cmd); break;
-    case CMD_CRAFT: case CMD_CRAFT_CANCEL: craft_command(s, cmd); break;
-    case CMD_RESEARCH: research_command(s, cmd); break;
-    case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: build_command(s, cmd); break;
-    case CMD_TOGGLE_DEVICE: case CMD_LINK: case CMD_UNLINK: case CMD_SET_FILTER: network_command(s, cmd); break;
-    case CMD_INTERACT: case CMD_USE_PIECE: case CMD_CLOSE: case CMD_SLEEP: player_command(s, cmd); break;
-    case CMD_RELOAD: combat_command(s, cmd); break;
+    case CMD_ATTACH_PART: case CMD_DETACH_PART: case CMD_REPAIR: case CMD_DISMANTLE: items_command(s, who, &cmd); break;
+    case CMD_CRAFT: case CMD_CRAFT_CANCEL: craft_command(s, who, &cmd); break;
+    case CMD_RESEARCH: research_command(s, who, &cmd); break;
+    case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: build_command(s, who, &cmd); break;
+    case CMD_TOGGLE_DEVICE: case CMD_LINK: case CMD_UNLINK: case CMD_SET_FILTER: network_command(s, who, &cmd); break;
+    case CMD_INTERACT: case CMD_USE_PIECE: case CMD_CLOSE: case CMD_SLEEP: player_command(s, who, &cmd); break;
+    case CMD_RELOAD: combat_command(s, who, &cmd); break;
     default: break;
     }
 }
 
-void sim_tick(sim *s, const sim_input *in, const sim_cmd *cmds, int cmd_count) {
-    s->event_count = 0;
+void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *cmds, int cmd_count) {
+    s->event_count = s->refusal_count = 0;
+    memset(s->cmd_load, 0, sizeof s->cmd_load);
+    memset(s->sight_load, 0, sizeof s->sight_load);
+    /* One after the other, in the order given: two hands in one chest never hold the same stack */
     for (int i = 0; i < cmd_count; i++) command(s, &cmds[i]);
 
-    const float dt = s->player.life.sleeping ? SIM_DT * SLEEP_RATE : SIM_DT;
+    const float dt = SIM_DT * sim_rate(s);
     if (!s->cheats.no_weather) {
         const u8 before = s->weather.kind;
         weather_tick(&s->weather, &s->rng, s->time, dt);
-        if (s->weather.kind != before) sim_emit(s, EV_WEATHER, s->player.body.pos, before, s->weather.kind, s->weather.intensity);
+        if (s->weather.kind != before) sim_emit(s, EV_WEATHER, v3(0, 0, 0), before, s->weather.kind, s->weather.intensity)->to = TO_ALL;
     }
-    player_tick(s, in);
+    sim_input held[MAX_PLAYERS];
+    const u32 top = (u32)s->player_top;
+    for (u32 who = 0; who < top; who++) {
+        if (!player_active(s, who)) continue;
+        /* Nothing sent: stands still and keeps looking where it looked */
+        const sim_input idle = { .yaw = s->players[who].yaw, .pitch = s->players[who].pitch };
+        held[who] = (int)who < input_count && inputs ? inputs[who] : idle;
+        int bad = 0;                             /* a look that is no number leaves the head where it was */
+        if (!isfinite(held[who].yaw)) { held[who].yaw = idle.yaw; bad = 1; }
+        if (!isfinite(held[who].pitch)) { held[who].pitch = idle.pitch; bad = 1; }
+        if (sim_input_clean(&held[who]) || bad) sim_refuse(s, who, CMD_NONE, REFUSE_VALUE);
+        player_tick(s, who, &held[who]);
+    }
     survival_tick(s);
     craft_tick(s);
     network_tick(s);
@@ -227,7 +400,8 @@ void sim_tick(sim *s, const sim_input *in, const sim_cmd *cmds, int cmd_count) {
     rooms_tick(s);
     nodes_tick(s);
     creatures_tick(s);
-    combat_tick(s, in);
+    combat_tick(s);
+    for (u32 who = 0; who < top; who++) if (player_active(s, who)) weapon_tick(s, who, &held[who]);
     items_tick(s);
     s->time += (double)dt;
     s->tick++;
@@ -254,6 +428,7 @@ static u64 hash_body(const capsule_state *b, u64 h) {
 
 static u64 hash_player(const player *p, u64 h) {
     const survival *const l = &p->life;
+    MIX(p->online); MIX(p->id);
     h = hash_body(&p->body, h);
     MIX(p->yaw); MIX(p->pitch);
     MIX(l->health); MIX(l->stamina); MIX(l->food); MIX(l->water); MIX(l->body_temp); MIX(l->wetness); MIX(l->toxicity); MIX(l->radiation);
@@ -266,6 +441,7 @@ static u64 hash_player(const player *p, u64 h) {
         MIX(p->craft[i].recipe); MIX(p->craft[i].count); MIX(p->craft[i].progress);
         h = hash_stacks(p->craft[i].inputs, 6, h);
     }
+    MIX(p->known); MIX(p->studied); MIX(p->insight); MIX(p->cheats); MIX(p->stats);
     return h;
 }
 
@@ -273,7 +449,7 @@ static u64 hash_device(const device *d, u64 h) {
     MIX(d->kind); MIX(d->active); MIX(d->piece); MIX(d->container); MIX(d->filter); MIX(d->stored); MIX(d->water_stored); MIX(d->temperature);
     MIX(d->fuel); MIX(d->progress); MIX(d->timer); MIX(d->aim_yaw); MIX(d->aim_pitch);
     for (int i = 0; i < QUEUE_LEN && d->queue[i].count; i++) {
-        MIX(d->queue[i].recipe); MIX(d->queue[i].count);
+        MIX(d->queue[i].recipe); MIX(d->queue[i].count); MIX(d->queue[i].who);
         h = hash_stacks(d->queue[i].inputs, 6, h);
     }
     return h;
@@ -282,17 +458,21 @@ static u64 hash_device(const device *d, u64 h) {
 /* Field by field: padding, body handles and values that are worked out again after loading stay out. */
 u64 sim_hash(const sim *s) {
     u64 h = 0x5ee5;
-    MIX(s->seed); MIX(s->tick); MIX(s->time); MIX(s->rng.state);
+    MIX(s->seed); MIX(s->secret); MIX(s->tick); MIX(s->time); MIX(s->rng.state);
     static_assert(sizeof(weather) == 4 + 10 * sizeof(float), "weather has no padding");
     MIX(s->weather);
-    h = hash_player(&s->player, h);
-    MIX(s->known); MIX(s->studied); MIX(s->insight); MIX(s->climate_stage);
-    MIX(s->raid_heat); MIX(s->raid_timer); MIX(s->raid_active);
-    MIX(s->cheats); MIX(s->stats);
+    MIX(s->rules.online); MIX(s->rules.pvp); MIX(s->rules.raze);
+    MIX(s->cheats.no_ai); MIX(s->cheats.no_weather); MIX(s->climate_stage);
+    for (int i = 0; i < s->player_top; i++)
+        if (s->players[i].used) { MIX(i); h = hash_player(&s->players[i], h); }
+    for (int i = 0; i < MAX_BASES; i++) {
+        const base_state *const b = &s->bases[i];
+        if (b->used) { MIX(i); MIX(b->raid); MIX(b->who); MIX(b->heat); MIX(b->timer); }
+    }
     for (int i = 0; i < s->piece_top; i++) {
         const piece *const p = &s->pieces[i];
         if (!p->used) continue;
-        MIX(i); MIX(p->def); MIX(p->open); MIX(p->on); MIX(p->device); MIX(p->pos); MIX(p->yaw); MIX(p->hp);
+        MIX(i); MIX(p->def); MIX(p->open); MIX(p->on); MIX(p->device); MIX(p->owner); MIX(p->base); MIX(p->pos); MIX(p->yaw); MIX(p->hp);
     }
     for (int i = 0; i < s->device_top; i++)
         if (s->devices[i].used) { MIX(i); h = hash_device(&s->devices[i], h); }
@@ -311,7 +491,7 @@ u64 sim_hash(const sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *const c = &s->creatures[i];
         if (!c->used) continue;
-        MIX(i); MIX(c->mode); MIX(c->raid); MIX(c->def); MIX(c->group);
+        MIX(i); MIX(c->mode); MIX(c->raid); MIX(c->def); MIX(c->group); MIX(c->target); MIX(c->base);
         h = hash_body(&c->body, h);
         MIX(c->yaw); MIX(c->target_yaw); MIX(c->hp); MIX(c->timer); MIX(c->attack_timer); MIX(c->stun); MIX(c->burn); MIX(c->goal); MIX(c->home); MIX(c->target_piece);
     }
@@ -324,7 +504,7 @@ u64 sim_hash(const sim *s) {
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         const projectile *const p = &s->projectiles[i];
         if (!p->used) continue;
-        MIX(i); MIX(p->from_player); MIX(p->damage_type); MIX(p->kind); MIX(p->pos); MIX(p->vel); MIX(p->damage); MIX(p->penetration);
+        MIX(i); MIX(p->from_player); MIX(p->owner); MIX(p->damage_type); MIX(p->kind); MIX(p->pos); MIX(p->vel); MIX(p->damage); MIX(p->penetration);
         MIX(p->blast); MIX(p->life); MIX(p->gravity); MIX(p->item);
         h = hash_stack(&p->thrown, h);
     }

@@ -1,13 +1,23 @@
 /* The whole game state and its rules. No engine, audio or UI calls. Deterministic:
- * the same content, seed and commands give the same state on every run. */
+ * the same content, seed, secret, inputs and commands give the same state on every run.
+ *
+ * Up to MAX_PLAYERS people live in one world. Whatever is personal sits in `player`; every function that acts for
+ * somebody takes that player's index as `who`. There is no "current player".
+ * A single-player game (rules.online == 0) has exactly player 0 and behaves as it always did: sleeping skips the
+ * night and the whole world is one base. An online game never skips time and keeps one base per cluster of pieces. */
 #pragma once
 #include "sim/content.h"
 
 #define SIM_HZ 60
 #define SIM_DT (1.0f / SIM_HZ)
-#define SLEEP_RATE 40.0f                  /* day time and body run this much faster while life.sleeping */
+#define SLEEP_RATE 40.0f                  /* single player: day time and body run this much faster while life.sleeping */
+enum { MAX_CMDS_TICK = 64, MAX_SIGHT_TICK = 8 /* of them such that need a look: sim_cmd_looks */, MAX_BATCH = 99 /* units of one crafting order */ };
 enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 8192, MAX_DEVICES = 2048, MAX_LINKS = 4096, MAX_CONTAINERS = 1536, CONTAINER_SLOTS = 32,
-       MAX_CREATURES = 128, MAX_DROPS = 512, MAX_PROJECTILES = 256, MAX_EVENTS = 512, QUEUE_LEN = 6, MAX_ROOMS = 256, STACK_PARTS = 5 };
+       MAX_CREATURES = 128, MAX_DROPS = 512, MAX_PROJECTILES = 256, MAX_EVENTS = 512, QUEUE_LEN = 6, MAX_ROOMS = 256, STACK_PARTS = 5,
+       MAX_PLAYERS = 128, MAX_BASES = 256, MAX_REFUSALS = 256 };
+#define NONE32 0xffffffffu
+/* Where a player index is stored or passed and there is none: the world, a creature, a turret. Anything >= MAX_PLAYERS means nobody. */
+#define NOBODY 0xffffu
 
 typedef struct part_ref { u16 item; u8 material, quality; } part_ref;
 /* item == NONE16 or count == 0 means empty. Quality 0..100. Durability counts down from item_stats durability. */
@@ -28,7 +38,13 @@ typedef struct survival {
     float air_temp, armor, insulation_cold, insulation_heat; /* derived each tick, for the HUD */
 } survival;
 
+typedef struct sim_target { body_kind kind; u32 index; vec3 pos, normal; float distance; } sim_target;
+typedef struct sim_stats { u32 kills, crafted, built, harvested, deaths, raids_survived; float distance; } sim_stats;
+typedef struct player_cheats { u8 god, noclip, build_free, craft_free; } player_cheats;   /* set by the host, per player */
+
 typedef struct player {
+    u8 used, online;                       /* used: the slot belongs to somebody. online: in the world right now */
+    u8 id[32];                             /* public key of the owner. Reserved: the server fills it in, the sim only keeps it */
     capsule_state body;
     float yaw, pitch;
     survival life;
@@ -45,16 +61,34 @@ typedef struct player {
     struct { u16 recipe, count; item_stack inputs[6]; float progress; } craft[QUEUE_LEN];
     float carry_weight, carry_max;
     float fall_speed;
+    u32 open_container, open_device;       /* NONE32 when closed */
+    u8 known[MAX_RESEARCH];                /* 1 researched, 2 blueprint found */
+    u8 studied[MAX_ITEMS];                 /* dismantled before */
+    u32 insight;                           /* research points */
+    player_cheats cheats;
+    sim_stats stats;
+    sim_target target;                     /* what this player looks at, updated every tick, not saved */
 } player;
-#define NONE32 0xffffffffu
 
 typedef struct piece {
     u16 def; u8 used, open, on, room_sides; /* def NONE16 = free slot */
     u16 device;                            /* index into devices or NONE16 */
+    u16 owner, base;                       /* owner: who built it, NOBODY for what the world owns. base: index into bases */
     vec3 pos; float yaw;
     float hp, stability;                   /* stability 0..1 */
     u32 body;                              /* physics body, not saved */
 } piece;
+
+/* A cluster of pieces that stand together. Raids are a matter between one base and the people who built it.
+ * A single-player game has exactly base 0, which is everything that was ever built. */
+typedef enum raid_state { RAID_NONE, RAID_WARNING, RAID_FIRST_WAVE } raid_state;   /* RAID_FIRST_WAVE + n: n more waves were sent */
+typedef struct base_state {
+    u8 used, raid;                         /* raid: raid_state */
+    u16 pieces;                            /* how many belong to it */
+    u16 who;                               /* the player the running raid came for */
+    float heat, timer;                     /* heat: attention drawn so far. timer: seconds left of the warning or of the raid */
+    vec3 pos;                              /* middle of its pieces */
+} base_state;
 
 typedef struct device {
     u8 used, kind, active, starved;
@@ -63,7 +97,7 @@ typedef struct device {
     float stored, water_stored;            /* Wh and litres */
     float temperature, fuel;               /* fuel: seconds left */
     float satisfied;                       /* 0..1 share of demanded power received */
-    struct { u16 recipe, count; item_stack inputs[6]; } queue[QUEUE_LEN];
+    struct { u16 recipe, count; item_stack inputs[6]; u16 who; /* the player who set it going: their skill, their inputs */ } queue[QUEUE_LEN];
     float progress, timer, aim_yaw, aim_pitch;
     u32 target;                            /* turret: creature index */
 } device;
@@ -71,9 +105,9 @@ typedef struct device {
 typedef enum link_kind { LINK_POWER, LINK_WATER, LINK_ITEM } link_kind;
 typedef struct link { u8 used, kind; u16 a, b; } link;         /* device indices. Items flow a -> b */
 
-typedef struct container { u8 used, slots, looted, kind; u32 owner; item_stack slot[CONTAINER_SLOTS]; vec3 pos; u32 body; } container;
-/* kind 0 piece, 1 world loot, 2 corpse: owner is a creature, or NONE32 for the player's, which alone uses pos (saved) and body (not saved).
- * BODY_LOOT owner = container index */
+typedef struct container { u8 used, slots, looted, kind; u32 owner; item_stack slot[CONTAINER_SLOTS]; vec3 pos; u32 body; u16 player; } container;
+/* kind 0 piece, 1 world loot, 2 corpse: owner is a creature, or NONE32 for what a dead player left, which alone uses pos (saved),
+ * body (not saved) and player (whose it was: only they may open it unless rules.pvp). BODY_LOOT owner = container index */
 
 typedef struct node_state { float hp; float respawn; u32 body; u8 gone; } node_state;   /* parallel to layout.nodes */
 
@@ -81,6 +115,7 @@ typedef enum creature_mode { CM_IDLE, CM_WANDER, CM_ALERT, CM_CHASE, CM_ATTACK, 
 typedef struct creature {
     u8 used, mode, raid, anim;             /* anim: 0 idle 1 walk 2 run 3 attack 4 hit 5 die */
     u16 def, group;
+    u16 target, base;                      /* target: the player it has noticed or goes for, NOBODY without. base: what a raider came for */
     capsule_state body; float yaw, target_yaw;
     float hp, timer, attack_timer, anim_time, stun, burn;
     vec3 goal, home;
@@ -88,20 +123,26 @@ typedef struct creature {
 } creature;
 
 typedef struct drop { u8 used; item_stack stack; vec3 pos, vel; float age; } drop;
-/* PROJ_FIRE is a burning patch and PROJ_MINE a mine, both lie still. from_player: 0 creature, 1 player, 2 turret */
+/* PROJ_FIRE is a burning patch and PROJ_MINE a mine, both lie still. from_player: 0 creature, 1 player, 2 turret. owner: that player, or NOBODY */
 typedef enum projectile_kind { PROJ_ARROW, PROJ_BULLET, PROJ_SPEAR, PROJ_GRENADE, PROJ_ROCKET, PROJ_FLAME, PROJ_PLASMA, PROJ_MOLOTOV, PROJ_MINE, PROJ_FIRE } projectile_kind;
-typedef struct projectile { u8 used, from_player, damage_type, kind; vec3 pos, vel; float damage, penetration, blast, life, gravity; u16 item, pad;
+typedef struct projectile { u8 used, from_player, damage_type, kind; vec3 pos, vel; float damage, penetration, blast, life, gravity; u16 item, owner;
                             item_stack thrown; /* a thrown weapon itself, to pick up again */ } projectile;
 typedef struct room { u8 used, airtight, heated; u16 cells; vec3 min, max; float temperature, clean; } room;
 
-/* What just happened, for sound, particles, messages and statistics. Cleared at the start of each tick. */
+/* What just happened, for sound, particles, messages and statistics. Cleared at the start of each tick.
+ * who: the player it is about (the one who swings, eats, gets hurt), NOBODY for the rest.
+ * to: who gets to know: one player, TO_NEAR for whoever is around pos, TO_ALL for everybody.
+ * Nothing in an event may tell what the dice will do next: no rng state, no secret. */
+#define TO_NEAR 0xfffeu
+#define TO_ALL 0xffffu
+#define EVENT_RANGE 160.0f                 /* TO_NEAR reaches this far */
 typedef enum event_kind {
     EV_NONE, EV_MESSAGE /* text */, EV_PICKUP, EV_CRAFTED, EV_CRAFT_FAILED, EV_RESEARCHED, EV_SKILL_UP, EV_ITEM_BROKE,
     EV_SWING, EV_HIT_NODE, EV_NODE_GONE, EV_HIT_CREATURE, EV_HIT_PIECE, EV_HIT_GROUND, EV_CREATURE_DIED, EV_CREATURE_CALL, EV_CREATURE_ATTACK,
     EV_SHOT, EV_DRY_FIRE, EV_RELOAD, EV_BEAM /* pos -> pos2 */, EV_EXPLOSION, EV_PLAYER_HURT, EV_PLAYER_DIED, EV_FOOTSTEP, EV_JUMP, EV_LAND, EV_SPLASH,
     EV_PIECE_PLACED, EV_PIECE_REMOVED, EV_PIECE_COLLAPSED, EV_PIECE_UPGRADED, EV_DOOR, EV_SWITCH, EV_LINKED, EV_EAT, EV_DRINK, EV_HEAL, EV_EQUIP,
     EV_RAID_START, EV_RAID_END, EV_WEATHER, EV_OBJECTIVE, EV_GAME_WON, EV_COUNT } event_kind;
-typedef struct sim_event { u16 kind, id; u32 index; vec3 pos, pos2; float value; char text[64]; } sim_event;
+typedef struct sim_event { u16 kind, id; u32 index; vec3 pos, pos2; float value; u16 who, to; char text[64]; } sim_event;
 
 typedef enum cmd_kind {
     CMD_NONE,
@@ -115,16 +156,36 @@ typedef enum cmd_kind {
     CMD_USE_PIECE /* a: door, bed, open container or station */, CMD_CLOSE, CMD_TOGGLE_DEVICE /* a device */,
     CMD_LINK /* a, b devices, n link_kind */, CMD_UNLINK /* a device */, CMD_SET_FILTER /* a device, b item */,
     CMD_INTERACT /* whatever sim_target points at */, CMD_RELOAD, CMD_RESPAWN, CMD_SLEEP } cmd_kind;
-typedef struct sim_cmd { u16 kind; u32 a, b, n; vec3 pos; float yaw; u16 slots[6]; } sim_cmd;
+/* who: the player that gives the order. trusted: the host's own console, which may place and connect things from
+ * anywhere; it skips the checks of sim_cmd_check. Whoever takes commands off the network sets it to 0. */
+typedef struct sim_cmd { u16 kind; u8 who, trusted; u32 a, b, n; vec3 pos; float yaw; u16 slots[6]; } sim_cmd;
 
 /* Held controls, sampled once per tick */
 typedef struct sim_input { float move_x, move_z; float yaw, pitch; u8 jump, sprint, crouch, attack, aim; } sim_input;
 
-typedef struct sim_cheats { u8 god, noclip, build_free, craft_free, no_ai, no_weather, pad[2]; } sim_cheats;
+typedef struct sim_cheats { u8 no_ai, no_weather, pad[2]; } sim_cheats;             /* for the whole world */
+/* online: more than one player may join, nights are never slept away, bases are clusters. pvp: players can hurt each
+ * other. raze: players can damage and remove what others built. Both are off unless the host says otherwise. */
+typedef struct sim_rules { u8 online, pvp, raze, pad; } sim_rules;
 
-typedef struct sim_target { body_kind kind; u32 index; vec3 pos, normal; float distance; } sim_target;
-
-typedef struct sim_stats { u32 kills, crafted, built, harvested, deaths, raids_survived; float distance; } sim_stats;
+/* A command or an input that was not carried out as sent. src/guard reads these; the sim only reports.
+ * `late` tells the two kinds apart: 0 = a correct client could never have sent this (NaN, index out of range, a
+ * slot of a container it has not opened), 1 = it can happen to an honest player through delay (the crate was just
+ * taken apart, the player died a moment ago, somebody shut the door in between). */
+typedef enum refusal_reason {
+    REFUSE_NONE,
+    REFUSE_VALUE,                          /* not a number, out of range, a flag that is neither 0 nor 1, an unknown command */
+    REFUSE_INDEX,                          /* slot, recipe, research, piece def, link kind or player outside what exists */
+    REFUSE_REACH_FAR,                      /* a place to build at so far out of reach that no delay explains it */
+    REFUSE_FLOOD,                          /* more commands in one tick than any client sends (MAX_CMDS_TICK) */
+    REFUSE_DEAD,                           /* late: dead, only respawning is left */
+    REFUSE_GONE,                           /* late: the piece, device or container is not there (any more) */
+    REFUSE_REACH,                          /* late: a little too far away */
+    REFUSE_SIGHT,                          /* late: something solid stands in between */
+    REFUSE_NOT_OPEN,                       /* late: the device, container or slot is not of what this player has open */
+} refusal_reason;
+#define REFUSE_FIRST_LATE REFUSE_DEAD
+typedef struct sim_refusal { u64 tick; u16 who; u8 cmd /* cmd_kind, CMD_NONE for the held input */, reason, late, pad[3]; } sim_refusal;
 
 typedef struct sim {
     /* Set by sim_create, not part of the save */
@@ -133,23 +194,24 @@ typedef struct sim {
     world_layout *layout;
     phys *phys;
     sim_event events[MAX_EVENTS]; int event_count;
-    sim_target target;                     /* what the player looks at, updated every tick */
+    sim_refusal refusals[MAX_REFUSALS]; int refusal_count;   /* of this tick, like events */
+    u32 refusals_lost;                     /* more than fit in one tick: counted here, never reset */
+    u8 cmd_load[MAX_PLAYERS], sight_load[MAX_PLAYERS];     /* commands each player gave this tick, and those that need a look */
     int structure_dirty, network_dirty, rooms_dirty;
+    struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
     u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */
     /* Saved */
     u64 seed, tick;
     double time;                           /* seconds of game time since day 0 midnight */
-    rng rng;
+    u64 secret;                            /* seeds every roll that is not map generation. Equal to seed in single player; a server
+                                              draws a random one. Never leaves the host: not in events, not in anything sent to clients */
+    rng rng;                               /* nor does this */
     weather weather;
-    player player;
-    u32 open_container, open_device;       /* NONE32 when closed */
-    u8 known[MAX_RESEARCH];                /* 1 researched, 2 blueprint found */
-    u8 studied[MAX_ITEMS];                 /* dismantled before */
-    u32 insight;                           /* research points */
-    u8 climate_stage;                      /* 0..5 repairs done, 5 wins the game */
-    float raid_heat, raid_timer; u8 raid_active;
+    sim_rules rules;
     sim_cheats cheats;
-    sim_stats stats;
+    u8 climate_stage;                      /* 0..5 repairs done, 5 wins the game. One station for everybody */
+    player players[MAX_PLAYERS]; int player_top;   /* one past the highest used slot */
+    base_state bases[MAX_BASES];
     piece pieces[MAX_PIECES]; int piece_top;     /* one past the highest used slot */
     device devices[MAX_DEVICES]; int device_top;
     link links[MAX_LINKS]; int link_top;
@@ -162,14 +224,41 @@ typedef struct sim {
 } sim;
 
 /* --- sim.c --- */
-sim *sim_create(const content *c, u64 seed);               /* generates the world and a new game */
+sim *sim_create(const content *c, u64 seed);               /* generates the world and a new single-player game with player 0 */
 sim *sim_create_on(const content *c, u64 seed, terrain *t);/* same with a ready terrain, takes ownership */
 void sim_destroy(sim *s);
-void sim_tick(sim *s, const sim_input *in, const sim_cmd *cmds, int cmd_count);
+/* inputs[i] is what player i holds; players past input_count stand still. Every command names its player in cmd->who.
+ * Inputs are cleaned and commands checked on the way in (sim_input_clean, sim_cmd_check); what fails is listed in s->refusals. */
+void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *cmds, int cmd_count);
 u64 sim_hash(const sim *s);                                /* of the saved state */
-sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* never null */
-void sim_message(sim *s, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value);            /* to whoever is near. Never null */
+sim_event *sim_emit_by(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* same, about that player */
+sim_event *sim_emit_to(sim *s, u32 who, event_kind kind, vec3 pos, u32 index, u16 id, float value); /* for that player alone */
+void sim_message(sim *s, u32 who, const char *fmt, ...) __attribute__((format(printf, 3, 4)));       /* text for one player */
+void sim_message_at(sim *s, vec3 pos, const char *fmt, ...) __attribute__((format(printf, 3, 4)));  /* text for whoever is near pos */
+int sim_event_for(const sim *s, const sim_event *e, u32 who);    /* does this player get to know of it? */
 void sim_rebuild(sim *s);                                  /* after loading: physics bodies, networks, rooms */
+float sim_rate(const sim *s);                              /* how fast time runs now: SLEEP_RATE while the single player sleeps, else 1 */
+
+/* Players. A slot keeps its bag, skills, research and bed while its owner is away. */
+static inline int player_active(const sim *s, u32 who) { return who < MAX_PLAYERS && s->players[who].used && s->players[who].online; }
+void sim_go_online(sim *s);                                /* from now on others may join; bases are told apart. No way back */
+int sim_player_add(sim *s);                                /* a new character at the shore, clear of everybody else. Slot, or -1: full or not online */
+void sim_player_leave(sim *s, u32 who);                    /* offline: out of the world, nothing of theirs is touched */
+int sim_player_return(sim *s, u32 who);                    /* back where they left, or the nearest free spot. 0 when the slot is nobody's */
+u32 player_nearest(const sim *s, vec3 pos, float range, float *dist);   /* living online player, NONE32 when none is that near */
+int player_near(const sim *s, vec3 pos, float range);      /* is any online player, dead or alive, that near? */
+int may_hurt(const sim *s, u32 by, u32 victim);            /* the one place that asks rules.pvp: may `by` damage player `victim`? */
+int may_break(const sim *s, u32 by, u32 piece);            /* and rules.raze: may `by` damage or remove that piece? */
+
+/* What comes in from outside. */
+int sim_input_clean(sim_input *in);                        /* finite, in range, flags 0 or 1. Returns 1 when something had to be fixed */
+/* Is this an order player cmd->who could give right now? 0 = carry it out, else why not. May narrow the command (counts). */
+refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd);
+int sim_cmd_looks(const sim_cmd *cmd);                     /* checking it may cost rays */
+void sim_refuse(sim *s, u32 who, cmd_kind cmd, refusal_reason why);
+void sim_set_secret(sim *s, u64 secret);                   /* a server, right after sim_create: dice nobody can work out from the map seed */
+void sim_stir(sim *s, u64 entropy);                        /* ... and now and then fresh randomness on top */
 
 /* --- items.c: stacks and containers --- */
 item_stack stack_make(const content *c, int item, int count, int quality);   /* full durability, item's own material */
@@ -178,46 +267,63 @@ int stack_same(const item_stack *a, const item_stack *b);                    /* 
 int slots_add(const content *c, item_stack *slots, int n, item_stack *in);   /* moves what fits, returns what is left */
 int slots_count(const item_stack *slots, int n, int item);
 int slots_take(item_stack *slots, int n, int item, int count);               /* returns taken */
-item_stack *slot_ptr(sim *s, u32 slot);                                      /* CMD_* slot numbering, 0 when invalid */
-int player_give(sim *s, item_stack st);                                      /* drops the rest at the feet, returns count kept */
+item_stack *slot_ptr(sim *s, u32 who, u32 slot);                             /* CMD_* slot numbering, 0 when invalid */
+int player_give(sim *s, u32 who, item_stack st);                             /* drops the rest at the feet, returns count kept */
 void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel);
-void items_command(sim *s, const sim_cmd *cmd);
+void container_closed(sim *s, u32 container);                                /* it is going away: nobody has it open any more */
+int container_open(const sim *s, u32 container);                             /* does anybody have it open? */
+void items_command(sim *s, u32 who, const sim_cmd *cmd);
 void items_tick(sim *s);                                                     /* drops, carried weight, spoilage */
 
 /* --- craft.c, research.c --- */
-int recipe_known(const sim *s, int recipe);
+int recipe_known(const sim *s, u32 who, int recipe);
 int ingredient_matches(const content *c, const ingredient *g, const item_stack *st);
-int recipe_can(const sim *s, int recipe, u32 device, const char **why);      /* why: short reason, static text */
-int recipe_preview(const sim *s, int recipe, const u16 slots[6], u32 device, item_stack *out); /* what crafting now would give */
-void craft_command(sim *s, const sim_cmd *cmd);
-void craft_tick(sim *s);                                                     /* hand queue and station queues */
-int research_can(const sim *s, int research, const char **why);
-void research_command(sim *s, const sim_cmd *cmd);
-void skill_gain(sim *s, skill_kind k, float amount);
-int research_learn(sim *s, u32 slot);                                        /* uses up a blueprint */
+int recipe_can(const sim *s, u32 who, int recipe, u32 device, const char **why);      /* why: short reason, static text */
+int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, item_stack *out); /* what crafting now would give */
+void craft_command(sim *s, u32 who, const sim_cmd *cmd);
+void craft_tick(sim *s);                                                     /* hand queues and station queues */
+int research_can(const sim *s, u32 who, int research, const char **why);
+void research_command(sim *s, u32 who, const sim_cmd *cmd);
+void skill_gain(sim *s, u32 who, skill_kind k, float amount);                /* nobody: nothing */
+int research_learn(sim *s, u32 who, u32 slot);                               /* uses up a blueprint */
 
 /* --- survival.c --- */
-void survival_tick(sim *s);
-void player_damage(sim *s, float amount, damage_type type, vec3 from);       /* armour applied */
-void player_respawn(sim *s);
-int consume_item(sim *s, u32 slot);
-void player_hurt(sim *s, float amount, vec3 from);                           /* ignores armour: falls, hunger, poison */
+void survival_tick(sim *s);                                                  /* every player's body */
+void player_damage(sim *s, u32 who, float amount, damage_type type, vec3 from, u32 by); /* armour applied. by: the player who did it, or NOBODY */
+void player_respawn(sim *s, u32 who);
+int consume_item(sim *s, u32 who, u32 slot);
+void player_hurt(sim *s, u32 who, float amount, vec3 from);                  /* ignores armour: falls, hunger, poison */
 
 /* --- player.c: movement, aiming, target --- */
-void player_tick(sim *s, const sim_input *in);
-vec3 player_eye(const sim *s);
-void player_command(sim *s, const sim_cmd *cmd);                             /* interact, use piece, close, sleep */
-void player_drop_corpse(sim *s);                                             /* bag, worn items and queued inputs into corpse containers */
+void player_tick(sim *s, u32 who, const sim_input *in);
+vec3 player_eye(const sim *s, u32 who);
+void player_command(sim *s, u32 who, const sim_cmd *cmd);                    /* interact, use piece, close, sleep */
+void player_drop_corpse(sim *s, u32 who);                                    /* bag, worn items and queued inputs into corpse containers */
+int raid_near(const sim *s, vec3 pos);                                       /* a raid is on at a base around here */
+const base_state *raid_at(const sim *s, vec3 pos);                           /* ... and which: the most advanced one, or 0 */
 
 /* --- build.c, network.c, rooms.c --- */
 typedef struct placement { vec3 pos; float yaw; int ok; const char *why; float stability; } placement;
-void build_snap(const sim *s, int piece_def_index, vec3 aim_origin, vec3 aim_dir, float yaw, placement *out); /* for the ghost preview, and re-checked by CMD_BUILD */
-void build_command(sim *s, const sim_cmd *cmd);
+void build_snap(const sim *s, u32 who, int piece_def_index, vec3 aim_origin, vec3 aim_dir, float yaw, placement *out); /* for the ghost preview, and re-checked by CMD_BUILD */
+void build_command(sim *s, u32 who, const sim_cmd *cmd);
 void build_tick(sim *s);                                                     /* stability, collapse, weather wear, doors */
-void piece_damage(sim *s, u32 piece, float amount, damage_type type);
-void piece_destroy(sim *s, u32 piece, int salvage);
+void piece_damage(sim *s, u32 piece, float amount, damage_type type, u32 by); /* by: the player who did it, or NOBODY. Asks may_break */
+void piece_destroy(sim *s, u32 piece, u32 salvage_to);                       /* salvage_to: the player who gets the refund, NOBODY: none */
+vec3 piece_center(const sim *s, u32 piece);                                  /* the middle of its model where it stands */
+vec3 build_center(const sim *s, int def, vec3 pos);                          /* the same for a piece that is only planned */
+/* How far that player's eye is from a piece, or from a place to build one: to its foot or its middle, whichever is nearer */
+float piece_reach(const sim *s, u32 who, u32 piece);
+float build_reach(const sim *s, u32 who, int def, vec3 pos);
+#define PIECE_REACH 7.5f                   /* using, mending and removing work within this */
+#define BUILD_REACH 7.0f                   /* and building within this */
+/* bases: build.c */
+void base_join(sim *s, u32 piece);                                           /* a new piece finds its base or founds one */
+void base_leave(sim *s, u32 piece);                                          /* a piece is going away */
+void bases_rebuild(sim *s);                                                  /* all from scratch: after loading an old save, on going online */
+u32 base_at(sim *s, vec3 pos);                                               /* the base whose ground that is, NONE32 for the wild */
+int base_member(const sim *s, u32 base, u32 who);                            /* did this player build any of it? */
 void piece_pose(const piece *p, const piece_def *d, vec3 *pos, float *yaw);  /* where body and model go: differs from pos, yaw for door leaves (hinge, swing) */
-void network_command(sim *s, const sim_cmd *cmd);
+void network_command(sim *s, u32 who, const sim_cmd *cmd);
 void network_tick(sim *s);                                                   /* power, water, items, station heat, farm plots */
 typedef struct net_info { float made, used, stored, capacity; int devices; } net_info;
 int device_water_dirty(const sim *s, u32 device);                             /* stored water must be purified before drinking */
@@ -232,17 +338,18 @@ u32 sim_key(sim *s);                                                         /* 
 void nodes_tick(sim *s);
 void node_add_body(sim *s, u32 node);                                        /* tree or stump, for sim_rebuild */
 int node_soft_hit(const sim *s, vec3 origin, vec3 dir, float max_t, float *t); /* plants, which have no boxes. -1 when none */
-int node_pick(sim *s, u32 node);                                             /* pickup nodes by hand. 1 when taken */
-void node_hit(sim *s, u32 node, const item_stats *tool, vec3 at);            /* yields to the bag */
+int node_pick(sim *s, u32 who, u32 node);                                    /* pickup nodes by hand. 1 when taken */
+void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at);   /* yields to that player's bag. NOBODY: turrets and blasts, yields nothing */
 
 /* --- combat.c, creatures.c --- */
-void combat_tick(sim *s, const sim_input *in);                               /* attacks, reload, projectiles */
-void combat_command(sim *s, const sim_cmd *cmd);
-void creature_damage(sim *s, u32 creature, float amount, damage_type type, vec3 from, int by_player);
-void explosion(sim *s, vec3 pos, float radius, float damage, int by_player);
+void combat_tick(sim *s);                                                    /* projectiles, fire, turrets, traps */
+void weapon_tick(sim *s, u32 who, const sim_input *in);                      /* that player's attacks and reloading */
+void combat_command(sim *s, u32 who, const sim_cmd *cmd);
+void creature_damage(sim *s, u32 creature, float amount, damage_type type, vec3 from, u32 by);   /* by: the player, or NOBODY */
+void explosion(sim *s, vec3 pos, float radius, float damage, u32 by);
 void creatures_tick(sim *s);                                                 /* spawning, AI, raids */
 int creature_spawn(sim *s, int def, vec3 pos, int raid);                     /* index or -1 */
-void raid_start(sim *s, float strength);
+void raid_start(sim *s, u32 who, float strength);                            /* on the base that player built or stands at */
 projectile *projectile_launch(sim *s, const projectile *p);                   /* 0 when all are in flight */
 float shield_absorb(sim *s, vec3 pos, float amount);                         /* hostile damage at pos, returns what gets through */
 void noise_at(sim *s, vec3 pos, float loudness);                             /* metres it carries */

@@ -11,12 +11,13 @@
 #define SHIELD_RECOVERY 20.0f       /* damage recovered per second at full power */
 
 typedef struct strike { body_kind kind; u32 index; float t; vec3 pos, normal; } strike;
-typedef struct blow { float damage, penetration; damage_type type; int by; vec3 from; const item_stats *tool; } blow;
+/* by: 0 creature, 1 player, 2 turret. who: the player behind it (the turret's builder), NOBODY for a creature */
+typedef struct blow { float damage, penetration; damage_type type; int by; u32 who; vec3 from; const item_stats *tool; } blow;
 
 static const item_def *def_of(const sim *s, const item_stack *st) { return &s->c->items[st->item]; }
-static float combat_skill(const sim *s) { return clampf(s->player.skill[SKILL_COMBAT] / 100, 0, 1); }
+static float combat_skill(const sim *s, u32 who) { return clampf(s->players[who].skill[SKILL_COMBAT] / 100, 0, 1); }
 static int alive(const creature *c) { return c->used && c->mode != CM_DEAD; }
-static float player_height(const sim *s) { return s->player.crouching ? 1.2f : 1.8f; }
+static float player_height(const sim *s, u32 who) { return s->players[who].crouching ? 1.2f : 1.8f; }
 
 /* --- tracing --- */
 
@@ -41,8 +42,10 @@ static float ray_cylinder(vec3 o, vec3 d, vec3 base, float radius, float height,
     return t0 <= t1 ? t0 : -1;
 }
 
-/* Nearest thing on a segment. Shooters are never hit by their own side: creatures only hit the player, and turrets never do. */
-static int trace(const sim *s, vec3 o, vec3 d, float max_t, int by, u32 ignore_body, strike *out) {
+/* Nearest thing on a segment. Shooters are never hit by their own side: creatures only hit players, and turrets never do.
+ * A player's shot meets other players only where they may hurt each other; otherwise it passes, so that nobody can
+ * shield a creature or spoil a shot by standing in the line. Nobody hits themselves. */
+static int trace(const sim *s, vec3 o, vec3 d, float max_t, int by, u32 who, u32 ignore_body, strike *out) {
     ray_hit h;
     *out = (strike){ .kind = BODY_NONE, .index = NONE32, .t = max_t, .pos = v3_mad(o, d, max_t), .normal = v3_mul(d, -1) };
     if (phys_raycast(s->phys, o, d, max_t, BODY_SOLID, ignore_body, &h))
@@ -56,9 +59,14 @@ static int trace(const sim *s, vec3 o, vec3 d, float max_t, int by, u32 ignore_b
             if (t < 0 || t >= out->t) continue;
             *out = (strike){ BODY_CREATURE, i, t, v3_mad(o, d, t), v3_mul(d, -1) };
         }
-    } else if (!s->player.life.dead) {
-        const float t = ray_cylinder(o, d, s->player.body.pos, PLAYER_RADIUS, player_height(s), out->t);
-        if (t >= 0 && t < out->t) *out = (strike){ BODY_PLAYER, 0, t, v3_mad(o, d, t), v3_mul(d, -1) };
+    }
+    if (!by || (by == 1 && s->rules.pvp)) {
+        for (u32 i = 0; i < (u32)s->player_top; i++) {
+            const player *p = &s->players[i];
+            if (!player_active(s, i) || p->life.dead || (by && i == who)) continue;
+            const float t = ray_cylinder(o, d, p->body.pos, PLAYER_RADIUS, player_height(s, i), out->t);
+            if (t >= 0 && t < out->t) *out = (strike){ BODY_PLAYER, i, t, v3_mad(o, d, t), v3_mul(d, -1) };
+        }
     }
     return out->kind != BODY_NONE;
 }
@@ -86,7 +94,8 @@ static void hit_piece(sim *s, u32 index, vec3 pos, const blow *b) {
     if (!b->by) dmg = shield_absorb(s, pos, dmg);
     if (dmg <= 0) return;
     const u16 def = s->pieces[index].def;
-    piece_damage(s, index, dmg, b->type);
+    if (!may_break(s, b->who, index)) dmg = 0;   /* it lands and leaves no mark */
+    piece_damage(s, index, dmg, b->type, b->who);
     sim_emit(s, EV_HIT_PIECE, pos, index, def, dmg);
 }
 
@@ -97,7 +106,7 @@ static void hit_node(sim *s, u32 index, vec3 pos, const blow *b) {
     const float least = b->damage * (b->type == DMG_EXPLOSIVE ? 0.05f : 0.01f);
     if (!b->tool || b->type == DMG_EXPLOSIVE)
         for (int k = STAT_chop; k <= STAT_dig; k++) tool.v[k] = maxf(tool.v[k], least);
-    node_hit(s, index, &tool, pos);
+    node_hit(s, b->who, index, &tool, pos);
 }
 
 static void apply_strike(sim *s, const strike *h, const blow *b) {
@@ -107,13 +116,13 @@ static void apply_strike(sim *s, const strike *h, const blow *b) {
         const creature_def *def = &s->c->creatures[c->def];
         float dmg = pierce(b->damage, def->resist[b->type], b->penetration);
         if (h->pos.y > c->body.pos.y + def->height * 0.82f && b->type != DMG_EXPLOSIVE) dmg *= 1.6f;
-        creature_damage(s, h->index, dmg, b->type, b->from, b->by == 1);
-        if (b->by == 1) skill_gain(s, SKILL_COMBAT, minf(b->damage, 60) * 0.01f);
+        creature_damage(s, h->index, dmg, b->type, b->from, b->by == 1 ? b->who : NOBODY);
+        if (b->by == 1) skill_gain(s, b->who, SKILL_COMBAT, minf(b->damage, 60) * 0.01f);
         break;
     }
     case BODY_PLAYER: {
         const float dmg = shield_absorb(s, h->pos, b->damage);
-        if (dmg > 0) player_damage(s, dmg, b->type, b->from);
+        if (dmg > 0) player_damage(s, h->index, dmg, b->type, b->from, b->by == 1 ? b->who : NOBODY);
         break;
     }
     case BODY_PIECE: hit_piece(s, h->index, h->pos, b); break;
@@ -123,7 +132,8 @@ static void apply_strike(sim *s, const strike *h, const blow *b) {
     }
 }
 
-void explosion(sim *s, vec3 pos, float radius, float damage, int by_player) {
+void explosion(sim *s, vec3 pos, float radius, float damage, u32 by) {
+    const int by_player = by < MAX_PLAYERS;
     if (radius <= 0) return;
     sim_emit(s, EV_EXPLOSION, pos, NONE32, 0, radius);
     noise_at(s, pos, 60 + radius * 12);
@@ -135,15 +145,17 @@ void explosion(sim *s, vec3 pos, float radius, float damage, int by_player) {
         const vec3 mid = v3_add(c->body.pos, v3(0, def->height * 0.5f, 0));
         const float d = maxf(v3_dist(mid, from) - def->radius, 0);
         if (d >= radius || !sees_point(s, from, mid, PHYS_NONE, BODY_NONE, 0)) continue;
-        creature_damage(s, i, damage * (1 - d / radius), DMG_EXPLOSIVE, pos, by_player);
+        creature_damage(s, i, damage * (1 - d / radius), DMG_EXPLOSIVE, pos, by);
     }
-    if (!s->player.life.dead) {
-        const vec3 mid = v3_add(s->player.body.pos, v3(0, player_height(s) * 0.5f, 0));
+    /* One's own blast always hurts. Somebody else's only where player_damage lets it */
+    for (u32 i = 0; i < (u32)s->player_top; i++) {
+        if (!player_active(s, i) || s->players[i].life.dead) continue;
+        const vec3 mid = v3_add(s->players[i].body.pos, v3(0, player_height(s, i) * 0.5f, 0));
         const float d = maxf(v3_dist(mid, from) - PLAYER_RADIUS, 0);
-        if (d < radius && sees_point(s, from, mid, PHYS_NONE, BODY_NONE, 0)) {
+        if (d < radius && may_hurt(s, by, i) && sees_point(s, from, mid, PHYS_NONE, BODY_NONE, 0)) {
             float dmg = damage * (1 - d / radius);
             if (!by_player) dmg = shield_absorb(s, mid, dmg);
-            if (dmg > 0) player_damage(s, dmg, DMG_EXPLOSIVE, pos);
+            if (dmg > 0) player_damage(s, i, dmg, DMG_EXPLOSIVE, pos, by);
         }
     }
     /* Collect owners first: destroying one piece may remove others and their bodies */
@@ -167,7 +179,7 @@ void explosion(sim *s, vec3 pos, float radius, float damage, int by_player) {
         hit[hits++].dmg = damage * (1 - d / radius);
     }
     for (int i = 0; i < hits; i++) {
-        const blow b = { .damage = hit[i].dmg, .type = DMG_EXPLOSIVE, .by = by_player ? 1 : 0, .from = pos };
+        const blow b = { .damage = hit[i].dmg, .type = DMG_EXPLOSIVE, .by = by_player ? 1 : 0, .who = by_player ? by : NOBODY, .from = pos };
         if (hit[i].kind == BODY_PIECE) hit_piece(s, hit[i].owner, hit[i].at, &b);
         else hit_node(s, hit[i].owner, hit[i].at, &b);
     }
@@ -203,6 +215,7 @@ projectile *projectile_launch(sim *s, const projectile *p) {
         if (s->projectiles[i].used) continue;
         s->projectiles[i] = *p;
         s->projectiles[i].used = 1;
+        if (!p->from_player) s->projectiles[i].owner = NOBODY;      /* a creature's: no player to credit or to spare */
         return &s->projectiles[i];
     }
     return 0;
@@ -216,7 +229,7 @@ static void leave_behind(sim *s, const projectile *p, vec3 pos, float chance) {
 }
 
 static void fire_patch(sim *s, const projectile *p, vec3 pos) {
-    projectile f = { .from_player = p->from_player, .damage_type = DMG_FIRE, .kind = PROJ_FIRE, .pos = pos, .damage = p->damage,
+    projectile f = { .from_player = p->from_player, .owner = p->owner, .damage_type = DMG_FIRE, .kind = PROJ_FIRE, .pos = pos, .damage = p->damage,
                      .blast = p->blast, .life = 8, .item = p->item, .thrown = EMPTY_STACK };
     projectile_launch(s, &f);
     sim_emit(s, EV_EXPLOSION, pos, NONE32, p->item, p->blast * 0.5f);
@@ -226,18 +239,22 @@ static void fire_patch(sim *s, const projectile *p, vec3 pos) {
 static void fire_burn(sim *s, projectile *p) {
     const u32 phase = (u32)(p - s->projectiles);
     if ((s->tick + phase) % 20) return;
+    const u32 thrower = p->from_player == 1 ? p->owner : NOBODY;
     for (u32 i = 0; i < MAX_CREATURES; i++) {
         const creature *c = &s->creatures[i];
         if (!alive(c)) continue;
         const vec3 d = v3_sub(c->body.pos, p->pos);
-        if (d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.8f) creature_damage(s, i, p->damage / 3, DMG_FIRE, p->pos, p->from_player == 1);
+        if (d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.8f) creature_damage(s, i, p->damage / 3, DMG_FIRE, p->pos, thrower);
     }
-    const vec3 d = v3_sub(s->player.body.pos, p->pos);
-    if (!s->player.life.dead && d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.5f) player_damage(s, p->damage / 3, DMG_FIRE, p->pos);
+    for (u32 i = 0; i < (u32)s->player_top; i++) {
+        if (!player_active(s, i) || s->players[i].life.dead) continue;
+        const vec3 d = v3_sub(s->players[i].body.pos, p->pos);
+        if (d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.5f) player_damage(s, i, p->damage / 3, DMG_FIRE, p->pos, thrower);
+    }
     u32 bodies[32], owners[32];
     const int n = phys_sphere(s->phys, p->pos, p->blast, BODY_BIT(BODY_PIECE), bodies, COUNT(bodies));
     for (int i = 0; i < n; i++) owners[i] = phys_get(s->phys, bodies[i])->owner;
-    const blow b = { .damage = p->damage / 3, .type = DMG_FIRE, .by = p->from_player, .from = p->pos };
+    const blow b = { .damage = p->damage / 3, .type = DMG_FIRE, .by = p->from_player, .who = p->owner, .from = p->pos };
     for (int i = 0; i < n; i++) hit_piece(s, owners[i], p->pos, &b);
 }
 
@@ -247,7 +264,7 @@ static void mine_check(sim *s, projectile *p) {
         const creature *c = &s->creatures[i];
         if (!alive(c) || v3_dist(c->body.pos, p->pos) > 1.4f + s->c->creatures[c->def].radius) continue;
         p->used = 0;
-        explosion(s, v3_add(p->pos, v3(0, 0.2f, 0)), p->blast, p->damage, p->from_player == 1);
+        explosion(s, v3_add(p->pos, v3(0, 0.2f, 0)), p->blast, p->damage, p->from_player == 1 ? p->owner : NOBODY);
         return;
     }
 }
@@ -260,11 +277,11 @@ static void projectile_move(sim *s, projectile *p) {
         if (speed < 1e-4f) return;
         const vec3 dir = v3_mul(p->vel, 1 / speed);
         strike h;
-        const int hit = trace(s, p->pos, dir, speed * left, p->from_player, PHYS_NONE, &h);
+        const int hit = trace(s, p->pos, dir, speed * left, p->from_player, p->owner, PHYS_NONE, &h);
         const vec3 back = v3_mad(h.pos, h.normal, 0.05f);
         if (!hit) { p->pos = h.pos; return; }
         left -= h.t / speed;
-        const blow b = { .damage = p->damage, .penetration = p->penetration, .type = p->damage_type, .by = p->from_player, .from = v3_mad(h.pos, dir, -2) };
+        const blow b = { .damage = p->damage, .penetration = p->penetration, .type = p->damage_type, .by = p->from_player, .who = p->owner, .from = v3_mad(h.pos, dir, -2) };
         switch (p->kind) {
         case PROJ_GRENADE: {
             const vec3 n = h.normal;
@@ -280,7 +297,7 @@ static void projectile_move(sim *s, projectile *p) {
             return;
         case PROJ_ROCKET:
             p->used = 0;
-            explosion(s, back, p->blast, p->damage, p->from_player == 1);
+            explosion(s, back, p->blast, p->damage, p->from_player == 1 ? p->owner : NOBODY);
             return;
         case PROJ_MOLOTOV:
             p->used = 0;
@@ -295,11 +312,11 @@ static void projectile_move(sim *s, projectile *p) {
             p->penetration -= 0.25f;
             p->pos = v3_mad(h.pos, dir, def->radius * 2 + 0.05f);   /* out on the other side */
             strike wall;
-            if (trace(s, h.pos, dir, def->radius * 2 + 0.05f, 0, PHYS_NONE, &wall) && wall.kind != BODY_PLAYER) p->pos = v3_mad(wall.pos, wall.normal, 0.02f);
+            if (trace(s, h.pos, dir, def->radius * 2 + 0.05f, 0, NOBODY, PHYS_NONE, &wall) && wall.kind != BODY_PLAYER) p->pos = v3_mad(wall.pos, wall.normal, 0.02f);
             continue;
         }
         p->used = 0;
-        if (p->blast > 0) explosion(s, back, p->blast, p->damage * 0.5f, p->from_player == 1);
+        if (p->blast > 0) explosion(s, back, p->blast, p->damage * 0.5f, p->from_player == 1 ? p->owner : NOBODY);
         leave_behind(s, p, back, h.kind == BODY_CREATURE ? 0.4f : 0.7f);
         return;
     }
@@ -312,7 +329,7 @@ static void projectiles_tick(sim *s) {
         p->life -= SIM_DT;
         if (p->life <= 0) {
             p->used = 0;
-            if (p->kind == PROJ_GRENADE || p->kind == PROJ_ROCKET) explosion(s, p->pos, p->blast, p->damage, p->from_player == 1);
+            if (p->kind == PROJ_GRENADE || p->kind == PROJ_ROCKET) explosion(s, p->pos, p->blast, p->damage, p->from_player == 1 ? p->owner : NOBODY);
             else if (p->kind == PROJ_SPEAR) leave_behind(s, p, p->pos, 1);
             continue;
         }
@@ -371,8 +388,8 @@ static void turret_tick(sim *s, u32 index) {
     if (!gun) {
         d->timer = slow / (def->item_rate > 0 ? def->item_rate : 2.5f);
         strike h;
-        trace(s, head, to, range, 2, p->body, &h);
-        const blow b = { .damage = 14 + 7.0f * def->tier, .penetration = 0.3f, .type = DMG_ENERGY, .by = 2, .from = head };
+        trace(s, head, to, range, 2, NOBODY, p->body, &h);
+        const blow b = { .damage = 14 + 7.0f * def->tier, .penetration = 0.3f, .type = DMG_ENERGY, .by = 2, .who = p->owner, .from = head };
         sim_emit(s, EV_BEAM, muzzle, d->piece, p->def, b.damage)->pos2 = h.pos;
         apply_strike(s, &h, &b);
         noise_at(s, head, def->noise);
@@ -388,7 +405,7 @@ static void turret_tick(sim *s, u32 index) {
         d->timer = slow / (def->item_rate > 0 ? def->item_rate : 5);
         slots_take(box_->slot, box_->slots, item, 1);
         const vec3 side = v3(rng_range(&s->rng, -0.012f, 0.012f), rng_range(&s->rng, -0.012f, 0.012f), rng_range(&s->rng, -0.012f, 0.012f));
-        const projectile shot = { .from_player = 2, .damage_type = DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .vel = v3_mul(v3_norm(v3_add(to, side)), velocity),
+        const projectile shot = { .from_player = 2, .owner = p->owner, .damage_type = DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .vel = v3_mul(v3_norm(v3_add(to, side)), velocity),
                                   .damage = 12 + 5.0f * def->tier + ammo->stats.v[STAT_damage], .penetration = ammo->stats.v[STAT_penetration],
                                   .blast = ammo->stats.v[STAT_blast], .life = range * 1.3f / velocity, .item = (u16)item, .thrown = EMPTY_STACK };
         projectile_launch(s, &shot);
@@ -411,8 +428,8 @@ static void spikes_tick(sim *s) {
             const u32 owner = phys_get(s->phys, bodies[k])->owner;
             const piece_def *def = &s->c->pieces[s->pieces[owner].def];
             if (def->category != 5 || def->device != DEVICE_NONE || strcmp(def->id, "spike_trap")) continue;
-            creature_damage(s, i, 14, DMG_PIERCE, s->pieces[owner].pos, 0);
-            piece_damage(s, owner, 6, DMG_BLUNT);
+            creature_damage(s, i, 14, DMG_PIERCE, s->pieces[owner].pos, NOBODY);
+            piece_damage(s, owner, 6, DMG_BLUNT, NOBODY);
             break;
         }
     }
@@ -430,10 +447,10 @@ static void defences_tick(sim *s) {
 
 /* --- the player's weapon --- */
 
-static void weapon_wear(sim *s, item_stack *st, int dmg) {
+static void weapon_wear(sim *s, u32 who, item_stack *st, int dmg) {
     if (stack_empty(st) || def_of(s, st)->stats.v[STAT_durability] <= 0) return;
     if (st->durability > dmg) { st->durability = (u16)(st->durability - dmg); return; }
-    sim_emit(s, EV_ITEM_BROKE, player_eye(s), NONE32, st->item, 0);
+    sim_emit_to(s, who, EV_ITEM_BROKE, player_eye(s, who), NONE32, st->item, 0);
     if (st->count > 1) { st->count--; st->durability = (u16)def_of(s, st)->stats.v[STAT_durability]; }
     else *st = EMPTY_STACK;
 }
@@ -451,53 +468,53 @@ static void weapon_stats(const sim *s, const item_stack *st, item_stats *w) {
 }
 
 /* Bag slot of the smallest spare cell, or -1 */
-static int spare_cell(const sim *s) {
+static int spare_cell(const sim *s, u32 who) {
     int best = -1;
     for (int i = 0; i < BAG_SLOTS; i++) {
-        const item_stack *b = &s->player.bag[i];
+        const item_stack *b = &s->players[who].bag[i];
         if (stack_empty(b) || def_of(s, b)->kind != ITEM_PART || def_of(s, b)->part != PART_CELL) continue;
-        if (best < 0 || def_of(s, b)->stats.v[STAT_magazine] < def_of(s, &s->player.bag[best])->stats.v[STAT_magazine]) best = i;
+        if (best < 0 || def_of(s, b)->stats.v[STAT_magazine] < def_of(s, &s->players[who].bag[best])->stats.v[STAT_magazine]) best = i;
     }
     return best;
 }
 
-static int ammo_left(const sim *s, u16 item) { return item == NONE16 ? 0 : slots_count(s->player.bag, BAG_SLOTS, item); }
+static int ammo_left(const sim *s, u32 who, u16 item) { return item == NONE16 ? 0 : slots_count(s->players[who].bag, BAG_SLOTS, item); }
 
-static int reload_begin(sim *s) {
-    player *p = &s->player;
+static int reload_begin(sim *s, u32 who) {
+    player *p = &s->players[who];
     const item_stack *st = &p->bag[p->hotbar % HOTBAR];
     if (p->reload > 0 || stack_empty(st)) return 0;
     item_stats w;
     weapon_stats(s, st, &w);
     const item_def *def = def_of(s, st);
-    const int ready = def->ammo != NONE16 ? ammo_left(s, def->ammo) > 0 : w.v[STAT_energy_use] > 0 && spare_cell(s) >= 0;
+    const int ready = def->ammo != NONE16 ? ammo_left(s, who, def->ammo) > 0 : w.v[STAT_energy_use] > 0 && spare_cell(s, who) >= 0;
     if (st->charge >= magazine_size(&w) || !ready) return 0;
-    p->reload = (w.v[STAT_reload] > 0 ? w.v[STAT_reload] : 2) * (1 - 0.25f * combat_skill(s));
-    sim_emit(s, EV_RELOAD, player_eye(s), NONE32, st->item, p->reload);
+    p->reload = (w.v[STAT_reload] > 0 ? w.v[STAT_reload] : 2) * (1 - 0.25f * combat_skill(s, who));
+    sim_emit_by(s, who, EV_RELOAD, player_eye(s, who), NONE32, st->item, p->reload);
     return 1;
 }
 
-static void reload_finish(sim *s, item_stack *st, const item_stats *w) {
+static void reload_finish(sim *s, u32 who, item_stack *st, const item_stats *w) {
     const u16 ammo = def_of(s, st)->ammo;
     const int size = magazine_size(w), need = size - st->charge;
     if (need <= 0) return;
     if (ammo == NONE16) {
-        const int cell = w->v[STAT_energy_use] > 0 ? spare_cell(s) : -1;
+        const int cell = w->v[STAT_energy_use] > 0 ? spare_cell(s, who) : -1;
         if (cell < 0) return;
-        item_stack *from = &s->player.bag[cell];
+        item_stack *from = &s->players[who].bag[cell];
         const float holds = def_of(s, from)->stats.v[STAT_magazine];
         st->charge = (u16)mini(size, st->charge + (holds >= 1 ? (int)holds : size));
         if (--from->count == 0) *from = EMPTY_STACK;
-    } else if (w->v[STAT_energy_use] > 0) { if (slots_take(s->player.bag, BAG_SLOTS, ammo, 1)) st->charge = (u16)size; }
-    else st->charge = (u16)(st->charge + slots_take(s->player.bag, BAG_SLOTS, ammo, need));
+    } else if (w->v[STAT_energy_use] > 0) { if (slots_take(s->players[who].bag, BAG_SLOTS, ammo, 1)) st->charge = (u16)size; }
+    else st->charge = (u16)(st->charge + slots_take(s->players[who].bag, BAG_SLOTS, ammo, need));
 }
 
-void combat_command(sim *s, const sim_cmd *cmd) {
-    if (cmd->kind == CMD_RELOAD && !s->player.life.dead && !s->player.life.sleeping) reload_begin(s);
+void combat_command(sim *s, u32 who, const sim_cmd *cmd) {
+    if (cmd->kind == CMD_RELOAD && !s->players[who].life.dead && !s->players[who].life.sleeping) reload_begin(s, who);
 }
 
-static vec3 aim_dir(const sim *s) {
-    const player *p = &s->player;
+static vec3 aim_dir(const sim *s, u32 who) {
+    const player *p = &s->players[who];
     return look_dir(p->yaw + p->recoil_yaw, clampf(p->pitch + p->recoil_pitch, -1.55f, 1.55f));
 }
 
@@ -507,37 +524,37 @@ static vec3 spread_dir(sim *s, vec3 dir, float angle) {
     return v3_norm(v3_mad(v3_mad(dir, right, r * cosf(a)), up, r * sinf(a)));
 }
 
-static float spread_now(const sim *s, const item_stats *w, const sim_input *in) {
-    const player *p = &s->player;
+static float spread_now(const sim *s, u32 who, const item_stats *w, const sim_input *in) {
+    const player *p = &s->players[who];
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
-    return w->v[STAT_spread] * DEG * (1 + speed * 0.25f) * (in->aim ? 0.35f : 1) * (p->crouching ? 0.75f : 1) * (p->body.grounded ? 1 : 1.8f) * (1 - 0.4f * combat_skill(s));
+    return w->v[STAT_spread] * DEG * (1 + speed * 0.25f) * (in->aim ? 0.35f : 1) * (p->crouching ? 0.75f : 1) * (p->body.grounded ? 1 : 1.8f) * (1 - 0.4f * combat_skill(s, who));
 }
 
-static float weapon_damage(const sim *s, const item_stats *w) { return w->v[STAT_damage] * (1 + 0.25f * combat_skill(s)); }
+static float weapon_damage(const sim *s, u32 who, const item_stats *w) { return w->v[STAT_damage] * (1 + 0.25f * combat_skill(s, who)); }
 
 /* Everything a pull of the trigger does besides the shot itself */
-static void after_shot(sim *s, item_stack *st, const item_stats *w, const sim_input *in, vec3 dir) {
-    player *p = &s->player;
-    const float kick = w->v[STAT_recoil] * DEG * (1 - 0.3f * combat_skill(s)) * (in->aim ? 0.8f : 1) * (p->crouching ? 0.8f : 1);
+static void after_shot(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in, vec3 dir) {
+    player *p = &s->players[who];
+    const float kick = w->v[STAT_recoil] * DEG * (1 - 0.3f * combat_skill(s, who)) * (in->aim ? 0.8f : 1) * (p->crouching ? 0.8f : 1);
     p->recoil_pitch = minf(p->recoil_pitch + kick, 0.35f);
     p->recoil_yaw = clampf(p->recoil_yaw + kick * rng_range(&s->rng, -0.4f, 0.4f), -0.2f, 0.2f);
     p->swing = 1 / maxf(w->v[STAT_rate], 0.2f);
-    sim_emit(s, EV_SHOT, player_eye(s), NONE32, st->item, w->v[STAT_noise])->pos2 = v3_mad(player_eye(s), dir, 2);
+    sim_emit_by(s, who, EV_SHOT, player_eye(s, who), NONE32, st->item, w->v[STAT_noise])->pos2 = v3_mad(player_eye(s, who), dir, 2);
     noise_at(s, p->body.pos, w->v[STAT_noise]);
-    skill_gain(s, SKILL_COMBAT, 0.02f);
-    weapon_wear(s, st, 1);
+    skill_gain(s, who, SKILL_COMBAT, 0.02f);
+    weapon_wear(s, who, st, 1);
 }
 
-static void dry_fire(sim *s, const item_stack *st) {
-    s->player.swing = 0.4f;
-    if (!reload_begin(s)) sim_emit(s, EV_DRY_FIRE, player_eye(s), NONE32, st->item, 0);
+static void dry_fire(sim *s, u32 who, const item_stack *st) {
+    s->players[who].swing = 0.4f;
+    if (!reload_begin(s, who)) sim_emit_by(s, who, EV_DRY_FIRE, player_eye(s, who), NONE32, st->item, 0);
 }
 
-static projectile make_shot(const sim *s, const item_def *def, const item_stats *w) {
+static projectile make_shot(const sim *s, u32 who, const item_def *def, const item_stats *w) {
     const item_def *ammo = def->ammo != NONE16 ? &s->c->items[def->ammo] : 0;
     const float velocity = w->v[STAT_velocity] > 0 ? w->v[STAT_velocity] : 300, range = w->v[STAT_range] > 0 ? w->v[STAT_range] : 100;
-    projectile p = { .from_player = 1, .damage_type = def->damage_type < DMG_COUNT ? def->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = player_eye(s),
-                     .damage = weapon_damage(s, w), .penetration = w->v[STAT_penetration], .blast = w->v[STAT_blast],
+    projectile p = { .from_player = 1, .owner = (u16)who, .damage_type = def->damage_type < DMG_COUNT ? def->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = player_eye(s, who),
+                     .damage = weapon_damage(s, who, w), .penetration = w->v[STAT_penetration], .blast = w->v[STAT_blast],
                      .life = range / velocity, .gravity = GRAVITY, .item = def->ammo, .thrown = EMPTY_STACK };
     if (ammo && ammo->kind == ITEM_AMMO && w->v[STAT_energy_use] <= 0) {
         p.damage += ammo->stats.v[STAT_damage];
@@ -547,43 +564,43 @@ static projectile make_shot(const sim *s, const item_def *def, const item_stats 
     return p;
 }
 
-static void gun_fire(sim *s, item_stack *st, const item_stats *w, const sim_input *in) {
+static void gun_fire(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in) {
     const int cost = shot_cost(w);
     if (magazine_size(w) > 0) {
-        if (st->charge < cost) { dry_fire(s, st); return; }
+        if (st->charge < cost) { dry_fire(s, who, st); return; }
         st->charge = (u16)(st->charge - cost);
-    } else if (def_of(s, st)->ammo != NONE16 && !slots_take(s->player.bag, BAG_SLOTS, def_of(s, st)->ammo, 1)) { dry_fire(s, st); return; }
-    projectile shot = make_shot(s, def_of(s, st), w);
+    } else if (def_of(s, st)->ammo != NONE16 && !slots_take(s->players[who].bag, BAG_SLOTS, def_of(s, st)->ammo, 1)) { dry_fire(s, who, st); return; }
+    projectile shot = make_shot(s, who, def_of(s, st), w);
     const float velocity = w->v[STAT_velocity] > 0 ? w->v[STAT_velocity] : 300;
     if (shot.damage_type == DMG_EXPLOSIVE) { shot.kind = PROJ_ROCKET; shot.blast = maxf(shot.blast, 1.5f); shot.life = maxf(shot.life, 0.5f); }
     else if (shot.damage_type == DMG_FIRE) { shot.kind = PROJ_FLAME; shot.gravity = 2; }
     else if (shot.damage_type == DMG_ENERGY || shot.damage_type == DMG_SHOCK) { shot.kind = PROJ_PLASMA; shot.gravity = 0; }
-    const vec3 dir = aim_dir(s);
-    const float spread = spread_now(s, w, in);
+    const vec3 dir = aim_dir(s, who);
+    const float spread = spread_now(s, who, w, in);
     const int pellets = clampi((int)w->v[STAT_pellets], 1, 24);
     for (int i = 0; i < pellets; i++) {
         shot.vel = v3_mul(spread_dir(s, dir, spread), velocity);
         projectile_launch(s, &shot);
     }
-    after_shot(s, st, w, in, dir);
+    after_shot(s, who, st, w, in, dir);
 }
 
 /* Beams hit at once. player.draw is minus the weapon's heat (0..-1), at -1 it shuts down for a while. */
-static void beam_fire(sim *s, item_stack *st, const item_stats *w, const sim_input *in) {
-    player *p = &s->player;
+static void beam_fire(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in) {
+    player *p = &s->players[who];
     const int cost = shot_cost(w);
-    if (st->charge < cost) { dry_fire(s, st); return; }
+    if (st->charge < cost) { dry_fire(s, who, st); return; }
     st->charge = (u16)(st->charge - cost);
     const item_def *def = def_of(s, st);
     const float heat_resist = st->material < s->c->material_count ? s->c->materials[st->material].heat_resist : 5;
     const damage_type type = def->damage_type < DMG_COUNT ? def->damage_type : DMG_ENERGY;
-    const vec3 eye = player_eye(s), dir = spread_dir(s, aim_dir(s), spread_now(s, w, in));
+    const vec3 eye = player_eye(s, who), dir = spread_dir(s, aim_dir(s, who), spread_now(s, who, w, in));
     const float range = w->v[STAT_range] > 0 ? w->v[STAT_range] : 60;
     const u16 item = st->item;
     strike h;
-    trace(s, eye, dir, range, 1, PHYS_NONE, &h);
-    blow b = { .damage = weapon_damage(s, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .from = eye };
-    sim_emit(s, EV_BEAM, eye, NONE32, item, b.damage)->pos2 = h.pos;
+    trace(s, eye, dir, range, 1, who, PHYS_NONE, &h);
+    blow b = { .damage = weapon_damage(s, who, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .who = who, .from = eye };
+    sim_emit_by(s, who, EV_BEAM, eye, NONE32, item, b.damage)->pos2 = h.pos;
     apply_strike(s, &h, &b);
     if (type == DMG_SHOCK && h.kind == BODY_CREATURE) {   /* arcs over to two more nearby */
         vec3 at = h.pos;
@@ -599,7 +616,7 @@ static void beam_fire(sim *s, item_stack *st, const item_stats *w, const sim_inp
             }
             if (next == NONE32) break;
             const vec3 mid = v3_add(s->creatures[next].body.pos, v3(0, s->c->creatures[s->creatures[next].def].height * 0.5f, 0));
-            sim_emit(s, EV_BEAM, at, NONE32, item, b.damage * 0.5f)->pos2 = mid;
+            sim_emit_by(s, who, EV_BEAM, at, NONE32, item, b.damage * 0.5f)->pos2 = mid;
             b.damage *= 0.5f;
             b.from = at;
             const strike arc = { BODY_CREATURE, next, best, mid, v3(0, 1, 0) };
@@ -609,31 +626,31 @@ static void beam_fire(sim *s, item_stack *st, const item_stats *w, const sim_inp
         }
     }
     p->draw = minf(p->draw, 0) - 0.45f * (1.5f - 0.1f * clampf(heat_resist, 0, 10)) / maxf(w->v[STAT_rate], 0.2f);
-    after_shot(s, st, w, in, dir);
+    after_shot(s, who, st, w, in, dir);
     if (p->draw <= -1) {
         p->draw = -1;
         p->swing = 2;
-        sim_emit(s, EV_DRY_FIRE, eye, NONE32, item, 1);
+        sim_emit_by(s, who, EV_DRY_FIRE, eye, NONE32, item, 1);
     }
 }
 
-static void bow_release(sim *s, item_stack *st, const item_stats *w, const sim_input *in, float draw) {
-    projectile shot = make_shot(s, def_of(s, st), w);
+static void bow_release(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in, float draw) {
+    projectile shot = make_shot(s, who, def_of(s, st), w);
     shot.kind = PROJ_ARROW;
     shot.life = 8;
     shot.damage *= lerpf(0.35f, 1, draw);
     const float velocity = (w->v[STAT_velocity] > 0 ? w->v[STAT_velocity] : 50) * lerpf(0.45f, 1, draw);
-    const vec3 dir = aim_dir(s);
-    shot.vel = v3_mul(spread_dir(s, dir, spread_now(s, w, in) * (2 - draw)), velocity);
+    const vec3 dir = aim_dir(s, who);
+    shot.vel = v3_mul(spread_dir(s, dir, spread_now(s, who, w, in) * (2 - draw)), velocity);
     projectile_launch(s, &shot);
-    after_shot(s, st, w, in, dir);
+    after_shot(s, who, st, w, in, dir);
 }
 
-static void throw_item(sim *s, item_stack *st, const item_stats *w, const sim_input *in, float draw) {
+static void throw_item(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in, float draw) {
     const item_def *def = def_of(s, st);
-    projectile shot = make_shot(s, def, w);
+    projectile shot = make_shot(s, who, def, w);
     const float velocity = w->v[STAT_velocity] * lerpf(0.5f, 1, draw);
-    const vec3 dir = aim_dir(s);
+    const vec3 dir = aim_dir(s, who);
     shot.item = st->item;
     if (shot.blast > 0) {
         shot.kind = def->damage_type == DMG_FIRE ? PROJ_MOLOTOV : w->v[STAT_velocity] < 5 ? PROJ_MINE : PROJ_GRENADE;
@@ -643,24 +660,24 @@ static void throw_item(sim *s, item_stack *st, const item_stats *w, const sim_in
         shot.kind = PROJ_SPEAR;
         shot.life = 10;
         shot.damage *= lerpf(0.7f, 1.5f, draw);
-        shot.vel = v3_mul(spread_dir(s, dir, spread_now(s, w, in)), velocity);
+        shot.vel = v3_mul(spread_dir(s, dir, spread_now(s, who, w, in)), velocity);
         shot.thrown = *st;
         shot.thrown.count = 1;
-        weapon_wear(s, &shot.thrown, 2);
+        weapon_wear(s, who, &shot.thrown, 2);
     }
     if (!projectile_launch(s, &shot)) return;
-    sim_emit(s, EV_SWING, player_eye(s), NONE32, st->item, 1);
-    s->player.swing = 1 / maxf(w->v[STAT_rate], 0.5f);
-    skill_gain(s, SKILL_COMBAT, 0.05f);
+    sim_emit_by(s, who, EV_SWING, player_eye(s, who), NONE32, st->item, 1);
+    s->players[who].swing = 1 / maxf(w->v[STAT_rate], 0.5f);
+    skill_gain(s, who, SKILL_COMBAT, 0.05f);
     if (--st->count == 0) *st = EMPTY_STACK;
 }
 
 /* A short arc: the closest creature in front, else whatever is straight ahead. */
-static void melee_strike(sim *s, item_stack *st, item_stats *w, damage_type type) {
-    player *p = &s->player;
+static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_type type) {
+    player *p = &s->players[who];
     const float reach = w->v[STAT_reach];
-    const vec3 eye = player_eye(s), dir = look_dir(p->yaw, p->pitch);
-    blow b = { .damage = weapon_damage(s, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .from = p->body.pos, .tool = w };
+    const vec3 eye = player_eye(s, who), dir = look_dir(p->yaw, p->pitch);
+    blow b = { .damage = weapon_damage(s, who, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .who = who, .from = p->body.pos, .tool = w };
     if (w->v[STAT_energy_use] > 0) {
         const int cost = shot_cost(w);
         if (st->charge >= cost) st->charge = (u16)(st->charge - cost);
@@ -672,7 +689,7 @@ static void melee_strike(sim *s, item_stack *st, item_stats *w, damage_type type
     if (p->life.stamina < 5) b.damage *= 0.7f;
 
     strike h;
-    trace(s, eye, dir, reach, 1, PHYS_NONE, &h);
+    trace(s, eye, dir, reach, 1, who, PHYS_NONE, &h);
     if (h.kind != BODY_CREATURE) {
         float best = reach;
         for (u32 i = 0; i < MAX_CREATURES; i++) {
@@ -696,21 +713,21 @@ static void melee_strike(sim *s, item_stack *st, item_stats *w, damage_type type
     apply_strike(s, &h, &b);
     noise_at(s, p->body.pos, maxf(h.kind == BODY_CREATURE ? 8 : 14, w->v[STAT_noise]));
     if (held == st->item)        /* harvesting with bare hands may just have filled the slot */
-        weapon_wear(s, st, h.kind == BODY_PIECE || h.kind == BODY_TERRAIN || h.kind == BODY_PROP ? 2 : 1);
+        weapon_wear(s, who, st, h.kind == BODY_PIECE || h.kind == BODY_TERRAIN || h.kind == BODY_PROP ? 2 : 1);
 }
 
-static void melee_tick(sim *s, item_stack *st, item_stats *w, damage_type type, float before, int attack) {
-    player *p = &s->player;
+static void melee_tick(sim *s, u32 who, item_stack *st, item_stats *w, damage_type type, float before, int attack) {
+    player *p = &s->players[who];
     const float period = 1 / maxf(w->v[STAT_rate], 0.3f), contact = period - minf(period * 0.3f, 0.25f);
-    if (before > contact && p->swing <= contact) melee_strike(s, st, w, type);
+    if (before > contact && p->swing <= contact) melee_strike(s, who, st, w, type);
     if (!attack || p->swing > 0) return;
     p->swing = period * (p->life.stamina < 5 ? 1.4f : 1);
     p->life.stamina = maxf(p->life.stamina - 2.5f - 0.5f * w->v[STAT_weight], 0);
-    sim_emit(s, EV_SWING, player_eye(s), NONE32, st->item, 0);
+    sim_emit_by(s, who, EV_SWING, player_eye(s, who), NONE32, st->item, 0);
 }
 
-static void weapon_tick(sim *s, const sim_input *in) {
-    player *p = &s->player;
+static void weapon_use(sim *s, u32 who, const sim_input *in) {
+    player *p = &s->players[who];
     item_stack *st = &p->bag[p->hotbar % HOTBAR];
     const item_def *def = stack_empty(st) ? 0 : def_of(s, st);
     const float before = p->swing;
@@ -734,33 +751,33 @@ static void weapon_tick(sim *s, const sim_input *in) {
 
     if (p->reload > 0) {
         if (magazine_size(&w) == 0) p->reload = 0;                   /* another item is in the hand now */
-        else if ((p->reload -= SIM_DT) <= 0) { p->reload = 0; reload_finish(s, st, &w); }
+        else if ((p->reload -= SIM_DT) <= 0) { p->reload = 0; reload_finish(s, who, st, &w); }
         else { p->draw = minf(p->draw, 0); return; }
     }
 
     switch (attack) {
     case ATTACK_GUN:
         p->draw = minf(p->draw, 0);
-        if (in->attack && p->swing <= 0) gun_fire(s, st, &w, in);
+        if (in->attack && p->swing <= 0) gun_fire(s, who, st, &w, in);
         break;
     case ATTACK_BEAM:
         p->draw = minf(p->draw, 0);
-        if (in->attack && p->swing <= 0) beam_fire(s, st, &w, in);
+        if (in->attack && p->swing <= 0) beam_fire(s, who, st, &w, in);
         break;
     case ATTACK_BOW:
         p->draw = maxf(p->draw, 0);
         if (magazine_size(&w) > 0) {                                 /* crossbow: loaded, shoots at once */
             if (!in->attack || p->swing > 0) break;
-            if (!st->charge) { dry_fire(s, st); break; }
+            if (!st->charge) { dry_fire(s, who, st); break; }
             st->charge--;
-            bow_release(s, st, &w, in, 1);
+            bow_release(s, who, st, &w, in, 1);
         } else if (in->attack && p->swing <= 0) {
-            if (p->draw == 0 && !ammo_left(s, def->ammo)) { dry_fire(s, st); break; }
+            if (p->draw == 0 && !ammo_left(s, who, def->ammo)) { dry_fire(s, who, st); break; }
             p->draw = minf(p->draw + maxf(w.v[STAT_rate], 0.3f) * SIM_DT, 1);
         } else if (p->draw > 0) {
             const float draw = p->draw;
             p->draw = 0;
-            if (draw > 0.2f && slots_take(p->bag, BAG_SLOTS, def->ammo, 1)) bow_release(s, st, &w, in, draw);
+            if (draw > 0.2f && slots_take(p->bag, BAG_SLOTS, def->ammo, 1)) bow_release(s, who, st, &w, in, draw);
         }
         break;
     default: {
@@ -770,30 +787,33 @@ static void weapon_tick(sim *s, const sim_input *in) {
         const int explosive = attack == ATTACK_THROW && w.v[STAT_blast] > 0;
         p->draw = maxf(p->draw, 0);
         if (explosive) {
-            if (in->attack && p->swing <= 0) throw_item(s, st, &w, in, 1);
+            if (in->attack && p->swing <= 0) throw_item(s, who, st, &w, in, 1);
         } else if (throwable && (in->aim || w.v[STAT_reach] <= 0 || p->draw > 0)) {
             if (w.v[STAT_velocity] <= 0) w.v[STAT_velocity] = 20;
             if (in->attack && p->swing <= 0) p->draw = minf(p->draw + 1.6f * SIM_DT, 1);
             else if (p->draw > 0) {
                 const float draw = p->draw;
                 p->draw = 0;
-                if (draw > 0.15f) throw_item(s, st, &w, in, draw);
+                if (draw > 0.15f) throw_item(s, who, st, &w, in, draw);
             }
         } else {
-            melee_tick(s, st, &w, type, before, in->attack);
+            melee_tick(s, who, st, &w, type, before, in->attack);
         }
         break;
     }
     }
 }
 
-void combat_tick(sim *s, const sim_input *in) {
-    player *p = &s->player;
+void combat_tick(sim *s) {
     projectiles_tick(s);
     defences_tick(s);
+}
+
+void weapon_tick(sim *s, u32 who, const sim_input *in) {
+    player *p = &s->players[who];
     const float settle = 1 - 7 * SIM_DT;
     p->recoil_pitch *= settle;
     p->recoil_yaw *= settle;
     if (p->life.dead || p->life.sleeping) { p->draw = p->reload = p->swing = 0; return; }
-    weapon_tick(s, in);
+    weapon_use(s, who, in);
 }

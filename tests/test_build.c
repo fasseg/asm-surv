@@ -7,7 +7,7 @@ static int alive_count(const sim *s) { int n = 0; for (int i = 0; i < s->piece_t
 
 static placement aim(sim *s, const char *id, vec3 from, vec3 at, float yaw) {
     placement p;
-    build_snap(s, P(id), from, v3_norm(v3_sub(at, from)), yaw, &p);
+    build_snap(s, 0, P(id), from, v3_norm(v3_sub(at, from)), yaw, &p);
     return p;
 }
 static void expect_at(placement p, vec3 pos, float yaw, int line) {
@@ -96,12 +96,12 @@ static void test_snap(void) {
     CHECK(!strcmp(last_message(s), "Already built here"), "%s", last_message(s));
     CHECK(put(s, "foundation_wood", v3(1, Y, 1), 0) < 0);
     CHECK(put(s, "table", v3(30, 14, 30), 0) < 0);
-    s->player.body.pos = LOCAL(0, 0, 0);
-    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = LOCAL(0, 0, 0.2f) });
+    s->players[0].body.pos = LOCAL(0, 0, 0);
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = LOCAL(0, 0, 0.2f) });
     CHECK(!strcmp(last_message(s), "You are in the way"), "%s", last_message(s));
-    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(12, 10, 0) });
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(12, 10, 0) });
     CHECK(!strcmp(last_message(s), "Too far away"), "%s", last_message(s));
-    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(NAN, 10, 0) });
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(NAN, 10, 0) });
     CHECK(!strcmp(last_message(s), "Outside the region"), "%s", last_message(s));
     s->creatures[0] = (creature){ .used = 1, .body.pos = LOCAL(3, 0, 0) };
     C.creatures[0].radius = 0.4f; C.creatures[0].height = 1;
@@ -131,37 +131,37 @@ static void test_ground(void) {
 
 static void test_costs(void) {
     sim *s = make_sim(flat);
-    s->cheats.build_free = 0;
-    s->player.bag[0] = stack_make(&C, I_WOOD, 30, 50);
+    s->players[0].cheats.build_free = 0;
+    s->players[0].bag[0] = stack_make(&C, I_WOOD, 30, 50);
     const int f = put(s, "foundation_wood", v3(0, Y, 0), 0);
     CHECK(f >= 0, "%s", last_message(s));
-    CHECK(slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 26);
-    CHECK(s->player.skill[SKILL_BUILDING] > 0);
-    CHECK(s->stats.built == 1);
+    CHECK(slots_count(s->players[0].bag, BAG_SLOTS, I_WOOD) == 26);
+    CHECK(s->players[0].skill[SKILL_BUILDING] > 0);
+    CHECK(s->players[0].stats.built == 1);
     stand(s, 3, 10, 0);
     s->pieces[f].hp = 100;
-    build_command(s, &(sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = (u32)f });
-    CHECK(s->pieces[f].hp == 200 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 24);
-    build_command(s, &(sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = (u32)f });
-    CHECK(s->pieces[f].def == P("foundation_scrap") && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 20);
-    build_command(s, &(sim_cmd){ .kind = CMD_REMOVE_PIECE, .a = (u32)f });
-    CHECK(alive_count(s) == 0 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 22);
-    slots_take(s->player.bag, BAG_SLOTS, I_WOOD, 20);
-    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) < 0 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 2 && s->piece_top == 0);
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = (u32)f });
+    CHECK(s->pieces[f].hp == 200 && slots_count(s->players[0].bag, BAG_SLOTS, I_WOOD) == 24);
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = (u32)f });
+    CHECK(s->pieces[f].def == P("foundation_scrap") && slots_count(s->players[0].bag, BAG_SLOTS, I_WOOD) == 20);
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_REMOVE_PIECE, .a = (u32)f });
+    CHECK(alive_count(s) == 0 && slots_count(s->players[0].bag, BAG_SLOTS, I_WOOD) == 22);
+    slots_take(s->players[0].bag, BAG_SLOTS, I_WOOD, 20);
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) < 0 && slots_count(s->players[0].bag, BAG_SLOTS, I_WOOD) == 2 && s->piece_top == 0);
     C.pieces[P("table")].research = 0;
     CHECK(put(s, "table", v3(5, 10, 0), 0) < 0 && !strcmp(last_message(s), "Not researched yet"), "%s", last_message(s));
     C.pieces[P("table")].research = NONE16;
     /* What a chest held falls out when it breaks */
-    s->cheats.build_free = 1;
+    s->players[0].cheats.build_free = 1;
     const int chest = put(s, "chest", v3(5, 10, 0), 0);
     s->containers[dev(s, chest)->container].slot[3] = stack_make(&C, I_STEEL, 7, 50);
-    piece_damage(s, (u32)chest, 1000, DMG_BLUNT);
+    piece_damage(s, (u32)chest, 1000, DMG_BLUNT, NOBODY);
     int steel = 0;
     for (int i = 0; i < MAX_DROPS; i++) if (s->drops[i].used && s->drops[i].stack.item == I_STEEL) steel += s->drops[i].stack.count;
     CHECK(steel == 7 && !s->devices[0].used && !s->containers[0].used);
     const int wall = put(s, "table", v3(8, 10, 0), 0);
     C.pieces[P("table")].resist[DMG_FIRE] = 0.5f;
-    piece_damage(s, (u32)wall, 100, DMG_FIRE);
+    piece_damage(s, (u32)wall, 100, DMG_FIRE, NOBODY);
     NEAR(s->pieces[wall].hp, 150, 0.01f);
     free_sim(s);
 }
@@ -180,11 +180,11 @@ static void test_house_and_collapse(void) {
     piece_pose(&s->pieces[door], &C.pieces[s->pieces[door].def], &hinge, &yaw);
     NEAR(v3_dist(hinge, s->pieces[door].pos), 0.6f, 1e-3f);
     /* The middle foundation goes: inner floors stay up, held by the walls around */
-    for (int i = 0; i < 9; i++) if (v3_dist(s->pieces[i].pos, v3_add(v3(0, Y, 0), yaw_rotate(v3(3, 0, 3), 0.7f))) < 0.1f) { piece_destroy(s, (u32)i, 0); break; }
+    for (int i = 0; i < 9; i++) if (v3_dist(s->pieces[i].pos, v3_add(v3(0, Y, 0), yaw_rotate(v3(3, 0, 3), 0.7f))) < 0.1f) { piece_destroy(s, (u32)i, NOBODY); break; }
     run(s, 0.5f);
     CHECK(alive_count(s) == total - 1, "%d", alive_count(s));
     /* Without any foundation everything comes down, over several ticks, with parts left over */
-    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FOUNDATION) piece_destroy(s, (u32)i, 0);
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FOUNDATION) piece_destroy(s, (u32)i, NOBODY);
     int ticks = 0, events = 0;
     while (alive_count(s) && ticks < 300) { tick(s); ticks++; events += count_events(s, EV_PIECE_COLLAPSED); }
     CHECK(ticks > 3 && ticks < 60, "%d ticks", ticks);
@@ -197,7 +197,7 @@ static void test_house_and_collapse(void) {
     CHECK(put(s, "wall_wood", v3(0, Y, 1.5f), 0) >= 0 && put(s, "wall_wood", v3(0, Y + 3, 1.5f), 0) >= 0 && put(s, "wall_wood", v3(9, Y, 1.5f), 0) >= 0);
     CHECK(put(s, "chest", v3(9, Y, 0), 0) >= 0);
     tick(s);
-    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && v3_dist(s->pieces[i].pos, v3(0, Y, 0)) < 0.1f) piece_destroy(s, (u32)i, 0);
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && v3_dist(s->pieces[i].pos, v3(0, Y, 0)) < 0.1f) piece_destroy(s, (u32)i, NOBODY);
     run(s, 0.5f);
     CHECK(alive_count(s) == 3, "%d", alive_count(s));
     free_sim(s);
@@ -245,18 +245,18 @@ static void test_rooms(void) {
         CHECK(r && r->airtight && r->cells == 4, "turn %d, rooms %d", turn, s->room_count);
         CHECK(!room_at(s, v3_add(in, v3(0, 3.2f, 0))) && !room_at(s, v3_add(at, yaw_rotate(v3(-3, 0, 0), yaw))));
         stand(s, s->pieces[door].pos.x + 1, Y, s->pieces[door].pos.z + 1);
-        build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+        build_command(s, 0, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
         CHECK(s->pieces[door].open);
         run(s, 0.1f);
         r = room_at(s, in);
         CHECK(r && !r->airtight, "open door");
         CHECK(walk(s, s->pieces[door].pos, yaw) > 1);
-        build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+        build_command(s, 0, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
         run(s, 0.1f);
         CHECK(room_at(s, in) && room_at(s, in)->airtight);
         CHECK(walk(s, s->pieces[door].pos, yaw) < 0);
         /* A hole in the roof ends the room */
-        for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FLOOR) { piece_destroy(s, (u32)i, 0); break; }
+        for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FLOOR) { piece_destroy(s, (u32)i, NOBODY); break; }
         run(s, 0.1f);
         CHECK(!room_at(s, in));
         free_sim(s);
@@ -318,7 +318,7 @@ static void test_speed(void) {
     int ok = 0;
     for (int i = 0; i < 1000; i++) {
         placement p;
-        build_snap(s, P(i & 1 ? "wall_wood" : "floor_wood"), v3(-150, Y + 1.6f, -150), look_dir((float)i * 0.01f, sinf((float)i) * 0.8f), 0, &p);
+        build_snap(s, 0, P(i & 1 ? "wall_wood" : "floor_wood"), v3(-150, Y + 1.6f, -150), look_dir((float)i * 0.01f, sinf((float)i) * 0.8f), 0, &p);
         ok += p.ok;
     }
     printf("build_snap %.4f ms, %d of 1000 valid\n", (now_ms() - t) / 1000, ok);
@@ -335,12 +335,12 @@ static u64 play(int reload) {
     s->pieces[door].open = 1; s->rooms_dirty = 1;
     s->weather.acid = 1;
     run(s, 15);
-    for (int i = 0; i < 3; i++) piece_destroy(s, (u32)i, 0);
+    for (int i = 0; i < 3; i++) piece_destroy(s, (u32)i, NOBODY);
     run(s, 0.1f);
     if (reload) sim_rebuild(s);
-    s->player.life.sleeping = 1;
+    s->players[0].life.sleeping = 1;
     run(s, 20);
-    s->player.life.sleeping = 0;
+    s->players[0].life.sleeping = 0;
     run(s, 10);
     u64 h = sim_hash(s);
     h = hash_bytes(s->rooms, sizeof s->rooms, h);
@@ -353,7 +353,7 @@ static u64 play(int reload) {
 static void test_real_content(void) {
     if (content_load(&C, "data")) { failures++; printf("%s\n", C.error); return; }
     sim *s = make_sim(flat);
-    s->player.life.health = 100;
+    s->players[0].life.health = 100;
     int n = 0, last = -1;
     for (int i = 0; i < C.piece_count; i++) {
         const piece_def *d = &C.pieces[i];
@@ -386,7 +386,7 @@ static void test_real_content(void) {
     run(s, 0.5f);
     CHECK(slots_count(bed->slot, 4, egg) == 1 && slots_count(bed->slot, 4, berries) == 0);
     const int before = alive_count(s);
-    for (int i = 0; i < s->piece_top; i += 2) piece_damage(s, (u32)i, 1e7f, DMG_EXPLOSIVE);
+    for (int i = 0; i < s->piece_top; i += 2) piece_damage(s, (u32)i, 1e7f, DMG_EXPLOSIVE, NOBODY);
     run(s, 2);
     CHECK(alive_count(s) < before / 2 + 20);
     printf("real content: %d kinds placed, %d pieces left after the bang\n", n, alive_count(s));

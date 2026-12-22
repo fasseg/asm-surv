@@ -9,7 +9,7 @@ static int count_items(const sim *s, int item) {
     return n;
 }
 static container *bin_of(sim *s, int piece_index) { return &s->containers[dev(s, piece_index)->container]; }
-static void toggle(sim *s, int piece_index) { network_command(s, &(sim_cmd){ .kind = CMD_TOGGLE_DEVICE, .a = id_of(s, piece_index) }); }
+static void toggle(sim *s, int piece_index) { network_command(s, 0, &(sim_cmd){ .kind = CMD_TOGGLE_DEVICE, .a = id_of(s, piece_index) }); }
 
 /* Runs and adds up made, used and stored energy from what the network reports. */
 static double run_balance(sim *s, int probe, float seconds, double *made, double *used) {
@@ -90,7 +90,7 @@ static void test_sources(void) {
     dev(s, heater)->queue[0].count = 0;
     run(s, 60);
     CHECK(dev(s, heater)->temperature < 1000 && !dev(s, heater)->active);
-    network_command(s, &(sim_cmd){ .kind = CMD_UNLINK, .a = id_of(s, gen) });
+    network_command(s, 0, &(sim_cmd){ .kind = CMD_UNLINK, .a = id_of(s, gen) });
     toggle(s, lamp);
     run(s, 0.3f);
     int links = 0;
@@ -128,7 +128,7 @@ static void test_water(void) {
     CHECK(device_water_dirty(s, id_of(s, raw)) && !device_water_dirty(s, id_of(s, clean)) && !device_water_dirty(s, id_of(s, pure)));
     CHECK(dev(s, raw)->water_net != dev(s, clean)->water_net);
     NEAR(dev(s, plot)->water_stored, 9, 1.01f);
-    network_command(s, &(sim_cmd){ .kind = CMD_UNLINK, .a = id_of(s, pump) });
+    network_command(s, 0, &(sim_cmd){ .kind = CMD_UNLINK, .a = id_of(s, pump) });
     const float before = dev(s, raw)->water_stored + dev(s, pure)->water_stored + dev(s, clean)->water_stored + dev(s, plot)->water_stored;
     run(s, 120);
     NEAR(dev(s, raw)->water_stored + dev(s, pure)->water_stored + dev(s, clean)->water_stored + dev(s, plot)->water_stored, before, 0.05f);
@@ -136,8 +136,8 @@ static void test_water(void) {
     /* Drinking */
     dev(s, clean)->water_stored = 10;
     stand(s, 17, y, 1);
-    build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)clean });
-    CHECK(s->player.life.water == 90 && s->player.life.toxicity == 0, "%g", (double)s->player.life.water);
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)clean });
+    CHECK(s->players[0].life.water == 90 && s->players[0].life.toxicity == 0, "%g", (double)s->players[0].life.water);
     /* Rain fills collectors under the open sky */
     const int rain = put(s, "collector", v3(30, y, 6), 0);
     s->weather.rain = 1;
@@ -175,8 +175,8 @@ static void test_items(void) {
     wire(s, a, c1, LINK_ITEM); wire(s, c1, c2, LINK_ITEM); wire(s, c2, b, LINK_ITEM);
     wire(s, a, sorter, LINK_ITEM); wire(s, sorter, c, LINK_ITEM);
     s->event_count = 0; wire(s, a, b, LINK_ITEM); CHECK(last_message(s)[0]);
-    network_command(s, &(sim_cmd){ .kind = CMD_SET_FILTER, .a = id_of(s, sorter), .b = I_STEEL });
-    network_command(s, &(sim_cmd){ .kind = CMD_SET_FILTER, .a = id_of(s, c1), .b = I_WOOD });
+    network_command(s, 0, &(sim_cmd){ .kind = CMD_SET_FILTER, .a = id_of(s, sorter), .b = I_STEEL });
+    network_command(s, 0, &(sim_cmd){ .kind = CMD_SET_FILTER, .a = id_of(s, c1), .b = I_WOOD });
     bin_of(s, a)->slot[0] = stack_make(&C, I_WOOD, 40, 50); bin_of(s, a)->slot[5] = stack_make(&C, I_STEEL, 15, 50); bin_of(s, a)->slot[6] = stack_make(&C, I_ROD, 3, 50);
     run(s, 2);
     CHECK(slots_count(bin_of(s, b)->slot, 16, I_WOOD) == 0);                  /* no power yet */

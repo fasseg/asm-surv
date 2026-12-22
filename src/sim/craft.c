@@ -1,7 +1,8 @@
 /* Crafting: choosing ingredients, queues in the hand and at stations, and what comes out. */
 #include "sim/sim.h"
+#include <stdio.h>
 
-enum { MAX_BATCH = 99, SOLVE_STEPS = 256 };
+enum { SOLVE_STEPS = 256 };
 #define STATION_REACH 6.0f
 
 static const char *const station_reason[STATION_COUNT] = {
@@ -22,17 +23,18 @@ static const char *const station_reason[STATION_COUNT] = {
     [STATION_RESEARCH] = "Needs a research station",
 };
 
-void skill_gain(sim *s, skill_kind k, float gain) {
-    float *const v = &s->player.skill[k];
+void skill_gain(sim *s, u32 who, skill_kind k, float gain) {
+    if (who >= MAX_PLAYERS || !s->players[who].used) return;
+    float *const v = &s->players[who].skill[k];
     const float before = *v;
     *v = clampf(before + gain * (1 - before / 110), 0, 100);
-    if ((int)(*v / 5) > (int)(before / 5)) sim_emit(s, EV_SKILL_UP, s->player.body.pos, (u32)k, (u16)k, *v);
+    if ((int)(*v / 5) > (int)(before / 5)) sim_emit_to(s, who, EV_SKILL_UP, s->players[who].body.pos, (u32)k, (u16)k, *v);
 }
 
-int recipe_known(const sim *s, int recipe) {
+int recipe_known(const sim *s, u32 who, int recipe) {
     if (recipe < 0 || recipe >= s->c->recipe_count) return 0;
     const u16 r = s->c->recipes[recipe].research;
-    return s->cheats.craft_free || r == NONE16 || (r < MAX_RESEARCH && s->known[r] == 1);
+    return s->players[who].cheats.craft_free || r == NONE16 || (r < MAX_RESEARCH && s->players[who].known[r] == 1);
 }
 
 static int stack_material(const content *c, const item_stack *st) {
@@ -121,9 +123,9 @@ static int solve(plan *p, int depth) {
     }
 }
 
-static int plan_make(plan *p, const sim *s, const recipe_def *r, const u16 *slots, int batch) {
+static int plan_make(plan *p, const sim *s, u32 who, const recipe_def *r, const u16 *slots, int batch) {
     memset(p, 0, sizeof *p);
-    p->c = s->c; p->r = r; p->bag = s->player.bag; p->slots = slots; p->batch = batch; p->steps = SOLVE_STEPS;
+    p->c = s->c; p->r = r; p->bag = s->players[who].bag; p->slots = slots; p->batch = batch; p->steps = SOLVE_STEPS;
     int n = 0;
     for (int pass = 0; pass < 2; pass++) /* exact items first: they have no alternative */
         for (int i = 0; i < r->input_count; i++)
@@ -160,38 +162,40 @@ static const piece *device_piece(const sim *s, u32 dev) {
 }
 
 /* Everything but the ingredients */
-static const char *blocked(const sim *s, int recipe, u32 dev) {
+static const char *blocked(const sim *s, u32 who, int recipe, u32 dev) {
+    const player *const me = &s->players[who];
     if (recipe < 0 || recipe >= s->c->recipe_count) return "Unknown recipe";
-    if (!recipe_known(s, recipe)) return "Not researched yet";
-    if (s->player.life.dead) return "You are dead";
+    if (!recipe_known(s, who, recipe)) return "Not researched yet";
+    if (me->life.dead) return "You are dead";
     const recipe_def *const r = &s->c->recipes[recipe];
-    if (r->station == STATION_HAND) return s->player.craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
-    if (s->cheats.craft_free && dev == NONE32) return s->player.craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
+    if (r->station == STATION_HAND) return me->craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
+    if (me->cheats.craft_free && dev == NONE32) return me->craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
     const piece *const p = device_piece(s, dev);
     if (!p) return station_reason[r->station < STATION_COUNT ? r->station : 0];
     const piece_def *const d = &s->c->pieces[p->def];
     if (d->station != r->station) return station_reason[r->station < STATION_COUNT ? r->station : 0];
     if (d->station_tier < r->station_tier) return "Needs a better station";
     if (r->temperature > 0 && d->max_temperature < r->temperature) return "This station does not get hot enough";
-    if (v3_dist(p->pos, s->player.body.pos) > STATION_REACH) return "Too far from the station";
+    if (v3_dist(p->pos, me->body.pos) > STATION_REACH) return "Too far from the station";
     if (s->devices[dev].queue[QUEUE_LEN - 1].count) return "The queue is full";
     return 0;
 }
 
-int recipe_can(const sim *s, int recipe, u32 dev, const char **why) {
-    const char *reason = blocked(s, recipe, dev);
-    if (!reason && !s->cheats.craft_free) {
+int recipe_can(const sim *s, u32 who, int recipe, u32 dev, const char **why) {
+    const char *reason = blocked(s, who, recipe, dev);
+    const item_stack *const bag = s->players[who].bag;
+    if (!reason && !s->players[who].cheats.craft_free) {
         const recipe_def *const r = &s->c->recipes[recipe];
         plan p;
-        if (!plan_make(&p, s, r, 0, 1)) {
+        if (!plan_make(&p, s, who, r, 0, 1)) {
             reason = "Missing ingredients";
             for (int i = 0; i < r->input_count; i++) { /* tell "too few" from "not good enough" */
                 ingredient loose = r->inputs[i];
                 loose.min_hardness = loose.min_flexibility = loose.min_conductivity = loose.min_heat_resist = loose.min_insulation = 0;
                 int good = 0, any = 0;
                 for (int k = 0; k < BAG_SLOTS; k++) {
-                    good += ingredient_matches(s->c, &r->inputs[i], &s->player.bag[k]) ? s->player.bag[k].count : 0;
-                    any += ingredient_matches(s->c, &loose, &s->player.bag[k]) ? s->player.bag[k].count : 0;
+                    good += ingredient_matches(s->c, &r->inputs[i], &bag[k]) ? bag[k].count : 0;
+                    any += ingredient_matches(s->c, &loose, &bag[k]) ? bag[k].count : 0;
                 }
                 if (good < r->inputs[i].count && any >= r->inputs[i].count) reason = "A better material is needed";
             }
@@ -203,7 +207,8 @@ int recipe_can(const sim *s, int recipe, u32 dev, const char **why) {
 
 /* --- results --- */
 
-static float expected_quality(const sim *s, const recipe_def *r, const piece *station, const item_stack inputs[6]) {
+/* The skill is that of whoever set the work going, at a station too */
+static float expected_quality(const sim *s, u32 who, const recipe_def *r, const piece *station, const item_stack inputs[6]) {
     float sum = 0, weight = 0;
     for (int i = 0; i < r->input_count; i++) {
         if (stack_empty(&inputs[i])) continue;
@@ -213,7 +218,8 @@ static float expected_quality(const sim *s, const recipe_def *r, const piece *st
     }
     const float input = weight > 0 ? sum / weight : 50;
     const int tier = station ? s->c->pieces[station->def].station_tier - r->station_tier : 0;
-    return clampf(input * 0.6f + 15 + 0.25f * s->player.skill[r->skill < SKILL_COUNT ? r->skill : 0] + 6 * (float)tier, 1, 100);
+    const float skill = who < MAX_PLAYERS ? s->players[who].skill[r->skill < SKILL_COUNT ? r->skill : 0] : 0;
+    return clampf(input * 0.6f + 15 + 0.25f * skill + 6 * (float)tier, 1, 100);
 }
 
 static void make_outputs(const content *c, const recipe_def *r, const item_stack inputs[6], float quality, item_stack out[3]) {
@@ -249,16 +255,16 @@ static void make_outputs(const content *c, const recipe_def *r, const item_stack
     }
 }
 
-int recipe_preview(const sim *s, int recipe, const u16 slots[6], u32 dev, item_stack *out) {
+int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, item_stack *out) {
     *out = EMPTY_STACK;
     if (recipe < 0 || recipe >= s->c->recipe_count) return 0;
     const recipe_def *const r = &s->c->recipes[recipe];
     item_stack inputs[6], made[3];
     plan p;
-    const int ok = plan_make(&p, s, r, slots, 1);
+    const int ok = plan_make(&p, s, who, r, slots, 1);
     for (int i = 0; i < 6; i++) inputs[i] = ok && i < r->input_count ? plan_stack(&p, i) : EMPTY_STACK;
     const piece *const station = r->station == STATION_HAND ? 0 : device_piece(s, dev);
-    make_outputs(s->c, r, inputs, expected_quality(s, r, station, inputs), made);
+    make_outputs(s->c, r, inputs, expected_quality(s, who, r, station, inputs), made);
     *out = made[0];
     return ok;
 }
@@ -274,28 +280,28 @@ static void consume_unit(const recipe_def *r, item_stack inputs[6]) {
     }
 }
 
-static void finish_unit(sim *s, const recipe_def *r, item_stack inputs[6], u32 dev) {
+static void finish_unit(sim *s, u32 who, const recipe_def *r, item_stack inputs[6], u32 dev) {
     const piece *const station = device_piece(s, dev);
     const float spread = (rng_f(&s->rng) + rng_f(&s->rng) - 1) * 8;
     item_stack out[3];
-    make_outputs(s->c, r, inputs, clampf(expected_quality(s, r, station, inputs) + spread, 1, 100), out);
+    make_outputs(s->c, r, inputs, clampf(expected_quality(s, who, r, station, inputs) + spread, 1, 100), out);
     consume_unit(r, inputs);
-    const vec3 at = station ? station->pos : s->player.body.pos;
+    const vec3 at = station ? station->pos : s->players[who].body.pos;
     for (int k = 0; k < 3; k++) {
         if (stack_empty(&out[k])) continue;
-        sim_emit(s, EV_CRAFTED, at, dev, out[k].item, (float)out[k].count);
-        if (!station) { player_give(s, out[k]); continue; }
+        if (!station) { sim_emit_to(s, who, EV_CRAFTED, at, dev, out[k].item, (float)out[k].count); player_give(s, who, out[k]); continue; }
+        sim_emit_by(s, who, EV_CRAFTED, at, dev, out[k].item, (float)out[k].count);
         const u16 crate = s->devices[dev].container;
         if (crate < MAX_CONTAINERS && s->containers[crate].used) slots_add(s->c, s->containers[crate].slot, s->containers[crate].slots, &out[k]);
         if (!stack_empty(&out[k])) drop_spawn(s, out[k], v3_add(at, yaw_rotate(v3(0, 0.9f, -1), station->yaw)), v3(0, 0, 0));
     }
-    s->stats.crafted++;
-    if (r->skill < SKILL_COUNT) skill_gain(s, r->skill, clampf(0.4f + 0.04f * r->seconds, 0.4f, 2.5f));
+    if (who < MAX_PLAYERS) s->players[who].stats.crafted++;
+    if (r->skill < SKILL_COUNT) skill_gain(s, who, r->skill, clampf(0.4f + 0.04f * r->seconds, 0.4f, 2.5f));
 }
 
-static void refund(sim *s, item_stack inputs[6]) {
+static void refund(sim *s, u32 who, item_stack inputs[6]) {
     for (int i = 0; i < 6; i++) {
-        player_give(s, inputs[i]);
+        player_give(s, who, inputs[i]);
         inputs[i] = EMPTY_STACK;
     }
 }
@@ -315,26 +321,32 @@ static void device_pop(device *d, int index) {
     if (index == 0) d->progress = 0;
 }
 
-static void start(sim *s, const sim_cmd *cmd) {
+static void fail(sim *s, u32 who, u32 recipe, const char *reason) {
+    sim_event *const e = sim_emit_to(s, who, EV_CRAFT_FAILED, s->players[who].body.pos, recipe, 0, 0);
+    snprintf(e->text, sizeof e->text, "%s", reason);
+}
+
+static void start(sim *s, u32 who, const sim_cmd *cmd) {
+    player *const me = &s->players[who];
     const int recipe = (int)cmd->a;
     int batch = clampi((int)minf((float)cmd->n, MAX_BATCH), 1, MAX_BATCH);
-    const char *reason = cmd->a < MAX_RECIPES ? blocked(s, recipe, cmd->b) : "Unknown recipe";
-    if (reason) { memcpy(sim_emit(s, EV_CRAFT_FAILED, s->player.body.pos, cmd->a, 0, 0)->text, reason, strlen(reason) + 1); return; }
+    const char *reason = cmd->a < MAX_RECIPES ? blocked(s, who, recipe, cmd->b) : "Unknown recipe";
+    if (reason) { fail(s, who, cmd->a, reason); return; }
     const recipe_def *const r = &s->c->recipes[recipe];
     item_stack inputs[6];
     clear_inputs(inputs);
-    if (!s->cheats.craft_free) {
+    if (!me->cheats.craft_free) {
         plan p;
-        while (batch > 0 && !plan_make(&p, s, r, cmd->slots, batch)) batch--;
+        while (batch > 0 && !plan_make(&p, s, who, r, cmd->slots, batch)) batch--;
         if (!batch) {
-            recipe_can(s, recipe, cmd->b, &reason);
-            memcpy(sim_emit(s, EV_CRAFT_FAILED, s->player.body.pos, cmd->a, 0, 0)->text, reason, strlen(reason) + 1);
+            recipe_can(s, who, recipe, cmd->b, &reason);
+            fail(s, who, cmd->a, reason);
             return;
         }
         for (int i = 0; i < r->input_count; i++) inputs[i] = plan_stack(&p, i);
         for (int g = 0; g < r->input_count; g++)
             for (int i = 0; i < BAG_SLOTS; i++) {
-                item_stack *const st = &s->player.bag[i];
+                item_stack *const st = &me->bag[i];
                 if (!p.take[g][i]) continue;
                 st->count = (u16)(st->count - p.take[g][i]);
                 if (!st->count) *st = EMPTY_STACK;
@@ -342,11 +354,11 @@ static void start(sim *s, const sim_cmd *cmd) {
     }
     if (r->station == STATION_HAND || cmd->b == NONE32) {
         for (int i = 0; i < QUEUE_LEN; i++) {
-            if (s->player.craft[i].count) continue;
-            s->player.craft[i].recipe = (u16)recipe;
-            s->player.craft[i].count = (u16)batch;
-            s->player.craft[i].progress = 0;
-            memcpy(s->player.craft[i].inputs, inputs, sizeof inputs);
+            if (me->craft[i].count) continue;
+            me->craft[i].recipe = (u16)recipe;
+            me->craft[i].count = (u16)batch;
+            me->craft[i].progress = 0;
+            memcpy(me->craft[i].inputs, inputs, sizeof inputs);
             return;
         }
     }
@@ -356,36 +368,46 @@ static void start(sim *s, const sim_cmd *cmd) {
         if (i == 0) d->progress = 0;
         d->queue[i].recipe = (u16)recipe;
         d->queue[i].count = (u16)batch;
+        d->queue[i].who = (u16)who;
         memcpy(d->queue[i].inputs, inputs, sizeof inputs);
         s->pieces[d->piece].on = 1; /* light the fire */
         s->network_dirty = 1;
         return;
     }
+    refund(s, who, inputs);                      /* cannot happen: blocked() saw a free place in the queue */
 }
 
-void craft_command(sim *s, const sim_cmd *cmd) {
-    if (cmd->kind == CMD_CRAFT) { start(s, cmd); return; }
+void craft_command(sim *s, u32 who, const sim_cmd *cmd) {
+    if (cmd->kind == CMD_CRAFT) { start(s, who, cmd); return; }
     if (cmd->kind != CMD_CRAFT_CANCEL || cmd->a >= QUEUE_LEN) return;
+    player *const me = &s->players[who];
     const int i = (int)cmd->a;
     if (cmd->b == NONE32) {
-        if (!s->player.craft[i].count) return;
-        refund(s, s->player.craft[i].inputs);
-        hand_pop(&s->player, i);
+        if (!me->craft[i].count) return;
+        refund(s, who, me->craft[i].inputs);
+        hand_pop(me, i);
     } else if (cmd->b < MAX_DEVICES && s->devices[cmd->b].used && s->devices[cmd->b].queue[i].count) {
-        refund(s, s->devices[cmd->b].queue[i].inputs);
-        device_pop(&s->devices[cmd->b], i);
+        device *const d = &s->devices[cmd->b];
+        const piece *const at = device_piece(s, cmd->b);
+        /* The inputs go to whoever cancels: so it has to be the one who put them in, standing at the station */
+        const u32 owner = d->queue[i].who;
+        if (owner != who && owner < MAX_PLAYERS && s->players[owner].used) { sim_message(s, who, "Somebody else's work"); return; }
+        if (!at || v3_dist(at->pos, me->body.pos) > STATION_REACH) { sim_message(s, who, "Too far from the station"); return; }
+        refund(s, who, d->queue[i].inputs);
+        device_pop(d, i);
     }
 }
 
 void craft_tick(sim *s) {
-    player *const p = &s->player;
-    if (p->craft[0].count && !p->life.dead) {
-        if (p->craft[0].recipe >= s->c->recipe_count) { refund(s, p->craft[0].inputs); hand_pop(p, 0); return; }
+    for (u32 who = 0; who < (u32)s->player_top; who++) {
+        player *const p = &s->players[who];
+        if (!player_active(s, who) || !p->craft[0].count || p->life.dead) continue;
+        if (p->craft[0].recipe >= s->c->recipe_count) { refund(s, who, p->craft[0].inputs); hand_pop(p, 0); continue; }
         const recipe_def *const r = &s->c->recipes[p->craft[0].recipe];
         p->craft[0].progress += SIM_DT * (1 + 0.005f * p->skill[r->skill < SKILL_COUNT ? r->skill : 0]);
-        if (p->craft[0].progress >= r->seconds || s->cheats.craft_free) {
+        if (p->craft[0].progress >= r->seconds || p->cheats.craft_free) {
             p->craft[0].progress = 0;
-            finish_unit(s, r, p->craft[0].inputs, NONE32);
+            finish_unit(s, who, r, p->craft[0].inputs, NONE32);
             if (!--p->craft[0].count) hand_pop(p, 0);
         }
     }
@@ -395,14 +417,16 @@ void craft_tick(sim *s) {
         const piece *const at = device_piece(s, (u32)i);
         if (!at || d->queue[0].recipe >= s->c->recipe_count) continue;
         const recipe_def *const r = &s->c->recipes[d->queue[0].recipe];
-        if (r->temperature > 0 && d->temperature < r->temperature * 0.98f && !s->cheats.craft_free) continue;
+        const u32 who = d->queue[0].who;
+        const int free_work = who < MAX_PLAYERS && s->players[who].cheats.craft_free;
+        if (r->temperature > 0 && d->temperature < r->temperature * 0.98f && !free_work) continue;
         if (d->starved && s->c->pieces[at->def].water < 0) continue;
         float speed = 1 + 0.25f * (float)maxi(s->c->pieces[at->def].station_tier - r->station_tier, 0);
         if (r->power > 0 || s->c->pieces[at->def].power < 0) speed *= d->active ? clampf(d->satisfied, 0, 1) : 0;
         d->progress += SIM_DT * speed;
-        if (d->progress < r->seconds && !s->cheats.craft_free) continue;
+        if (d->progress < r->seconds && !free_work) continue;
         d->progress = 0;
-        finish_unit(s, r, d->queue[0].inputs, (u32)i);
+        finish_unit(s, who, r, d->queue[0].inputs, (u32)i);
         if (!--d->queue[0].count) device_pop(d, 0);
     }
 }

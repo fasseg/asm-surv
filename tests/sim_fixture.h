@@ -137,5 +137,5 @@ static sim *fixture_sim(u64 seed) {
     return (u32)d;
 }
 
-[[maybe_unused]] static void clear_bag(sim *s) { for (int i = 0; i < BAG_SLOTS; i++) s->player.bag[i] = EMPTY_STACK; }
-[[maybe_unused]] static int have(const sim *s, int item) { return slots_count(s->player.bag, BAG_SLOTS, item); }
+[[maybe_unused]] static void clear_bag(sim *s) { for (int i = 0; i < BAG_SLOTS; i++) s->players[0].bag[i] = EMPTY_STACK; }
+[[maybe_unused]] static int have(const sim *s, int item) { return slots_count(s->players[0].bag, BAG_SLOTS, item); }

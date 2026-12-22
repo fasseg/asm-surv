@@ -1,4 +1,5 @@
-/* The player: movement, looking at things and using them. */
+/* A player: movement, looking at things and using them. Players do not bump into each other: there is no
+ * player body in the physics world, so nobody can be boxed in or pushed off a ledge by standing in the way. */
 #include "sim/sim.h"
 
 #define RADIUS 0.35f
@@ -9,15 +10,16 @@
 
 static const char *const climate_parts[5] = { "climate_part_1", "climate_part_2", "climate_part_3", "climate_part_4", "climate_part_5" };
 
-vec3 player_eye(const sim *s) {
-    const float h = s->player.life.dead ? 0.3f : s->player.life.sleeping ? 0.5f : s->player.crouching ? 1.05f : 1.65f;
-    return v3_add(s->player.body.pos, v3(0, h, 0));
+vec3 player_eye(const sim *s, u32 who) {
+    const player *const p = &s->players[who];
+    const float h = p->life.dead ? 0.3f : p->life.sleeping ? 0.5f : p->crouching ? 1.05f : 1.65f;
+    return v3_add(p->body.pos, v3(0, h, 0));
 }
 
 /* --- movement --- */
 
-static void move(sim *s, const sim_input *in) {
-    player *const p = &s->player;
+static void move(sim *s, u32 who, const sim_input *in) {
+    player *const p = &s->players[who];
     survival *const l = &p->life;
     capsule_state *const b = &p->body;
     /* The input is a direction in the player's own space: forward is -z */
@@ -25,7 +27,7 @@ static void move(sim *s, const sim_input *in) {
     const float length = v3_len(wish);
     if (length > 1) wish = v3_mul(wish, 1 / length);
 
-    if (s->cheats.noclip) {
+    if (p->cheats.noclip) {
         const quat turn = quat_mul(quat_yaw(p->yaw), quat_axis(v3(1, 0, 0), p->pitch));
         vec3 dir = quat_rotate(turn, wish);
         dir.y += (float)(in->jump != 0) - (float)(in->crouch != 0);
@@ -42,7 +44,7 @@ static void move(sim *s, const sim_input *in) {
     const u8 was_wet = p->in_water;
     p->in_water = depth > 0.7f;
     const int swimming = depth > 1.25f;
-    if (p->in_water && !was_wet && b->vel.y < -2) sim_emit(s, EV_SPLASH, b->pos, 0, 0, -b->vel.y);
+    if (p->in_water && !was_wet && b->vel.y < -2) sim_emit_by(s, who, EV_SPLASH, b->pos, 0, 0, -b->vel.y);
 
     ray_hit hit;
     const int low_roof = p->crouching && phys_raycast(s->phys, v3_add(b->pos, v3(0, 1.0f, 0)), v3(0, 1, 0), 0.85f, BODY_SOLID, PHYS_NONE, &hit);
@@ -77,7 +79,7 @@ static void move(sim *s, const sim_input *in) {
         /* Floating still is a rest, unless the load pulls down */
         const float effort = load > 1 ? 6 : !moving ? -3 : in->sprint && l->stamina > 1 ? 5 : 1.2f;
         l->stamina = clampf(l->stamina - effort * SIM_DT, 0, 100);
-        if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, 5, b->pos);
+        if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, who, 5, b->pos);
         p->fall_speed = 0;
     } else {
         b->vel.y -= GRAVITY * SIM_DT;
@@ -85,7 +87,7 @@ static void move(sim *s, const sim_input *in) {
             b->vel.y = JUMP_SPEED * (l->fracture ? 0.6f : 1);
             b->grounded = 0;
             l->stamina -= 6;
-            sim_emit(s, EV_JUMP, b->pos, 0, 0, 0);
+            sim_emit_by(s, who, EV_JUMP, b->pos, 0, 0, 0);
         }
         b->vel.y = maxf(b->vel.y, -55);
     }
@@ -102,19 +104,19 @@ static void move(sim *s, const sim_input *in) {
 
     if (b->grounded) {
         const float v = p->fall_speed;
-        if (!was_grounded && v > 3) sim_emit(s, EV_LAND, b->pos, 0, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), v);
+        if (!was_grounded && v > 3) sim_emit_by(s, who, EV_LAND, b->pos, 0, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), v);
         if (v > 11 && depth < 0.7f) { /* a little over 4 m */
-            if (v > 14 && rng_f(&s->rng) < (v - 13) * 0.2f && !s->cheats.god) { l->fracture = 1; sim_message(s, "You broke a leg"); }
-            player_hurt(s, (v - 11) * 9, b->pos);
+            if (v > 14 && rng_f(&s->rng) < (v - 13) * 0.2f && !p->cheats.god) { l->fracture = 1; sim_message(s, who, "You broke a leg"); }
+            player_hurt(s, who, (v - 11) * 9, b->pos);
         }
         p->fall_speed = 0;
         const float walked = sqrtf((b->pos.x - before.x) * (b->pos.x - before.x) + (b->pos.z - before.z) * (b->pos.z - before.z));
         if (walked > 1e-4f && walked < 1) {
-            const float stride = p->sprinting ? 2.6f : p->crouching ? 1.3f : 1.8f, old = s->stats.distance;
-            s->stats.distance += walked;
-            if (floorf(old / stride) != floorf(s->stats.distance / stride)) {
+            const float stride = p->sprinting ? 2.6f : p->crouching ? 1.3f : 1.8f, old = p->stats.distance;
+            p->stats.distance += walked;
+            if (floorf(old / stride) != floorf(p->stats.distance / stride)) {
                 const float loud = p->sprinting ? 16 : p->crouching ? 2 : 7;
-                sim_emit(s, EV_FOOTSTEP, b->pos, b->ground_body, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), loud);
+                sim_emit_by(s, who, EV_FOOTSTEP, b->pos, b->ground_body, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), loud);
                 noise_at(s, b->pos, loud);
             }
         }
@@ -129,8 +131,8 @@ static float ray_sphere(vec3 o, vec3 d, vec3 center, float radius) {
     return along < 0 || off2 > radius * radius ? -1 : maxf(along - sqrtf(radius * radius - off2), 0);
 }
 
-static void find_target(sim *s) {
-    const vec3 eye = player_eye(s), dir = look_dir(s->player.yaw, s->player.pitch);
+static void find_target(sim *s, u32 who) {
+    const vec3 eye = player_eye(s, who), dir = look_dir(s->players[who].yaw, s->players[who].pitch);
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
     ray_hit hit;
     if (phys_raycast(s->phys, eye, dir, REACH, BODY_SOLID, PHYS_NONE, &hit)) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
@@ -156,12 +158,12 @@ static void find_target(sim *s) {
         const float at = ray_sphere(eye, dir, v3_add(d->pos, v3(0, 0.1f, 0)), 0.25f);
         if (at >= 0 && at <= REACH && at < best) { best = at; t = (sim_target){ BODY_DROP, i, d->pos, v3_mul(dir, -1), at }; }
     }
-    s->target = t;
+    s->players[who].target = t;
 }
 
 /* --- using things --- */
 
-static int near_player(const sim *s, vec3 pos) { return v3_dist(pos, v3_add(s->player.body.pos, v3(0, 1, 0))) < CLOSE_DISTANCE; }
+static int near_player(const sim *s, u32 who, vec3 pos) { return v3_dist(pos, v3_add(s->players[who].body.pos, v3(0, 1, 0))) < CLOSE_DISTANCE; }
 
 static int find_item(const content *c, const char *id) {
     for (int i = 0; i < c->item_count; i++)
@@ -169,47 +171,51 @@ static int find_item(const content *c, const char *id) {
     return -1;
 }
 
-static void repair_core(sim *s, const piece *at) {
+/* One station for all: whoever brings the part moves everybody a step on. */
+static void repair_core(sim *s, u32 who, const piece *at) {
     const poi *const station = &s->layout->pois[1];
-    if (s->layout->poi_count < 2 || v3_dist(at->pos, station->pos) > maxf(station->radius, 30)) { sim_message(s, "Only the core of the climate station can be repaired"); return; }
-    if (s->climate_stage >= 5) { sim_message(s, "The climate station is running"); return; }
+    if (s->layout->poi_count < 2 || v3_dist(at->pos, station->pos) > maxf(station->radius, 30)) { sim_message(s, who, "Only the core of the climate station can be repaired"); return; }
+    if (s->climate_stage >= 5) { sim_message(s, who, "The climate station is running"); return; }
     const int part = find_item(s->c, climate_parts[s->climate_stage]);
-    if (part < 0 || !slots_take(s->player.bag, BAG_SLOTS, part, 1)) {
-        sim_message(s, "The core needs: %s", part < 0 ? climate_parts[s->climate_stage] : s->c->items[part].name);
+    if (part < 0 || !slots_take(s->players[who].bag, BAG_SLOTS, part, 1)) {
+        sim_message(s, who, "The core needs: %s", part < 0 ? climate_parts[s->climate_stage] : s->c->items[part].name);
         return;
     }
     s->climate_stage++;
-    sim_emit(s, EV_OBJECTIVE, at->pos, s->climate_stage, (u16)part, (float)s->climate_stage);
-    sim_message(s, "Climate station repaired: %d of 5", s->climate_stage);
-    if (s->climate_stage == 5) sim_emit(s, EV_GAME_WON, at->pos, 0, 0, 1);
+    sim_emit_by(s, who, EV_OBJECTIVE, at->pos, s->climate_stage, (u16)part, (float)s->climate_stage)->to = TO_ALL;
+    sim_message(s, who, "Climate station repaired: %d of 5", s->climate_stage);
+    if (s->climate_stage == 5) sim_emit_by(s, who, EV_GAME_WON, at->pos, 0, 0, 1)->to = TO_ALL;
 }
 
 static int is_day(const sim *s) { const float day = day_fraction(s->time); return day > 0.27f && day < 0.72f; }
 
-static void go_to_sleep(sim *s) {
-    player *const p = &s->player;
-    if (p->bed_piece >= MAX_PIECES || !s->pieces[p->bed_piece].used || !near_player(s, s->pieces[p->bed_piece].pos)) { sim_message(s, "You need a bed"); return; }
-    if (is_day(s)) { sim_message(s, "You can only sleep at night"); return; }
-    if (s->raid_active) { sim_message(s, "Not during a raid"); return; }
+/* Alone, sleep skips the night. With others in the world the night stays as long as it is and sleep is a rest:
+ * survival.c lets the body mend faster. */
+static void go_to_sleep(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    if (p->bed_piece >= MAX_PIECES || !s->pieces[p->bed_piece].used || !near_player(s, who, s->pieces[p->bed_piece].pos)) { sim_message(s, who, "You need a bed"); return; }
+    if (is_day(s)) { sim_message(s, who, "You can only sleep at night"); return; }
+    if (raid_near(s, p->body.pos)) { sim_message(s, who, "Not during a raid"); return; }
     for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *const c = &s->creatures[i];
-        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, p->body.pos) < 40) { sim_message(s, "You are not safe here"); return; }
+        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, p->body.pos) < 40) { sim_message(s, who, "You are not safe here"); return; }
     }
-    if (p->life.body_temp < 35.8f) { sim_message(s, "You are too cold to sleep"); return; }
+    if (p->life.body_temp < 35.8f) { sim_message(s, who, "You are too cold to sleep"); return; }
     p->life.sleeping = 1;
-    s->open_container = s->open_device = NONE32;
+    p->open_container = p->open_device = NONE32;
 }
 
 /* Doors, water and devices belong to build.c. The core and sleeping are ours. */
-static void use_piece(sim *s, u32 index) {
-    if (index >= (u32)s->piece_top || !s->pieces[index].used || s->pieces[index].def >= s->c->piece_count || !near_player(s, s->pieces[index].pos)) return;
+static void use_piece(sim *s, u32 who, u32 index) {
+    if (index >= (u32)s->piece_top || !s->pieces[index].used || s->pieces[index].def >= s->c->piece_count || !near_player(s, who, s->pieces[index].pos)) return;
     const u8 kind = s->c->pieces[s->pieces[index].def].device;
-    if (kind == DEVICE_CLIMATE_CORE) { repair_core(s, &s->pieces[index]); return; }
-    build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
-    if (kind == DEVICE_BED && !is_day(s)) go_to_sleep(s);
+    if (kind == DEVICE_CLIMATE_CORE) { repair_core(s, who, &s->pieces[index]); return; }
+    build_command(s, who, &(sim_cmd){ .kind = CMD_USE_PIECE, .who = (u8)who, .a = index });
+    if (kind == DEVICE_BED && !is_day(s) && s->players[who].bed_piece == index) go_to_sleep(s, who);
 }
 
-/* The content depends on the seed and the place only, not on when it is opened. */
+/* The content depends on the secret and the place only, not on when it is opened or by whom. The map seed is known
+ * to every client, so it must not be what decides here: nobody shall know what is in a crate before opening it. */
 static void fill_loot(sim *s, u32 index) {
     container *const crate = &s->containers[index];
     if (crate->looted || crate->kind != 1 || index >= (u32)s->layout->loot_count) return;
@@ -217,7 +223,7 @@ static void fill_loot(sim *s, u32 index) {
     const u16 table = s->layout->loot[index].table;
     if (table >= s->c->loot_count) return;
     const loot_def *const d = &s->c->loot[table];
-    rng r = rng_seed(s->seed ^ (0x9e3779b97f4a7c15ull * (index + 1)));
+    rng r = rng_seed(s->secret ^ (0x9e3779b97f4a7c15ull * (index + 1)));
     float total = 0;
     for (int i = 0; i < d->entry_count && i < 16; i++) total += d->entries[i].weight;
     const int rolls = d->rolls_min + (int)rng_below(&r, (u32)maxi(d->rolls_max - d->rolls_min, 0) + 1);
@@ -234,51 +240,61 @@ static void fill_loot(sim *s, u32 index) {
     }
 }
 
-static void take_drop(sim *s, u32 index) {
+static void take_drop(sim *s, u32 who, u32 index) {
     if (index >= MAX_DROPS || !s->drops[index].used) return;
     drop *const d = &s->drops[index];
     const int before = d->stack.count, item = d->stack.item;
-    slots_add(s->c, s->player.bag, BAG_SLOTS, &d->stack);
+    slots_add(s->c, s->players[who].bag, BAG_SLOTS, &d->stack);
     const int taken = before - d->stack.count;
-    if (taken) sim_emit(s, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken);
-    else sim_message(s, "Your bag is full");
+    if (taken) sim_emit_to(s, who, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken);
+    else sim_message(s, who, "Your bag is full");
     if (stack_empty(&d->stack)) *d = (drop){ .stack = EMPTY_STACK };
 }
 
 /* Open water saves a life now and costs some health later. */
-static void drink_raw(sim *s) {
-    const vec3 eye = player_eye(s), dir = look_dir(s->player.yaw, s->player.pitch);
+static void drink_raw(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    const vec3 eye = player_eye(s, who), dir = look_dir(p->yaw, p->pitch);
     const float level = SEA_LEVEL + s->weather.flood;
     const float reach = dir.y < -0.1f ? (level - eye.y) / dir.y : -1;
-    if (reach < 0 || reach > REACH || reach > s->target.distance) return;
-    survival *const l = &s->player.life;
+    if (reach < 0 || reach > REACH || reach > p->target.distance) return;
+    survival *const l = &p->life;
     const vec3 at = v3_mad(eye, dir, reach);
-    if (terrain_biome(s->ground, at.x, at.z) == BIOME_COAST) { sim_message(s, "Salt water"); return; }
-    if (l->water > 95) { sim_message(s, "You are not thirsty"); return; }
+    if (terrain_biome(s->ground, at.x, at.z) == BIOME_COAST) { sim_message(s, who, "Salt water"); return; }
+    if (l->water > 95) { sim_message(s, who, "You are not thirsty"); return; }
     l->water = minf(l->water + 15, 100);
     l->toxicity = minf(l->toxicity + 5, 100);
     if (rng_f(&s->rng) < 0.3f) l->infection = minf(l->infection + 8, 100);
-    sim_emit(s, EV_DRINK, at, NONE32, NONE16, 0.3f);
+    sim_emit_by(s, who, EV_DRINK, at, NONE32, NONE16, 0.3f);
 }
 
-static void interact(sim *s) {
-    const sim_target t = s->target;
+/* What a dead player left behind is theirs to fetch, unless players may fight each other anyway. */
+static int may_open(sim *s, u32 who, u32 index) {
+    const container *const c = &s->containers[index];
+    if (c->kind != 2 || c->owner != NONE32 || c->player >= MAX_PLAYERS || c->player == who || s->rules.pvp) return 1;
+    sim_message(s, who, "This is not yours");
+    return 0;
+}
+
+static void interact(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    const sim_target t = p->target;
     switch (t.kind) {
-    case BODY_DROP: take_drop(s, t.index); return;
-    case BODY_NODE: node_pick(s, t.index); return;
-    case BODY_PIECE: use_piece(s, t.index); return;
+    case BODY_DROP: take_drop(s, who, t.index); return;
+    case BODY_NODE: node_pick(s, who, t.index); return;
+    case BODY_PIECE: use_piece(s, who, t.index); return;
     case BODY_LOOT:
-        if (t.index >= MAX_CONTAINERS || !s->containers[t.index].used) return;
+        if (t.index >= MAX_CONTAINERS || !s->containers[t.index].used || !may_open(s, who, t.index)) return;
         fill_loot(s, t.index);
-        s->open_container = t.index;
-        s->open_device = NONE32;
+        p->open_container = t.index;
+        p->open_device = NONE32;
         return;
     case BODY_CREATURE: /* the pockets of a dead one */
         for (int i = s->layout->loot_count; i < s->container_top; i++) {
             const container *const c = &s->containers[i];
             if (!c->used || c->kind != 2 || c->owner != t.index) continue;
-            s->open_container = (u32)i;
-            s->open_device = NONE32;
+            p->open_container = (u32)i;
+            p->open_device = NONE32;
             return;
         }
         break;
@@ -289,39 +305,40 @@ static void interact(sim *s) {
     float best = 1.6f;
     for (int i = 0; i < MAX_DROPS; i++) {
         if (!s->drops[i].used) continue;
-        const float r = v3_dist(s->drops[i].pos, s->player.body.pos);
+        const float r = v3_dist(s->drops[i].pos, p->body.pos);
         if (r < best) { best = r; nearest = i; }
     }
-    if (nearest >= 0) take_drop(s, (u32)nearest);
-    else drink_raw(s);
+    if (nearest >= 0) take_drop(s, who, (u32)nearest);
+    else drink_raw(s, who);
 }
 
-void player_command(sim *s, const sim_cmd *cmd) {
+void player_command(sim *s, u32 who, const sim_cmd *cmd) {
     switch (cmd->kind) {
-    case CMD_INTERACT: interact(s); break;
-    case CMD_USE_PIECE: use_piece(s, cmd->a); break;
-    case CMD_CLOSE: s->open_container = s->open_device = NONE32; break;
-    case CMD_SLEEP: go_to_sleep(s); break;
+    case CMD_INTERACT: interact(s, who); break;
+    case CMD_USE_PIECE: use_piece(s, who, cmd->a); break;
+    case CMD_CLOSE: s->players[who].open_container = s->players[who].open_device = NONE32; break;
+    case CMD_SLEEP: go_to_sleep(s, who); break;
     default: break;
     }
 }
 
 /* Whatever is open closes when its owner is gone or out of reach. */
-static void check_open(sim *s) {
-    if (s->open_device != NONE32) {
-        const device *const d = s->open_device < MAX_DEVICES ? &s->devices[s->open_device] : 0;
-        if (!d || !d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used || !near_player(s, s->pieces[d->piece].pos)) s->open_device = s->open_container = NONE32;
+static void check_open(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    if (p->open_device != NONE32) {
+        const device *const d = p->open_device < MAX_DEVICES ? &s->devices[p->open_device] : 0;
+        if (!d || !d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used || !near_player(s, who, s->pieces[d->piece].pos)) p->open_device = p->open_container = NONE32;
     }
-    if (s->open_container == NONE32) return;
-    const container *const c = s->open_container < MAX_CONTAINERS ? &s->containers[s->open_container] : 0;
+    if (p->open_container == NONE32) return;
+    const container *const c = p->open_container < MAX_CONTAINERS ? &s->containers[p->open_container] : 0;
     int ok = c && c->used;
-    if (ok && c->kind == 1) ok = s->open_container < (u32)s->layout->loot_count && near_player(s, s->layout->loot[s->open_container].pos);
-    if (ok && c->kind == 2) ok = near_player(s, c->owner < MAX_CREATURES ? s->creatures[c->owner].body.pos : c->pos);
-    if (!ok) s->open_container = NONE32;
+    if (ok && c->kind == 1) ok = p->open_container < (u32)s->layout->loot_count && near_player(s, who, s->layout->loot[p->open_container].pos);
+    if (ok && c->kind == 2) ok = near_player(s, who, c->owner < MAX_CREATURES ? s->creatures[c->owner].body.pos : c->pos);
+    if (!ok) p->open_container = NONE32;
 }
 
-void player_tick(sim *s, const sim_input *in) {
-    player *const p = &s->player;
+void player_tick(sim *s, u32 who, const sim_input *in) {
+    player *const p = &s->players[who];
     if (isfinite(in->yaw)) p->yaw = remainderf(in->yaw, 2 * PI_F);
     if (isfinite(in->pitch)) p->pitch = clampf(in->pitch, -1.55f, 1.55f);
     sim_input use = *in;
@@ -331,10 +348,10 @@ void player_tick(sim *s, const sim_input *in) {
     if (p->life.dead || p->life.sleeping) {
         p->body.vel = v3(0, 0, 0);
         p->sprinting = 0;
-        s->target = (sim_target){ .kind = BODY_NONE, .index = NONE32, .pos = p->body.pos, .normal = v3(0, 1, 0) };
+        p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32, .pos = p->body.pos, .normal = v3(0, 1, 0) };
         return;
     }
-    move(s, &use);
-    check_open(s);
-    find_target(s);
+    move(s, who, &use);
+    check_open(s, who);
+    find_target(s, who);
 }

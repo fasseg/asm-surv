@@ -1,7 +1,7 @@
 /* Devices and what flows between them: power, water, items, heat.
  *
  * Time: one game hour is 60 real seconds, so a battery of 100 Wh feeds a 100 W lamp for one real minute. Water rates are
- * litres per real minute, which is the same as litres per game hour. While the player sleeps both run SLEEP_RATE faster.
+ * litres per real minute, which is the same as litres per game hour. While a lone player sleeps both run SLEEP_RATE faster (sim_rate).
  *
  * Water: pumps and rain collectors give dirty water, and one of them makes its whole network dirty. A purifier separates two
  * networks: links that end at it bring raw water, links that start at it carry clean water. Water devices keep 1 in
@@ -179,7 +179,10 @@ static float demand_of(const sim *s, const device *d, const piece_def *p) {
     if (!is_on(s, d)) return 0;
     switch (d->kind) {
     case DEVICE_STATION:
-        if (p->station == STATION_RESEARCH) return (u32)(d - s->devices) == s->open_device ? draw : 0;     /* only while someone uses it */
+        if (p->station == STATION_RESEARCH) {       /* only while someone uses it */
+            for (int i = 0; i < s->player_top; i++) if (s->players[i].used && s->players[i].online && s->players[i].open_device == (u32)(d - s->devices)) return draw;
+            return 0;
+        }
         if (!d->queue[0].count) return 0;
         if (d->queue[0].recipe < s->c->recipe_count) draw += s->c->recipes[d->queue[0].recipe].power;
         return draw;
@@ -527,7 +530,7 @@ static void look_around(sim *s, device *d) {
                 const creature *c = &s->creatures[i];
                 seen = c->used && c->mode != CM_DEAD && s->c->creatures[c->def].mind != MIND_PREY && v3_dist(c->body.pos, pos) < range;
             }
-        if (seen && !d->active) sim_message(s, "Alarm: something is near the base");
+        if (seen && !d->active) sim_message_at(s, pos, "Alarm: something is near the base");
         d->active = (u8)seen;
         break;
     }
@@ -583,7 +586,7 @@ void network_tick(sim *s) {
     if (s->network_dirty || N.key != s->derived_key || !s->derived_key) rebuild(s);
     if (s->tick % STEP || !s->device_top) return;
     const u32 step = (u32)(s->tick / STEP);
-    const float real_dt = STEP * SIM_DT, dt = real_dt * (s->player.life.sleeping ? SLEEP_RATE : 1);
+    const float real_dt = STEP * SIM_DT, dt = real_dt * sim_rate(s);
     for (int i = 0; i < s->device_top; i++) {
         device *d = &s->devices[i];
         if (d->used && (((u32)i + step) % SLOW == 0 || d->timer < 0)) look_around(s, d);
@@ -627,7 +630,7 @@ net_info network_info(const sim *s, u32 index, link_kind kind) {
 
 /* --- commands --- */
 
-static void cmd_link(sim *s, const sim_cmd *cmd) {
+static void cmd_link(sim *s, u32 who, const sim_cmd *cmd) {
     u32 a = cmd->a, b = cmd->b;
     const char *why = 0;
     if (!used(s, a) || !used(s, b) || cmd->n > LINK_ITEM) return;
@@ -645,15 +648,16 @@ static void cmd_link(sim *s, const sim_cmd *cmd) {
         const link *l = &s->links[i];
         if (l->used && l->kind == cmd->n && ((l->a == a && l->b == b) || (cmd->n == LINK_POWER && l->a == b && l->b == a))) why = "Already linked";
     }
-    if (why) { sim_message(s, "%s", why); return; }
+    if (why) { sim_message(s, who, "%s", why); return; }
     s->links[slot] = (link){ 1, (u8)cmd->n, (u16)a, (u16)b };
     s->link_top = maxi(s->link_top, slot + 1);
     s->network_dirty = 1;
-    sim_emit(s, EV_LINKED, pa, a, (u16)cmd->n, 1)->pos2 = pb;
+    sim_emit_by(s, who, EV_LINKED, pa, a, (u16)cmd->n, 1)->pos2 = pb;
 }
 
-void network_command(sim *s, const sim_cmd *cmd) {
-    if (cmd->kind == CMD_LINK) { cmd_link(s, cmd); return; }
+/* Who may reach what is decided before this (sim_cmd_check); here are the rules of the network itself */
+void network_command(sim *s, u32 who, const sim_cmd *cmd) {
+    if (cmd->kind == CMD_LINK) { cmd_link(s, who, cmd); return; }
     if (!used(s, cmd->a)) return;
     device *d = &s->devices[cmd->a];
     piece *p = &s->pieces[d->piece];
@@ -663,13 +667,13 @@ void network_command(sim *s, const sim_cmd *cmd) {
         for (int i = 0; i < s->link_top; i++) if (s->links[i].used && (s->links[i].a == cmd->a || s->links[i].b == cmd->a)) { s->links[i].used = 0; n++; }
         if (!n) return;
         s->network_dirty = 1;
-        sim_emit(s, EV_LINKED, p->pos, cmd->a, NONE16, 0);
+        sim_emit_by(s, who, EV_LINKED, p->pos, cmd->a, NONE16, 0);
         break;
     }
     case CMD_TOGGLE_DEVICE:
         p->on = !p->on;
         if (d->kind == DEVICE_SWITCH) s->network_dirty = 1;
-        sim_emit(s, EV_SWITCH, p->pos, cmd->a, p->def, p->on);
+        sim_emit_by(s, who, EV_SWITCH, p->pos, cmd->a, p->def, p->on);
         break;
     case CMD_SET_FILTER:
         if (is_mover(d)) d->filter = cmd->b < (u32)s->c->item_count ? (u16)cmd->b : NONE16;

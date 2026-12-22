@@ -38,7 +38,7 @@ int node_soft_hit(const sim *s, vec3 origin, vec3 dir, float max_t, float *t) {
     return best;
 }
 
-static void deplete(sim *s, u32 node) {
+static void deplete(sim *s, u32 who, u32 node) {
     node_state *const n = &s->nodes[node];
     const node_def *const d = def_of(s, node);
     if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
@@ -46,72 +46,72 @@ static void deplete(sim *s, u32 node) {
     n->hp = 0;
     n->respawn = d->respawn_hours * HOUR_SECONDS;
     node_add_body(s, node);
-    s->stats.harvested++;
-    sim_emit(s, EV_NODE_GONE, s->layout->nodes[node].pos, node, s->layout->nodes[node].type, 0);
+    if (who < MAX_PLAYERS) s->players[who].stats.harvested++;
+    sim_emit_by(s, who, EV_NODE_GONE, s->layout->nodes[node].pos, node, s->layout->nodes[node].type, 0);
 }
 
 /* Fractions become chances, so the average is exact. */
-static void give(sim *s, const amount *list, int n, float factor) {
+static void give(sim *s, u32 who, const amount *list, int n, float factor) {
     for (int i = 0; i < n; i++) {
         if (!list[i].count || list[i].item >= s->c->item_count) continue;
         const int k = (int)((float)list[i].count * factor + rng_f(&s->rng));
-        if (k > 0) player_give(s, stack_make(s->c, list[i].item, k, 50));
+        if (k > 0) player_give(s, who, stack_make(s->c, list[i].item, k, 50));
     }
 }
 
-static float gather_bonus(const sim *s) { return 1 + 0.005f * s->player.skill[SKILL_GATHERING]; }
+static float gather_bonus(const sim *s, u32 who) { return 1 + 0.005f * s->players[who].skill[SKILL_GATHERING]; }
 
-int node_pick(sim *s, u32 node) {
+int node_pick(sim *s, u32 who, u32 node) {
     if (node >= (u32)s->layout->node_count || s->nodes[node].gone) return 0;
     const node_def *const d = def_of(s, node);
     if (!d->pickup) {
-        sim_message(s, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        sim_message(s, who, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
         return 0;
     }
-    deplete(s, node);
-    give(s, d->yield, 4, 1);
-    give(s, d->finish, 3, 1);
-    skill_gain(s, SKILL_GATHERING, 0.15f);
+    deplete(s, who, node);
+    give(s, who, d->yield, 4, 1);
+    give(s, who, d->finish, 3, 1);
+    skill_gain(s, who, SKILL_GATHERING, 0.15f);
     return 1;
 }
 
-void node_hit(sim *s, u32 node, const item_stats *tool, vec3 at) {
-    if (node >= (u32)s->layout->node_count || s->nodes[node].gone) return;
+void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at) {
+    if (who >= MAX_PLAYERS || node >= (u32)s->layout->node_count || s->nodes[node].gone) return;
     const node_def *const d = def_of(s, node);
-    if (d->pickup) { node_pick(s, node); return; }
+    if (d->pickup) { node_pick(s, who, node); return; }
     /* No stat of its own for wire tools: cutters do that job */
     const int stat = d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut;
     float power = tool->v[stat];
     if (d->min_power == 0) power = maxf(power, 0.3f); /* bare hands get a little */
     const u16 type = s->layout->nodes[node].type;
     if (power <= 0 || power * 1.15f < (float)d->min_power) { /* poor work on the right tool still counts */
-        sim_emit(s, EV_HIT_NODE, at, node, type, 0);
-        sim_message(s, "%s: needs a better tool to %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        sim_emit_by(s, who, EV_HIT_NODE, at, node, type, 0);
+        sim_message(s, who, "%s: needs a better tool to %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
         return;
     }
     node_state *const n = &s->nodes[node];
     const float dealt = minf(power, n->hp); /* the last blow yields only for what was left */
     n->hp -= power;
-    sim_emit(s, EV_HIT_NODE, at, node, type, power);
-    give(s, d->yield, 4, dealt * gather_bonus(s));
-    skill_gain(s, SKILL_GATHERING, 0.12f);
+    sim_emit_by(s, who, EV_HIT_NODE, at, node, type, power);
+    give(s, who, d->yield, 4, dealt * gather_bonus(s, who));
+    skill_gain(s, who, SKILL_GATHERING, 0.12f);
     if (n->hp > 0) return;
-    deplete(s, node);
-    give(s, d->finish, 3, gather_bonus(s));
+    deplete(s, who, node);
+    give(s, who, d->finish, 3, gather_bonus(s, who));
 }
 
 void nodes_tick(sim *s) {
     const int count = s->layout->node_count, chunk = (count + SWEEP - 1) / SWEEP, first = (int)(s->tick % SWEEP) * chunk;
-    const float dt = SWEEP * SIM_DT * (s->player.life.sleeping ? SLEEP_RATE : 1);
+    const float dt = SWEEP * SIM_DT * sim_rate(s);
     for (int i = first; i < mini(first + chunk, count); i++) {
         node_state *const n = &s->nodes[i];
         if (!n->gone || def_of(s, (u32)i)->respawn_hours <= 0) continue; /* 0 hours: gone for good */
         n->respawn -= dt;
         if (n->respawn > 0) continue;
-        /* Not inside a base, and not on top of the player */
+        /* Not inside a base, and not on top of anybody */
         const vec3 pos = s->layout->nodes[i].pos;
         u32 near[1];
-        if (v3_dist(pos, s->player.body.pos) < 15 || phys_sphere(s->phys, pos, 3, BODY_BIT(BODY_PIECE), near, 1) > 0) { n->respawn = 30; continue; }
+        if (player_near(s, pos, 15) || phys_sphere(s->phys, pos, 3, BODY_BIT(BODY_PIECE), near, 1) > 0) { n->respawn = 30; continue; }
         if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
         n->gone = 0;
         n->respawn = 0;

@@ -7,18 +7,18 @@
 
 typedef struct gear { float armor, cold, heat, water, dust, toxin, radiation; } gear; /* cold and heat in degrees, the rest in 0..1 */
 
-static void wear_down(sim *s, item_stack *st, int points) {
+static void wear_down(sim *s, u32 who, item_stack *st, int points) {
     if (stack_empty(st) || !st->durability || points <= 0) return;
     if (st->durability > points) { st->durability = (u16)(st->durability - points); return; }
     st->durability = 0;
-    sim_emit(s, EV_ITEM_BROKE, s->player.body.pos, st->item, st->item, 0);
+    sim_emit_to(s, who, EV_ITEM_BROKE, s->players[who].body.pos, st->item, st->item, 0);
 }
 
 /* Percentages add up. Broken gear only keeps a fifth of its warmth and nothing else. */
-static gear worn_gear(const sim *s) {
+static gear worn_gear(const sim *s, u32 who) {
     gear g = { 0 };
     for (int i = 0; i < WEAR_COUNT; i++) {
-        const item_stack *const st = &s->player.worn[i];
+        const item_stack *const st = &s->players[who].worn[i];
         if (stack_empty(st)) continue;
         item_stats v;
         stack_stats(s->c, st, &v);
@@ -41,12 +41,12 @@ static gear worn_gear(const sim *s) {
 
 /* --- death --- */
 
-static int corpse_new(sim *s, vec3 pos) {
+static int corpse_new(sim *s, u32 who, vec3 pos) {
     static const box corpse_box = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } };
     for (int i = s->layout->loot_count; i < MAX_CONTAINERS; i++) {
         container *const c = &s->containers[i];
         if (c->used) continue;
-        *c = (container){ .used = 1, .slots = CONTAINER_SLOTS, .looted = 1, .kind = 2, .owner = NONE32, .pos = pos };
+        *c = (container){ .used = 1, .slots = CONTAINER_SLOTS, .looted = 1, .kind = 2, .owner = NONE32, .pos = pos, .player = (u16)who };
         for (int k = 0; k < CONTAINER_SLOTS; k++) c->slot[k] = EMPTY_STACK;
         c->body = phys_add(s->phys, BODY_LOOT, (u32)i, pos, 0, 1, &corpse_box, 1);
         s->container_top = maxi(s->container_top, i + 1);
@@ -55,8 +55,8 @@ static int corpse_new(sim *s, vec3 pos) {
     return -1;
 }
 
-void player_drop_corpse(sim *s) {
-    player *const p = &s->player;
+void player_drop_corpse(sim *s, u32 who) {
+    player *const p = &s->players[who];
     int crate = -1, made = 0;
     /* The bag, what is worn, then what was being worked on */
     for (int i = 0; i < BAG_SLOTS + WEAR_COUNT + QUEUE_LEN * 6; i++) {
@@ -64,7 +64,7 @@ void player_drop_corpse(sim *s) {
         item_stack *const st = i < BAG_SLOTS ? &p->bag[i] : q < 0 ? &p->worn[i - BAG_SLOTS] : &p->craft[q / 6].inputs[q % 6];
         while (!stack_empty(st)) {
             if (crate >= 0 && !slots_add(s->c, s->containers[crate].slot, CONTAINER_SLOTS, st)) break;
-            crate = corpse_new(s, v3_add(p->body.pos, v3(0.9f * (float)made++, 0, 0)));
+            crate = corpse_new(s, who, v3_add(p->body.pos, v3(0.9f * (float)made++, 0, 0)));
             if (crate < 0) { drop_spawn(s, *st, v3_add(p->body.pos, v3(0, 0.5f, 0)), v3(0, 0, 0)); *st = EMPTY_STACK; }
         }
         *st = EMPTY_STACK;
@@ -72,50 +72,57 @@ void player_drop_corpse(sim *s) {
     for (int i = 0; i < QUEUE_LEN; i++) { p->craft[i].count = p->craft[i].recipe = 0; p->craft[i].progress = 0; }
 }
 
-static void die_now(sim *s) {
-    survival *const l = &s->player.life;
+static void die_now(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    survival *const l = &p->life;
     if (l->dead) return;
     l->health = 0;
     l->dead = 1;
     l->sleeping = 0;
-    s->open_container = s->open_device = NONE32;
-    s->stats.deaths++;
-    sim_emit(s, EV_PLAYER_DIED, s->player.body.pos, 0, 0, 0);
-    player_drop_corpse(s);
+    p->open_container = p->open_device = NONE32;
+    p->stats.deaths++;
+    sim_emit_by(s, who, EV_PLAYER_DIED, p->body.pos, 0, 0, 0);
+    player_drop_corpse(s, who);
 }
 
-static void drain(sim *s, float points) {
-    if (s->cheats.god || s->player.life.dead || points <= 0) return;
-    s->player.life.health -= points;
-    if (s->player.life.health <= 0) die_now(s);
+static void drain(sim *s, u32 who, float points) {
+    player *const p = &s->players[who];
+    if (p->cheats.god || p->life.dead || points <= 0) return;
+    p->life.health -= points;
+    if (p->life.health <= 0) die_now(s, who);
 }
 
-void player_hurt(sim *s, float points, vec3 from) {
-    if (s->cheats.god || s->player.life.dead || !(points > 0)) return;
-    s->player.life.sleeping = 0;
-    sim_event *const e = sim_emit(s, EV_PLAYER_HURT, s->player.body.pos, 0, 0, points);
+void player_hurt(sim *s, u32 who, float points, vec3 from) {
+    if (!player_active(s, who)) return;
+    player *const p = &s->players[who];
+    if (p->cheats.god || p->life.dead || !(points > 0)) return;
+    p->life.sleeping = 0;
+    sim_event *const e = sim_emit_by(s, who, EV_PLAYER_HURT, p->body.pos, 0, 0, points);
     e->pos2 = from;
-    drain(s, points);
+    drain(s, who, points);
 }
 
-void player_damage(sim *s, float points, damage_type type, vec3 from) {
-    if (s->cheats.god || s->player.life.dead || !(points > 0)) return;
-    const gear g = worn_gear(s);
+/* Every wound a player takes from outside comes through here, and so does the question whether another player may deal it. */
+void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u32 by) {
+    if (!player_active(s, who) || !may_hurt(s, by, who)) return;
+    player *const p = &s->players[who];
+    if (p->cheats.god || p->life.dead || !(points > 0)) return;
+    const gear g = worn_gear(s, who);
     static const float effect[DMG_COUNT] = { [DMG_BLUNT] = 0.8f, [DMG_SLASH] = 1, [DMG_PIERCE] = 0.9f, [DMG_BULLET] = 0.75f,
                                              [DMG_ENERGY] = 0.6f, [DMG_FIRE] = 0.4f, [DMG_SHOCK] = 0.4f, [DMG_EXPLOSIVE] = 0.7f };
     float armor = g.armor * (type < DMG_COUNT ? effect[type] : 1);
     if (type == DMG_FIRE) armor += 0.01f * maxf(g.heat, 0);
     const float through = points * (1 - clampf(armor, 0, 0.85f));
     for (int i = 0; i < WEAR_COUNT; i++) {
-        item_stack *const st = &s->player.worn[i];
-        if (!stack_empty(st) && s->c->items[st->item].stats.v[STAT_armor] > 0) wear_down(s, st, 1 + (int)(points * 0.1f));
+        item_stack *const st = &p->worn[i];
+        if (!stack_empty(st) && s->c->items[st->item].stats.v[STAT_armor] > 0) wear_down(s, who, st, 1 + (int)(points * 0.1f));
     }
-    skill_gain(s, SKILL_COMBAT, 0.05f);
-    player_hurt(s, through, from);
+    skill_gain(s, who, SKILL_COMBAT, 0.05f);
+    player_hurt(s, who, through, from);
 }
 
-void player_respawn(sim *s) {
-    player *const p = &s->player;
+void player_respawn(sim *s, u32 who) {
+    player *const p = &s->players[who];
     if (!p->life.dead) return;
     vec3 at = p->spawn;
     if (p->bed_piece < MAX_PIECES && s->pieces[p->bed_piece].used && s->pieces[p->bed_piece].def < s->c->piece_count &&
@@ -123,7 +130,7 @@ void player_respawn(sim *s) {
         at = v3_add(s->pieces[p->bed_piece].pos, v3(0, 0.6f, 0));
     } else if (p->bed_piece != NONE32) {
         p->bed_piece = NONE32;
-        sim_message(s, "Your bed is gone");
+        sim_message(s, who, "Your bed is gone");
     }
     p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
     p->fall_speed = p->reload = p->draw = p->swing = 0;
@@ -132,16 +139,17 @@ void player_respawn(sim *s) {
 
 /* --- eating and medicine --- */
 
-int consume_item(sim *s, u32 slot) {
-    item_stack *const st = slot_ptr(s, slot);
-    if (!st || stack_empty(st) || s->player.life.dead) return 0;
+int consume_item(sim *s, u32 who, u32 slot) {
+    item_stack *const st = slot_ptr(s, who, slot);
+    player *const p = &s->players[who];
+    if (!st || stack_empty(st) || p->life.dead) return 0;
     const item_def *const d = &s->c->items[st->item];
-    survival *const l = &s->player.life;
+    survival *const l = &p->life;
     const int eats = d->food > 0, drinks = d->drink > 0;
     const int heals = d->heal != 0 || d->cure_toxin > 0 || d->cure_radiation > 0 || d->cure_infection > 0 || d->stop_bleeding > 0 || d->splint > 0;
     if (!eats && !drinks && !heals && d->stamina <= 0 && d->warmth == 0) return 0;
-    if (eats && !drinks && !heals && l->food > 99) { sim_message(s, "You are full"); return 0; }
-    if (drinks && !eats && !heals && l->water > 99) { sim_message(s, "You are not thirsty"); return 0; }
+    if (eats && !drinks && !heals && l->food > 99) { sim_message(s, who, "You are full"); return 0; }
+    if (drinks && !eats && !heals && l->water > 99) { sim_message(s, who, "You are not thirsty"); return 0; }
     const float q = 0.8f + 0.004f * st->quality;
     const int stale = d->spoil_hours > 0 && st->durability < 250;
     l->food = clampf(l->food + d->food * q, 0, 100);
@@ -156,22 +164,31 @@ int consume_item(sim *s, u32 slot) {
     l->bleeding = clampf(l->bleeding - d->stop_bleeding * q, 0, 100);
     if (d->splint > 0) l->fracture = 0;
     if (stale && rng_f(&s->rng) < 0.3f) l->infection = clampf(l->infection + 15, 0, 100);
-    sim_emit(s, eats ? EV_EAT : drinks ? EV_DRINK : EV_HEAL, s->player.body.pos, st->item, st->item, 0);
+    sim_emit_by(s, who, eats ? EV_EAT : drinks ? EV_DRINK : EV_HEAL, p->body.pos, st->item, st->item, 0);
     const float heal = d->heal;
     st->count--;
     if (!st->count) *st = EMPTY_STACK;
     if (heal > 0) l->health = clampf(l->health + heal * q, 0, 100);
-    else if (heal < 0) player_hurt(s, -heal, s->player.body.pos); /* may die, so nothing touches the slot after this */
+    else if (heal < 0) player_hurt(s, who, -heal, p->body.pos); /* may die, so nothing touches the slot after this */
     return 1;
 }
 
 /* --- every tick --- */
 
-static float fire_warmth(const sim *s, vec3 pos) {
-    float best = 0;
+/* Everything hot enough to warm somebody, found once per tick for all players */
+typedef struct fires { u16 device[MAX_DEVICES]; int count; } fires;
+static void fires_find(const sim *s, fires *f) {
+    f->count = 0;
     for (int i = 0; i < s->device_top; i++) {
         const device *const d = &s->devices[i];
-        if (!d->used || d->temperature < 60 || d->piece >= MAX_PIECES) continue;
+        if (d->used && d->temperature >= 60 && d->piece < MAX_PIECES) f->device[f->count++] = (u16)i;
+    }
+}
+
+static float fire_warmth(const sim *s, const fires *f, vec3 pos) {
+    float best = 0;
+    for (int i = 0; i < f->count; i++) {
+        const device *const d = &s->devices[f->device[i]];
         const float r = v3_dist(s->pieces[d->piece].pos, pos);
         if (r < FIRE_REACH) best = maxf(best, 24 * (1 - r / FIRE_REACH) * clampf(d->temperature / 300, 0, 1));
     }
@@ -179,14 +196,14 @@ static float fire_warmth(const sim *s, vec3 pos) {
 }
 
 /* Clothes shift the range the body can hold by itself. Body temperature drifts to a balance outside of it. */
-static void temperature_tick(sim *s, const gear *g, const room *r, float dt) {
-    player *const p = &s->player;
+static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, const fires *hot, float dt) {
+    player *const p = &s->players[who];
     survival *const l = &p->life;
     const vec3 pos = p->body.pos;
     float air = air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), s->time, pos.y);
     const int closed = r && (r->airtight || r->heated);
     if (closed) air = r->temperature;
-    const float fire = fire_warmth(s, pos);
+    const float fire = fire_warmth(s, hot, pos);
     air += closed ? fire * 0.4f : fire;
     l->air_temp = air;
 
@@ -207,12 +224,12 @@ static void temperature_tick(sim *s, const gear *g, const room *r, float dt) {
     const int away = fabsf(balance - 37) > fabsf(l->body_temp - 37);
     l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f : 70.0f)));
     l->body_temp = clampf(l->body_temp, 25, 43);
-    if (l->body_temp < 35) drain(s, 0.06f * (35 - l->body_temp) * dt);
-    if (l->body_temp > 39) drain(s, 0.12f * (l->body_temp - 39) * dt);
+    if (l->body_temp < 35) drain(s, who, 0.06f * (35 - l->body_temp) * dt);
+    if (l->body_temp > 39) drain(s, who, 0.12f * (l->body_temp - 39) * dt);
 }
 
-static void poison_tick(sim *s, const gear *g, const room *r, float dt) {
-    player *const p = &s->player;
+static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt) {
+    player *const p = &s->players[who];
     survival *const l = &p->life;
     const vec3 pos = p->body.pos;
     const biome b = terrain_biome(s->ground, pos.x, pos.z);
@@ -222,79 +239,83 @@ static void poison_tick(sim *s, const gear *g, const room *r, float dt) {
     const float exposure = toxin * (1 - g->toxin) + dust * (1 - g->dust);
     /* The body copes with a little all the time, so mild places are liveable */
     l->toxicity = clampf(l->toxicity + (exposure * 0.6f - 0.06f - 0.001f * l->toxicity) * dt, 0, 100);
-    if (l->toxicity > 50) drain(s, 0.012f * (l->toxicity - 50) * dt);
+    if (l->toxicity > 50) drain(s, who, 0.012f * (l->toxicity - 50) * dt);
 
     /* Filters clog with what they stop */
     item_stack *const mask = &p->worn[WEAR_FACE];
     if (!stack_empty(mask) && mask->durability) {
         const item_stats *const v = &s->c->items[mask->item].stats;
         const float load = (v->v[STAT_toxin] > 0 ? toxin : 0) + (v->v[STAT_dust] > 0 ? dust : 0);
-        if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, mask, 1);
+        if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, who, mask, 1);
     }
-    if (!l->sheltered && s->weather.acid > 0) drain(s, 0.35f * s->weather.acid * (1 - g->water) * dt);
+    if (!l->sheltered && s->weather.acid > 0) drain(s, who, 0.35f * s->weather.acid * (1 - g->water) * dt);
 
     const float radiation = biome_radiation(b) * (1 - g->radiation) * (r && r->airtight ? 0.4f : 1);
     l->radiation = clampf(l->radiation + (radiation * 0.5f - 0.001f * l->radiation) * dt, 0, 100);
-    if (l->radiation > 30) drain(s, 0.005f * (l->radiation - 30) * dt);
+    if (l->radiation > 30) drain(s, who, 0.005f * (l->radiation - 30) * dt);
 }
 
-static int danger_near(const sim *s) {
-    if (s->raid_active) return 1;
+static int danger_near(const sim *s, u32 who) {
+    const vec3 pos = s->players[who].body.pos;
+    if (raid_near(s, pos)) return 1;
     for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *const c = &s->creatures[i];
-        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, s->player.body.pos) < 40) return 1;
+        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, pos) < 40) return 1;
     }
     return 0;
 }
 
-static void sleep_tick(sim *s) {
-    survival *const l = &s->player.life;
+static void sleep_tick(sim *s, u32 who) {
+    survival *const l = &s->players[who].life;
     if (!l->sleeping) return;
     const float day = day_fraction(s->time);
     const char *why = 0;
     if (day > 0.27f && day < 0.72f) why = "Good morning";
-    else if (danger_near(s)) why = "Something woke you up";
+    else if (danger_near(s, who)) why = "Something woke you up";
     else if (l->body_temp < 35.5f || l->body_temp > 39) why = l->body_temp < 37 ? "You wake up freezing" : "You wake up sweating";
     else if (l->food <= 1 || l->water <= 1) why = "Hunger and thirst wake you up";
     if (!why) return;
     l->sleeping = 0;
-    sim_message(s, "%s", why);
+    sim_message(s, who, "%s", why);
 }
 
-void survival_tick(sim *s) {
-    player *const p = &s->player;
+static void body_tick(sim *s, u32 who, const fires *hot) {
+    player *const p = &s->players[who];
     survival *const l = &p->life;
     if (l->dead) return;
-    const float dt = l->sleeping ? SIM_DT * SLEEP_RATE : SIM_DT;
-    const gear g = worn_gear(s);
+    /* Alone, the sleeper's body runs through the night with the clock. With others around the clock keeps its pace,
+     * and a night in bed is worth it because sleep mends five times as fast as being up. */
+    const int skipping = l->sleeping && !s->rules.online;
+    const float dt = skipping ? SIM_DT * SLEEP_RATE : SIM_DT;
+    const gear g = worn_gear(s, who);
     l->armor = g.armor * 100;
     l->insulation_cold = g.cold;
     l->insulation_heat = g.heat;
     const room *const r = room_at(s, p->body.pos);
     l->sheltered = (u8)(r || is_sheltered(s, p->body.pos));
-    if (s->cheats.god) {
+    if (p->cheats.god) {
         *l = (survival){ .health = 100, .stamina = 100, .food = 100, .water = 100, .body_temp = 37, .air_temp = l->air_temp, .armor = l->armor,
                          .insulation_cold = g.cold, .insulation_heat = g.heat, .sheltered = l->sheltered, .sleeping = l->sleeping };
-        sleep_tick(s);
+        sleep_tick(s, who);
         return;
     }
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const float work = l->sleeping ? 0.6f : 1 + (speed > 1 ? 0.3f : 0) + (p->sprinting ? 1.2f : 0);
     l->food = maxf(l->food - FOOD_PER_S * work * (1 + 0.15f * maxf(36.5f - l->body_temp, 0)) * dt, 0);
     l->water = maxf(l->water - WATER_PER_S * work * (1 + 0.6f * maxf(l->body_temp - 37.3f, 0) + (l->air_temp > 32 ? 0.5f : 0)) * dt, 0);
-    if (l->food <= 0) drain(s, 0.10f * dt);
-    if (l->water <= 0) drain(s, 0.20f * dt);
+    if (l->food <= 0) drain(s, who, 0.10f * dt);
+    if (l->water <= 0) drain(s, who, 0.20f * dt);
 
     /* Sprinting and swimming are charged in player.c */
     if (!p->sprinting && (!p->in_water || p->body.grounded)) {
         const float rest = 14 * (l->food > 10 && l->water > 10 ? 1 : 0.4f) * (l->body_temp < 35 ? 0.5f : 1) * (speed > 1 ? 0.7f : 1);
         l->stamina = clampf(l->stamina + rest * dt, 0, 100);
     }
-    temperature_tick(s, &g, r, dt);
-    poison_tick(s, &g, r, dt);
+    temperature_tick(s, who, &g, r, hot, dt);
+    poison_tick(s, who, &g, r, dt);
 
     if (l->bleeding > 0) {
-        drain(s, 0.025f * l->bleeding * dt);
+        drain(s, who, 0.025f * l->bleeding * dt);
         /* Open wounds in dirt may fester */
         if (l->infection <= 0 && rng_f(&s->rng) < 0.0002f * l->bleeding * dt) l->infection = 5;
         l->bleeding = maxf(l->bleeding - 0.25f * dt, 0);
@@ -302,10 +323,17 @@ void survival_tick(sim *s) {
     if (l->infection > 0) {
         const int fit = l->food > 40 && l->water > 40 && l->toxicity < 30;
         l->infection = clampf(l->infection + (l->infection < 25 && fit ? -0.04f : 0.03f) * dt, 0, 100);
-        if (l->infection > 50) drain(s, 0.006f * (l->infection - 50) * dt);
+        if (l->infection > 50) drain(s, who, 0.006f * (l->infection - 50) * dt);
     }
     if (l->fracture && rng_f(&s->rng) < dt / (DAY_SECONDS * (l->sleeping ? 0.5f : 1))) l->fracture = 0;
     if (!l->dead && l->food > 25 && l->water > 25 && l->bleeding <= 0 && l->infection < 25 && l->toxicity < 50 && l->radiation < 50 && l->body_temp > 35 && l->body_temp < 39)
-        l->health = minf(l->health + (l->sleeping ? 0.12f : 0.2f) * dt, 100);
-    sleep_tick(s);
+        l->health = minf(l->health + (!l->sleeping ? 0.2f : skipping ? 0.12f : 1.0f) * dt, 100);
+    sleep_tick(s, who);
+}
+
+void survival_tick(sim *s) {
+    fires hot;
+    fires_find(s, &hot);
+    for (u32 who = 0; who < (u32)s->player_top; who++)
+        if (player_active(s, who)) body_tick(s, who, &hot);
 }

@@ -6,7 +6,7 @@
 
 /* Stand-ins for modules that may not be linked. The real ones win. */
 #define WEAK __attribute__((weak))
-WEAK void network_command(sim *s, const sim_cmd *cmd) { (void)s; (void)cmd; }
+WEAK void network_command(sim *s, u32 who, const sim_cmd *cmd) { (void)s; (void)who; (void)cmd; }
 WEAK void network_tick(sim *s) { (void)s; }
 WEAK void rooms_tick(sim *s) { (void)s; }
 WEAK const room *room_at(const sim *s, vec3 pos) { (void)s; (void)pos; return 0; }
@@ -94,13 +94,13 @@ static void stage(void) {
     for (int i = 0; i < MAX_DROPS; i++) S->drops[i] = (drop){ .stack = EMPTY_STACK };
     for (int i = 0; i < MAX_CREATURES; i++) S->creatures[i].body_id = PHYS_NONE;
     S->piece_top = S->device_top = S->container_top = 0;
-    S->raid_active = 0;
-    S->raid_heat = S->raid_timer = 0;
+    S->bases[0].raid = 0;
+    S->bases[0].heat = S->bases[0].timer = 0;
     S->layout->poi_count = 0;
     S->rng = rng_seed(1);
     S->tick = 1;                    /* so nothing spawns in short tests */
     S->time = at(0.5);
-    player *p = &S->player;
+    player *p = &S->players[0];
     p->body = (capsule_state){ .pos = v3(0, GROUND_Y, 0), .grounded = 1, .ground_body = PHYS_NONE };
     p->yaw = p->pitch = 0;
     p->bed_piece = NONE32;
@@ -138,13 +138,13 @@ static int seen[EV_COUNT];
 static void step(void) {
     S->event_count = 0;
     creatures_tick(S);
-    combat_tick(S, &IN);
+    combat_tick(S); weapon_tick(S, 0, &IN);
     for (int i = 0; i < S->event_count; i++) seen[S->events[i].kind]++;
     S->time += (double)SIM_DT;
     S->tick++;
 }
 static int live(void) { int n = 0; for (int i = 0; i < MAX_CREATURES; i++) n += S->creatures[i].used && S->creatures[i].mode != CM_DEAD; return n; }
-static float gap(int i) { return v3_dist(S->creatures[i].body.pos, S->player.body.pos); }
+static float gap(int i) { return v3_dist(S->creatures[i].body.pos, S->players[0].body.pos); }
 
 /* --- tests --- */
 
@@ -152,7 +152,7 @@ static void test_around_walls(void) {
     static const int kinds[] = { WOLF, BOAR, THUG };
     for (size_t k = 0; k < COUNT(kinds); k++) {
         stage();
-        S->cheats.god = 1;
+        S->players[0].cheats.god = 1;
         /* A pocket open to the far side: straight on is a dead end */
         for (int i = -2; i <= 2; i++) place(P_WALL, 3 * (float)i, -6, 0);
         for (int i = 0; i < 3; i++) { place(P_WALL, -7.5f, -7.5f - 3 * (float)i, PI_F / 2); place(P_WALL, 7.5f, -7.5f - 3 * (float)i, PI_F / 2); }
@@ -186,7 +186,7 @@ static void test_prey(void) {
     for (int i = 0; i < 4; i++) CHECK(gap(herd[i]) > 30, "deer %d only %g away", i, (double)gap(herd[i]));
     /* Undisturbed they graze and stay together */
     stage();
-    S->player.life.dead = 1;
+    S->players[0].life.dead = 1;
     for (int i = 0; i < 4; i++) { herd[i] = creature_spawn(S, DEER, v3(2 * (float)i, GROUND_Y, -30), 0); S->creatures[herd[i]].home = v3(0, GROUND_Y, -30); }
     int moved = 0;
     for (int t = 0; t < 60 * 60; t++) { step(); moved += S->creatures[herd[0]].mode == CM_WANDER; }
@@ -196,7 +196,7 @@ static void test_prey(void) {
 
 static void test_predators(void) {
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     int stalked = 0, rushed = 0, hits = 0;
     for (int i = 0; i < 4; i++) {
         const int c = creature_spawn(S, WOLF, v3(-4 + 3 * (float)i, GROUND_Y, -28), 0);
@@ -213,13 +213,13 @@ static void test_predators(void) {
     /* One that is badly hurt runs */
     stage();
     const int c = creature_spawn(S, WOLF, v3(0, GROUND_Y, -8), 0);
-    creature_damage(S, (u32)c, 70, DMG_BULLET, S->player.body.pos, 1);
+    creature_damage(S, (u32)c, 70, DMG_BULLET, S->players[0].body.pos, 0);
     CHECK(S->creatures[c].mode == CM_FLEE, "mode %d", S->creatures[c].mode);
 }
 
 static void test_territorial(void) {
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     const int c = creature_spawn(S, BOAR, v3(0, GROUND_Y, -11), 0);
     S->creatures[c].yaw = PI_F;
     memset(seen, 0, sizeof seen);
@@ -232,14 +232,14 @@ static void test_territorial(void) {
     const int d = creature_spawn(S, BOAR, v3(0, GROUND_Y, -11), 0);
     S->creatures[d].yaw = PI_F;
     for (int t = 0; t < 60; t++) step();
-    S->player.body.pos.z = 30;
+    S->players[0].body.pos.z = 30;
     for (int t = 0; t < 60 * 5; t++) step();
     CHECK(S->creatures[d].mode <= CM_WANDER, "calms down when left alone, mode %d", S->creatures[d].mode);
 }
 
 static void test_humans(void) {
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     for (int i = -3; i <= 3; i++) place(P_WALL, 4 * (float)i, -26, 0);
     const int a = creature_spawn(S, GUNNER, v3(0, GROUND_Y, -20), 0), b = creature_spawn(S, THUG, v3(12, GROUND_Y, -22), 0);
     S->creatures[a].yaw = PI_F;
@@ -256,12 +256,12 @@ static void test_humans(void) {
         const int c = creature_spawn(S, THUG, v3(0, GROUND_Y, -9), 0);
         S->creatures[c].yaw = S->creatures[c].target_yaw = 0;
         S->creatures[c].timer = 100;
-        S->player.crouching = !loud;
-        S->player.body.vel = v3(0, 0, loud ? -6.5f : -1);
+        S->players[0].crouching = !loud;
+        S->players[0].body.vel = v3(0, 0, loud ? -6.5f : -1);
         int noticed = 0;
         for (int t = 0; t < 120; t++) { step(); noticed |= S->creatures[c].mode > CM_WANDER; }
         CHECK(noticed == loud, "loud %d noticed %d", loud, noticed);
-        S->player.crouching = 0;
+        S->players[0].crouching = 0;
     }
     /* A shot draws them */
     stage();
@@ -275,7 +275,7 @@ static void test_humans(void) {
 
 static void test_drones(void) {
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     const int a = creature_spawn(S, SCOUT, v3(0, GROUND_Y + 6, -25), 0);
     S->creatures[a].yaw = PI_F;
     memset(seen, 0, sizeof seen);
@@ -290,13 +290,13 @@ static void test_drones(void) {
 
 static void test_spawning(void) {
     stage();
-    S->player.life.dead = 0;
-    S->cheats.god = 1;
+    S->players[0].life.dead = 0;
+    S->players[0].cheats.god = 1;
     static u8 before[MAX_CREATURES];
     memset(before, 0, sizeof before);
     int most = 0, born = 0;
     for (int t = 0; t < 60 * 60 * 6; t++) {
-        const vec3 from = S->player.body.pos;
+        const vec3 from = S->players[0].body.pos;
         step();
         for (int i = 0; i < MAX_CREATURES; i++) {
             const creature *c = &S->creatures[i];
@@ -305,15 +305,15 @@ static void test_spawning(void) {
                 born++;
                 CHECK(d > 30 && d < 160, "spawned %g away", (double)d);
                 const vec3 to = v3_norm(v3_sub(c->body.pos, from));
-                CHECK(v3_dot(to, look_dir(S->player.yaw, 0)) < 0.45f || d > 60, "spawned in view");
+                CHECK(v3_dot(to, look_dir(S->players[0].yaw, 0)) < 0.45f || d > 60, "spawned in view");
             }
             before[i] = c->used;
         }
         most = maxi(most, live());
-        S->player.yaw += 0.001f;
+        S->players[0].yaw += 0.001f;
     }
     CHECK(born > 5 && most <= 50, "born %d, most %d", born, most);
-    S->player.body.pos = v3(900, GROUND_Y, 900);
+    S->players[0].body.pos = v3(900, GROUND_Y, 900);
     for (int t = 0; t < 130; t++) step();
     for (int i = 0; i < MAX_CREATURES; i++) CHECK(!S->creatures[i].used || gap(i) < 215, "left behind");
     /* Camps are held */
@@ -333,16 +333,16 @@ static float base_hp(void) { float hp = 0; for (int i = 0; i < S->piece_top; i++
 static void test_raids(void) {
     /* Nobody at home defends: ends at the time limit with damage done */
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     house(0, 0);
     const u32 alarm = place(P_ALARM, -2, 2, 0);
     const float before = base_hp();
     memset(seen, 0, sizeof seen);
-    raid_start(S, 40);
-    CHECK(S->raid_active == 1 && S->raid_timer > 60, "the alarm warns early");
+    raid_start(S, 0, 40);
+    CHECK(S->bases[0].raid == 1 && S->bases[0].timer > 60, "the alarm warns early");
     int peak = 0, t = 0;
-    for (; t < 60 * 700 && S->raid_active; t++) { step(); peak = maxi(peak, live()); }
-    CHECK(!S->raid_active, "the raid ends");
+    for (; t < 60 * 700 && S->bases[0].raid; t++) { step(); peak = maxi(peak, live()); }
+    CHECK(!S->bases[0].raid, "the raid ends");
     CHECK(seen[EV_RAID_START] == 1 && seen[EV_RAID_END] == 1, "events %d %d", seen[EV_RAID_START], seen[EV_RAID_END]);
     CHECK(peak >= 3, "%d raiders", peak);
     CHECK(base_hp() < before * 0.9f, "base %g -> %g", (double)before, (double)base_hp());
@@ -350,35 +350,35 @@ static void test_raids(void) {
     (void)alarm;
     /* Raiders that die end it early */
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     house(0, 0);
-    raid_start(S, 20);
-    for (t = 0; t < 60 * 700 && S->raid_active; t++) {
+    raid_start(S, 0, 20);
+    for (t = 0; t < 60 * 700 && S->bases[0].raid; t++) {
         step();
-        if (t % 60 == 0) for (u32 i = 0; i < MAX_CREATURES; i++) if (S->creatures[i].used && S->creatures[i].raid) creature_damage(S, i, 30, DMG_BULLET, S->player.body.pos, 1);
+        if (t % 60 == 0) for (u32 i = 0; i < MAX_CREATURES; i++) if (S->creatures[i].used && S->creatures[i].raid) creature_damage(S, i, 30, DMG_BULLET, S->players[0].body.pos, 0);
     }
-    CHECK(!S->raid_active && t < 60 * 250, "beaten after %d s", t / 60);
+    CHECK(!S->bases[0].raid && t < 60 * 250, "beaten after %d s", t / 60);
     /* Heat builds up by itself, but never strikes in the first two days */
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     for (int k = 0; k < 40; k++) place(P_WALL, 30 + 3 * (float)(k % 10), 30 + 3 * (float)(k / 10), 0);
-    S->raid_heat = 140;
+    S->bases[0].heat = 140;
     S->time = at(1.9);
-    while (S->time < at(1.999)) { step(); if (S->raid_active) break; }
-    CHECK(!S->raid_active, "raid on day 1");
+    while (S->time < at(1.999)) { step(); if (S->bases[0].raid) break; }
+    CHECK(!S->bases[0].raid, "raid on day 1");
     S->time = at(2.01);
-    for (t = 0; t < 60 * 60 && !S->raid_active; t++) step();
-    CHECK(S->raid_active, "no raid on day 2");
+    for (t = 0; t < 60 * 60 && !S->bases[0].raid; t++) step();
+    CHECK(S->bases[0].raid, "no raid on day 2");
 }
 
 static u64 play(void) {
     stage();
     S->tick = 0;
     S->time = at(0.9);
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     house(0, 0);
     for (int i = 0; i < 14; i++) creature_spawn(S, i % C_COUNT, v3(-30 + 5 * (float)i, GROUND_Y + (i % C_COUNT >= SCOUT ? 5 : 0), -30), 0);
-    raid_start(S, 30);
+    raid_start(S, 0, 30);
     u64 h = 0;
     for (int t = 0; t < 60 * 90; t++) { step(); if (t % 60 == 0) h = h * 31 + sim_hash(S); }
     return h;
@@ -386,7 +386,7 @@ static u64 play(void) {
 
 static void measure(void) {
     stage();
-    S->cheats.god = 1;
+    S->players[0].cheats.god = 1;
     S->time = at(0.5);
     house(0, 0);
     for (int i = 0; i < 60; i++) {
@@ -405,7 +405,7 @@ static void measure(void) {
         const double ms = (double)(b.tv_sec - a.tv_sec) * 1e3 + (double)(b.tv_nsec - a.tv_nsec) * 1e-6;
         sum += ms;
         if (ms > worst) worst = ms;
-        combat_tick(S, &IN);
+        combat_tick(S); weapon_tick(S, 0, &IN);
         S->tick++;
     }
     int busy = 0;

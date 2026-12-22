@@ -95,8 +95,13 @@ static void charge(act a, double seconds) {
     if (focus_n) item_time[focus[focus_n - 1]] += seconds;
 }
 
+static int refused[16];                 /* by reason: what the checks at the door turned away */
 static void tick_with(const sim_cmd *cmds, int n) {
-    sim_tick(S, &IN, cmds, n);
+    sim_tick(S, &IN, 1, cmds, n);
+    for (int i = 0; i < S->refusal_count; i++) {
+        refused[S->refusals[i].reason & 15]++;
+        if (getenv("PLAY_LOG")) printf("  refused: command %d, reason %d (%s)\n", S->refusals[i].cmd, S->refusals[i].reason, last_message);
+    }
     spent[doing] += (double)SIM_DT;
     if (focus_n) item_time[focus[focus_n - 1]] += (double)SIM_DT;
     for (int i = 0; i < S->event_count; i++) {
@@ -115,19 +120,19 @@ static int saw(event_kind k, u32 *index) {
 }
 
 static void put_at(vec3 to) {
-    S->player.body.pos = to;
-    S->player.body.vel = v3(0, 0, 0);
-    S->player.body.grounded = 1;
-    S->player.fall_speed = 0;
+    S->players[0].body.pos = to;
+    S->players[0].body.vel = v3(0, 0, 0);
+    S->players[0].body.grounded = 1;
+    S->players[0].fall_speed = 0;
 }
 static float flat_dist(vec3 a, vec3 b) { return hypotf(a.x - b.x, a.z - b.z); }
 static float walk_time(float metres) { return metres * DETOUR / WALK_SPEED; }
 static void walk(vec3 to) {
-    charge(ACT_WALK, (double)walk_time(flat_dist(S->player.body.pos, to)));
+    charge(ACT_WALK, (double)walk_time(flat_dist(S->players[0].body.pos, to)));
     put_at(to);
 }
 static void aim_at(vec3 target) {
-    const vec3 d = v3_norm(v3_sub(target, player_eye(S)));
+    const vec3 d = v3_norm(v3_sub(target, player_eye(S, 0)));
     IN.yaw = atan2f(-d.x, -d.z);
     IN.pitch = asinf(clampf(d.y, -1, 1));
 }
@@ -135,7 +140,7 @@ static vec3 land(float x, float z) { return v3(x, terrain_height(S->ground, x, z
 
 /* --- stock: bag and stash together --- */
 
-static item_stack *stock_slot(int i) { return i < BAG_SLOTS ? &S->player.bag[i] : &stash[i - BAG_SLOTS]; }
+static item_stack *stock_slot(int i) { return i < BAG_SLOTS ? &S->players[0].bag[i] : &stash[i - BAG_SLOTS]; }
 enum { STOCK = BAG_SLOTS + STASH };
 
 /* One ingredient has to be of one material, so where the material is open the largest group counts. */
@@ -156,10 +161,10 @@ static int tool_stat(int kind) { return kind <= TOOL_HAMMER ? STAT_chop + kind :
 static int can_be_tool(int item) { return C->items[item].kind == ITEM_TOOL || C->items[item].kind == ITEM_WEAPON; }
 static float tool_speed(const item_stack *st, int kind) { return can_be_tool(st->item) && st->durability ? stat_of(st, tool_stat(kind)) * minf(stat_of(st, STAT_rate), 3) : 0; }
 
-static int at_base(void) { return flat_dist(S->player.body.pos, base) < 14; }
+static int at_base(void) { return flat_dist(S->players[0].body.pos, base) < 14; }
 
 static void to_stash(int slot) {
-    item_stack *const st = &S->player.bag[slot];
+    item_stack *const st = &S->players[0].bag[slot];
     if (stack_empty(st)) return;
     charge(ACT_HANDLE, (double)HANDLING);
     if (slots_add(C, stash, STASH, st)) stuck("the stash is full");
@@ -184,7 +189,7 @@ static void unload(void) {
         item_stack *const from = stock_slot(best);
         item_stack one = *from;
         one.count = 1;
-        S->player.bag[k] = one;
+        S->players[0].bag[k] = one;
         if (!--from->count) *from = EMPTY_STACK;
     }
     idle(1);                       /* the carried weight is worked out once per tick */
@@ -211,7 +216,7 @@ static int fetch(int item, int count, const ingredient *g) {
     }
     if (best < 0) return 0;
     for (int i = 0; i < BAG_SLOTS; i++) {
-        const item_stack *const st = &S->player.bag[i];
+        const item_stack *const st = &S->players[0].bag[i];
         if (!stack_empty(st) && st->item == item && (!open || best == (st->material == 0xff ? MAX_MATERIALS : st->material))) inbag += st->count;
     }
     for (int i = 0; i < STASH && inbag < count; i++) {
@@ -220,7 +225,7 @@ static int fetch(int item, int count, const ingredient *g) {
         item_stack part = *st;
         part.count = (u16)mini(st->count, count - inbag);
         const int want = part.count;
-        slots_add(C, S->player.bag + KIT, BAG_SLOTS - KIT, &part);
+        slots_add(C, S->players[0].bag + KIT, BAG_SLOTS - KIT, &part);
         const int moved = want - part.count;
         st->count = (u16)(st->count - moved);
         if (!st->count) *st = EMPTY_STACK;
@@ -285,15 +290,15 @@ static float station_cost(int kind, int tier, float heat, float watts, int *whic
 }
 
 static float research_cost(int r) {
-    if (r == NONE16 || S->known[r] == 1) return 0;
+    if (r == NONE16 || S->players[0].known[r] == 1) return 0;
     if (mode == NOW || busy_research[r]) return INF;
     float sum = 0;
     int last_era = 0;
     for (int i = 0; i < C->research_count; i++) {
-        if (!closure[r][i] || S->known[i] == 1) continue;
+        if (!closure[r][i] || S->players[0].known[i] == 1) continue;
         const research_def *const d = &C->research[i];
         last_era = maxi(last_era, d->era);
-        if (S->known[i] == 2) continue;
+        if (S->players[0].known[i] == 2) continue;
         if (!d->blueprint_only) { sum += (float)d->cost * INSIGHT_WORTH; continue; }
         float print = INF;
         for (int k = 0; k < C->item_count; k++) if (C->items[k].teaches == i && C->items[k].kind == ITEM_BLUEPRINT) print = minf(print, cost[mode][k]);
@@ -306,7 +311,7 @@ static float research_cost(int r) {
             const piece_def *const d = &C->pieces[p];
             if (!station_fits(p, STATION_RESEARCH, last_era, 0)) continue;
             if (built[p]) { table = 0; break; }
-            if (d->research != NONE16 && (S->known[d->research] != 1 && !closure[r][d->research])) continue;
+            if (d->research != NONE16 && (S->players[0].known[d->research] != 1 && !closure[r][d->research])) continue;
             float v = 0;
             for (int k = 0; k < d->cost_count; k++) v += (float)d->cost[k].count * cost[mode][d->cost[k].item];
             table = minf(table, v);
@@ -582,19 +587,19 @@ static int face_body(body_kind kind, u32 owner, vec3 pos, float yaw, float scale
             if (m->box_count ? !blocked || h.kind != kind || h.owner != owner : v3_dist(eye, mid) > reach) continue;
             walk(at);
             for (int t = 0; t < 3; t++) { aim_at(mid); idle(1); }
-            if (S->target.kind == kind && S->target.index == owner) return 1;
+            if (S->players[0].target.kind == kind && S->players[0].target.index == owner) return 1;
         }
     }
     return 0;
 }
 
-static void hold(int slot) { if (S->player.hotbar != slot) order((sim_cmd){ .kind = CMD_SELECT_HOTBAR, .a = (u32)slot }); }
+static void hold(int slot) { if (S->players[0].hotbar != slot) order((sim_cmd){ .kind = CMD_SELECT_HOTBAR, .a = (u32)slot }); }
 
-static int bag_count(int item) { return slots_count(S->player.bag, BAG_SLOTS, item); }
+static int bag_count(int item) { return slots_count(S->players[0].bag, BAG_SLOTS, item); }
 static int bag_full(void) {
     int free_slots = 0;
-    for (int i = 0; i < BAG_SLOTS; i++) free_slots += stack_empty(&S->player.bag[i]);
-    return free_slots < 4 || S->player.carry_weight > S->player.carry_max;
+    for (int i = 0; i < BAG_SLOTS; i++) free_slots += stack_empty(&S->players[0].bag[i]);
+    return free_slots < 4 || S->players[0].carry_weight > S->players[0].carry_max;
 }
 
 /* The usable tool in the bag for a node: slot, -1 for bare hands, -2 for none */
@@ -602,7 +607,7 @@ static int kit_slot(const node_def *d) {
     int best = d->min_power ? -2 : -1;
     float speed = 0;
     for (int i = 0; i < HOTBAR; i++) {
-        const item_stack *const st = &S->player.bag[i];
+        const item_stack *const st = &S->players[0].bag[i];
         if (stack_empty(st) || !can_be_tool(st->item) || stat_of(st, tool_stat(d->tool)) * 1.15f < (float)d->min_power) continue;
         const float v = tool_speed(st, d->tool);
         if (v > speed) { speed = v; best = i; }
@@ -612,7 +617,7 @@ static int kit_slot(const node_def *d) {
 
 /* A slot to punch with. Food in the hand can't hit */
 static int bare_hand(void) {
-    for (int i = 0; i < HOTBAR; i++) if (stack_empty(&S->player.bag[i]) || (C->items[S->player.bag[i].item].kind != ITEM_CONSUMABLE && !can_be_tool(S->player.bag[i].item))) return i;
+    for (int i = 0; i < HOTBAR; i++) if (stack_empty(&S->players[0].bag[i]) || (C->items[S->players[0].bag[i].item].kind != ITEM_CONSUMABLE && !can_be_tool(S->players[0].bag[i].item))) return i;
     stuck("both hands full of food");
 }
 
@@ -624,7 +629,7 @@ static int take_node(u32 n) {
     float reach = 3.2f;
     if (!d->pickup) {
         hold(slot < 0 ? bare_hand() : slot);
-        reach = slot < 0 ? 1.7f : maxf(stat_of(&S->player.bag[slot], STAT_reach), 1.7f);
+        reach = slot < 0 ? 1.7f : maxf(stat_of(&S->players[0].bag[slot], STAT_reach), 1.7f);
     }
     if (!face_body(BODY_NODE, n, at->pos, at->yaw, at->scale, d->model, reach, 0)) { bad_node[n] = 1; bad_nodes++; say("node %s cannot be faced, %.1f m high", d->id, (double)at->pos.y); return 0; }
     if (d->pickup) { order((sim_cmd){ .kind = CMD_INTERACT }); idle(20); }
@@ -632,13 +637,13 @@ static int take_node(u32 n) {
         IN.attack = 1;
         for (int t = 0; t < 90 * SIM_HZ && !S->nodes[n].gone; t++) {
             tick_with(0, 0);
-            if (slot >= 0 && stack_empty(&S->player.bag[slot])) break;    /* worn out */
+            if (slot >= 0 && stack_empty(&S->players[0].bag[slot])) break;    /* worn out */
         }
         IN.attack = 0;
         idle(2);
     }
     if (S->nodes[n].gone) return 1;
-    if (slot < 0 || !stack_empty(&S->player.bag[slot])) { bad_node[n] = 1; bad_nodes++; say("node %s: %s", d->id, last_message); }
+    if (slot < 0 || !stack_empty(&S->players[0].bag[slot])) { bad_node[n] = 1; bad_nodes++; say("node %s: %s", d->id, last_message); }
     return 0;
 }
 
@@ -668,7 +673,7 @@ static void gather(int item, int count, int type) {
             const node_def *const nd = &C->nodes[at->type];
             const float got = node_yield(at->type, item, at->scale);
             if (got <= 0 || (at->type != type && !nd->pickup && kit_slot(nd) < 0)) continue;
-            const float v = (walk_time(flat_dist(at->pos, S->player.body.pos)) + 1 + (nd->pickup ? 0 : nd->hp * at->scale / node_tool[at->type].speed)) / minf(got, (float)(target + before - bag_count(item)));
+            const float v = (walk_time(flat_dist(at->pos, S->players[0].body.pos)) + 1 + (nd->pickup ? 0 : nd->hp * at->scale / node_tool[at->type].speed)) / minf(got, (float)(target + before - bag_count(item)));
             if (v < score) { score = v; best = i; }
         }
         if (best < 0) stuck("no %s left", d->id);
@@ -683,7 +688,7 @@ static void empty_open(int slots) {
     sim_cmd cmds[CONTAINER_SLOTS];
     int n = 0;
     for (int i = 0; i < slots; i++) {
-        const item_stack *const st = slot_ptr(S, 200u + (u32)i);
+        const item_stack *const st = slot_ptr(S, 0, 200u + (u32)i);
         if (st && !stack_empty(st)) cmds[n++] = (sim_cmd){ .kind = CMD_QUICK_MOVE, .a = 200u + (u32)i };
     }
     if (n) tick_with(cmds, n);
@@ -697,7 +702,7 @@ static void loot_for(int item) {
     float score = 0;
     for (int i = 0; i < S->layout->loot_count; i++) {
         if (S->containers[i].looted || bad_loot[i]) continue;
-        const float v = loot_yield(S->layout->loot[i].table, item) / (walk_time(flat_dist(S->layout->loot[i].pos, S->player.body.pos)) + 6);
+        const float v = loot_yield(S->layout->loot[i].table, item) / (walk_time(flat_dist(S->layout->loot[i].pos, S->players[0].body.pos)) + 6);
         if (v > score) { score = v; best = i; }
     }
     if (best < 0) stuck("no container left with %s", C->items[item].id);
@@ -706,7 +711,7 @@ static void loot_for(int item) {
     const loot_spawn *const at = &S->layout->loot[best];
     if (!face_body(BODY_LOOT, (u32)best, at->pos, at->yaw, 1, C->loot[at->table].model, 3.2f, 1)) { bad_loot[best] = 1; bad_loots++; return; }
     order((sim_cmd){ .kind = CMD_INTERACT });
-    if (S->open_container != (u32)best) { bad_loot[best] = 1; bad_loots++; return; }
+    if (S->players[0].open_container != (u32)best) { bad_loot[best] = 1; bad_loots++; return; }
     containers_opened++;
     empty_open(S->containers[best].slots);
 }
@@ -731,12 +736,12 @@ static void hunt(int kind) {
     doing = ACT_HUNT;
     charge(ACT_WALK, (double)walk_time(500 / sqrtf(maxf(d->density, 0.05f))));
     charge(ACT_HUNT, (double)CHASE);
-    const vec3 at = clearing(S->player.body.pos);
+    const vec3 at = clearing(S->players[0].body.pos);
     put_at(at);
     int weapon = -1;
     float power = 0;
     for (int i = 0; i < HOTBAR; i++) {
-        const item_stack *const st = &S->player.bag[i];
+        const item_stack *const st = &S->players[0].bag[i];
         if (stack_empty(st) || !can_be_tool(st->item) || C->items[st->item].attack != ATTACK_MELEE) continue;
         const float v = stat_of(st, STAT_damage) * stat_of(st, STAT_rate);
         if (v > power) { power = v; weapon = i; }
@@ -753,15 +758,15 @@ static void hunt(int kind) {
         tick_with(0, 0);
     }
     IN.attack = 0;
-    if (S->creatures[i].mode != CM_DEAD) stuck("the %s does not die: %.0f hp left, weapon %s, %.1f m away", d->id, (double)S->creatures[i].hp, stack_empty(&S->player.bag[weapon]) ? "none" : C->items[S->player.bag[weapon].item].id, (double)v3_dist(S->player.body.pos, S->creatures[i].body.pos));
+    if (S->creatures[i].mode != CM_DEAD) stuck("the %s does not die: %.0f hp left, weapon %s, %.1f m away", d->id, (double)S->creatures[i].hp, stack_empty(&S->players[0].bag[weapon]) ? "none" : C->items[S->players[0].bag[weapon].item].id, (double)v3_dist(S->players[0].body.pos, S->creatures[i].body.pos));
     hunted++;
     idle(60);
-    if (v3_dist(S->creatures[i].body.pos, S->player.body.pos) > 2.2f) walk(beside(S->creatures[i].body.pos));     /* drones drift away */
+    if (v3_dist(S->creatures[i].body.pos, S->players[0].body.pos) > 2.2f) walk(beside(S->creatures[i].body.pos));     /* drones drift away */
     aim_at(v3_add(S->creatures[i].body.pos, v3(0, 0.2f, 0)));
     idle(2);
     order((sim_cmd){ .kind = CMD_INTERACT });
-    if (S->open_container >= MAX_CONTAINERS || S->containers[S->open_container].kind != 2) { say("%s: corpse not opened, target %d", d->id, S->target.kind); return; }
-    empty_open(S->containers[S->open_container].slots);
+    if (S->players[0].open_container >= MAX_CONTAINERS || S->containers[S->players[0].open_container].kind != 2) { say("%s: corpse not opened, target %d", d->id, S->players[0].target.kind); return; }
+    empty_open(S->containers[S->players[0].open_container].slots);
 }
 
 /* --- building --- */
@@ -791,7 +796,8 @@ static u32 build_at(int def, vec3 pos, float yaw) {
         order((sim_cmd){ .kind = CMD_BUILD, .a = (u32)def, .pos = pos, .yaw = yaw });
         u32 index;
         if (saw(EV_PIECE_PLACED, &index)) { dirty = 1; charge(ACT_BUILD, 2); return index; }
-        if (strcmp(last_message, "You are in the way") && strcmp(last_message, "Too far away")) return NONE32;
+        /* The bot does not aim, it only stands somewhere near: from some places the spot is behind a wall */
+        if (strcmp(last_message, "You are in the way") && strcmp(last_message, "Too far away") && strcmp(last_message, "You can't see that from here")) return NONE32;
     }
     return NONE32;
 }
@@ -835,7 +841,7 @@ static void raise_hall(void) {
         for (; last < hall_n && weight < 12; last++, weight++)
             for (int k = 0; k < C->pieces[hall[last].def].cost_count; k++) want[C->pieces[hall[last].def].cost[k].item] += C->pieces[hall[last].def].cost[k].count;
         need_materials_for(want);
-        if (flat_dist(S->player.body.pos, base) > 14) walk(v3(base.x, base.y, base.z));
+        if (flat_dist(S->players[0].body.pos, base) > 14) walk(v3(base.x, base.y, base.z));
         for (int i = 0; i < C->item_count; i++) if (want[i] && !fetch(i, want[i], 0)) stuck("hall: %d %s do not fit into the bag", want[i], C->items[i].id);
         for (int i = first; i < last; i++)
             if (build_at(hall[i].def, hall[i].pos, hall[i].yaw) == NONE32) stuck("hall piece %s: %s", C->pieces[hall[i].def].id, last_message);
@@ -844,7 +850,7 @@ static void raise_hall(void) {
 }
 
 static void plan_hall(void) {
-    const vec3 from = S->player.spawn;
+    const vec3 from = S->players[0].spawn;
     int found = 0;
     for (int i = 0; i < 20000 && !found; i++) {
         const float r = 6 + 3 * sqrtf((float)i), a = (float)i * 2.399963f;
@@ -866,7 +872,7 @@ static void plan_hall(void) {
 static void need_hall(void) {
     if (hall_ready || hall_busy) return;
     hall_busy = 1;
-    say("hall at %.0f %.0f, %.0f m from the start", (double)base.x, (double)base.z, (double)flat_dist(base, S->player.spawn));
+    say("hall at %.0f %.0f, %.0f m from the start", (double)base.x, (double)base.z, (double)flat_dist(base, S->players[0].spawn));
     raise_hall();
     hall_ready = 1;
     hall_busy = 0;
@@ -973,9 +979,16 @@ static u32 need_station(int kind, int tier, float heat, float watts) {
 }
 
 static void open_piece(u32 index) {
-    if (v3_dist(S->player.body.pos, S->pieces[index].pos) > 3.5f) walk(beside(S->pieces[index].pos));
+    if (v3_dist(S->players[0].body.pos, S->pieces[index].pos) > 3.5f) walk(beside(S->pieces[index].pos));
     order((sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
-    if (S->open_device != S->pieces[index].device) stuck("cannot open %s: %s", C->pieces[S->pieces[index].def].id, last_message);
+    /* Nothing is used through a wall. The bot does not aim: it looks for a place the piece can be seen from */
+    for (int k = 0; k < 48 && S->players[0].open_device != S->pieces[index].device && !strcmp(last_message, "You can't see that from here"); k++) {
+        vec3 at;
+        if (!near_free(S->pieces[index].pos, 1.0f + 0.4f * (float)(k / 8), (float)k * (PI_F / 4), &at)) continue;
+        walk(at);
+        order((sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
+    }
+    if (S->players[0].open_device != S->pieces[index].device) stuck("cannot open %s: %s", C->pieces[S->pieces[index].def].id, last_message);
     charge(ACT_HANDLE, (double)HANDLING);
 }
 
@@ -1001,7 +1014,7 @@ static void need_fuel(u32 dev, float seconds) {
     go_base();
     if (!fetch(best, n, 0)) stuck("cannot carry fuel");
     open_piece(d->piece);
-    for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->player.bag[i]) && S->player.bag[i].item == best) order((sim_cmd){ .kind = CMD_QUICK_MOVE, .a = (u32)i });
+    for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->players[0].bag[i]) && S->players[0].bag[i].item == best) order((sim_cmd){ .kind = CMD_QUICK_MOVE, .a = (u32)i });
     order((sim_cmd){ .kind = CMD_CLOSE });
     if (at_base()) unload();
 }
@@ -1182,12 +1195,12 @@ static void make(int r, int batch) {
     for (int k = 0; k < d->output_count; k++) for (int i = 0; i < STOCK; i++) if (!stack_empty(stock_slot(i)) && stock_slot(i)->item == d->outputs[k].item) before[k] += stock_slot(i)->count;
     charge(ACT_HANDLE, (double)HANDLING);
     order((sim_cmd){ .kind = CMD_CRAFT, .a = (u32)r, .n = (u32)batch, .b = dev, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } });
-    const int started = dev == NONE32 ? S->player.craft[0].count : S->devices[dev].queue[0].count;
+    const int started = dev == NONE32 ? S->players[0].craft[0].count : S->devices[dev].queue[0].count;
     if (started != batch) stuck("recipe %s: started %d of %d: %s", d->id, started, batch, last_message);
     const int limit = (int)((work * 1.5f + 300) * SIM_HZ);
     int t = 0;
     for (; t < limit; t++) {
-        if (dev == NONE32 ? !S->player.craft[0].count : !S->devices[dev].queue[0].count) break;
+        if (dev == NONE32 ? !S->players[0].craft[0].count : !S->devices[dev].queue[0].count) break;
         tick_with(0, 0);
         if (dev != NONE32 && t % (20 * SIM_HZ) == 0 && t) {   /* full boxes would spill */
             const container *const bin = S->devices[dev].container == NONE16 ? 0 : &S->containers[S->devices[dev].container];
@@ -1222,37 +1235,37 @@ static void make(int r, int batch) {
 /* The kit is not for sale */
 static int spare(int item) {
     int kit = 0;
-    for (int i = 0; i < KIT; i++) kit += !stack_empty(&S->player.bag[i]) && S->player.bag[i].item == item && can_be_tool(item);
+    for (int i = 0; i < KIT; i++) kit += !stack_empty(&S->players[0].bag[i]) && S->players[0].bag[i].item == item && can_be_tool(item);
     return have(item) - reserved[item] - kit;
 }
 
 static void study(int item) {
     for (int i = BAG_SLOTS - 1; i >= 0; i--) {     /* a new tool may have gone straight into the kit */
-        if (stack_empty(&S->player.bag[i]) || S->player.bag[i].item != item) continue;
+        if (stack_empty(&S->players[0].bag[i]) || S->players[0].bag[i].item != item) continue;
         order((sim_cmd){ .kind = CMD_DISMANTLE, .a = (u32)i });
         charge(ACT_HANDLE, (double)HANDLING);
         break;
     }
-    if (!S->studied[item]) stuck("%s cannot be studied: %s", C->items[item].id, last_message);
+    if (!S->players[0].studied[item]) stuck("%s cannot be studied: %s", C->items[item].id, last_message);
     dirty |= can_be_tool(item);
 }
 
 static void need_insight(int points) {
     const int before = mode;
     mode = NOW;
-    while ((int)S->insight < points) {
+    while ((int)S->players[0].insight < points) {
         refresh();
         int best = -1;
         float score = 0;
         for (int i = 0; i < C->item_count; i++) {
             const item_def *const it = &C->items[i];
-            if (!it->insight || S->studied[i] || !strncmp(it->id, "climate_part", 12) || in_focus(i)) continue;
+            if (!it->insight || S->players[0].studied[i] || !strncmp(it->id, "climate_part", 12) || in_focus(i)) continue;
             const float worth = spare(i) > 0 ? minf(cost[NOW][i], 60) : cost[NOW][i];
             if (worth >= INF) continue;
             const float v = (float)it->insight / (worth + 3);
             if (v > score) { score = v; best = i; }
         }
-        if (best < 0) stuck("%d insight of %d and nothing left to study", S->insight, points);
+        if (best < 0) stuck("%d insight of %d and nothing left to study", S->players[0].insight, points);
         const int kit = have(best) - reserved[best] - spare(best);
         need(best, 1 + kit);
         go_base();
@@ -1264,23 +1277,23 @@ static void need_insight(int points) {
 }
 
 static void need_research(int r) {
-    if (S->known[r] == 1) return;
+    if (S->players[0].known[r] == 1) return;
     const research_def *const d = &C->research[r];
     if (busy_research[r]) stuck("research %s needs itself", d->id);
     busy_research[r] = 1;
     for (int k = 0; k < d->prereq_count; k++) need_research(d->prereqs[k]);
-    if (d->blueprint_only && S->known[r] != 2) {
+    if (d->blueprint_only && S->players[0].known[r] != 2) {
         int print = -1;
         for (int i = 0; i < C->item_count; i++) if (C->items[i].kind == ITEM_BLUEPRINT && C->items[i].teaches == r) print = i;
         if (print < 0) stuck("no blueprint for %s", d->id);
         need(print, 1);
         go_base();
         if (!fetch(print, 1, 0)) stuck("blueprint %s is gone", d->id);
-        for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->player.bag[i]) && S->player.bag[i].item == print) { order((sim_cmd){ .kind = CMD_USE_ITEM, .a = (u32)i }); break; }
-        if (S->known[r] != 2) stuck("blueprint %s: %s", d->id, last_message);
+        for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->players[0].bag[i]) && S->players[0].bag[i].item == print) { order((sim_cmd){ .kind = CMD_USE_ITEM, .a = (u32)i }); break; }
+        if (S->players[0].known[r] != 2) stuck("blueprint %s: %s", d->id, last_message);
     }
     const u32 desk = d->era == ERA_STONE ? NONE32 : need_station(STATION_RESEARCH, d->era, 0, 0);
-    if (S->known[r] != 2) need_insight(d->cost);
+    if (S->players[0].known[r] != 2) need_insight(d->cost);
     if (desk != NONE32) {
         const int electric = C->pieces[S->pieces[S->devices[desk].piece].def].power < 0;
         if (electric) for (u32 i = 0; i < (u32)S->device_top; i++) if (in_base(i) && S->devices[i].kind == DEVICE_GENERATOR) need_fuel(i, 60);
@@ -1289,9 +1302,9 @@ static void need_research(int r) {
         if (electric) idle(60);
     }
     order((sim_cmd){ .kind = CMD_RESEARCH, .a = (u32)r });
-    if (S->known[r] != 1) stuck("research %s: %s", d->id, last_message);
+    if (S->players[0].known[r] != 1) stuck("research %s: %s", d->id, last_message);
     order((sim_cmd){ .kind = CMD_CLOSE });
-    say("researched %s, %u insight left", d->id, S->insight);
+    say("researched %s, %u insight left", d->id, S->players[0].insight);
     busy_research[r] = 0;
     dirty = 1;
 }
@@ -1402,7 +1415,7 @@ static void improve(void) {
         if (best >= 0) { need(best, 1); dirty = 1; go_base(); }
     }
     refresh();
-    const item_stack *const worn = &S->player.worn[WEAR_BACK];
+    const item_stack *const worn = &S->players[0].worn[WEAR_BACK];
     float carry = stack_empty(worn) ? 0 : stat_of(worn, STAT_carry);
     int best = -1;
     for (int i = 0; i < C->item_count; i++)
@@ -1411,8 +1424,8 @@ static void improve(void) {
     need(best, 1);
     go_base();
     if (!fetch(best, 1, 0)) stuck("the pack is gone");
-    for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->player.bag[i]) && S->player.bag[i].item == best) { order((sim_cmd){ .kind = CMD_USE_ITEM, .a = (u32)i }); break; }
-    if (S->player.worn[WEAR_BACK].item != best) stuck("the pack cannot be worn: %s", last_message);
+    for (int i = KIT; i < BAG_SLOTS; i++) if (!stack_empty(&S->players[0].bag[i]) && S->players[0].bag[i].item == best) { order((sim_cmd){ .kind = CMD_USE_ITEM, .a = (u32)i }); break; }
+    if (S->players[0].worn[WEAR_BACK].item != best) stuck("the pack cannot be worn: %s", last_message);
     unload();
 }
 
@@ -1456,10 +1469,13 @@ static void report(u64 seed, double real) {
     }
     int recipes = 0, research = 0, studied = 0;
     for (int i = 0; i < C->recipe_count; i++) recipes += crafted[i];
-    for (int i = 0; i < C->research_count; i++) research += S->known[i] == 1;
-    for (int i = 0; i < C->item_count; i++) studied += S->studied[i];
+    for (int i = 0; i < C->research_count; i++) research += S->players[0].known[i] == 1;
+    for (int i = 0; i < C->item_count; i++) studied += S->players[0].studied[i];
     printf("  recipes %d/%d, research %d/%d, items studied %d, containers opened %d, hunted %d, nodes %u, pieces built %u, base repairs %d\n", recipes, C->recipe_count, research, C->research_count,
-           studied, containers_opened, hunted, S->stats.harvested, S->stats.built, repairs);
+           studied, containers_opened, hunted, S->players[0].stats.harvested, S->players[0].stats.built, repairs);
+    printf("  refused at the door:");
+    for (int i = 1; i < 16; i++) if (refused[i]) printf(" reason %d x%d", i, refused[i]);
+    printf("\n");
     if (plant_losses) printf("  parts of the water plant lost to the weather: %d\n", plant_losses);
     if (bad_nodes || bad_loots || lost_output) printf("  out of reach: %d nodes, %d containers. Batches with products missing: %d\n", bad_nodes, bad_loots, lost_output);
 }
@@ -1494,7 +1510,7 @@ static int play(u64 seed) {
     clock_gettime(CLOCK_MONOTONIC, &t0);
     logging = getenv("PLAY_LOG") != 0;
     S = sim_create(C, seed);
-    S->cheats.god = S->cheats.no_ai = 1;
+    S->players[0].cheats.god = S->cheats.no_ai = 1;
     for (int i = 0; i < STASH; i++) stash[i] = EMPTY_STACK;
     int counts[MAX_NODE_DEFS] = { 0 };
     for (int i = 0; i < S->layout->node_count; i++) counts[S->layout->nodes[i].type]++;

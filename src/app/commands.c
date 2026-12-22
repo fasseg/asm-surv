@@ -62,7 +62,7 @@ static void c_give(int argc, const char **argv) {
         stack_stats(&g.c, &st, &v);
         if (v.v[STAT_durability] > 0) st.durability = (u16)v.v[STAT_durability];
         if (g.c.items[item].attack >= ATTACK_BOW && v.v[STAT_magazine] > 0) st.charge = (u16)v.v[STAT_magazine];
-        if (player_give(g.s, st) < k) { console_print("the bag is full"); break; }
+        if (player_give(g.s, g.me, st) < k) { console_print("the bag is full"); break; }
         left -= k;
     }
 }
@@ -72,21 +72,22 @@ static void c_spawn(int argc, const char **argv) {
     if (def < 0) { console_print("spawn <creature> [count] [raid]"); return; }
     NUMBER(n, 2, 1); NUMBER(raid, 3, 0);
     for (int i = 0; i < clampi((int)n, 1, 60); i++) {
-        vec3 at = v3_mad(g.s->player.body.pos, look_dir(g.yaw + ((float)i - n * 0.5f) * 0.15f, 0), 8);
+        vec3 at = v3_mad(me()->body.pos, look_dir(g.yaw + ((float)i - n * 0.5f) * 0.15f, 0), 8);
         at.y = terrain_height(g.s->ground, at.x, at.z);
         if (creature_spawn(g.s, def, at, raid > 0) < 0) { console_print("too many creatures"); return; }
     }
 }
-#define TOGGLE(fn, field, name) static void fn(int argc, const char **argv) { NEED_GAME NUMBER(v, 1, !g.s->cheats.field); g.s->cheats.field = v > 0; console_print("%s %s", name, v > 0 ? "on" : "off"); }
-TOGGLE(c_god, god, "god mode") TOGGLE(c_noclip, noclip, "noclip") TOGGLE(c_build_free, build_free, "free building") TOGGLE(c_craft_free, craft_free, "free crafting")
-TOGGLE(c_no_ai, no_ai, "creatures frozen") TOGGLE(c_no_weather, no_weather, "weather frozen")
+/* Cheats of the body and the hands are the local player's, those of the world are everybody's */
+#define TOGGLE(fn, where, field, name) static void fn(int argc, const char **argv) { NEED_GAME NUMBER(v, 1, !where.field); where.field = v > 0; console_print("%s %s", name, v > 0 ? "on" : "off"); }
+TOGGLE(c_god, me()->cheats, god, "god mode") TOGGLE(c_noclip, me()->cheats, noclip, "noclip") TOGGLE(c_build_free, me()->cheats, build_free, "free building") TOGGLE(c_craft_free, me()->cheats, craft_free, "free crafting")
+TOGGLE(c_no_ai, g.s->cheats, no_ai, "creatures frozen") TOGGLE(c_no_weather, g.s->cheats, no_weather, "weather frozen")
 
 static void move_to(vec3 at) {
     at.y = maxf(terrain_height(g.s->ground, at.x, at.z), SEA_LEVEL - 1) + 0.3f;
     ray_hit hit;
     if (phys_raycast(g.s->phys, v3(at.x, at.y + 80, at.z), v3(0, -1, 0), 90, BODY_SOLID, PHYS_NONE, &hit)) at.y = hit.pos.y + 0.1f;
-    g.s->player.body.pos = at;
-    g.s->player.body.vel = v3(0, 0, 0);
+    me()->body.pos = at;
+    me()->body.vel = v3(0, 0, 0);
 }
 static void c_tp(int argc, const char **argv) {
     NEED_GAME
@@ -103,7 +104,7 @@ static void c_tp(int argc, const char **argv) {
         return;
     }
     move_to(v3(clampf(a, -WORLD_HALF + 5, WORLD_HALF - 5), 0, clampf(b, -WORLD_HALF + 5, WORLD_HALF - 5)));
-    if (argc > 3) { NUMBER(y, 3, 0); g.s->player.body.pos.y = y; }      /* under a roof */
+    if (argc > 3) { NUMBER(y, 3, 0); me()->body.pos.y = y; }      /* under a roof */
 }
 static void c_time(int argc, const char **argv) {
     NEED_GAME
@@ -130,14 +131,14 @@ static void c_season(int argc, const char **argv) {
 }
 static void c_research(int argc, const char **argv) {
     NEED_GAME
-    if (argc > 1 && !strcmp(argv[1], "all")) { memset(g.s->known, 1, (size_t)g.c.research_count); console_print("you know everything"); return; }
+    if (argc > 1 && !strcmp(argv[1], "all")) { memset(me()->known, 1, (size_t)g.c.research_count); console_print("you know everything"); return; }
     const int i = argc > 1 ? content_find_research(&g.c, argv[1]) : -1;
-    if (i < 0) console_print("research all | <id>"); else g.s->known[i] = 1;
+    if (i < 0) console_print("research all | <id>"); else me()->known[i] = 1;
 }
-static void c_insight(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 100); g.s->insight = (u32)clampf((float)g.s->insight + n, 0, 1e6f); }
+static void c_insight(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 100); me()->insight = (u32)clampf((float)me()->insight + n, 0, 1e6f); }
 static void c_heal(int argc, const char **argv) {
     NEED_GAME (void)argc; (void)argv;
-    survival *l = &g.s->player.life;
+    survival *l = &me()->life;
     l->health = l->stamina = l->food = l->water = 100;
     l->toxicity = l->radiation = l->bleeding = l->infection = l->wetness = 0;
     l->fracture = 0;
@@ -145,19 +146,20 @@ static void c_heal(int argc, const char **argv) {
 }
 static void c_kill(int argc, const char **argv) {
     NEED_GAME
-    if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(g.s, 1000, g.s->player.body.pos); return; }
+    if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(g.s, g.me, 1000, me()->body.pos); return; }
     int n = 0;
-    for (u32 i = 0; i < MAX_CREATURES; i++) if (g.s->creatures[i].used && g.s->creatures[i].mode != CM_DEAD) { creature_damage(g.s, i, 1e6f, DMG_EXPLOSIVE, g.s->player.body.pos, 1); n++; }
+    for (u32 i = 0; i < MAX_CREATURES; i++) if (g.s->creatures[i].used && g.s->creatures[i].mode != CM_DEAD) { creature_damage(g.s, i, 1e6f, DMG_EXPLOSIVE, me()->body.pos, g.me); n++; }
     console_print("%d creatures", n);
 }
-static void c_raid(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 20); raid_start(g.s, clampf(n, 1, 200)); }
+static void c_raid(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 20); raid_start(g.s, g.me, clampf(n, 1, 200)); }
 static void c_climate(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 0); g.s->climate_stage = (u8)clampi((int)n, 0, 5); }
 static void c_place(int argc, const char **argv) {
     NEED_GAME
     const int def = argc > 1 ? content_find_piece(&g.c, argv[1]) : -1;
     if (def < 0) { console_print("place <piece> [x y z] [degrees], relative to the player"); return; }
     NUMBER(x, 2, 0); NUMBER(y, 3, 0); NUMBER(z, 4, -4); NUMBER(deg, 5, 0);
-    sim_cmd cmd = { .kind = CMD_BUILD, .a = (u32)def, .pos = v3_add(g.s->player.body.pos, v3(x, y, z)), .yaw = deg * PI_F / 180 };
+    /* trusted: the console builds where the hand does not reach */
+    sim_cmd cmd = { .kind = CMD_BUILD, .trusted = 1, .a = (u32)def, .pos = v3_add(me()->body.pos, v3(x, y, z)), .yaw = deg * PI_F / 180 };
     app_command(&cmd);
 }
 
@@ -170,7 +172,7 @@ static void c_show_model(int argc, const char **argv) {
     const int m = content_find_model(&g.c, argv[1]);
     if (m < 0 || count == COUNT(shown)) { console_print("show.model <model> [x y z] [degrees], relative to the player"); return; }
     NUMBER(x, 2, 0); NUMBER(y, 3, 0); NUMBER(z, 4, -4); NUMBER(deg, 5, 0);
-    vec3 at = v3_add(g.s->player.body.pos, v3(x, 0, z)); at.y = terrain_height(g.s->ground, at.x, at.z) + y;
+    vec3 at = v3_add(me()->body.pos, v3(x, 0, z)); at.y = terrain_height(g.s->ground, at.x, at.z) + y;
     shown[count++] = vis_create_content(m, at, deg * PI_F / 180, 1, 0x80ffffffu);
 }
 
@@ -182,7 +184,7 @@ static void c_connect(int argc, const char **argv) {
     int kind = 0;
     for (int i = 0; argc > 3 && i < 3; i++) if (!strcmp(argv[3], kinds[i])) kind = i;
     if (a < 0 || b < 0 || a >= MAX_DEVICES || b >= MAX_DEVICES || !g.s->devices[(int)a].used || !g.s->devices[(int)b].used) { console_print("no such device"); return; }
-    sim_cmd cmd = { .kind = CMD_LINK, .a = (u32)a, .b = (u32)b, .n = kind };
+    sim_cmd cmd = { .kind = CMD_LINK, .trusted = 1, .a = (u32)a, .b = (u32)b, .n = kind };
     app_command(&cmd);
 }
 
@@ -190,7 +192,7 @@ static void c_connect(int argc, const char **argv) {
 static void c_inspect(int argc, const char **argv) {
     NEED_GAME (void)argc; (void)argv;
     const sim *s = g.s;
-    const sim_target *t = &s->target;
+    const sim_target *t = &me()->target;
     static const char *const kinds[] = { "nothing", "ground", "prop", "piece", "node", "creature", "player", "container", "drop" };
     console_print("%s %u at %.2f %.2f %.2f, %.1f m", kinds[t->kind], t->index, (double)t->pos.x, (double)t->pos.y, (double)t->pos.z, (double)t->distance);
     if (t->kind == BODY_PIECE) {

@@ -59,7 +59,7 @@ void item_tooltip(const sim *s, const item_stack *st) {
     }
     for (int i = 0; i < STACK_PARTS; i++) if (st->parts[i].item != NONE16) put(b, sizeof b, "\n+ %s", c->items[st->parts[i].item].name);
     if (d->teaches != NONE16) put(b, sizeof b, "\nteaches %s", c->research[d->teaches].name);
-    if (d->insight && !s->studied[st->item]) put(b, sizeof b, "\nDismantle once for %u insight", d->insight);
+    if (d->insight && !me()->studied[st->item]) put(b, sizeof b, "\nDismantle once for %u insight", d->insight);
     put(b, sizeof b, "\n%.4g kg", (double)(v.v[STAT_weight] * (float)st->count));
     ui_tooltip(title, quality_color(st->quality), b);
 }
@@ -67,7 +67,7 @@ void item_tooltip(const sim *s, const item_stack *st) {
 static int is_bag(u32 slot) { return slot < BAG_SLOTS; }
 
 static void dropped_on(sim *s, u32 from, u32 to) {
-    const item_stack *a = slot_ptr(s, from), *b = slot_ptr(s, to);
+    const item_stack *a = slot_ptr(s, g.me, from), *b = slot_ptr(s, g.me, to);
     if (!a || !b || from == to || stack_empty(a)) return;
     const item_def *d = &s->c->items[a->item];
     if (is_bag(from) && is_bag(to) && d->kind == ITEM_PART && !stack_empty(b) && s->c->items[b->item].slots[d->part < PART_SLOT_COUNT ? d->part : 0] && d->part < PART_SLOT_COUNT)
@@ -76,7 +76,7 @@ static void dropped_on(sim *s, u32 from, u32 to) {
 }
 
 void slot_draw(sim *s, rect r, u32 slot, int hotkey) {
-    const item_stack *st = slot_ptr(s, slot);
+    const item_stack *st = slot_ptr(s, g.me, slot);
     const int h = ui_hover(r);
     ui_box(r, h ? C_HOVER : C_SLOT, 4);
     if (h) over = slot;
@@ -100,7 +100,7 @@ void slot_draw(sim *s, rect r, u32 slot, int hotkey) {
 
 void slots_end(sim *s) {
     if (drag != NONE32) {
-        const item_stack *st = slot_ptr(s, drag);
+        const item_stack *st = slot_ptr(s, g.me, drag);
         if (fabsf(ui.mx - drag_x) + fabsf(ui.my - drag_y) > 6) drag_moved = 1;
         if (!st || stack_empty(st)) drag = NONE32;
         else if (ui.released & 1 || !(ui.down & 1)) {
@@ -118,7 +118,7 @@ void slots_end(sim *s) {
 }
 
 static void details(sim *s, rect r) {
-    const item_stack *st = selected == NONE32 ? 0 : slot_ptr(s, selected);
+    const item_stack *st = selected == NONE32 ? 0 : slot_ptr(s, g.me, selected);
     if (!st || stack_empty(st)) { selected = NONE32; ui_wrap(r.x, r.y, r.w, 15, C_DIM, "Click an item to work on it. Drag to move, Ctrl-drag takes half, Shift-click moves it over, right click uses or wears it. G drops, 1 to 8 puts it on the hotbar."); return; }
     const content *c = s->c;
     const item_def *d = &c->items[st->item];
@@ -152,7 +152,7 @@ static void details(sim *s, rect r) {
 }
 
 static void body_sheet(const sim *s, float x, float y, float w) {
-    const player *p = &s->player;
+    const player *p = me();
     const survival *l = &p->life;
     float total[STAT_COUNT] = { 0 };
     for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&p->worn[i])) { item_stats v; stack_stats(s->c, &p->worn[i], &v); for (int k = 0; k < STAT_COUNT; k++) total[k] += v.v[k]; }
@@ -179,23 +179,23 @@ void inventory_draw(sim *s, rect r) {
     body_sheet(s, x, y + 3 * step + 10, 3 * step - gap);
     /* Bag: the hotbar is its first row */
     x += 3 * step + 26;
-    ui_textf(x, y - 2, 17, s->player.carry_weight > s->player.carry_max ? C_BAD : C_DIM, LEFT, "Bag  %.1f / %.0f kg", (double)s->player.carry_weight, (double)s->player.carry_max);
+    ui_textf(x, y - 2, 17, me()->carry_weight > me()->carry_max ? C_BAD : C_DIM, LEFT, "Bag  %.1f / %.0f kg", (double)me()->carry_weight, (double)me()->carry_max);
     if (ui_button((rect){ x + 8 * step - gap - 80, y - 4, 80, 26 }, "Sort", 1)) app_cmd(CMD_SORT_BAG, 0, 0, 0);
     for (int i = 0; i < BAG_SLOTS; i++) slot_draw(s, (rect){ x + (float)(i % 8) * step, y + 30 + (float)(i / 8) * step + (i >= HOTBAR ? 10 : 0), size, size }, (u32)i, i < HOTBAR ? i + 1 : 0);
     details(s, (rect){ x, y + 30 + 5 * step + 24, 8 * step - gap, 260 });
     /* What is open */
     x += 8 * step + 26;
-    if (s->open_container < MAX_CONTAINERS && s->containers[s->open_container].used) {
-        const container *k = &s->containers[s->open_container];
+    if (me()->open_container < MAX_CONTAINERS && s->containers[me()->open_container].used) {
+        const container *k = &s->containers[me()->open_container];
         const char *name = k->kind == 0 && k->owner < MAX_PIECES && s->pieces[k->owner].used ? s->c->pieces[s->pieces[k->owner].def].name : k->kind == 2 ? "Remains" : "Contents";
         ui_text(x, y - 2, 17, C_DIM, LEFT, name);
         if (ui_button((rect){ x + 5 * step - gap - 90, y - 4, 90, 26 }, "Take all", 1)) for (u32 i = 0; i < k->slots; i++) if (!stack_empty(&k->slot[i])) app_cmd(CMD_QUICK_MOVE, 200 + i, 0, 0);
         for (int i = 0; i < k->slots; i++) slot_draw(s, (rect){ x + (float)(i % 5) * step, y + 30 + (float)(i / 5) * step, size, size }, 200 + (u32)i, 0);
-        const u32 dev = s->open_device;
+        const u32 dev = me()->open_device;
         if (dev < MAX_DEVICES && s->devices[dev].used && s->devices[dev].kind == DEVICE_SORTER) {
             const u16 f = s->devices[dev].filter;
             ui_textf(x, y + 260, 16, C_TEXT, LEFT, "Lets through: %s", f == NONE16 ? "everything" : s->c->items[f].name);
-            if (ui_button((rect){ x, y + 286, 190, 30 }, "Use selected item", selected != NONE32 && slot_ptr(s, selected) && !stack_empty(slot_ptr(s, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, selected)->item, 0);
+            if (ui_button((rect){ x, y + 286, 190, 30 }, "Use selected item", selected != NONE32 && slot_ptr(s, g.me, selected) && !stack_empty(slot_ptr(s, g.me, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, g.me, selected)->item, 0);
             if (ui_button((rect){ x + 200, y + 286, 110, 30 }, "Everything", f != NONE16)) app_cmd(CMD_SET_FILTER, dev, NONE16, 0);
         }
     } else ui_wrap(x, y + 30, 5 * step - gap, 15, fade(C_DIM, 0.8f), "Open a crate, a locker or a body with E to see its contents here.");
