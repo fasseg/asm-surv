@@ -48,6 +48,18 @@ static void sound_at(const char *name, vec3 pos, float volume, float range) {
 }
 static void sound(const char *name, audio_bus bus, float volume) { audio_play(audio_sound(name), bus, volume, 1); }
 
+/* Strokes, while there is no ground underfoot */
+static void swim_frame(float dt) {
+    static float next;
+    const capsule_state *const b = &me()->body;
+    const float speed = sqrtf(b->vel.x * b->vel.x + b->vel.z * b->vel.z);
+    if (!me()->in_water || b->grounded || me()->life.dead || speed < 0.5f) { next = 0.25f; return; }
+    next -= dt * clampf(speed / 2, 0.6f, 1.5f);
+    if (next > 0) return;
+    next = 1.05f;
+    sound("swim", BUS_SFX, 0.7f);
+}
+
 static void loop_want(int kind, vec3 pos) {
     const float d = v3_dist(pos, g.eye);
     if (d < loop_near[kind]) { loop_near[kind] = d; loop_pos[kind] = pos; }
@@ -515,10 +527,29 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
     }
 }
 
+/* What a shot that is gone ran into: an arrow sticks, a bullet may glance off metal and rock */
+static void shot_ended(const sim *s, int i, int kind, vec3 pos, vec3 vel) {
+    if ((kind != PROJ_ARROW && kind != PROJ_BULLET && kind != PROJ_SPEAR) || v3_dist(pos, g.eye) > 120) return;
+    ray_hit hit;
+    const float speed = v3_len(vel);
+    if (speed < 1 || !phys_raycast(s->phys, pos, v3_mul(vel, 1 / speed), speed * SIM_DT * 2 + 0.3f, BODY_SOLID, PHYS_NONE, &hit)) return;
+    if (kind != PROJ_BULLET) { sound_at("arrow_hit", hit.pos, 0.9f, 45); return; }
+    const int hard = hit.kind == BODY_PROP || (hit.kind == BODY_TERRAIN && terrain_ground(s->ground, hit.pos.x, hit.pos.z) == GROUND_ROCK) ||
+                     (hit.kind == BODY_PIECE && hit.owner < (u32)s->piece_top && s->pieces[hit.owner].used && s->c->pieces[s->pieces[hit.owner].def].tier > 0);
+    static u32 shot;
+    const float slant = 1 + v3_dot(v3_mul(vel, 1 / speed), hit.normal);        /* 0 straight on, 1 grazing */
+    if (hard && (hash_u32(++shot * 31 + (u32)i) & 255) < 40 + 150 * slant) sound_at("ricochet", hit.pos, 0.8f, 90);
+}
+
 static void loose_frame(const sim *s, float alpha, float dt) {
+    static float fall[MAX_DROPS];
+    static struct { u8 kind; vec3 pos, vel; } flying[MAX_PROJECTILES];         /* kind + 1 */
     for (int i = 0; i < MAX_DROPS; i++) {
         const drop *d = &s->drops[i];
         if (drops[i].count && (!d->used || drop_item[i] != d->stack.item)) vis_free(&drops[i]);
+        const float speed = d->used ? v3_len(d->vel) : 0;
+        if (d->used && fall[i] > 1.5f && speed < fall[i] * 0.4f && v3_dist(d->pos, g.eye) < 25) sound_at("drop", d->pos, clampf(fall[i] * 0.16f, 0.25f, 0.8f), 25);
+        fall[i] = speed;
         if (!d->used) continue;
         if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; }
         if (v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f) {
@@ -537,6 +568,8 @@ static void loose_frame(const sim *s, float alpha, float dt) {
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         const projectile *p = &s->projectiles[i];
         if (shots[i].count && (!p->used || shot_kind[i] != p->kind)) vis_free(&shots[i]);
+        if (flying[i].kind && (!p->used || p->kind + 1 != flying[i].kind)) shot_ended(s, i, flying[i].kind - 1, flying[i].pos, flying[i].vel);
+        flying[i].kind = p->used ? (u8)(p->kind + 1) : 0; flying[i].pos = p->pos; flying[i].vel = p->vel;
         if (!p->used) continue;
         const vec3 pos = v3_dist(shot_prev[i], p->pos) > 8 ? p->pos : v3_lerp(shot_prev[i], p->pos, alpha);
         const int model = p->kind == PROJ_SPEAR && !stack_empty(&p->thrown) ? s->c->items[p->thrown.item].model : p->kind <= PROJ_FIRE ? models[p->kind] : -1;
@@ -978,6 +1011,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         containers_frame(s);
         creatures_frame(s, alpha, dt);
         loose_frame(s, alpha, dt);
+        swim_frame(dt);
         devices_frame(s, dt);
         self_frame(s, feet, dt);
         crowd_frame(s, dt);

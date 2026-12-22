@@ -343,7 +343,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     const quat q = quat_mul(view, body.q);
     const pak_model *m = &g_assets.models[h.held.v.model];
     if (m->skeleton >= 0 && k->style != HOLD_CARRY && k->style != HOLD_STICK) {
-        const u16 ammo = s->c->items[item].ammo;
+        const u16 ammo = s->c->items[h.item].ammo;                               /* what is still shown, the slot may be empty by now */
         held_state st = { .draw = h.draw, .fired = h.fired, .arrow = 1, .cocked = cocked, .mag = mag, .no_mag = at_port && away > 0.93f, .bolt = bolt, .whirl = h.whirl };
         if (bow) st.arrow = h.fetch < 0.3f && ammo != NONE16 && slots_count(p->bag, BAG_SLOTS, ammo);
         else if (crossbow || sling) st.arrow = stack->charge > 0 || (r < 1 && r > 0.74f);
