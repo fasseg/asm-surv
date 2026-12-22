@@ -21,6 +21,15 @@ static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
 static rig self, worn[WEAR_COUNT], arms; static vis held; static u16 worn_item[WEAR_COUNT], held_item = NONE16; static int self_shown;
+/* Wearables are modelled where they sit on the body. This is their middle, at part `up` of their height. */
+static vec3 worn_middle(const vis *v, float up) {
+    if (!v->count) return v3(0, 0, 0);
+    const pak_model *m = &g_assets.models[v->model];
+    return v3((m->bounds_min[0] + m->bounds_max[0]) * 0.5f, lerpf(m->bounds_min[1], m->bounds_max[1], up), (m->bounds_min[2] + m->bounds_max[2]) * 0.5f);
+}
+static vec3 in_hand(vec3 grip, quat q, const item_def *d, float scale) {
+    return d && d->kind == ITEM_WEARABLE ? v3_sub(grip, v3_mul(quat_rotate(q, worn_middle(&held, 0.5f)), scale)) : grip;
+}
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, kick, land_dip, sway_x, sway_y, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
@@ -401,7 +410,11 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (drops[i].count && (!d->used || drop_item[i] != d->stack.item)) vis_free(&drops[i]);
         if (!d->used) continue;
         if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; }
-        if (v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f) vis_move(&drops[i], v3_add(d->pos, v3(0, 0.04f, 0)), quat_mul(quat_yaw((float)i), quat_axis(v3(0, 0, 1), 1.45f)), 1);
+        if (v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f) {
+            const quat turn = quat_yaw((float)i);
+            if (s->c->items[d->stack.item].kind == ITEM_WEARABLE) vis_move(&drops[i], v3_sub(d->pos, quat_rotate(turn, worn_middle(&drops[i], 0))), turn, 1);   /* stands on the ground */
+            else vis_move(&drops[i], v3_add(d->pos, v3(0, 0.04f, 0)), quat_mul(turn, quat_axis(v3(0, 0, 1), 1.45f)), 1);
+        }
     }
     static int models[PROJ_FIRE + 1]; static int ready;
     if (!ready) {
@@ -512,7 +525,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
             rig_follow(&worn[i], &self, feet, q, 1);
         }
         vec3 hp; quat hq;
-        if (held.count) { if (!rig_bone(&self, "grip_r", feet, q, 1, &hp, &hq)) vis_move(&held, hp, hq, 1); else vis_move(&held, v3_add(feet, v3(0, 1, 0)), q, 1); }
+        if (held.count) { if (!rig_bone(&self, "grip_r", feet, q, 1, &hp, &hq)) vis_move(&held, in_hand(hp, hq, d, 1), hq, 1); else vis_move(&held, v3_add(feet, v3(0, 1, 0)), q, 1); }
         return;
     }
     if (self_shown) {
@@ -540,7 +553,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
     /* Upright tools are modelled pointing to -z, melee ones look better raised */
     const int melee = d && (d->attack == ATTACK_MELEE || d->kind == ITEM_TOOL);
-    vis_move(&held, grip, melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
+    vis_move(&held, in_hand(grip, q, d, near), melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
     /* The arms model has its right grip at grip_r in the bind pose */
     rig_update(&arms, CLIP_IDLE, 0, dt, v3(0, 0, 0), quat_yaw(0), 1, 1);
     /* The fist closes around a gun a little lower, or the thumb goes through it */

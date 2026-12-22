@@ -34,6 +34,18 @@ COMPLETE(window_list, (int)COUNT(window_ids), window_ids[i])
 static int one_of(const char *const *names, int n, const char *s) { for (int i = 0; i < n; i++) if (!strcmp(names[i], s)) return i; return -1; }
 
 /* --- cheats --- */
+/* The parts its recipe asks for */
+static void fit_parts(item_stack *st) {
+    for (int r = 0, n = 0; r < g.c.recipe_count && !n; r++) {
+        const recipe_def *d = &g.c.recipes[r];
+        if (!d->assembles || d->outputs[0].item != st->item) continue;
+        for (int i = 0; i < d->input_count; i++) {
+            const int part = d->inputs[i].item;
+            if (part == NONE16 || g.c.items[part].kind != ITEM_PART) continue;
+            for (int k = 0; k < d->inputs[i].count && n < STACK_PARTS; k++) st->parts[n++] = (part_ref){ (u16)part, g.c.items[part].material, st->quality };
+        }
+    }
+}
 static void c_give(int argc, const char **argv) {
     NEED_GAME
     if (argc < 2) { console_print("give <item> [count] [quality]"); return; }
@@ -45,8 +57,10 @@ static void c_give(int argc, const char **argv) {
     while (left > 0) {
         const int k = mini(left, max);
         item_stack st = stack_make(&g.c, item, k, clampi((int)q, 0, 100));
+        fit_parts(&st);
         item_stats v;
         stack_stats(&g.c, &st, &v);
+        if (v.v[STAT_durability] > 0) st.durability = (u16)v.v[STAT_durability];
         if (g.c.items[item].attack >= ATTACK_BOW && v.v[STAT_magazine] > 0) st.charge = (u16)v.v[STAT_magazine];
         if (player_give(g.s, st) < k) { console_print("the bag is full"); break; }
         left -= k;
@@ -142,6 +156,18 @@ static void c_place(int argc, const char **argv) {
     if (def < 0) { console_print("place <piece> [x y z] [degrees], relative to the player"); return; }
     NUMBER(x, 2, 0); NUMBER(y, 3, 0); NUMBER(z, 4, -4); NUMBER(deg, 5, 0);
     sim_cmd cmd = { .kind = CMD_BUILD, .a = (u32)def, .pos = v3_add(g.s->player.body.pos, v3(x, y, z)), .yaw = deg * PI_F / 180 };
+    app_command(&cmd);
+}
+
+static void c_connect(int argc, const char **argv) {
+    NEED_GAME
+    static const char *const kinds[] = { "power", "water", "items" };
+    if (argc < 3) { console_print("connect <device> <device> [power|water|items], numbers as in net.dump"); return; }
+    NUMBER(a, 1, 0); NUMBER(b, 2, 0);
+    int kind = 0;
+    for (int i = 0; argc > 3 && i < 3; i++) if (!strcmp(argv[3], kinds[i])) kind = i;
+    if (a < 0 || b < 0 || a >= MAX_DEVICES || b >= MAX_DEVICES || !g.s->devices[(int)a].used || !g.s->devices[(int)b].used) { console_print("no such device"); return; }
+    sim_cmd cmd = { .kind = CMD_LINK, .a = (u32)a, .b = (u32)b, .n = kind };
     app_command(&cmd);
 }
 
@@ -259,6 +285,7 @@ void commands_init(void) {
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
+    cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
     #undef C
     cmd_register("inspect", "", "what is under the crosshair", 0, c_inspect, 0);
     cmd_register("net.dump", "", "every device and its networks", 0, c_net_dump, 0);

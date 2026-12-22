@@ -607,6 +607,9 @@ fn roof(b: &mut B, tier: Tier) {
             }
         }
     });
+    // Board along the low edge, closes the gap above the wall
+    let mat = match tier { Wood => "wood_dark", Scrap => "rust_dark", Concrete => "concrete_dark", Composite => "composite_dark" };
+    b.mat(mat).cube(vec3(0.0, -0.03, 1.42), vec3(1.5, 0.11, 0.05), 0.006);
 }
 
 fn stairs(b: &mut B, tier: Tier) {
