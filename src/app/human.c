@@ -11,6 +11,13 @@ vec3 worn_middle(const vis *v, float up) {
     return v3((m->bounds_min[0] + m->bounds_max[0]) * 0.5f, lerpf(m->bounds_min[1], m->bounds_max[1], up), (m->bounds_min[2] + m->bounds_max[2]) * 0.5f);
 }
 
+int human_due(const human *h, float dist, u32 who, u32 frame) {
+    if (!h->shown) return 1;
+    const u32 every = eng_seen(h->body.v.base, h->body.v.count) ? (dist < 20 ? 1 : dist < 45 ? 2 : dist < 90 ? 3 : 4)
+                                                                 : dist < 12 ? 2 : dist < 80 ? 8 : 16;   /* his shadow may still show */
+    return (frame + who) % every == 0;
+}
+
 void human_free(human *h) {
     if (!h->shown) return;
     rig_free(&h->body); rig_free(&h->jeans); rig_free(&h->held);
@@ -24,6 +31,7 @@ static void dress(human *h, const content *c, const human_state *st) {
     if (h->held_item != st->held) {
         rig_free(&h->held);
         h->held_item = st->held;
+        h->fresh = 1;
         h->thing = (thing){ .style = HOLD_NOTHING };
         h->draw = h->pulled = h->full = h->fetch = h->whirl = h->spin = 0; h->fired = 10; h->cocked = !st->empty;
         const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
@@ -37,11 +45,12 @@ static void dress(human *h, const content *c, const human_state *st) {
         rig_free(&h->worn[i]);
         h->worn_item[i] = w;
         if (w != NONE16 && g_assets.model_of[c->items[w].model] != NONE16) rig_create(&h->worn[i], g_assets.model_of[c->items[w].model], TINT_DEFAULT);
+        h->fresh = 1;                                           /* new clothes have no pose yet */
     }
     /* What is covered would only come through where the cloth folds */
     const int bare = !wears(h, WEAR_LEGS, "wear_trousers") && !wears(h, WEAR_TORSO, "wear_hazmat") && !wears(h, WEAR_TORSO, "wear_exosuit");
     if (!bare) rig_free(&h->jeans);
-    else if (!h->jeans.v.count) rig_create(&h->jeans, assets_model("wear_jeans"), TINT_DEFAULT);
+    else if (!h->jeans.v.count) { rig_create(&h->jeans, assets_model("wear_jeans"), TINT_DEFAULT); h->fresh = 1; }
 }
 
 /* --- arms --- */
@@ -253,7 +262,7 @@ static int clip_of(const human *h, const human_state *st, int armed, int two_han
 
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose) {
     if (!h->shown) {
-        *h = (human){ .shown = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1 };
+        *h = (human){ .shown = 1, .fresh = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1 };
         h->held.slot = h->jeans.slot = -1;
         for (int i = 0; i < WEAR_COUNT; i++) { h->worn[i].slot = -1; h->worn_item[i] = NONE16; }
         rig_create(&h->body, assets_model("char_survivor"), TINT_DEFAULT);
@@ -274,14 +283,17 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     m->aim = lerpf(m->aim, armed ? st->pitch : 0, ease);
     m->look_pitch = lerpf(m->look_pitch, armed ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);
     const quat q = quat_yaw(st->yaw);
-    const int posed = rig_step(&h->body, clip_of(h, st, armed, two_hands), -1, dt, pose || h->body.fade == 0);
-    if (posed) { find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, dt); }
+    h->waited += dt;
+    const int posed = rig_step(&h->body, clip_of(h, st, armed, two_hands), -1, dt, pose || h->body.fade == 0 || h->fresh);
+    if (posed) { find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, h->waited); }
+    if (posed) h->fresh = 0;
     rig_show(&h->body, st->pos, q, 1, posed);
-    rig_follow(&h->jeans, &h->body, st->pos, q, 1);
+    rig_follow(&h->jeans, &h->body, st->pos, q, 1, posed);
     for (int i = 0; i < WEAR_COUNT; i++) {
-        if (i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, st->pos, q, dt);
-        else rig_follow(&h->worn[i], &h->body, st->pos, q, 1);
+        if (posed && i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, st->pos, q, h->waited);
+        else rig_follow(&h->worn[i], &h->body, st->pos, q, 1, posed);
     }
+    if (posed) h->waited = 0;
     if (!h->held.v.count) return;
     const xform it = mul((xform){ st->pos, q }, h->held_at);
     const xform at_it = mul(it, h->inside);

@@ -176,6 +176,12 @@ static void c_show_model(int argc, const char **argv) {
     shown[count++] = vis_create_content(m, at, deg * PI_F / 180, 1, 0x80ffffffu);
 }
 
+static void c_crowd(int argc, const char **argv) {
+    NEED_GAME
+    NUMBER(n, 1, 40);
+    scene_crowd((int)n);
+}
+
 static void c_connect(int argc, const char **argv) {
     NEED_GAME
     static const char *const kinds[] = { "power", "water", "items" };
@@ -310,6 +316,7 @@ void commands_init(void) {
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
     cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
+    cmd_register("crowd", "[count]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
     #undef C

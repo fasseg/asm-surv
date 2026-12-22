@@ -41,10 +41,11 @@ Arch package: `cd packing/arch && makepkg`.
 
 `help` lists everything, Tab completes. Cheats must be allowed first: `cheats 1`.
 
-- Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect`
+- Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect crowd`
 - Looking inside: `inspect net.dump prof mem stat show.model show.boxes show.nets show.ai show.cull freeze`
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`
+- Measuring: `crowd 40` or `crowd 128` puts dressed people ahead of you; in a script `measure <frames> [name]` prints medians of frame and pass times, see `tools/showcase/crowd.cfg`
 
 ## Files
 

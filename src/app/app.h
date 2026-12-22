@@ -45,6 +45,7 @@ void scene_before_tick(const sim *s);
 void scene_after_tick(sim *s);                             /* events to sounds and particles */
 void scene_frame(sim *s, float alpha, float dt);           /* camera, instances, weather, lights */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
+void scene_crowd(int count);                               /* up to 128 dressed people ahead of the player, to measure with. 0 removes them */
 
 /* fx.c: particles */
 typedef enum burst { BURST_CHIPS, BURST_SPARKS, BURST_DUST, BURST_BLOOD, BURST_SMOKE, BURST_FIRE, BURST_EXPLOSION, BURST_SPLASH, BURST_ENERGY, BURST_LEAVES } burst;

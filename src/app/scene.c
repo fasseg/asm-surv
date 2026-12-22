@@ -139,6 +139,7 @@ void scene_init(void) {
 void scene_attach(sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
     human_free(&self); hands_hide();
+    scene_crowd(0);
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
@@ -636,6 +637,60 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     if (!stack_empty(held_now) && strcmp(s->c->models[s->c->items[held_now->item].model].id, "tool_torch") == 0 && hands_tip(&tip)) fx_torch(tip, me()->body.vel, 0.6f, dt);
 }
 
+/* --- a crowd to measure with: people in rows ahead of where the player stood, some walking, some armed --- */
+enum { CROWD_MAX = 128 };
+static human crowd[CROWD_MAX];
+static int crowd_count;
+static vec3 crowd_at;
+static float crowd_yaw, crowd_time;
+
+void scene_crowd(int count) {
+    crowd_count = attached ? clampi(count, 0, CROWD_MAX) : 0;
+    for (int i = crowd_count; i < CROWD_MAX; i++) human_free(&crowd[i]);
+    if (!crowd_count) return;
+    crowd_at = me()->body.pos;
+    crowd_yaw = g.yaw;
+    crowd_time = 0;
+}
+
+static void crowd_frame(const sim *s, float dt) {
+    static u32 frame;
+    static u16 wear[WEAR_COUNT][16], held[32];
+    static int wears[WEAR_COUNT], helds, listed;
+    if (!crowd_count) return;
+    if (!listed) {
+        listed = 1;
+        for (int i = 0; i < s->c->item_count; i++) {
+            const item_def *d = &s->c->items[i];
+            if (d->model == NONE16 || g_assets.model_of[d->model] == NONE16) continue;
+            if (d->wear < WEAR_COUNT && wears[d->wear] < 16) wear[d->wear][wears[d->wear]++] = (u16)i;
+            if (d->attack != ATTACK_NONE && d->attack != ATTACK_THROW && helds < 32) held[helds++] = (u16)i;
+        }
+    }
+    frame++;
+    crowd_time += dt;
+    const int cols = crowd_count <= 40 ? 10 : 16;
+    const vec3 ahead = look_dir(crowd_yaw, 0), right = v3(cosf(crowd_yaw), 0, -sinf(crowd_yaw));
+    const float scope = tanf(g.fov * PI_F / 360) / tanf(29 * PI_F / 180);
+    for (int i = 0; i < crowd_count; i++) {
+        const u32 h = hash_u32((u32)i + 77);
+        const int does = (int)(h % 8);                          /* 0..3 walks, 4 runs, 5 stands, 6 aims, 7 crouches */
+        const float speed = does < 4 ? 1.5f : does == 4 ? 4.5f : 0, r = does == 4 ? 3.0f : 1.2f;
+        const float a = crowd_time * speed / r + (float)(h >> 8 & 255) * 0.0246f;
+        human_state st = { .hp = 100, .held = helds && h >> 16 & 3 ? held[(h >> 18) % (u32)helds] : NONE16, .aiming = does == 6, .crouching = does == 7 };
+        st.pos = v3_add(v3_mad(v3_mad(crowd_at, ahead, 14 + (float)(i / cols) * 1.7f), right, ((float)(i % cols) - (float)(cols - 1) * 0.5f) * 1.5f),
+                        speed > 0 ? v3(cosf(a) * r, 0, sinf(a) * r) : v3(0, 0, 0));
+        st.pos.y = terrain_height(s->ground, st.pos.x, st.pos.z);
+        st.vel = v3(-sinf(a) * speed, 0, cosf(a) * speed);
+        st.yaw = speed > 0 ? atan2f(-st.vel.x, -st.vel.z) : crowd_yaw + PI_F + (float)(h >> 4 & 15) * 0.1f - 0.75f;
+        for (int w = 0; w < WEAR_COUNT; w++) {
+            const u32 k = hash_u32(h + (u32)w);
+            st.worn[w] = wears[w] && k % 10 < 7 ? wear[w][(k >> 8) % (u32)wears[w]] : NONE16;
+        }
+        human_show(&crowd[i], s->c, &st, dt, human_due(&crowd[i], v3_dist(st.pos, g.eye) * scope, (u32)i, frame));
+    }
+}
+
 static void ghost_frame(const sim *s) {
     const int show = g.building && g.build_tool == BUILD_PLACE && g.build_def >= 0;
     const int model = show ? s->c->pieces[g.build_def].model : -1;
@@ -880,6 +935,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         loose_frame(s, alpha, dt);
         devices_frame(s, dt);
         self_frame(s, feet, dt);
+        crowd_frame(s, dt);
         ghost_frame(s);
         roof_frame(s);
         cover_frame(s, dt);

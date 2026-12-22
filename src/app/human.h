@@ -16,16 +16,20 @@ typedef struct human {
     rig body, jeans, worn[WEAR_COUNT];
     rig held; thing thing; xform inside, held_at; float size;
     u16 held_item, worn_item[WEAR_COUNT];
-    int shown;                                              /* all zero = nobody */
+    int shown, fresh;                                       /* all zero = nobody. fresh: something on him has no pose yet */
     gait_ease ease;
     /* Eased: the drawn string, the hand at it, seconds at full draw, since the shot, until the next arrow is on the string */
+    float waited;                                           /* since the last pose */
     float draw, pulled, full, fired, fetch, cocked, whirl, spin;
     float swing; int was_swinging, was_shooting;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
 } human;
 
-/* Shows him this xform. pose 0 keeps the last pose, for those far away. */
+/* Whether a crowd's member needs a new pose this frame: always up close, every few frames far away or out of sight.
+ * dist: metres as he looks, less through a scope. who spreads them over the frames. */
+int human_due(const human *h, float dist, u32 who, u32 frame);
+/* Shows him this frame. pose 0 keeps the last pose, see human_due. */
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose);
 void human_free(human *h);
 

@@ -1,7 +1,7 @@
 #include "app/visual.h"
 #include <stdlib.h>
 
-enum { MAX_PARTS = 64, RIG_POOL = 256, CELLS = 64, CELL_COUNT = CELLS * CELLS };
+enum { MAX_PARTS = 64, RIG_POOL = 2048, CELLS = 64, CELL_COUNT = CELLS * CELLS };
 #define CELL_SIZE (2 * WORLD_HALF / CELLS)
 
 /* --- instance slots --- */
@@ -154,14 +154,22 @@ static void rig_place(const rig *r, vec3 pos, quat rot, float scale) {
     eng_scene_touch(r->v.base, r->v.count, 1);
 }
 
-static void rig_pose(const rig *r, int driver, const bone_pose *global) {
+/* The rig whose bones went to the engine last. Clothes on the same skeleton take those, see eng_skin_pose */
+static const rig *sent;
+
+static void rig_pose(const rig *r, int driver, const bone_pose *global, const rig *leader) {
+    const int share = leader && leader == sent;
+    if (!share) sent = 0;
     if (r->slot < 0) return;
     const pak_model *m = &g_assets.models[r->v.model];
-    static float matrices[MAX_BONES_PER_RIG * 12];
-    pose_matrices(m->skeleton, driver, global, matrices);
     u32 meshes[MAX_PARTS], n = 0;
     for (u32 i = 0; i < r->v.count; i++) if (pool[r->slot].meshes[i] != NONE32) meshes[n++] = pool[r->slot].meshes[i];
-    if (n) eng_skin_pose(meshes, n, matrices, g_assets.skeletons[m->skeleton].bone_count);
+    if (!n) return;
+    if (share) { eng_skin_pose(meshes, n, 0, 0); return; }
+    static float matrices[MAX_BONES_PER_RIG * 12];
+    pose_matrices(m->skeleton, driver, global, matrices);
+    eng_skin_pose(meshes, n, matrices, g_assets.skeletons[m->skeleton].bone_count);
+    if (driver == m->skeleton) sent = leader ? leader : r;
 }
 
 static const pak_clip *find_clip(int skeleton, int clip) {
@@ -310,7 +318,7 @@ int rig_step(rig *r, int clip, float time, float dt, int pose) {
 
 void rig_show(rig *r, vec3 pos, quat rot, float scale, int posed) {
     if (!r->v.count) return;
-    if (posed) rig_pose(r, g_assets.models[r->v.model].skeleton, r->global);
+    if (posed) rig_pose(r, g_assets.models[r->v.model].skeleton, r->global, 0);
     rig_place(r, pos, rot, scale);
 }
 
@@ -321,11 +329,14 @@ void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, floa
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) {
     if (!r->v.count) return;
     const int skeleton = g_assets.models[r->v.model].skeleton;
-    if (skeleton >= 0) { pose_global(skeleton, local, 0, r->global); rig_pose(r, skeleton, r->global); }
+    if (skeleton >= 0) { pose_global(skeleton, local, 0, r->global); rig_pose(r, skeleton, r->global, 0); }
     rig_place(r, pos, rot, scale);
 }
 
-void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale) { rig_follow_turned(r, leader, 0, pos, rot, scale); }
+void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale, int pose) {
+    if (pose) rig_follow_turned(r, leader, 0, pos, rot, scale);
+    else if (r->v.count && leader->v.count) rig_place(r, pos, rot, scale);
+}
 
 void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, quat rot, float scale) {
     if (!r->v.count || !leader->v.count) return;
@@ -339,7 +350,7 @@ void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, q
             const bone_pose *p = &r->global[b->parent];
             r->global[i] = (bone_pose){ v3_add(p->pos, v3_mul(quat_rotate(p->rot, v3(b->pos[0], b->pos[1], b->pos[2])), p->scale)), turns ? quat_mul(p->rot, turns[i]) : p->rot, p->scale };
         }
-        rig_pose(r, own, r->global);
+        rig_pose(r, own, r->global, own == lead && !turns ? leader : 0);
     }
     rig_place(r, pos, rot, scale);
 }

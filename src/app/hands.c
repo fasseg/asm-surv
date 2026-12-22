@@ -334,8 +334,8 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     pose[h.bone_l[0]].pos = v3_sub(pose[h.bone_l[0]].pos, off); pose[h.bone_r[0]].pos = v3_sub(pose[h.bone_r[0]].pos, off);
     const vec3 from = v3_add(g.eye, v3_mul(quat_rotate(view, off), NEAR));
     rig_apply(&h.arms, pose, from, view, NEAR);
-    rig_follow(&h.sleeve, &h.arms, from, view, NEAR);
-    rig_follow(&h.glove, &h.arms, from, view, NEAR);
+    rig_follow(&h.sleeve, &h.arms, from, view, NEAR, 1);
+    rig_follow(&h.glove, &h.arms, from, view, NEAR, 1);
     h.tip_shown = 0;
     if (!h.held.v.count) return;
     const xform body = mul(it, h.inside);

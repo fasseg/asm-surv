@@ -183,10 +183,37 @@ static int script_input(const char *line) {
     fake_on = 1;
     return 1;
 }
+/* `measure <frames> [name]`: medians of a frame's time by the clock and of the engine's pass times, to stdout.
+ * The clock is only worth something when what is compared takes turns within one run. */
+enum { MEASURE_MAX = 1024, MEASURE_SETTLE = 48, MEASURE_ROWS = 21 };
+static int measure_left, measure_frames; static char measure_name[32]; static float measured[MEASURE_ROWS][MEASURE_MAX]; static u64 measure_t;
+static int by_size(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+static int measure_step(void) {
+    if (!measure_left) return 0;
+    eng_pass_time t[MEASURE_ROWS - 1];
+    const u32 n = eng_pass_times(t, MEASURE_ROWS - 1);
+    const u64 now = eng_time_ns();
+    const int at = measure_frames - measure_left;
+    if (at >= 0) {
+        measured[0][at] = (float)((double)(now - measure_t) / 1e6);
+        for (u32 i = 0; i < n; i++) measured[1 + i][at] = t[i].ms;
+    }
+    measure_t = now;
+    if (--measure_left) return 1;
+    float mid[MEASURE_ROWS], gpu = 0;
+    for (u32 i = 0; i <= n; i++) { qsort(measured[i], (size_t)measure_frames, sizeof(float), by_size); mid[i] = measured[i][measure_frames / 2]; if (i > 1) gpu += mid[i]; }
+    printf("measure %s: frame %.2f ms, CPU %.2f, GPU %.2f =", measure_name, (double)mid[0], (double)mid[1], (double)gpu);
+    for (u32 i = 1; i < n; i++) printf(" %.8s %.2f", t[i].name, (double)mid[1 + i]);
+    printf("\n");
+    fflush(stdout);
+    return 0;
+}
+
 static void script_step(void) {
     if (!script) return;
     if (script_ready) { if (g.mode != MODE_GAME) return; script_ready = 0; }
     if (script_wait > 0) { script_wait--; return; }
+    if (measure_step()) return;
     char line[1024];
     while (fgets(line, sizeof line, script)) {
         line[strcspn(line, "\n")] = 0;
@@ -194,6 +221,8 @@ static void script_step(void) {
         if (!line[0] || line[0] == '#') continue;
         if (sscanf(line, "wait %d", &n) == 1) { script_wait = n; return; }
         if (!strcmp(line, "ready")) { script_ready = 1; return; }
+        measure_name[0] = 0;
+        if (sscanf(line, "measure %d %31s", &n, measure_name) >= 1) { measure_frames = clampi(n, 1, MEASURE_MAX); measure_left = measure_frames + MEASURE_SETTLE; return; }
         if (script_input(line)) continue;
         console_exec(line);
     }
@@ -555,7 +584,7 @@ static void usage(void) {
          "  --data DIR       folder holding data/, game.pak and sounds/\n"
          "  --seed N         start a new game right away\n"
          "  --load NAME      load a save right away\n"
-         "  --exec FILE      run console commands, also understands `wait <frames>` and `ready`\n"
+         "  --exec FILE      run console commands, also understands `wait <frames>`, `ready` and `measure <frames> [name]`\n"
          "  --shot FILE      with --exec: save the last frame, then quit\n"
          "  --bench          measure every preset, then quit\n"
          "  --headless       no window, sound or saves\n"

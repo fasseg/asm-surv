@@ -53,7 +53,8 @@ void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, floa
 int rig_step(rig *r, int clip, float time, float dt, int pose);
 void rig_show(rig *r, vec3 pos, quat rot, float scale, int posed);
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale);   /* a pose made by the caller */
-void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale);   /* clothes */
+/* Clothes. pose 0 only moves them, for when the leader kept its pose too. Right after the leader they share its bones. */
+void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale, int pose);
 /* Bones the leader lacks keep to their parent, turned by `turns` in its space (one per own bone, 0 = none) */
 void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, quat rot, float scale);
 int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, vec3 *out_pos, quat *out_rot); /* world space */
