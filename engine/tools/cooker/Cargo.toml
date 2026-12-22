@@ -1,0 +1,26 @@
+[package]
+name = "cooker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# "import" brings the PNG/JPEG decoders, so there is no direct `image` dependency.
+gltf = { version = "1.4.1", default-features = false, features = [
+    "import",
+    "utils",
+    "guess_mime_type",
+    "KHR_materials_emissive_strength",
+] }
+intel_tex_2 = "0.5.0"
+meshopt = "0.7.0"
+rayon = "1.12.0"
+
+[dev-dependencies]
+bcdec_rs = "0.2.1"
+
+[workspace]
+
+# Keep image filtering fast in test builds.
+[profile.dev]
+opt-level = 2
