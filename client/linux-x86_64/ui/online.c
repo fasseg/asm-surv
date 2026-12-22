@@ -751,7 +751,7 @@ static void who_draw(void) {
     static int first;
     if (n <= shown) first = 0;
     else { static float roll; roll += ui.in->wheel; if (fabsf(roll) >= 9) { first = clampi(first + (roll > 0 ? lines : -lines), 0, (n - shown + lines - 1) / lines * lines); roll = 0; } }
-    ui_box(r, RGBA(10, 12, 13, (u32)(214 * a)), 2);
+    ui_box(r, RGBA(10, 12, 13, (u32)(242 * a)), 2);
     ui_across((rect){ r.x, r.y, r.w * 0.6f, 2 }, fade(C_ACCENT, 0.9f * a), fade(C_ACCENT, 0));
     char count[48];
     if (online_now.slots) snprintf(count, sizeof count, "%d of %d players", n, online_now.slots); else snprintf(count, sizeof count, n == 1 ? "%d player" : "%d players", n);
@@ -947,11 +947,12 @@ void online_hud(sim *s) {
     static char told[sizeof online_now.note];
     if (!world) { world = 1; chat_rate_reset(&rate, g.time); told[0] = 0; }
     if (online_now.note[0] && strcmp(told, online_now.note)) { memcpy(told, online_now.note, sizeof told); online_heard(TALK_NEWS, NOBODY, told); }
-    if (!g.win && !me()->life.dead && !me()->life.sleeping && set.hud > 0) tags(s);
-    if (!g.win && (set.hud > 0 || online_chatting())) talk_draw();
     const int held = tab_at >= 0 && g.time - tab_at >= 0.22f && !g.win;
     list_shown = clampf(list_shown + (held ? ui.dt : -ui.dt) * 9, 0, 1);
-    if (list_shown > 0.02f) who_draw();
+    const int free_view = list_shown <= 0.02f;                       /* the list lies where the others are */
+    if (free_view && !g.win && !me()->life.dead && !me()->life.sleeping && set.hud > 0) tags(s);
+    if (free_view && !g.win && (set.hud > 0 || online_chatting())) talk_draw();
+    if (!free_view) who_draw();
 }
 
 /* --- start --- */
