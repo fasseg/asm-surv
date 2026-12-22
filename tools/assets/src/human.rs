@@ -290,6 +290,8 @@ pub struct Human {
     scale: f32,
     ground: f32,
     lumps: Vec<Lump>,
+    /// Bone weights for clothes, softer than the skin's where limbs meet the trunk.
+    cloth: Vec<Weights>,
     /// Bind pose without clips.
     pub skeleton: Skeleton,
 }
@@ -346,12 +348,51 @@ impl Human {
             scale,
             ground: lo,
             lumps: Vec::new(),
+            cloth: Vec::new(),
             skeleton: Skeleton { name: name.into(), bones: Vec::new(), clips: Vec::new() },
         };
         h.pos = h.source.iter().map(|p| h.place(*p)).collect();
         h.nrm = normals(&h.pos, &base.obj);
         h.skeleton.bones = h.bones();
+        h.cloth = h.soft_weights();
         h
+    }
+
+    /// Spreads the weights around armpits, seat and groin, which would crease sharply.
+    fn soft_weights(&self) -> Vec<Weights> {
+        let base = base();
+        let world = self.skeleton.world(&self.skeleton.bind());
+        let joints = ["upper_arm_l", "upper_arm_r", "upper_leg_l", "upper_leg_r"].map(|b| Vec3::from(world[self.skeleton.find(b)].translation));
+        let mut around: Vec<Vec<usize>> = vec![Vec::new(); self.pos.len()];
+        for (_, f) in &base.obj.faces {
+            for i in 0..f.len() {
+                let (a, b) = (f[i].0, f[(i + 1) % f.len()].0);
+                around[a].push(b);
+                around[b].push(a);
+            }
+        }
+        let near: Vec<(usize, f32)> = (0..self.pos.len())
+            .filter_map(|v| {
+                let d = joints.iter().map(|j| j.distance(self.pos[v])).fold(f32::INFINITY, f32::min);
+                let share = ((0.19 - d) / 0.09).clamp(0.0, 1.0) * 0.65;
+                (share > 0.0 && !around[v].is_empty()).then_some((v, share))
+            })
+            .collect();
+        let mut out = base.weights.clone();
+        for _ in 0..14 {
+            let next: Vec<Weights> = near
+                .iter()
+                .map(|&(v, share)| {
+                    let mut mix: BTreeMap<usize, f32> = BTreeMap::new();
+                    out[v].iter().for_each(|w| *mix.entry(w.0).or_default() += w.1 * (1.0 - share));
+                    let part = share / around[v].len() as f32;
+                    around[v].iter().flat_map(|n| &out[*n]).for_each(|w| *mix.entry(w.0).or_default() += w.1 * part);
+                    mix.into_iter().filter(|w| w.1 > 0.004).collect()
+                })
+                .collect();
+            near.iter().zip(next).for_each(|(n, w)| out[n.0] = w);
+        }
+        out
     }
 
     fn place(&self, p: Vec3) -> Vec3 {
@@ -601,7 +642,7 @@ impl Human {
         let mut tri = |v: [usize; 3], p: [Vec3; 3], n: [Vec3; 3]| {
             let c = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
             for i in 0..3 {
-                m.skin.push(skin_from(&base.weights[v[i]]));
+                m.skin.push(skin_from(&self.cloth[v[i]]));
                 let at = m.push(p[i], n[i].normalize_or(c), crate::mb::planar_uv(p[i], c));
                 m.idx.push(at);
             }
@@ -626,7 +667,7 @@ impl Human {
 
     /// Copies the weights of the closest body vertices.
     pub fn attach(&self, m: &mut MeshData) {
-        let weights = &base().weights;
+        let weights = &self.cloth;
         m.skin = m
             .pos
             .iter()
@@ -669,7 +710,7 @@ impl Human {
         if obj.pos.len() != fit.anchors.len() {
             return Err(Error::new(format!("{}: vertex counts differ", path.display())));
         }
-        let weights = &base().weights;
+        let weights = &self.cloth;
         let scale = Vec3::from(fit.scale.map(|(a, b, axis, size)| {
             (self.source[a][axis] - self.source[b][axis]).abs() / size
         }));

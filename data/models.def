@@ -803,6 +803,7 @@ model wear_gasmask {}
 model wear_goggles {}
 model wear_vest {}
 model wear_coat {}
+model wear_jeans {}
 model wear_plate_armor {}
 model wear_hazmat {}
 model wear_exosuit {}

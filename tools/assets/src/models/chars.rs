@@ -89,7 +89,10 @@ fn deformity(h: &Human) -> Vec<Lump> {
 
 pub fn skeletons() -> Vec<Skeleton> {
     let mut all: Vec<Skeleton> = [&CAST.survivor, &CAST.heavy, &CAST.mutant].map(|h| h.skeleton.clone()).into();
-    all.push(super::arms::skeleton());
+    let arms = super::arms::skeleton();
+    let holds = super::arms::body_clips(&arms, &all[BIPED]);
+    all[BIPED].clips.extend(holds);
+    all.push(arms);
     all
 }
 
@@ -133,6 +136,48 @@ impl Outfit<'_> {
         self.hidden.extend(hidden);
         b.mat_id(dress::material(piece));
         b.add_raw(simplify(&mesh, triangles));
+    }
+
+    /// The survivor's shirt or jeans, which are one mesh.
+    fn suit(&mut self, b: &mut B, jeans: bool) {
+        let (mesh, hidden) = self.human.wear(&format!("{SYSTEM}/clothes/male_casualsuit01/male_casualsuit01.mhclo")).unwrap_or_else(|e| panic!("suit: {e}"));
+        self.hidden.extend(hidden);
+        let mut m = simplify(&mesh, 6500);
+        let waist = self.human.skeleton.bones[0].pos.y + 0.03;
+        let legs = |t: &[u32; 3]| {
+            let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+            c.y < waist && c.x.abs() < 0.24 && t.iter().all(|&i| !self.arm(&m.skin[i as usize]))
+        };
+        let idx: Vec<u32> = m.idx.as_chunks::<3>().0.iter().filter(|t| legs(t) == jeans).flatten().copied().collect();
+        // Only what is left
+        let mut place = vec![u32::MAX; m.pos.len()];
+        let mut used = Vec::new();
+        m.idx = idx
+            .iter()
+            .map(|&i| {
+                if place[i as usize] == u32::MAX {
+                    place[i as usize] = used.len() as u32;
+                    used.push(i as usize);
+                }
+                place[i as usize]
+            })
+            .collect();
+        m = MeshData {
+            pos: used.iter().map(|&i| m.pos[i]).collect(),
+            nrm: used.iter().map(|&i| m.nrm[i]).collect(),
+            uv: used.iter().map(|&i| m.uv[i]).collect(),
+            skin: used.iter().map(|&i| m.skin[i]).collect(),
+            idx: m.idx,
+            ..MeshData::default()
+        };
+        b.mat_id(dress::material("suit_shirt"));
+        b.add_raw(m);
+    }
+
+    /// Whether an arm moves this vertex most.
+    fn arm(&self, s: &cooker::scene::Skin) -> bool {
+        let name = &self.human.skeleton.bones[s.bones[0] as usize].name;
+        ["arm", "hand", "finger", "thumb"].iter().any(|n| name.contains(n))
     }
 
     fn brows(&mut self, b: &mut B, n: u32, tint: [f32; 3]) {
@@ -179,13 +224,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
     match name {
         "char_survivor" => {
             let mut o = outfit(&CAST.survivor, BIPED);
-            o.dress(b, "male_casualsuit01", "suit_shirt", 6500);
+            o.suit(b, false);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             hair(&mut o, b, 2, [0.4, 0.33, 0.28]);
             eyes(&mut o, b, "brown");
             o.brows(b, 1, [0.5; 3]);
             o.skin(b, dress::material("skin_survivor"), 8000);
         }
+        // Drawn only as long as nothing else covers the legs
+        "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, true),
         "char_scavenger" => {
             let h = &CAST.raider;
             let mut o = outfit(h, BIPED);

@@ -158,7 +158,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_tesla" => tesla(b),
         "wpn_railgun" => railgun(b),
         "wpn_sling" => {
-            b.mat("leather").at(t(0.0, -0.42, 0.0), |b| {
+            b.skeleton = Some(held());
+            b.bone(POUCH).mat("leather").at(t(0.0, -0.42, 0.0), |b| {
                 b.sheet(10, 6, vec2(0.16, 0.08), |u, v| {
                     let (x, z) = ((u - 0.5) * 0.15, (v - 0.5) * 0.075 * (u * PI).sin().max(0.15));
                     vec3(x, x * x * 6.0 + z * z * 8.0 - 0.02, z)
@@ -168,14 +169,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
                     vec3(x, x * x * 6.0 + z * z * 8.0 - 0.023, z)
                 });
             });
-            b.at(t(0.0, -0.385, 0.0), |b| {
+            b.bone(ARROW).at(t(0.0, -0.385, 0.0), |b| {
                 b.scan_in("stone_01", &[], 300, ry(20.0), Vec3::ZERO, Vec3::splat(0.032));
             });
-            b.mat("rope");
+            b.bone(POUCH).mat("rope");
             for s in [1.0f32, -1.0] {
                 b.cable(&[vec3(s * 0.072, -0.41, 0.0), vec3(s * 0.05, -0.25, 0.005), vec3(s * 0.012, -0.05, 0.0), vec3(s * 0.008, 0.05, 0.0)], 0.0035, 6);
             }
             b.torus(vec3(0.0, 0.07, 0.0), Vec3::Z, 0.018, 0.0035, 14, 6);
+            b.bone(None);
         }
         "wpn_grenade" => grenade(b),
         "wpn_molotov" => {
@@ -236,16 +238,20 @@ pub fn build(b: &mut B, name: &str) -> bool {
 }
 
 /// Bones of the moving parts, all at the origin. The app moves them while reloading and drawing.
-const HELD_BONES: [&str; 9] = ["root", "mag", "slide", "string_u", "string_l", "limb_u", "limb_l", "arrow", "drum"];
+const HELD_BONES: [&str; 14] =
+    ["root", "mag", "slide", "string_u", "string_l", "limb_u", "limb_l", "arrow", "drum", "cam_u", "cam_l", "cable_a", "cable_b", "pouch"];
 const MAG: Option<u32> = Some(1);
 const SLIDE: Option<u32> = Some(2);
 const STRINGS: [Option<u32>; 2] = [Some(3), Some(4)];
 const LIMBS: [Option<u32>; 2] = [Some(5), Some(6)];
 const ARROW: Option<u32> = Some(7);
 const DRUM: Option<u32> = Some(8);
+const CAMS: [Option<u32>; 2] = [Some(9), Some(10)];
+const CABLES: [Option<u32>; 2] = [Some(11), Some(12)];
+const POUCH: Option<u32> = Some(13);
 
 /// Comes right after the animals.
-fn held() -> usize {
+pub fn held() -> usize {
     super::chars::COUNT + super::animals::COUNT
 }
 
@@ -855,7 +861,7 @@ fn compound_bow(b: &mut B) {
         });
         // Cams with spokes
         let c = vec3(0.0, s * 0.5, 0.125);
-        b.at(Affine3A::from_translation(c) * ry(90.0), |b| {
+        b.bone(CAMS[i]).at(Affine3A::from_translation(c) * ry(90.0), |b| {
             for k in 0..3 {
                 b.at(rz(120.0 * k as f32 + 20.0 * s), |b| {
                     b.mat("steel_dark").cube(vec3(0.018, 0.0, 0.0), vec3(0.016, 0.0042, 0.0028), 0.001);
@@ -872,8 +878,10 @@ fn compound_bow(b: &mut B) {
         b.bone(None);
     }
     b.mat("linen");
-    b.tube(&[vec3(0.006, -0.49, 0.095), vec3(0.009, 0.49, 0.15)], 0.0012, 6);
-    b.tube(&[vec3(0.006, 0.49, 0.095), vec3(0.009, -0.49, 0.15)], 0.0012, 6);
+    for (i, s) in [1.0f32, -1.0].into_iter().enumerate() {
+        b.bone(CABLES[i]).tube(&[vec3(0.006, -s * 0.49, 0.095), vec3(0.009, s * 0.49, 0.15)], 0.0012, 6);
+    }
+    b.bone(None);
     // Sight with pins, rest and stabiliser
     b.mat("gunmetal").cube(vec3(0.019, 0.12, -0.075), vec3(0.003, 0.012, 0.035), 0.0015);
     b.torus(vec3(0.0, 0.12, -0.105), Vec3::Z, 0.022, 0.0022, 36, 10);

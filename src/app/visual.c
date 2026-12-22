@@ -282,10 +282,10 @@ static int rig_turns(const rig *r, int skeleton, quat *turns) {
     return 1;
 }
 
-void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose) {
-    if (!r->v.count) return;
+int rig_step(rig *r, int clip, float time, float dt, int pose) {
+    if (!r->v.count) return 0;
     const int skeleton = g_assets.models[r->v.model].skeleton;
-    if (skeleton < 0) { rig_place(r, pos, rot, scale); return; }
+    if (skeleton < 0) return 0;
     if (r->motion.walk > 0) {
         if (clip <= CLIP_RUN) { clip = CLIP_IDLE; time = -1; }
         gait_advance(r, skeleton, dt);
@@ -304,9 +304,18 @@ void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, floa
         }
         quat turns[MAX_BONES_PER_RIG];
         pose_global(skeleton, local, rig_turns(r, skeleton, turns) ? turns : 0, r->global);
-        rig_pose(r, skeleton, r->global);
     }
+    return pose;
+}
+
+void rig_show(rig *r, vec3 pos, quat rot, float scale, int posed) {
+    if (!r->v.count) return;
+    if (posed) rig_pose(r, g_assets.models[r->v.model].skeleton, r->global);
     rig_place(r, pos, rot, scale);
+}
+
+void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose) {
+    rig_show(r, pos, rot, scale, rig_step(r, clip, time, dt, pose));
 }
 
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) {
@@ -316,13 +325,20 @@ void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) 
     rig_place(r, pos, rot, scale);
 }
 
-void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale) {
+void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale) { rig_follow_turned(r, leader, 0, pos, rot, scale); }
+
+void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, quat rot, float scale) {
     if (!r->v.count || !leader->v.count) return;
     const int own = g_assets.models[r->v.model].skeleton, lead = g_assets.models[leader->v.model].skeleton;
     if (own >= 0 && lead >= 0) {
         const pak_skeleton *s = &g_assets.skeletons[own];
-        for (u32 i = 0; i < s->bone_count; i++)
-            r->global[i] = leader->global[own == lead ? (int)i : maxi(skeleton_bone(lead, g_assets.bones[s->first_bone + i].name), 0)];
+        for (u32 i = 0; i < s->bone_count; i++) {
+            const pak_bone *b = &g_assets.bones[s->first_bone + i];
+            const int from = own == lead ? (int)i : skeleton_bone(lead, b->name);
+            if (from >= 0 || b->parent < 0) { r->global[i] = leader->global[maxi(from, 0)]; continue; }
+            const bone_pose *p = &r->global[b->parent];
+            r->global[i] = (bone_pose){ v3_add(p->pos, v3_mul(quat_rotate(p->rot, v3(b->pos[0], b->pos[1], b->pos[2])), p->scale)), turns ? quat_mul(p->rot, turns[i]) : p->rot, p->scale };
+        }
         rig_pose(r, own, r->global);
     }
     rig_place(r, pos, rot, scale);

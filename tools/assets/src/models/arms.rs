@@ -77,6 +77,38 @@ pub fn skeleton() -> Skeleton {
     s
 }
 
+/// The same holds for bodies whose fingers move together, `arms` is `skeleton()`.
+pub fn body_clips(arms: &Skeleton, body: &Skeleton) -> Vec<Clip> {
+    let bind = arms.world(&arms.bind());
+    HOLDS
+        .iter()
+        .map(|hold| {
+            let from = &arms.clips.iter().find(|c| c.name == hold.name).expect("made from the same list").frames[0];
+            let world = arms.world(from);
+            let mut pose = body.bind();
+            for side in ["l", "r"] {
+                let turn = |b: &str| Quat::from_mat3a(&world[arms.find(&format!("{b}_{side}"))].matrix3).normalize();
+                let mean = |k: u32| {
+                    ["index", "middle", "ring", "little"]
+                        .map(|f| turn(&format!("{f}{k}")))
+                        .into_iter()
+                        .reduce(|a, q| if a.dot(q) < 0.0 { a - q } else { a + q })
+                        .expect("four fingers")
+                        .normalize()
+                };
+                let (a, b) = (mean(1), mean(2).slerp(mean(3), 0.45));
+                pose[body.find(&format!("fingers_a_{side}"))].rot = a;
+                pose[body.find(&format!("fingers_b_{side}"))].rot = a.inverse() * b;
+                let hand = Vec3::from(bind[arms.find(&format!("hand_{side}"))].translation);
+                let thumb = Vec3::from(world[arms.find(&format!("thumb2_{side}"))].translation) - hand;
+                pose[body.find(&format!("thumb_{side}"))] = Key { pos: thumb, rot: turn("thumb2").slerp(turn("thumb3"), 0.4) };
+                pose[body.find(&format!("grip_{side}"))] = from[arms.find(&format!("grip_{side}"))];
+            }
+            Clip { name: hold.name.into(), looped: true, frames: vec![pose; 2] }
+        })
+        .collect()
+}
+
 /// Turns a vector around an axis by degrees.
 fn turned(axis: Vec3, degrees: f32) -> Quat {
     Quat::from_axis_angle(axis.normalize_or(Vec3::Y), degrees.to_radians())

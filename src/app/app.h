@@ -17,6 +17,7 @@ typedef struct app {
     mode mode;
     window win, win_back;
     int console, third_person, headless, freeze;           /* freeze: the simulation stands still */
+    float third_angle;                                      /* the camera is this far around the player, 0 behind */
     /* Building */
     int building, build_def; build_tool build_tool; float build_yaw; placement ghost; u32 link_from;
     /* Commands for the next tick */

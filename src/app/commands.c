@@ -246,7 +246,11 @@ static void c_reload(int argc, const char **argv) {
     free(fresh);
 }
 #define OVERLAY(fn, field, name) static void fn(int argc, const char **argv) { NUMBER(v, 1, !g.field); g.field = v > 0; console_print("%s %s", name, v > 0 ? "on" : "off"); }
-OVERLAY(c_boxes, debug_boxes, "collision boxes") OVERLAY(c_nets, debug_nets, "networks") OVERLAY(c_ai, debug_ai, "creature minds") OVERLAY(c_stat, stat, "timings") OVERLAY(c_freeze, freeze, "freeze") OVERLAY(c_third, third_person, "third person")
+OVERLAY(c_boxes, debug_boxes, "collision boxes") OVERLAY(c_nets, debug_nets, "networks") OVERLAY(c_ai, debug_ai, "creature minds") OVERLAY(c_stat, stat, "timings") OVERLAY(c_freeze, freeze, "freeze")
+static void c_third(int argc, const char **argv) {
+    g.third_person = argc > 1 ? atoi(argv[1]) != 0 : !g.third_person;
+    g.third_angle = argc > 2 ? (float)atof(argv[2]) * PI_F / 180 : 0;
+}
 static void c_cull(int argc, const char **argv) { NUMBER(v, 1, 1); eng_debug_set((u32)v); console_print("engine debug bits %u: 1 no occlusion, 2 no culling", (u32)v); }
 
 static void c_open(int argc, const char **argv) { const int w = argc > 1 ? one_of(window_ids, COUNT(window_ids), argv[1]) : 0; if (w < 0) console_print("no such window"); else app_open((window)w); }
@@ -316,7 +320,7 @@ void commands_init(void) {
     cmd_register("show.ai", "[0|1]", "creature goals", 0, c_ai, 0);
     cmd_register("show.cull", "<bits>", "1 no occlusion culling, 2 no culling", 0, c_cull, 0);
     cmd_register("freeze", "[0|1]", "stop the simulation", 0, c_freeze, 0);
-    cmd_register("thirdperson", "[0|1]", "camera behind you", 0, c_third, 0);
+    cmd_register("thirdperson", "[0|1] [degrees]", "camera behind you or around you", 0, c_third, 0);
     cmd_register("look", "<yaw> [pitch]", "turn the view, degrees", 0, c_look, 0);
     cmd_register("open", "<window>", "open a window", 0, c_open, window_list);
     cmd_register("build", "<piece>", "start placing a piece", 0, c_build, pieces_list);

@@ -9,6 +9,7 @@ use super::chars::{BIPED, CAST, on_bone};
 use crate::worn::{Paint, Touch};
 use crate::noise::{fbm, noise};
 use crate::human::Human;
+use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -673,6 +674,51 @@ fn vest(b: &mut B, h: &Human) {
     fitted(b, h, "canvas_grey", waist_band(h, waist + 0.05, 0.026, 0.04));
 }
 
+/// Panels of the coat's skirt: front and back of each side, upper and lower part.
+const PANELS: [&str; 4] = ["skirt_fl", "skirt_fr", "skirt_bl", "skirt_br"];
+/// How far below the hip joint the lower part begins.
+const SKIRT_FOLD: f32 = 0.2;
+
+/// Comes last, after what the hands hold.
+fn coat_index() -> usize {
+    super::weapons::held() + 1
+}
+
+/// The body's bones and the skirt's, which the game moves.
+pub fn coat_skeleton() -> Skeleton {
+    let h = &CAST.survivor;
+    let mut s = Skeleton { name: "coat".into(), clips: Vec::new(), ..h.skeleton.clone() };
+    for p in PANELS {
+        let leg = s.bones[s.find(if p.ends_with('l') { "upper_leg_l" } else { "upper_leg_r" })].pos;
+        s.bones.push(Bone { name: p.into(), parent: Some(0), pos: leg, rot: Quat::IDENTITY });
+        s.bones.push(Bone { name: format!("{p}_low"), parent: Some(s.bones.len() - 1), pos: vec3(0.0, -SKIRT_FOLD, 0.0), rot: Quat::IDENTITY });
+    }
+    s.clips.push(Clip { name: "idle".into(), looped: true, frames: vec![s.bind(); 2] });
+    s
+}
+
+/// Gives the skirt to its own bones, softly from the hips down and around.
+fn hang(h: &Human, m: &mut MeshData) {
+    let first = h.skeleton.bones.len();
+    let hip = joint(h, "upper_leg_r");
+    m.skin = m
+        .pos
+        .iter()
+        .map(|p| {
+            let free = smooth(hip.y + 0.07, hip.y - 0.07, p.y);
+            let low = smooth(hip.y - SKIRT_FOLD + 0.1, hip.y - SKIRT_FOLD - 0.1, p.y);
+            let (right, back) = (smooth(-0.05, 0.05, p.x), smooth(hip.z - 0.06, hip.z + 0.06, p.z));
+            let mut w = vec![(0, 1.0 - free)];
+            for i in 0..4 {
+                let side = if i % 2 == 1 { right } else { 1.0 - right } * if i > 1 { back } else { 1.0 - back } * free;
+                w.push((first + i * 2, side * (1.0 - low)));
+                w.push((first + i * 2 + 1, side * low));
+            }
+            skin_from(&w)
+        })
+        .collect();
+}
+
 fn coat(b: &mut B, h: &Human) {
     let neck = joint(h, "neck").y;
     let knee = joint(h, "lower_leg_r").y;
@@ -685,7 +731,10 @@ fn coat(b: &mut B, h: &Human) {
     let mat = "leather_tan";
     b.mat(mat).add(h.shell("helper-tights", &keep, &|p| over(h, p, 0.026, 0.01) + folds(p, 0.01), 4));
     let skirt = h.shell("helper-skirt", &|p, _| p.y > knee + 0.02, &|p| over(h, p, 0.032, 0.012) + (hips - p.y).max(0.0) * 0.05 + folds(p, 0.02), 2);
-    b.mat(mat).add(two_sided(&skirt, 0.004));
+    let mut skirt = two_sided(&skirt, 0.004);
+    hang(h, &mut skirt);
+    b.mat(mat).add(skirt);
+    b.skeleton = Some(coat_index());
     fitted(b, h, "leather_dark", waist_band(h, hips + 0.085, 0.047, 0.045));
     let z = torso_z(h, 0.0, hips + 0.085, -1.0);
     let chest = joint(h, "chest").y;

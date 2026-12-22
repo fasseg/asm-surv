@@ -105,7 +105,10 @@ fn skeletons_and_clips_are_complete() {
             assert!(["jump", "swing", "aim", "shoot", "crouch"].iter().all(|c| has(c)));
         }
         if m.name.starts_with("wear_") {
-            assert_eq!(m.skeleton, Some(chars::BIPED), "{}", m.name);
+            // The coat's skirt has bones of its own after the body's.
+            let body = &set().skeletons[chars::BIPED].bones;
+            assert!(s.bones.len() >= body.len() && s.bones.iter().zip(body).all(|(a, b)| a.name == b.name), "{}", m.name);
+            assert!(m.name == "wear_coat" || m.skeleton == Some(chars::BIPED), "{}", m.name);
         }
     }
 }

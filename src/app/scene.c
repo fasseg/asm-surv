@@ -599,7 +599,7 @@ static void devices_frame(const sim *s, float dt) {
 static human_state human_of(const player *p, vec3 feet) {
     const item_stack *h = &p->bag[p->hotbar];
     human_state st = { .pos = feet, .vel = p->body.vel, .yaw = p->yaw, .pitch = p->pitch, .hp = p->life.health, .held = stack_empty(h) ? NONE16 : h->item,
-        .airborne = !p->body.grounded && fabsf(p->body.vel.y) > 1.5f, .crouching = p->crouching, .aiming = p->draw > 0, .dead = p->life.dead };
+        .airborne = !p->body.grounded && fabsf(p->body.vel.y) > 1.5f, .crouching = p->crouching, .draw = maxf(p->draw, 0), .aiming = p->draw > 0, .empty = !stack_empty(h) && !h->charge, .dead = p->life.dead };
     for (int i = 0; i < WEAR_COUNT; i++) st.worn[i] = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
     return st;
 }
@@ -851,10 +851,12 @@ void scene_frame(sim *s, float alpha, float dt) {
         g.eye_yaw = g.yaw + shake * shake * sinf(g.time * 47) * 0.04f;
         g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);
         if (g.third_person || p->life.dead) {
+            g.eye_yaw += g.third_angle;
             const vec3 back = v3_mul(look_dir(g.eye_yaw, g.eye_pitch), -1);
             ray_hit hit;
             float d = 3.4f;
-            const vec3 from = v3_add(g.eye, v3(cosf(g.yaw) * 0.35f, 0.15f, -sinf(g.yaw) * 0.35f));
+            const float aside = g.third_angle != 0 ? 0 : 0.35f;
+            const vec3 from = v3_add(g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
             if (phys_raycast(s->phys, from, back, d, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
             g.eye = v3_mad(from, back, d);
             g.eye.y = maxf(g.eye.y, terrain_height(s->ground, g.eye.x, g.eye.z) + 0.2f);

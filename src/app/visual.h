@@ -50,8 +50,13 @@ void rig_free(rig *r);
    With motion.walk set, idle, walk and run are one blend by motion.speed whose feet keep up with the ground. */
 enum { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE, CLIP_JUMP, CLIP_SWING, CLIP_AIM, CLIP_SHOOT, CLIP_CROUCH, CLIP_COUNT };
 void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose);
+/* The same in two steps: whoever wants to change `global` does it in between. rig_step returns whether there is a new pose. */
+int rig_step(rig *r, int clip, float time, float dt, int pose);
+void rig_show(rig *r, vec3 pos, quat rot, float scale, int posed);
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale);   /* a pose made by the caller */
 void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale);   /* clothes */
+/* Bones the leader lacks keep to their parent, turned by `turns` in its space (one per own bone, 0 = none) */
+void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, quat rot, float scale);
 int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, vec3 *out_pos, quat *out_rot); /* world space */
 
 /* Props, nature and loot around the camera */

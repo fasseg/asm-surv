@@ -69,6 +69,7 @@ pub fn build_all(names: &[&str]) -> Set {
     }
     skeletons.extend(animals::skeletons());
     skeletons.push(weapons::skeleton());
+    skeletons.push(wear::coat_skeleton());
     let defs = defs::load().unwrap_or_default();
     let (models, known): (Vec<Model>, Vec<bool>) = names
         .par_iter()
