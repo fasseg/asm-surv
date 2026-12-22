@@ -97,10 +97,10 @@ static u64 bag_hash(const sim *s, u32 who) {
 static void hashes(u8 hash[2][8]) { const u64 c = proto_content_hash(&C); memcpy(hash[0], &c, 8); memset(hash[1], 0, 8); }
 
 /* --- somebody inside: joined like anybody, then says whatever --- */
-static void test_insider(int kick) {
+static void test_insider(int kick, int pvp) {
     u8 hash[2][8];
     hashes(hash);
-    online_start(&O, world_flat(ON_SEED), 0, (server_config){ .guard = { .watch = 1, .decoys = 1, .kick_proven = (u8)kick } });
+    online_start(&O, world_flat(ON_SEED), 0, (server_config){ .guard = { .watch = 1, .decoys = 1, .kick_proven = (u8)kick }, .rules = { .pvp = (u8)pvp } });
     S = server_sim(O.sv);
     const int A = online_join(&O, 1, "Ada"), M = online_join(&O, 0, "Mallory");
     for (int t = 0; t < 10 * SIM_HZ && online_playing(&O) < 2; t++) online_step(&O);
@@ -108,7 +108,10 @@ static void test_insider(int kick) {
     if (g_fails) exit(1);
     const u32 pa = client_me(O.cl[A]), pm = client_me(O.cl[M]);
     put_player(S, pa, 100, 100); put_player(S, pm, 100, 97.5f);
-    kit(S, pa, 5); kit(S, pm, 6);
+    /* light enough to walk with */
+    static const char *const things[] = { "plank", "stick", "fiber", "stone", "torch", "bandage" };
+    for (size_t k = 0; k < COUNT(things); k++) { player_give(S, pa, stack_make(&C, item_of(things[k]), 4, 50)); player_give(S, pm, stack_make(&C, item_of(things[k]), 4, 50)); }
+    memset(S->players[pm].known, 1, (size_t)C.research_count);
     /* Ada has a fire and a crate with her things in it, right where Mallory stands */
     S->players[pa].cheats.build_free = 1;
     u32 mine[2] = { NONE32, NONE32 };
@@ -138,7 +141,8 @@ static void test_insider(int kick) {
     server_get_stats(O.sv, &s0);
 
     rng r = rng_seed(kick ? 31 : 30);
-    const int ticks = kick ? 6 * SIM_HZ : 40 * SIM_HZ;
+    const int ticks = kick ? 6 * SIM_HZ : pvp ? 12 * SIM_HZ : 40 * SIM_HZ;
+    float low = S->players[pa].life.health;
     int sent = 0, gone_at = -1;
     double worst = 0;
     for (int t = 0; t < ticks; t++) {
@@ -148,19 +152,22 @@ static void test_insider(int kick) {
             const int orders = !kick && t < ticks / 2;
             for (int k = orders ? 3 : 1 + (int)rng_below(&r, 4); k > 0; k--, sent++) attack(client_host(O.cl[M]), client_conn(O.cl[M]), &r, S->players[rng_below(&r, 2) ? pa : pm].body.pos, hash, orders);
             /* she stays at Ada's things, looks at them and at Ada, and hits */
-            const vec3 aim = rng_below(&r, 3) ? S->pieces[mine[t / 90 % 2]].pos : S->players[pa].body.pos, to = v3_sub(aim, player_eye(S, pm));
-            O.in[M] = (sim_input){ .yaw = atan2f(-to.x, -to.z), .pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z)), .move_z = v3_len(to) > 2.5f ? -1 : 0, .attack = t % 40 < 20 };
+            const vec3 aim = t / 120 % 3 < 2 ? v3_add(S->pieces[mine[t / 120 % 3]].pos, v3(0, 0.4f, 0)) : v3_add(S->players[pa].body.pos, v3(0, 1.2f, 0)), to = v3_sub(aim, player_eye(S, pm));
+            O.in[M] = (sim_input){ .yaw = atan2f(-to.x, -to.z), .pitch = atan2f(to.y, sqrtf(to.x * to.x + to.z * to.z)), .move_z = hypotf(to.x, to.z) > 1.1f ? -1 : 0, .attack = t % 40 < 20 };
         } else if (gone_at < 0) gone_at = t;
         const double t0 = now_ms();
         online_step(&O);
         worst = fmax(worst, now_ms() - t0);
+        low = minf(low, S->players[pa].life.health);
         if (t % 600 == 0) sane(S, "the server's");
     }
     server_get_stats(O.sv, &s1);
     sane(S, "the server's"); sane(O.world[A], "Ada's");
-    CHECK(client_state_of(O.cl[A]) == CL_PLAYING && S->players[pa].online && !S->players[pa].life.dead, "Ada plays on");
-    CHECK(bag_hash(S, pa) == bag, "what Ada carries is as it was");
-    CHECK(S->players[pa].life.health > 99, "and nobody has hurt her: %.1f", (double)S->players[pa].life.health);
+    CHECK(client_state_of(O.cl[A]) == CL_PLAYING && S->players[pa].online, "Ada plays on");
+    /* where the server allows fights the same blows count: the attack is a real one */
+    if (pvp) { CHECK(low < 96, "with fights allowed she is hurt: %.1f", (double)low); online_end(&O); return; }
+    CHECK(bag_hash(S, pa) == bag && !S->players[pa].life.dead, "what Ada carries is as it was");
+    CHECK(low > 99, "and nobody has hurt her: %.1f", (double)low);
     for (int k = 0; k < 2; k++) CHECK(mine[k] != NONE32 && S->pieces[mine[k]].used && S->pieces[mine[k]].owner == pa && S->pieces[mine[k]].hp >= hp[k], "her %s stands untouched", ids[k]);
     CHECK(v3_dist(O.world[A]->players[pa].body.pos, S->players[pa].body.pos) < 0.5f, "and she is where she thinks she is");
     CHECK(guard_verdict(server_guard(O.sv), pa) == VERDICT_CLEAR, "nothing of it sticks to Ada");
@@ -361,8 +368,9 @@ static void test_lying_server(int rounds) {
 
 int main(void) {
     if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
-    test_insider(0);
-    test_insider(1);
+    test_insider(0, 0);
+    test_insider(0, 1);
+    test_insider(1, 0);
     test_strangers();
     test_lying_server(getenv("ONLINE_TIME") ? 400 : 40);
     if (g_fails) printf("%d failed\n", g_fails); else printf("online fuzz ok\n");

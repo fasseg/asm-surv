@@ -24,6 +24,20 @@ make run
 
 Arch package: `cd packing/arch && makepkg`.
 
+## Playing together (first part)
+
+One server owns the world, up to 128 players. So far: joining, seeing each other, walking, building, hitting.
+`docs/net_protocol.md` says how, and what is missing.
+
+```
+build/asm-surv-server --seed 7                  # dedicated: no window, no sound; --help lists the rest
+build/asm-surv --connect HOST[:PORT] --name Ada # join it (UDP port 24642 unless given)
+build/asm-surv --host --seed 7                  # play and let up to 8 others join
+```
+
+The server's key is made on first start (`~/.local/share/asm-surv/server.key`), the player's too (`identity.key`):
+the key is who you are on a server. On the dedicated server `--pvp` and `--raze` allow fights and damage to what others built.
+
 ## Controls
 
 | Key | |

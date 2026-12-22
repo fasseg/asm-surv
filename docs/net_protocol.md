@@ -627,3 +627,242 @@ The machine was shared with other work during the measurement; one run each.
 A 100-byte unreliable message travels in 140 bytes, 130 when there is nothing new to acknowledge. Measured in the
 bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on average with the bare acknowledgements of
 38 bytes).
+
+---
+
+# Part two: the game on top
+
+`src/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `src/server/main.c` (the dedicated server)
+and `src/app/online.c` (the game's side). State: joining, seeing each other, moving, building pieces, hitting. What
+is still missing is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
+directly, the replay digest of `tests/test_replay.c` is unchanged.
+
+One rule carries the rest: **the server owns the simulation, a client owns nothing but its keys and its inputs.**
+A client sends what the player pressed and which orders he gave. Everything else it is told, and only as much of it
+as the player could perceive.
+
+## 15. Streams and messages
+
+Every message starts with one byte of type. Reliable ones travel on a stream of the transport (section 7),
+snapshots and inputs unreliably. One function per message does reading and writing (`proto_*_x`), so the two
+cannot drift apart; a reader checks every number against its range and, where a content table is given, against it.
+
+| Type | Direction | Stream | Content | Largest, bytes |
+|---|---|---|---|---|
+| `PM_HELLO` | c → s | control | protocol version, content hash, name | 33 |
+| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze) | 11 |
+| `PM_READY` | c → s | control | hash of the generated terrain, hash of the layout | 16 |
+| `PM_ENTER` | s → c | control | player slot, tick, time of day | 13 |
+| `PM_ROSTER` | s → c | control | slot, here or gone, name | 24 |
+| `PM_INPUT` | c → s | unreliable | newest sequence number, the tick the client showed, the last 6 inputs | 48 |
+| `PM_COMMAND` | c → s | state | one `sim_cmd` | 43 |
+| `PM_SNAPSHOT` | s → c | unreliable, with verdict | section 18 | budget |
+| `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 63 each, 11 to 15 typically |
+| `PM_PIECES` | s → c | state | up to 40 building pieces or "gone" | 26 each |
+| `PM_CHAT`, `PM_OWN` | | | reserved: chat (N7); bag, queue and research of one's own (N5) | |
+
+Indices take the bits their limit needs (`MAX_PLAYERS`, `MAX_CREATURES`, `MAX_PIECES`). The constants set the
+widths at compile time, so both sides must be the same build: the app hash of the handshake (section 4) contains
+`PROTO_VERSION` and the content hash and refuses others before a byte of game data is exchanged. Raising a limit
+means raising `PROTO_VERSION`.
+
+## 16. Joining
+
+```
+client                                   server
+  HELLO  version, content, name    →     refused with NET_VERSION / NET_CONTENT if different
+                                   ←     WELCOME  seed, rules
+  makes the world from the seed (terrain, layout: seconds)
+  READY  terrain hash, layout hash →     refused with NET_CONTENT if the world came out differently
+                                   ←     ENTER  slot, tick, time; ROSTER for everybody present
+  first INPUT                      →     from here on snapshots, events, pieces
+```
+
+- The world is never sent: both sides generate it. Only the seed crosses, and two hashes come back
+  (`proto_terrain_hash`: all heights; `proto_layout_hash`: every node and loot spot with its kind and place).
+- The slot goes by the public key of the connection (`player.id`): the same key gets the same body back
+  (`sim_player_return`); a key whose body is still in the world is refused with `NET_BUSY`.
+- World state is held back until the first input arrives. A snapshot that reaches a client before it has processed
+  ENTER would be thrown away while the transport reports it delivered, and the server would believe the client
+  knows what it does not.
+- A connection that is not playing after `SERVER_JOIN_SECONDS` (180) is closed with `NET_TIMEOUT`; one that sends
+  3 messages that make no sense before it plays, with `NET_KICKED` (`network_in`). Tested: `test_strangers`.
+
+## 17. Inputs, the server's step, prediction
+
+The server steps at 60 Hz (`server_tick`): network in, guard, `sim_tick` for the world with every network player
+on hold, then each player's inputs, then news out.
+
+- **Inputs** leave the client 30 times a second, each packet repeating the last 6 (`PROTO_REPEAT`), "same as the one
+  before" costing a bit. Two lost packets in a row lose nothing; measured at 5% loss: 0 inputs
+  made up, 0 late in 4800 (`test_online_join`).
+- The server consumes **one input per tick and player** (two when more than 3 wait, three when more than 6), so bodies
+  move evenly whatever the arrival pattern, and asks `guard_take_inputs` first: a clock that runs fast is evidence,
+  not movement. After 15 ticks without input the body gets idle inputs.
+- Inputs are quantised (`proto_input_snap`) **before** the client predicts with them, and both sides clean them with
+  `sim_input_clean`: the server replays exactly the numbers the client used.
+- **Prediction** (`predict.c`): the client steps its own body with the real `player_tick` on its copy of the world,
+  keeps 128 inputs, and on every snapshot takes the server's exact body (`proto_self`: positions and velocities as
+  raw floats), replays what is not confirmed yet and compares. Under 1 cm: nothing. Up to 4 m: the difference becomes
+  a visual offset that fades (0.86 per tick). More: a snap.
+- **Orders** (`PM_COMMAND`) are reliable. Each passes `guard_take_command` (rate by class) and then
+  `sim_cmd_check` in the simulation, which trusts nothing in it (`docs/design.md`). Refusals go to the guard as
+  evidence. A client never states a result, only a wish.
+
+Measured, two clients, 40 s of walking, turning, strafing, jumping (`test_online_join`, simulated link):
+
+| link, each way | corrections | others off by, mean / worst | shown ahead of the news |
+|---|---|---|---|
+| 0 ms, 0% | 0 | 6 mm / 67 mm | 0.00% of ticks |
+| 75 ms, 5% loss, 10 ms jitter | 1 of 67 mm | 8 mm / 148 mm | 0.22% |
+| 150 ms, 5% loss, 10 ms jitter | 0 | 9 mm / 250 mm | 0.13% |
+
+## 18. Snapshots
+
+20 a second per client (`PROTO_SNAP_TICKS` = 3), one datagram each, never fragmented.
+
+```
+type 8 | tick 32 | newest input taken 32 | own body, exact | [own numbers] | [sky] | entities ... | 0
+entity:  1 | kind 1 | index | groups 1..16 | the groups' bits
+groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOOK yaw 11, pitch 9
+         GEAR held item, what is worn (creature: its kind)                    ACT 8 flags, 4 bits of animation,
+         16 = gone                                                                 players: draw 4, loaded 1
+```
+
+- **Per client baseline**: for every entity and group the server remembers the hash of what that client was last
+  sent (`replica`). A group goes out when its hash differs. A group that did not change costs nothing.
+- **Loss**: each snapshot carries a tag; the transport says delivered or lost (section 7). What was in a lost one and
+  has not been sent again since is marked to go again (`lost`). No acknowledgement numbers of our own, no full
+  snapshot ever. Tested at 30% loss: a single change, "gone" and "back" all arrive, 0.58 s at worst
+  (`test_loss`; without the resend 5 of 24 changes never arrive).
+- **Priority**: candidates gain urgency every time they wait, faster the nearer they are; new ones and changes of
+  what somebody holds or wears jump the queue. The most urgent that fit are packed (`snap_build`).
+- **Budget**: `DOWN_BYTES` = 22000 a second per client covers everything: what events and pieces took since the last
+  snapshot is taken off it, and the transport's own estimate of the path (`host_budget`) caps it further.
+- Each entity is put into wire form once per tick and shared by all receivers (`snap_cache`).
+- The receiver's own numbers (health and so on, `proto_body`) and the sky go only when they change; the clock once a
+  second.
+
+## 19. Who is told what
+
+**What a client is never sent cannot be shown by any cheat on it.**
+
+| | Sent to a client |
+|---|---|
+| its own body, health, hunger, weight, spawn | yes, exact |
+| other players: place, look, held and worn item, pose, bow draw, loaded or not | within 250 m and not hidden |
+| other players: health, bag, research, skills, name of what they craft | never. A hit shows as a counter going up |
+| creatures: place, kind, clip | within 250 m and not hidden |
+| creatures: health, target, mode | never |
+| building pieces | within 700 m, by distance alone; health and stability included |
+| container contents | not yet at all (N5: only while open) |
+| the simulation's secret, the state of its dice, decoy bookkeeping, the guard's verdicts | never |
+
+- **Hidden** (`interest.c`): beyond 40 m a player or creature is told only while one of six lines is free: to head
+  and chest, 2 m to either side of the body, to where it will be in half a second, and from where the eye will be in
+  a third. After 2 s without a free line it is dropped ("gone"). The margins mean that somebody stepping out of cover
+  is known before he is in view (tested: known at least a tick and at most 4 s before the first free line to the
+  body, `test_hidden`; without the margin lines that test fails). Within 40 m everything is told: steps are heard
+  there anyway.
+- **Cost for a crowd**: nobody within 40 m costs a ray. For the rest each client gets a few looks per tick; those not
+  told at the moment come first and in turn, the remainder checks whether those told are still in view. Nobody is
+  dropped without having been looked at. 128 in one spot: 22,000 rays a second, 1.9 ms per tick with everything.
+- **Events** go to who `sim_event_for` names (range, addressee). What a player out of sight does is passed on within
+  40 m only. Of the small sounds of others (steps, jumps, landings, splashes) at most the 2 nearest per tick.
+- **Pieces**: the server keeps a revision per piece and, per client, the revision and place it last told. News of a
+  removal is sent to those within 700 m of where the piece stood, not by its number, so a client far away does not
+  learn that something was built and torn down.
+- Tested by `test_secrets`: every plaintext message of a session is searched, at all 8 bit offsets, for the
+  simulation's secret, the dice, the other player's health and records. And differentially: two runs that differ
+  only in what is the other player's alone (health, hunger, bag, research) must send the first player bit-identical
+  bytes. (With the other's health leaked into the hit counter, both checks fail.)
+
+## 20. Others on the screen
+
+`client.c` fills a `sim` of its own (the game's scene and windows read it as they do in single player).
+
+- Others are shown `DELAY` = 6 ticks (100 ms) in the past, between two known states. When news arrives late the delay
+  grows to at most 14 ticks and shrinks again.
+- Without news a body continues along its velocity for at most 15 ticks, then stands.
+- Each group keeps its own tick: a late "look" does not move a body back.
+- Creatures far from every player are stepped only every 3rd or 8th tick by the simulation; they get a matching
+  extra delay each, or they would hop.
+- The client's clock follows the least delayed snapshots, not the average.
+
+## 21. Hits
+
+A player aims at what he sees, which is `view` ticks old (the tick his client showed, sent with each input). For the
+length of an attack the server puts the other players and creatures within 300 m back where they were at that tick
+(`look_back`: positions only, the physics world is not touched), as far as `guard_rewind_ms` allows: never more than
+250 ms, never more than the measured round trip explains. Measured with fists on a dodging target at 100 ms round
+trip: 35 of 36 blows land, 17 of 36 without (`test_rewind`).
+
+The guard is fed from here: for every player the body nearest to his crosshair, in sight or not, whether a shot
+followed, and whether it hit (`guard_aim`).
+
+## 22. Decoys
+
+`guard_decoy_tick` may ask for a decoy for a suspect: a body that no honest player can see (placed out of sight).
+On the wire it is a creature like any other: same message, same groups, a creature index that is free in the
+simulation and unknown to that client. Only that client is sent it. Aiming at it is evidence. Tested: `test_decoy`
+(the suspect's client shows a living creature of a real kind for seconds, at the number the next real creature would
+have got, at a place never in her sight; the other client is told nothing).
+
+## 23. Limits on what a peer can do
+
+| Attempt | Answer | Test |
+|---|---|---|
+| garbage or truncated messages while playing | dropped, counted (`host_malformed`), evidence `EVI_MALFORMED`; with `kick_proven` out after 0.5 s | `test_insider` |
+| well-formed orders for anything: other people's pieces, slots, containers, far places, huge numbers | judged by `sim_cmd_check`; Ada's body, bag and pieces untouched after 1,400 judged and 1,800 rate-limited orders | `test_insider` |
+| hitting other players where the server does not allow it | no damage; the control run with pvp on shows the same blows landing | `test_insider` |
+| server-only messages sent by a client, right messages on the wrong stream or in the wrong state | malformed | `test_insider`, `test_strangers` |
+| holding a place without joining | `NET_TIMEOUT` after 180 s, `NET_KICKED` after 3 bad messages | `test_strangers` |
+| a server that sends nonsense | the client drops and counts it, its world stays sane; 40 recorded games played back with 535 messages spoilt (400 games with `ONLINE_TIME=1`) | `test_lying_server` |
+| every message decoder | 300,000 rounds of random and mutated bytes per run: no bad read, every value in range | `test_online_proto` |
+
+## 24. Weak points and open ends
+
+1. **Not there yet (N5)**: bag, crafting queue, research, container contents, devices and networks, nodes that are
+   gone, loot, drops, death and respawn, sleeping. The client's world still has every tree the seed gave it: walking
+   through a felled one is corrected by the server. Cheat commands of the console change only the client's copy and
+   should be refused while online.
+2. **Containers of others can be opened** by anybody (`may_open` asks only about corpses). Pieces cannot be damaged
+   or removed by others unless `--raze`. Ownership beyond that comes with crews (N6).
+3. **Decoy index**: a decoy takes a creature index that is free at that moment. If the simulation hands the index to
+   a real creature later, the decoy moves to another index, which a careful observer could tell from a real creature
+   (those keep their index for life).
+4. **Hits on far creatures**: their extra display delay (section 20) is not part of `view`, so a shot at a creature
+   more than 55 m from every player is judged up to 130 ms too late.
+5. **Everybody in one spot**: with 128 players within 40 m of each other the budget holds (22.7 kB/s) by renewing
+   each other player 11 times a second instead of 20; the display delay grows to match.
+6. **Piece news** is paced by the reliable stream's queue only; joining a world with 30,000 pieces has not been
+   measured yet (N5).
+7. **A lying server** can show a client anything about the world; that is what a server is. It cannot make it
+   read or write out of bounds (section 23). Pinning the server key (section 3) says which server it is.
+8. Others' held lights (torch flame) and shot flashes at their weapon are not drawn yet.
+
+## 25. Tests and cost of part two
+
+| Suite | Covers |
+|---|---|
+| `test_online_proto` | round trips, exact values, ranges, canonical inputs, fuzz of every decoder |
+| `test_online_join` | join, walk at three link qualities with the numbers of section 17, leaving |
+| `test_online_world` | copies against the server's truth (pieces, bodies, creatures, clock, sky, own numbers, events once); hiding; secrets; corrections; look back; decoy; 30% loss |
+| `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing |
+| `test_online_fuzz` | section 23 |
+
+**Do the tests notice a broken rule?** Removed or broken one at a time: health leaked into the hit counter
+(caught by two checks), the margin lines of hiding (caught), resending after loss (caught, after `test_loss` was
+added for it), "only the owner may break a piece" (caught). Not a mutation but a control: with fights allowed the
+insider's blows do hurt.
+
+**Bandwidth** per player, 128 players, bytes on the wire including IPv4 and UDP headers (`test_online_crowd`):
+
+| | down, mean | down, worst player | up | knows | others renewed |
+|---|---|---|---|---|---|
+| evening: 8 camps of 8, 8 bands of 4, 32 alone | 4.6 kB/s (payload) | 8.1 kB/s | 3.58 kB/s | 6.7 others | 20.5 /s |
+| all within 30 m of one point | 22.7 kB/s (payload) | 24.4 kB/s | 3.58 kB/s | 127 others | 11.5 /s |
+
+**Server tick** with 128 players, optimised build, one thread (`ONLINE_TIME=1 build/plain/test_online_crowd`):
+0.84 ms on average and 1.2 ms at worst spread out, 1.87 ms and 2.3 ms all in one spot, of 16.7 ms available. The
+machine was shared with other work; one run each. A real server with two real clients: 0.10 ms on average.

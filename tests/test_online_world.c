@@ -388,6 +388,43 @@ static void test_decoy(void) {
     stop();
 }
 
+/* --- a line that loses a third of everything: what changes once still arrives, and so does "gone" --- */
+static void test_loss(void) {
+    start(40, 0.3f, (server_config){ 0 });
+    const sim *const wb = O.world[B];
+    int late = 0, worst = 0;
+    O.in[A] = (sim_input){ .yaw = 1 }; O.in[B] = (sim_input){ .yaw = 2 };
+    for (int n = 0; n < 24; n++) {
+        /* she stands still: nothing but this one change is there to be sent */
+        const int item = n % 3 == 0 ? item_of("torch") : n % 3 == 1 ? item_of("bow") : -1;
+        S->players[pa].bag[0] = item < 0 ? (item_stack)EMPTY_STACK : stack_make(&C, item, 1, 50); S->players[pa].hotbar = 0;
+        S->players[pa].worn[0] = n % 2 ? stack_make(&C, item_of("helmet_scrap"), 1, 50) : (item_stack)EMPTY_STACK;
+        O.in[A].crouch = n % 4 < 2;
+        int t = 0;
+        for (; t < 3 * SIM_HZ; t++) {
+            online_step(&O);
+            const player *p = &wb->players[pa];
+            if (p->used && (stack_empty(&p->bag[0]) ? -1 : p->bag[0].item) == item && stack_empty(&p->worn[0]) == !(n % 2) && p->crouching == (n % 4 < 2)) break;
+        }
+        late += t == 3 * SIM_HZ; worst = maxi(worst, t);
+    }
+    CHECK(!late, "%d of 24 changes never arrived", late);
+    /* gone is told as surely */
+    int gone = 0, back = 0;
+    for (int n = 0; n < 6; n++) {
+        put_player(S, pa, 900, 900);
+        int t = 0;
+        for (; t < 3 * SIM_HZ && client_shown(O.cl[B], NK_PLAYER, pa, 0); t++) online_step(&O);
+        gone += t < 3 * SIM_HZ; worst = maxi(worst, t);
+        put_player(S, pa, 204, 200);
+        for (t = 0; t < 3 * SIM_HZ && !client_shown(O.cl[B], NK_PLAYER, pa, 0); t++) online_step(&O);
+        back += t < 3 * SIM_HZ; worst = maxi(worst, t);
+    }
+    CHECK(gone == 6 && back == 6, "gone %d and back %d of 6", gone, back);
+    printf("  30%% loss: a single change, leaving and coming back arrive after %.2f s at worst\n", (double)worst / SIM_HZ);
+    stop();
+}
+
 int main(void) {
     if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
     test_copies();
@@ -396,6 +433,7 @@ int main(void) {
     test_corrections();
     test_rewind();
     test_decoy();
+    test_loss();
     if (g_fails) printf("%d failed\n", g_fails); else printf("online world ok\n");
     return g_fails != 0;
 }

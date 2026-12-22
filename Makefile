@@ -130,10 +130,11 @@ run: all
 PREFIX ?= /usr
 install:
 	install -Dm755 $(BUILD)/asm-surv $(DESTDIR)$(PREFIX)/bin/asm-surv
+	install -Dm755 $(BUILD)/asm-surv-server $(DESTDIR)$(PREFIX)/bin/asm-surv-server
 	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
 	install -Dm644 data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
 	install -Dm644 $(BUILD)/assets/sounds/*.wav $(BUILD)/assets/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
-	install -Dm644 assets/CREDITS.md README.md docs/content.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
+	install -Dm644 assets/CREDITS.md README.md docs/content.md docs/net_protocol.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
 
 clean:
