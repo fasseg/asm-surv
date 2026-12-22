@@ -48,13 +48,17 @@ void main() {
         if (q.y < e.waterLevel) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
         kind = rain ? 101u : 100u;
         color = rain ? vec4(0.7, 0.78, 0.85, 0.26) : snow ? vec4(0.95, 0.97, 1.0, 0.8) : vec4(0.62, 0.47, 0.3, 0.35);
-        const float size = rain ? 0.006 : snow ? 0.012 + 0.012 * d : 0.01 + 0.02 * d;
+        const float size = rain ? 0.006 : snow ? 0.007 + 0.006 * d : 0.006 + 0.012 * d;
         if (rain) p = q + normalize(cross(vel, g.camPos - q)) * c.x * size + normalize(vel) * c.y * 0.28;
-        else p = q + (right * c.x + down * c.y) * size;
+        else {            // drawn out along the way it moves in one frame, or TAA would drop the fast ones
+            const float speed = length(vel);
+            const vec3 along = vel / speed;
+            p = q + (normalize(cross(along, g.camPos - q) + right * 1e-4) * c.x) * size + along * c.y * max(size, speed * 0.009);
+        }
         const ivec2 cell = ivec2(floor(q.xz / 0.75)) & 31;
         if (q.y < fx.roof.v[cell.y * 32 + cell.x]) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
         if (q.y < terrainHeight(fx, q.xz)) { gl_Position = vec4(2.0, 2.0, 0.0, 1.0); return; }
-        color.a *= smoothstep(0.4, 1.5, distance(q, g.camPos));
+        color.a *= rain ? smoothstep(0.4, 1.5, distance(q, g.camPos)) : smoothstep(0.8, 2.5, distance(q, g.camPos));
     } else {
         const Line l = fx.lines.v[i];
         kind = 102u;
