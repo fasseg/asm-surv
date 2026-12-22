@@ -1,7 +1,7 @@
 pkgname=asm-surv
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Survival crafting game after a climate collapse, on the engine-asm Vulkan engine"
+pkgdesc="Survival crafting game after a climate collapse, with a dedicated server"
 arch=('x86_64')
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 depends=('glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
@@ -10,7 +10,7 @@ options=('!lto')
 source=("$pkgname::git+file://$(realpath "$startdir/../..")")
 sha256sums=('SKIP')
 
-# Set ASSETS=/path/to/assets/download to skip fetching about 1.4 GB of pinned CC0 sources
+# Set ASSETS=/path/to/assets/download to skip fetching the pinned, freely licensed sources
 prepare() {
   cd "$pkgname"
   [[ -n ${ASSETS:-} ]] && ln -sfn "$ASSETS" assets/download
@@ -30,4 +30,5 @@ check() {
 package() {
   cd "$pkgname"
   make DESTDIR="$pkgdir" install
+  install -Dm644 assets/download/fonts/*-OFL.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

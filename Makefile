@@ -139,7 +139,10 @@ install:
 	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
 	install -Dm644 common/data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
 	install -Dm644 $(BUILD)/assets/sounds/*.wav $(BUILD)/assets/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
-	install -Dm644 assets/CREDITS.md README.md docs/content.md docs/net_protocol.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
+	install -Dm644 README.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
+	install -Dm644 assets/CREDITS.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/assets/
+	install -Dm644 docs/*.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/
+	install -Dm644 docs/screenshots/*.jpg -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/screenshots/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
 
 clean:
