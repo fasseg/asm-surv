@@ -858,10 +858,10 @@ have got, at a place never in her sight; the other client is told nothing).
 
 ## 24. Weak points and open ends
 
-1. **The screens for crews, locks and bans have hardly been used on a real server.** They read the tables the network
-   fills, and `tests/online_compare.h` checks those against the server without graphics. With graphics, one game
-   joined a dedicated server on the same machine and showed the crew window with its own name in it; nobody has
-   clicked through founding, inviting, locking, kicking and banning between two real games.
+1. **The screens have been used by two real games on one machine**: founding, inviting, joining, a locked chest and an
+   open one, an exchange through it, a workbench, chat, kick, ban and pardon, a server that stops and comes back, hosting
+   from the menu and joining with a wrong and the right password. Not yet: two machines, handing a crew over, removing
+   members, hosting an existing save, muting.
 2. **Rights are known a moment late.** A lock or a crew that changes reaches the other clients within about half a
    second. Until then a copy may say yes where the server says no; the simulation counts such a refusal as late for
    5 s (`sim_rights_fresh`), so it is no evidence. A client that asks a third time after 5 s is not honest.

@@ -7,6 +7,7 @@ license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 depends=('glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
 makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl' 'libarchive' 'ffmpeg')
 options=('!lto')
+backup=('etc/asm-surv/server.conf')
 source=("$pkgname::git+file://$(realpath "$startdir/../..")")
 sha256sums=('SKIP')
 

@@ -29,7 +29,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine test-engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim clean
+.PHONY: all engine test-engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim load-test clean
 all: $(BUILD)/asm-surv $(BUILD)/asm-surv-server
 
 engine:
@@ -95,6 +95,13 @@ $(BUILD)/tests/bench_net: $(call OBJ,tests/bench_net.c $(NET_SRC))
 bench-net: $(BUILD)/tests/bench_net
 	$<
 
+# A full house on the real server program over real UDP, cheats among them: LOAD_TIME seconds, a minute if not said
+$(BUILD)/tests/load_test: $(call OBJ,tests/load_test.c $(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+load-test: $(BUILD)/tests/load_test $(BUILD)/asm-surv-server
+	$< $(BUILD)/asm-surv-server $(LOAD_TIME)
+
 $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
 test: $(TESTS:%=test-%) test-replay-plain
@@ -152,6 +159,8 @@ install:
 	install -Dm644 docs/*.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/
 	install -Dm644 docs/screenshots/*.jpg -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/screenshots/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
+	install -Dm644 packing/asm-surv-server.service -t $(DESTDIR)$(PREFIX)/lib/systemd/system/
+	install -Dm644 packing/server.conf -t $(DESTDIR)/etc/asm-surv/
 
 clean:
 	rm -rf $(BUILD)

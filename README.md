@@ -93,11 +93,13 @@ The [player manual](docs/manual.md) explains everything. In short:
 
 The key left of 1 opens the console. With others, **Enter** opens the chat holding **Tab** shows who is here, **O** opens your crew and **L** changes who may use the door or crate you look at.
 
-## Playing together (in progress)
+## Playing together
 
-One server owns the world, built for up to 128 players. You can already join and see each other. Menus, crews and saving
-for servers are still being built, so **don't open a server to strangers yet**. `docs/net_protocol.md` says how it works
-and what is missing, `docs/cheating.md` how cheaters are found.
+Up to 128 players in one world: found crews, share doors, crates and machines, trade, fight if the host allows it. One
+server owns the world and decides everything. It is tested with bots and two real games on one machine, not yet with
+many people over the internet, and the network code has had no independent security review: get one **before you open
+a server to strangers**. `docs/net_protocol.md` says how it works and what is missing, `docs/cheating.md` how cheaters
+are found.
 
 ```
 build/asm-surv-server --seed 7                  # dedicated: no window, no sound; --help lists the rest
@@ -126,6 +128,18 @@ build/asm-surv-server --name "Shore" --admins admins.txt --decay 30 --newcomers 
 - `--decay DAYS`: what somebody built falls to ruins when nobody of their crew came for that long. Off by default.
 - `--newcomers N`: keys never seen here that one address may bring in a day (8), so that nobody fills the server's
   4,096 records of people with made-up players.
+
+The Arch package brings a systemd service that runs the server as a user of its own, locked in its folder. Options stand in
+`/etc/asm-surv/server.conf`, the world in `/var/lib/asm-surv`. As root:
+
+```
+systemctl enable --now asm-surv-server      # start it, now and at every boot
+systemctl restart asm-surv-server           # after changing options; the world is saved first
+journalctl -u asm-surv-server -f            # who comes, who goes, what the guard finds
+```
+
+`make load-test` puts 128 bots on a server on this machine, cheats among them, and reports ticks, traffic, memory and
+whom the guard found (`LOAD_TIME=1800` for half an hour).
 
 ## Console
 
