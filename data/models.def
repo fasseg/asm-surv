@@ -798,3 +798,76 @@ model deco_stump {}
 model deco_stones {}
 model deco_sapling {}
 model deco_ivy {}
+# furniture and leftovers at points of interest
+model deco_sofa {
+  box 0 0.24 0 0.92 0.24 0.39
+  box 0 0.7 -0.28 0.92 0.23 0.1
+}
+model deco_day_bed {
+  box 0 0.25 0 0.98 0.25 0.43
+  box 0 0.75 -0.33 0.98 0.24 0.1
+}
+model deco_kitchen {
+  box 0 0.45 0 0.82 0.45 0.3
+  box -0.45 1.05 0 0.26 0.15 0.22
+}
+model deco_bookshelf {
+  box 0 0.95 0 0.6 0.95 0.24
+}
+model deco_tv {
+  box 0 0.25 0 0.62 0.25 0.27
+  box -0.1 0.74 0 0.34 0.24 0.27
+}
+model deco_wheelchair {
+  box 0 0.48 0 0.36 0.48 0.5
+}
+model deco_payphone {
+  box 0 0.9 0.1 0.36 0.9 0.28
+}
+model deco_hydrant {
+  box 0 0.42 0 0.16 0.42 0.18
+}
+model deco_trash_can {
+  box 0 0.44 0 0.32 0.44 0.3
+}
+model deco_gas_bottles {
+  box 0 0.32 0 0.45 0.32 0.31
+}
+model deco_cement {
+  box 0 0.3 0 0.62 0.3 0.42
+}
+model deco_hand_truck {
+  box 0 0.65 0.29 0.3 0.65 0.31
+}
+model deco_compressor {
+  box 0 0.59 0 0.3 0.59 0.84
+}
+model deco_welder {
+  box 0 0.75 0 0.38 0.75 0.32
+}
+model deco_storage_cart {
+  box 0 0.69 0 0.7 0.69 0.46
+}
+model deco_tool_cart {
+  box 0 0.46 0 0.6 0.46 0.34
+  box -0.15 1.1 0 0.32 0.2 0.22
+}
+model deco_covered_car {
+  box 0 0.8 0 0.92 0.8 2.2
+}
+model deco_army_crates {
+  box 0 0.32 -0.1 0.48 0.32 0.36
+  box 0.68 0.24 0 0.13 0.24 0.18
+}
+model deco_plastic_chair {
+  box 0 0.42 0 0.28 0.42 0.28
+}
+model deco_stool {
+  box 0 0.4 0 0.18 0.4 0.18
+}
+model deco_fire_barrel {
+  box 0 0.5 0 0.3 0.5 0.3
+}
+model deco_power_pole {
+  box 0 4.2 0 0.16 4.2 0.16
+}

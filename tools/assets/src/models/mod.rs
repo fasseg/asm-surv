@@ -4,6 +4,7 @@ mod animals;
 mod buildings;
 pub mod chars;
 mod devices;
+mod furniture;
 mod items;
 mod nature;
 mod ruins;
@@ -30,9 +31,9 @@ pub struct Set {
 type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
-const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build];
-/// Structures, ruins and devices, with the share of triangles that shading may add. Bases repeat their pieces often.
-const WEATHERED: [(usize, f32); 3] = [(0, 0.5), (6, 1.0), (7, 0.7)];
+const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build];
+/// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
+const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();

@@ -44,6 +44,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             });
             desk_lamp(b, t(0.6, 0.8, -0.22) * ry(-140.0));
             papers(b, vec3(0.32, 0.803, 0.1), 4);
+            b.scan_in("classic_laptop", &["=classic_laptop", "=classic_laptop_screen"], 1600, ry(-9.0), vec3(-0.48, 0.92, -0.06), vec3(0.18, 0.12, 0.19));
         }
         "console_panel" => console_panel(b),
         "server_rack" => server_rack(b),
@@ -103,6 +104,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
                     b.bx([-0.585, y - 0.025, z - 0.005], [0.585, y + 0.014, z + 0.005], 0.001);
                 }
             }
+            b.scan_in("cardboard_box_01", &[], 200, ry(4.0), vec3(-0.32, 0.3, 0.0), vec3(0.22, 0.165, 0.17));
+            b.scan_in("metal_toolbox", &[], 700, ry(-6.0), vec3(0.28, 0.8, 0.0), vec3(0.24, 0.13, 0.16));
+            for (x, z, a) in [(-0.45f32, 0.05f32, 0.0f32), (-0.36, -0.06, 60.0), (-0.3, 0.07, 130.0), (0.42, 0.0, 200.0)] {
+                b.scan_in("can_rusted", &[], 160, ry(a), vec3(x, 1.25, z), vec3(0.045, 0.058, 0.045));
+            }
+            b.scan_in("medical_box", &[], 700, ry(5.0), vec3(0.1, 1.27, 0.0), vec3(0.2, 0.08, 0.17));
         }
         "tent" => tent(b),
         "barrel_oil" => {
@@ -391,6 +398,8 @@ fn workbench_metal(b: &mut B) {
         b.mat("brass").cyl(vec3(0.36 + 0.022 * (i % 3) as f32, 0.864, 0.28 + 0.022 * (i / 3) as f32), vec3(0.36 + 0.022 * (i % 3) as f32, 0.91, 0.28 + 0.022 * (i / 3) as f32), 0.006, 0.0055, 7);
     }
     b.at(t(0.05, 0.866, -0.1), |b| papers(b, Vec3::ZERO, 2));
+    b.scan_in("metal_tool_chest", &[], 1800, ry(0.0), vec3(0.64, 1.06, -0.24), vec3(0.33, 0.2, 0.18));
+    desk_lamp(b, t(-0.86, 0.864, -0.33) * ry(50.0));
 }
 
 fn kiln(b: &mut B) {
@@ -623,11 +632,12 @@ fn research_table(b: &mut B) {
         });
     }
     b.scan_in("vintage_radio_transceiver", &[], 2600, ry(12.0), vec3(0.5, y + 0.11, -0.2), vec3(0.32, 0.12, 0.22));
-    b.scan_in("circuit_board", &[], 350, ry(40.0), vec3(0.12, y + 0.02, -0.22), vec3(0.1, 0.02, 0.1));
+    b.scan_in("circuit_board", &[], 350, ry(40.0), vec3(0.62, y + 0.02, 0.3), vec3(0.1, 0.02, 0.1));
     b.at(t(-0.42, y + 0.012, 0.3) * ry(-30.0) * rx(90.0), |b| {
         b.mat("brass").torus(Vec3::ZERO, Vec3::Z, 0.045, 0.005, 20, 6).cyl(vec3(0.05, 0.0, 0.0), vec3(0.15, 0.0, 0.0), 0.007, 0.009, 8);
     });
-    desk_lamp(b, t(-0.38, y, -0.3) * ry(20.0));
+    b.scan_in("classic_laptop", &["=classic_laptop", "=classic_laptop_screen"], 1600, ry(8.0), vec3(-0.12, y + 0.13, -0.2), vec3(0.19, 0.13, 0.2));
+    desk_lamp(b, t(-0.46, y, -0.3) * ry(20.0));
     b.mat("wood_handle").cyl(vec3(0.05, y + 0.005, 0.38), vec3(0.2, y + 0.005, 0.33), 0.004, 0.004, 6);
     b.mat("ceramic").at(t(0.72, y, 0.18), |b| {
         b.lathe(&[(0.033, 0.0), (0.036, 0.09), (0.032, 0.09), (0.029, 0.01), (0.0, 0.01)], 14, TAU).torus(vec3(0.045, 0.045, 0.0), Vec3::Z, 0.022, 0.004, 12, 5);
@@ -792,7 +802,7 @@ fn machine_shop(b: &mut B) {
         b.mat("paint_green").vary().bx([0.04, y, 0.32], [0.38, y + 0.11, 0.335], 0.004);
         b.mat("steel").bx([0.15, y + 0.07, 0.335], [0.27, y + 0.082, 0.36], 0.003);
     }
-    b.scan_in("old_drill_press", &[], 3000, ry(0.0), vec3(0.82, 1.18, -0.08), vec3(0.3, 0.4, 0.34));
+    b.scan_in("drill_press_01", &[], 4500, ry(0.0), vec3(0.82, 1.2, -0.06), vec3(0.32, 0.42, 0.36));
     // Swarf and stock
     for i in 0..14 {
         let p = vec3(b.rng.range(-0.5, 0.1), 0.785, b.rng.range(0.16, 0.4));
@@ -881,6 +891,7 @@ fn electronics_bench(b: &mut B) {
         }
     });
     desk_lamp(b, t(0.35, 0.78, -0.12) * ry(-30.0));
+    b.scan_in("retro_multimeter", &[], 1800, ry(-15.0), vec3(-0.33, 0.9, 0.12), vec3(0.12, 0.12, 0.12));
     // Drawers under the top
     for i in 0..4 {
         for x in [0.55f32, 0.77] {
@@ -1386,38 +1397,23 @@ fn battery_large(b: &mut B) {
 }
 
 fn lamp_oil(b: &mut B) {
-    // Hurricane lantern
-    b.mat("rust").lathe(&[(0.095, 0.0), (0.1, 0.01), (0.1, 0.055), (0.085, 0.07), (0.035, 0.08), (0.035, 0.1), (0.05, 0.105), (0.05, 0.115)], 24, TAU);
-    b.mat("brass").cyl(vec3(0.06, 0.066, 0.03), vec3(0.06, 0.085, 0.03), 0.016, 0.016, 10).cyl(vec3(0.0, 0.112, 0.0), vec3(0.0, 0.128, 0.0), 0.018, 0.014, 12);
-    b.mat("glow_orange").lathe(&[(0.006, 0.128), (0.013, 0.145), (0.009, 0.17), (0.0, 0.195)], 10, TAU);
-    // Glass only as thin ribs of light, so the flame stays visible
-    b.mat("rust");
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU;
-        let d = vec3(a.cos(), 0.0, a.sin());
-        b.tube(&spline(&[d * 0.045 + Vec3::Y * 0.115, d * 0.072 + Vec3::Y * 0.165, d * 0.062 + Vec3::Y * 0.22, d * 0.042 + Vec3::Y * 0.255], 3), 0.0022, 4);
-    }
-    b.torus(vec3(0.0, 0.17, 0.0), Vec3::Y, 0.073, 0.0022, 24, 4);
-    b.lathe(&[(0.045, 0.25), (0.055, 0.255), (0.055, 0.275), (0.035, 0.295), (0.045, 0.3), (0.045, 0.315), (0.0, 0.33)], 20, TAU);
-    for s in [-1.0f32, 1.0] {
-        b.tube(&spline(&[vec3(s * 0.09, 0.06, 0.0), vec3(s * 0.112, 0.1, 0.0), vec3(s * 0.11, 0.24, 0.0), vec3(s * 0.05, 0.3, 0.0)], 4), 0.007, 7);
-    }
-    b.mat("steel_dark").tube(&spline(&[vec3(-0.108, 0.24, 0.0), vec3(-0.1, 0.33, 0.03), vec3(0.0, 0.375, 0.045), vec3(0.1, 0.33, 0.03), vec3(0.108, 0.24, 0.0)], 4), 0.003, 5);
+    // Hurricane lantern. The glass is left out so the flame shows.
+    b.scan_fit("Lantern_01", &["=Lantern_01"], 3200, ry(0.0), vec3(0.0, 0.18, 0.0), vec3(0.083, 0.18, 0.07));
+    b.mat("glow_orange").lathe(&[(0.0, 0.085), (0.008, 0.09), (0.014, 0.108), (0.009, 0.13), (0.0, 0.155)], 12, TAU);
 }
-
 fn lamp_wall(b: &mut B) {
     // Bulkhead light, faces -z
     b.at(t(0.0, 0.1, 0.0) * ry(180.0), |b| {
         b.mat("paint_grey").bx([-0.15, -0.1, -0.1], [0.15, 0.1, -0.04], 0.015);
-        b.mat("glow_white").loft(&[(-0.05f32, 1.0f32), (0.0, 0.94), (0.03, 0.7), (0.04, 0.3)].map(|(z, k)| (0..20).map(|i| {
-            let a = i as f32 / 20.0 * TAU;
+        b.mat("glow_white").loft(&[(-0.05f32, 1.0f32), (-0.02, 0.99), (0.005, 0.93), (0.022, 0.8), (0.034, 0.6), (0.041, 0.3)].map(|(z, k)| (0..28).map(|i| {
+            let a = i as f32 / 28.0 * TAU;
             vec3(a.cos() * 0.115 * k, a.sin() * 0.07 * k, z)
         }).collect::<Vec<_>>()), true, true, 60.0);
         b.mat("steel_dark");
         for x in [-0.07f32, 0.0, 0.07] {
-            b.tube(&spline(&[vec3(x, -0.085, -0.04), vec3(x, -0.07, 0.035), vec3(x, 0.0, 0.058), vec3(x, 0.07, 0.035), vec3(x, 0.085, -0.04)], 3), 0.004, 5);
+            b.tube(&spline(&[vec3(x, -0.085, -0.04), vec3(x, -0.07, 0.035), vec3(x, 0.0, 0.058), vec3(x, 0.07, 0.035), vec3(x, 0.085, -0.04)], 5), 0.004, 6);
         }
-        b.tube(&spline(&[vec3(-0.13, 0.0, -0.04), vec3(-0.1, 0.0, 0.035), vec3(0.0, 0.0, 0.06), vec3(0.1, 0.0, 0.035), vec3(0.13, 0.0, -0.04)], 3), 0.004, 5);
+        b.tube(&spline(&[vec3(-0.13, 0.0, -0.04), vec3(-0.1, 0.0, 0.035), vec3(0.0, 0.0, 0.06), vec3(0.1, 0.0, 0.035), vec3(0.13, 0.0, -0.04)], 5), 0.004, 6);
         for (x, y) in [(-0.13f32, -0.08f32), (0.13, -0.08), (-0.13, 0.08), (0.13, 0.08)] {
             b.bolt(vec3(x, y, -0.04), Vec3::Z, 0.008);
         }
@@ -2021,13 +2017,13 @@ fn spike_trap(b: &mut B) {
 }
 
 fn sandbags(b: &mut B) {
-    for row in 0..5 {
+    for row in 0..6 {
         let n = if row % 2 == 0 { 5 } else { 4 };
         for i in 0..n {
-            let depth: &[f32] = if row < 3 { &[-0.16, 0.16] } else { &[0.0] };
+            let depth: &[f32] = if row < 4 { &[-0.16, 0.16] } else { &[0.0] };
             for &z in depth {
-                let x = (i as f32 - (n - 1) as f32 * 0.5) * 0.47;
-                let (y, a) = (0.09 + 0.172 * row as f32, b.rng.range(-5.0, 5.0));
+                let x = (i as f32 - (n - 1) as f32 * 0.5) * 0.465;
+                let (y, a) = (0.085 + 0.15 * row as f32, b.rng.range(-5.0, 5.0));
                 let m = t(x + b.rng.range(-0.015, 0.015), y, z + b.rng.range(-0.012, 0.012)) * ry(a);
                 let sag = b.rng.range(0.0, 0.02);
                 b.vary().at(m, |b| {
@@ -2037,11 +2033,11 @@ fn sandbags(b: &mut B) {
                         (0..12).rev().map(|j| {
                             let a = j as f32 / 12.0 * TAU;
                             let (c, s) = (a.cos(), a.sin());
-                            let w = 1.0 + 0.06 * (f * 9.0 + a * 2.0).sin();
-                            vec3(f * 0.245, s.signum() * s.abs().powf(0.75) * (0.02 + 0.078 * r) * w - sag * (1.0 - f * f), c.signum() * c.abs().powf(0.7) * (0.06 + 0.11 * r) * w)
+                            let w = 1.0 + 0.025 * (f * 9.0 + a * 2.0).sin();
+                            vec3(f * 0.255, s.signum() * s.abs().powf(0.75) * (0.035 + 0.062 * r) * w - sag * (1.0 - f * f), c.signum() * c.abs().powf(0.7) * (0.1 + 0.085 * r) * w)
                         }).collect()
                     }).collect();
-                    b.mat("burlap").loft(&rings, true, true, 60.0);
+                    b.mat(["burlap", "canvas_tan"][(row + i as usize) % 4 / 3]).loft(&rings, true, true, 60.0);
                 });
             }
         }
@@ -2144,6 +2140,9 @@ fn e_waste(b: &mut B) {
             }
         });
     }
+    b.scan_in("Television_01", &[], 1300, ry(28.0) * rx(-16.0), vec3(0.16, 0.36, 0.22), vec3(0.24, 0.2, 0.22));
+    b.scan_in("vintage_microwave", &[], 800, ry(-40.0) * rz(14.0), vec3(-0.26, 0.32, 0.1), vec3(0.24, 0.18, 0.22));
+    b.scan_in("classic_laptop", &["=classic_laptop", "=classic_laptop_screen"], 1200, ry(150.0) * rx(24.0), vec3(-0.02, 0.56, -0.16), vec3(0.17, 0.12, 0.18));
     for i in 0..6 {
         let m = place(b, i * 2 + 1, 13, 0.2);
         b.scan("circuit_board", &[], 260, m);

@@ -499,6 +499,95 @@ static void nature(builder *b) {
     free(thick);
 }
 
+/* ---- leftovers ----
+ * Dressing on top of the finished layout with its own random numbers: loot, nodes and older props stay as they were. */
+typedef struct spot { const char *id; float x, z, yaw, p; } spot;       /* p: how often it is there */
+#define QUARTER (PI_F / 2)
+static const spot IN_HOUSE[] = {
+    { "deco_sofa", -0.3f, 1.2f, PI_F, 0.6f }, { "deco_tv", -3.4f, 1.9f, QUARTER, 0.7f }, { "deco_kitchen", 2.9f, -3.0f, 0, 0.6f }, { "deco_kitchen", 0.2f, -3.0f, 0, 0.5f }, { "deco_bookshelf", -1.9f, -3.15f, 0, 0.6f },
+    { "deco_day_bed", -3.4f, 0.2f, QUARTER, 0.5f }, { "deco_bookshelf", 3.6f, -0.8f, -QUARTER, 0.5f }, { "deco_stool", 1.7f, -2.0f, 0.6f, 0.4f }, { "deco_plastic_chair", 2.6f, 1.6f, -2.2f, 0.4f } },
+IN_SHOP[] = {
+    { "deco_stool", 3.2f, 1.6f, 0.4f, 0.8f }, { "deco_hand_truck", -5.2f, 0.6f, 1.2f, 0.7f }, { "deco_trash_can", 5.3f, -2.1f, 0.5f, 0.7f }, { "deco_gas_bottles", -5.2f, 2.8f, 0.3f, 0.5f }, { "deco_plastic_chair", 4.6f, 2.6f, -2.4f, 0.5f }, { "deco_tv", 0.7f, -3.45f, 0, 0.5f } },
+IN_BUNKER[] = {
+    { "deco_army_crates", -4.2f, 1.9f, QUARTER, 0.8f }, { "deco_army_crates", 0.5f, -4.35f, 0, 0.6f }, { "deco_stool", 2.4f, 1.6f, 0, 0.7f }, { "deco_fire_barrel", -1.9f, 0.9f, 0, 0.5f }, { "deco_gas_bottles", 4.3f, 0.2f, 1, 0.5f }, { "deco_tv", -2.4f, 4.4f, PI_F, 0.4f }, { "deco_storage_cart", 2.9f, 4.2f, PI_F, 0.5f } },
+IN_FACTORY[] = {
+    { "deco_compressor", 9.2f, 0.6f, 0, 0.9f }, { "deco_tool_cart", 3.0f, -4.4f, 0.4f, 0.9f }, { "deco_welder", 7.3f, -4.4f, 0.5f, 0.8f }, { "deco_storage_cart", -8.9f, 5.8f, 0.2f, 0.8f }, { "deco_cement", 2.6f, 5.6f, 0.2f, 0.7f }, { "deco_cement", 4.3f, 5.7f, -0.1f, 0.6f },
+    { "deco_hand_truck", 1.0f, 3.7f, 2.1f, 0.7f }, { "deco_gas_bottles", 9.2f, -5.6f, 0.4f, 0.7f }, { "deco_trash_can", -9.3f, 0.9f, 0, 0.7f }, { "deco_stool", 1.8f, -5.0f, 0, 0.6f }, { "deco_fire_barrel", 1.4f, -1.6f, 0, 0.5f }, { "deco_tool_cart", -2.7f, 1.4f, QUARTER, 0.6f } },
+IN_HOSPITAL[] = {
+    { "deco_wheelchair", -4.4f, 1.7f, 2.2f, 0.9f }, { "deco_wheelchair", 0.9f, -1.2f, -0.7f, 0.7f }, { "deco_trash_can", 4.6f, 1.9f, 0, 0.6f }, { "deco_sofa", -5.4f, 5.4f, PI_F, 0.7f }, { "deco_plastic_chair", 2.0f, 5.4f, PI_F, 0.8f }, { "deco_plastic_chair", 2.8f, 5.4f, 3.0f, 0.7f },
+    { "deco_plastic_chair", 3.6f, 5.3f, 3.4f, 0.6f }, { "deco_tv", 6.4f, 5.4f, PI_F, 0.5f }, { "deco_stool", -5.9f, -2.6f, 0, 0.6f } },
+IN_STATION[] = {
+    { "deco_sofa", -5.0f, 7.9f, PI_F, 0.9f }, { "deco_storage_cart", 6.4f, 7.9f, PI_F, 0.8f }, { "deco_trash_can", -7.9f, 0.4f, 0, 0.7f }, { "deco_tool_cart", 5.0f, -2.2f, 0.2f, 0.7f }, { "deco_stool", -2.2f, -0.3f, 0, 0.8f }, { "deco_stool", 2.2f, -0.2f, 0, 0.7f },
+    { "deco_army_crates", 8.3f, 2.9f, -QUARTER, 0.6f }, { "deco_plastic_chair", -3.6f, 4.4f, 0.5f, 0.7f }, { "deco_tv", -8.3f, 6.4f, QUARTER, 0.6f }, { "deco_hand_truck", 3.6f, 7.4f, 2.6f, 0.6f } };
+/* Room for `s` among everything placed before, buildings count only for things outside. */
+static int is_free(const builder *b, const solid *s, int indoors, float gap) {
+    const world_layout *l = b->out; float hx, hz;
+    for (int i = 0; i < l->prop_count + l->loot_count; i++) {
+        const int loot = i >= l->prop_count; const loot_spawn *q = l->loot + (i - l->prop_count) * loot; const prop *p = l->props + (loot ? 0 : i);
+        const vec3 at = loot ? q->pos : p->pos; const float yaw = loot ? q->yaw : p->yaw, scale = loot ? 1 : p->scale;
+        if (hypotf(at.x - s->x, at.z - s->z) > 16) continue;
+        const model_def *m = b->c->models + (loot ? b->c->loot[q->table].model : p->model);
+        const float r = reach_of(m, b->c, &hx, &hz);
+        if (indoors && (r > 5 || !strcmp(m->id, "house_ruin"))) continue;
+        if (crosses(s, &(solid){ at.x, at.z, hx * scale, hz * scale, sinf(yaw), cosf(yaw) }, loot ? gap + 0.25f : gap)) return 0;
+    }
+    for (int i = 0; i < l->node_count && !indoors; i++) if (hypotf(l->nodes[i].pos.x - s->x, l->nodes[i].pos.z - s->z) < maxf(s->hx, s->hz) + 0.9f) return 0;
+    return 1;
+}
+static int leave(builder *b, const char *id, place at, int indoors) {
+    const int m = content_find_model(b->c, id);
+    if (m < 0) return 0;
+    solid s = { .x = at.pos.x, .z = at.pos.z, .s = sinf(at.yaw), .c = cosf(at.yaw) };
+    reach_of(b->c->models + m, b->c, &s.hx, &s.hz);
+    if (!indoors) { at.pos.y = ground_at(b, s.x, s.z) - 0.03f; if (on_mask(b, &s, MASK_ROAD) || at.pos.y < -0.5f) return 0; }
+    if (!is_free(b, &s, indoors, indoors ? 0.08f : 0.5f)) return 0;
+    prop_at(b, id, at, 1);
+    return 1;
+}
+static void leftovers(builder *b) {
+    static const struct { const char *id; const spot *list; int n; } rooms[] = {
+        { "house_ruin", IN_HOUSE, COUNT(IN_HOUSE) }, { "shop_ruin", IN_SHOP, COUNT(IN_SHOP) }, { "bunker_shell", IN_BUNKER, COUNT(IN_BUNKER) }, { "factory_hall", IN_FACTORY, COUNT(IN_FACTORY) },
+        { "hospital_block", IN_HOSPITAL, COUNT(IN_HOSPITAL) }, { "climate_station_hall", IN_STATION, COUNT(IN_STATION) } };
+    static const char *const yard[POI_KIND_COUNT][6] = {
+        [POI_DROWNED_BLOCK] = { "deco_covered_car", "deco_hydrant", "deco_trash_can", "deco_payphone", "deco_sofa", "deco_trash_can" }, [POI_GAS_STATION] = { "deco_gas_bottles", "deco_payphone", "deco_trash_can", "deco_compressor", "deco_covered_car", "deco_plastic_chair" },
+        [POI_FACTORY] = { "deco_cement", "deco_welder", "deco_storage_cart", "deco_gas_bottles", "deco_trash_can", "deco_compressor" }, [POI_BUNKER] = { "deco_army_crates", "deco_fire_barrel", "deco_army_crates", "deco_gas_bottles", 0, 0 },
+        [POI_CLIMATE_STATION] = { "deco_army_crates", "deco_trash_can", "deco_covered_car", "deco_cement", "deco_hydrant", "deco_storage_cart" }, [POI_RADIO_TOWER] = { "deco_army_crates", "deco_tool_cart", "deco_gas_bottles", 0, 0, 0 },
+        [POI_HOSPITAL] = { "deco_wheelchair", "deco_trash_can", "deco_hydrant", "deco_wheelchair", "deco_army_crates", "deco_payphone" }, [POI_CRASH_SITE] = { "deco_army_crates", "deco_army_crates", 0, 0, 0, 0 },
+        [POI_CAMP] = { "deco_fire_barrel", "deco_plastic_chair", "deco_gas_bottles", "deco_stool", "deco_day_bed", "deco_trash_can" }, [POI_START] = { "deco_plastic_chair", "deco_gas_bottles", 0, 0, 0, 0 },
+    };
+    b->r = rng_seed(b->t->seed ^ 0x6c656674ull);
+    const int old = b->out->prop_count;
+    for (int i = 0; i < old; i++) for (int k = 0; k < (int)COUNT(rooms); k++) {
+        const prop q = b->out->props[i];
+        if (strcmp(b->c->models[q.model].id, rooms[k].id)) continue;
+        b->site = q.poi == NO_POI ? 0 : b->out->pois + q.poi; b->site_index = q.poi;
+        for (int n = 0; n < rooms[k].n; n++) {
+            const spot *s = rooms[k].list + n; const float turn = some(b, 0.12f);
+            if (chance(b, s->p)) leave(b, s->id, in((place){ q.pos, q.yaw }, s->x, 0, s->z, s->yaw + turn), 1);
+        }
+    }
+    for (int i = 0; i < b->out->poi_count; i++) {
+        const poi *p = b->out->pois + i; b->site = p; b->site_index = i;
+        for (int tries = 0, want = (int)(p->radius * 0.4f); tries < 160 && want; tries++) {
+            const float a = rng_range(&b->r, 0, 2 * PI_F), d = p->radius * 0.85f * sqrtf(rng_f(&b->r)), yaw = some(b, PI_F); const char *id = yard[p->kind][rng_below(&b->r, 6)];
+            if (id) want -= leave(b, id, (place){ v3(p->pos.x + d * cosf(a), 0, p->pos.z + d * sinf(a)), yaw }, 0);
+        }
+    }
+    /* A power line beside every road */
+    b->site = 0;
+    for (int r = 0; r < b->plan->road_count; r++) {
+        const path_point *v = b->plan->points + b->plan->roads[r].first; float next = 20, at = 0; const float side = r & 1 ? 7.5f : -7.5f;
+        for (int i = 0; i + 1 < b->plan->roads[r].count; i++) {
+            const float dx = v[i + 1].x - v[i].x, dz = v[i + 1].z - v[i].z, l = sqrtf(dx * dx + dz * dz);
+            for (; l > 0.1f && next < at + l; next += 42) {
+                const float f = (next - at) / l; const place here = { v3(lerpf(v[i].x, v[i + 1].x, f), 0, lerpf(v[i].z, v[i + 1].z, f)), atan2f(dx, dz) };
+                if (chance(b, 0.7f)) leave(b, "deco_power_pole", in(here, side, 0, 0, some(b, 0.12f)), 0);
+            }
+            at += l;
+        }
+    }
+}
+
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
@@ -529,5 +618,6 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     landmarks(b);
     nature(b);
     outcrops(b);
+    leftovers(b);
     free(mask); free(b); free(plan);
 }
