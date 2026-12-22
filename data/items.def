@@ -1196,7 +1196,7 @@ item pickaxe_stone {
 item knife_stone {
   name "Flint knife"
   desc "Cuts plants, hide and rope."
-  model tool_knife
+  model tool_knife_stone
   weight 0.3
   kind tool
   era stone
@@ -1212,7 +1212,7 @@ item knife_stone {
 item hammer_stone {
   name "Stone hammer"
   desc "Builds, repairs and pries scrap apart."
-  model tool_hammer
+  model tool_hammer_stone
   weight 1.3
   kind tool
   era stone
@@ -1227,7 +1227,7 @@ item hammer_stone {
 item shovel_wood {
   name "Wooden shovel"
   desc "Digs clay, sand and salt."
-  model tool_shovel
+  model tool_shovel_wood
   weight 1.3
   kind tool
   era stone
@@ -1439,7 +1439,7 @@ item club {
 item bone_dagger {
   name "Bone dagger"
   desc "Fast and quiet."
-  model tool_knife
+  model wpn_dagger_bone
   weight 0.3
   kind weapon
   era stone

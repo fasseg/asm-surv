@@ -45,9 +45,12 @@ fn painted(name: &str) -> Option<Options> {
         let size = if name == "arms_first_person" { 2048 } else { 1024 };
         return Some(Options { near: false, paint: Some(paint), ..Options::new(size, 0.6) });
     }
+    // Scans with textures of their own are left out by the baker.
     let (size, wear) = match name {
-        "wpn_rifle_auto" | "wpn_plasma_rifle" => (2048, 0.7),
-        "tool_torch" | "tool_hatchet_stone" => (1024, 0.8),
+        "wpn_rifle_auto" | "wpn_plasma_rifle" | "wpn_shotgun" | "wpn_smg" | "wpn_laser_rifle" | "wpn_railgun" | "wpn_crossbow" => (2048, 0.7),
+        "tool_hatchet_metal" | "tool_pickaxe_metal" | "tool_shovel" | "tool_hammer" | "tool_knife" | "tool_wrench" | "tool_drill" | "tool_flashlight" => return None,
+        "wpn_pistol" | "wpn_rifle_bolt" | "wpn_sword" | "wpn_machete" => return None,
+        _ if name.starts_with("wpn_") || name.starts_with("tool_") => (1024, 0.75),
         _ => return None,
     };
     Some(Options::new(size, wear))
@@ -59,6 +62,7 @@ pub fn build_all(names: &[&str]) -> Set {
         dress::prepare();
     }
     skeletons.extend(animals::skeletons());
+    skeletons.push(weapons::skeleton());
     let defs = defs::load().unwrap_or_default();
     let (models, known): (Vec<Model>, Vec<bool>) = names
         .par_iter()

@@ -677,6 +677,9 @@ model tool_drill {}
 model tool_scanner {}
 model tool_torch {}
 model tool_flashlight {}
+model tool_hammer_stone {}
+model tool_knife_stone {}
+model tool_shovel_wood {}
 model wpn_club {}
 model wpn_mace {}
 model wpn_spear_stone {}
@@ -707,6 +710,7 @@ model wpn_sling {}
 model wpn_grenade {}
 model wpn_molotov {}
 model wpn_mine {}
+model wpn_dagger_bone {}
 model ammo_arrow {}
 model ammo_bolt {}
 

@@ -16,7 +16,7 @@ use crate::tex::{linear_to_srgb, srgb_to_linear};
 use crate::{Error, Result, tex};
 
 /// Bump when the painting changes.
-const VERSION: u64 = 1;
+const VERSION: u64 = 3;
 /// Empty texels around every chart.
 const PAD: f32 = 3.0;
 
@@ -48,6 +48,53 @@ impl Options {
     }
 }
 
+/// Something cut or pressed into the surface.
+#[derive(Clone, Debug)]
+pub enum Mark {
+    /// Line through the points as seen from the side (z, y), on faces that look sideways.
+    Side { path: Vec<Vec2>, width: f32, depth: f32 },
+    /// The same seen from above (z, x), on faces that look up or down.
+    Top { path: Vec<Vec2>, width: f32, depth: f32 },
+    /// Little pyramids within a box.
+    Checker { lo: Vec3, hi: Vec3, pitch: f32, depth: f32 },
+    /// Rings around an axis along z at height y.
+    Rings { y: f32, z0: f32, z1: f32, pitch: f32, depth: f32 },
+}
+
+impl Mark {
+    /// Height in metres, below zero for cuts.
+    fn depth(&self, p: Vec3, n: Vec3) -> f32 {
+        let line = |path: &[Vec2], q: Vec2, width: f32| {
+            let near = path
+                .windows(2)
+                .map(|w| {
+                    let d = w[1] - w[0];
+                    q.distance(w[0] + d * ((q - w[0]).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0))
+                })
+                .fold(f32::INFINITY, f32::min);
+            smooth(width * 0.5 + 0.000_25, width * 0.5 - 0.000_15, near)
+        };
+        match self {
+            Self::Side { path, width, depth } if n.x.abs() > 0.6 => -depth * line(path, vec2(p.z, p.y), *width),
+            Self::Top { path, width, depth } if n.y.abs() > 0.6 => -depth * line(path, vec2(p.z, p.x), *width),
+            Self::Checker { lo, hi, pitch, depth } => {
+                let m = (p - *lo).min(*hi - p).min_element();
+                if m <= 0.0 {
+                    return 0.0;
+                }
+                // Diagonal grooves in the two directions along the surface
+                let (u, v) = if n.x.abs() > 0.55 { (p.z, p.y) } else if n.y.abs() > 0.55 { (p.z, p.x) } else { (p.x, p.y) };
+                let saw = |t: f32| ((t / pitch).rem_euclid(1.0) - 0.5).abs() * 2.0;
+                -depth * saw(u * 0.8 + v * 0.6).max(saw(u * 0.8 - v * 0.6)).powi(2) * smooth(0.0, 0.0008, m)
+            }
+            Self::Rings { y, z0, z1, pitch, depth } if p.z < *z0 && p.z > *z1 && (p.y - y).hypot(p.x) < 0.08 => {
+                -depth * ((p.z / pitch * TAU).cos() * 0.5 + 0.5).powi(3)
+            }
+            _ => 0.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Finish {
     Metal,
@@ -60,6 +107,7 @@ enum Finish {
     Plastic,
     Stone,
     Skin,
+    Bone,
     Raw,
 }
 
@@ -81,7 +129,9 @@ fn finish(m: &Mat) -> Finish {
         Finish::Cloth
     } else if starts(&["plastic", "composite", "rubber", "ceramic"]) {
         Finish::Plastic
-    } else if starts(&["rock", "flint", "bone", "crystal", "ore_"]) {
+    } else if starts(&["bone", "tooth"]) {
+        Finish::Bone
+    } else if starts(&["rock", "stone_", "flint", "crystal", "ore_"]) {
         Finish::Stone
     } else if starts(&["skin"]) {
         Finish::Skin
@@ -120,6 +170,7 @@ struct Job {
     /// Everything that casts occlusion.
     bvh: Bvh,
     paint: Option<Paint>,
+    marks: Vec<Mark>,
     stamp: u64,
     done: OnceLock<[Arc<Image>; 3]>,
 }
@@ -168,7 +219,7 @@ pub fn bake(model: &mut Model, o: Options) {
     if take.is_empty() {
         return;
     }
-    let mut hash = Vec::new();
+    let mut hash = format!("{:?}", model.marks).into_bytes();
     // Triangle, its part and its vertices there
     let mut tris: Vec<(Tri, usize, [usize; 3])> = Vec::new();
     for (i, part) in take.iter().enumerate() {
@@ -233,7 +284,7 @@ pub fn bake(model: &mut Model, o: Options) {
     hash.extend([u64::from(o.size), u64::from(o.wear.to_bits()), VERSION, version, u64::from(o.near)].iter().flat_map(|v| v.to_le_bytes()));
     let job = Job {
         size: o.size, wear: o.wear, seed: hash_bytes(name.as_bytes()) as u32 & 0xffff,
-        tris, bvh, paint: o.paint.map(|p| p.0), stamp: hash_bytes(&hash), done: OnceLock::new(),
+        tris, bvh, marks: std::mem::take(&mut model.marks), paint: o.paint.map(|p| p.0), stamp: hash_bytes(&hash), done: OnceLock::new(),
     };
     JOBS.write().expect("no panics while locked").insert(name, Arc::new(job));
 }
@@ -444,18 +495,19 @@ impl Job {
     fn paint_all(&self, sources: &HashMap<MatId, Source>) -> [Image; 3] {
         let texels = self.texels();
         let reach = (self.bvh.size() * 0.16).clamp(0.02, 0.12);
-        // (openness, edge)
-        let light: Vec<[f32; 2]> = texels
+        // Openness, edge and the directions of the faces behind it
+        let light: Vec<[f32; 5]> = texels
             .par_iter()
             .enumerate()
             .map(|(i, t)| {
                 if t.tri == NOTHING {
-                    return [1.0, 0.0];
+                    return [1.0, 0.0, 0.0, 0.0, 0.0];
                 }
                 let tri = &self.tris[t.tri as usize];
                 let (p, n) = (blend(&tri.p, t.w), tri.normal(t.w));
                 let turn = hash_bytes(&(i as u64).to_le_bytes()) as u32 as f32 / u32::MAX as f32 * TAU;
-                [self.bvh.open(p, n, turn, reach, 20), self.bvh.edge(p, n, turn, 0.0028, 12)]
+                let (edge, to) = self.bvh.edge(p, n, turn, 0.0028, 14);
+                [self.bvh.open(p, n, turn, reach, 20), edge, to.x, to.y, to.z]
             })
             .collect();
         let light = self.blur(&texels, &light, 2);
@@ -472,7 +524,7 @@ impl Job {
     }
 
     /// Averages over neighbours in the same chart.
-    fn blur(&self, texels: &[Texel], v: &[[f32; 2]], r: i32) -> Vec<[f32; 2]> {
+    fn blur(&self, texels: &[Texel], v: &[[f32; 5]], r: i32) -> Vec<[f32; 5]> {
         let n = self.size as i32;
         let chart = |i: usize| if texels[i].tri == NOTHING { NOTHING } else { self.tris[texels[i].tri as usize].chart };
         let mut now = v.to_vec();
@@ -486,14 +538,14 @@ impl Job {
                         return now[i];
                     }
                     let (x, y) = (i as i32 % n, i as i32 / n);
-                    let (mut sum, mut count) = ([0.0f32; 2], 0.0);
+                    let (mut sum, mut count) = ([0.0f32; 5], 0.0);
                     for d in -r..=r {
                         let (a, b) = (x + d * step.0, y + d * step.1);
                         if a < 0 || b < 0 || a >= n || b >= n || chart((b * n + a) as usize) != own {
                             continue;
                         }
                         let q = now[(b * n + a) as usize];
-                        sum = [sum[0] + q[0], sum[1] + q[1]];
+                        (0..5).for_each(|k| sum[k] += q[k]);
                         count += 1.0;
                     }
                     sum.map(|s| s / count)
@@ -503,7 +555,7 @@ impl Job {
         now
     }
 
-    fn shade(&self, t: &Texel, [open, edge]: [f32; 2], sources: &HashMap<MatId, Source>) -> [[u8; 4]; 3] {
+    fn shade(&self, t: &Texel, [open, edge, x, y, z]: [f32; 5], sources: &HashMap<MatId, Source>) -> [[u8; 4]; 3] {
         let tri = &self.tris[t.tri as usize];
         let src = &sources[&tri.mat];
         let (p, n) = (blend(&tri.p, t.w), tri.normal(t.w));
@@ -513,18 +565,20 @@ impl Job {
         let tx = (tri.axis - n * n.dot(tri.axis)).normalize_or(n.any_orthonormal_vector());
         let ty = n.cross(tx);
 
-        let mut nn = n;
+        // Edges catch the light as if they were rounded.
+        let soft = if self.paint.is_none() { (n + vec3(x, y, z) * 1.5).normalize_or(n) } else { n };
+        let mut nn = soft;
         if let Some(map) = &src.nor {
             let q = sample(map, uv / src.mat.tile, false);
             let q = vec2(q[0] * 2.0 - 1.0, q[1] * 2.0 - 1.0) * src.mat.normal_scale;
             let a = (gu - n * n.dot(gu)).normalize_or(tx);
             let b = (-gv + n * n.dot(gv)).normalize_or(ty);
-            nn = (n * (1.0 - q.length_squared()).max(0.05).sqrt() + a * q.x + b * q.y).normalize();
+            nn = (soft * (1.0 - q.length_squared()).max(0.05).sqrt() + a * q.x + b * q.y).normalize();
         }
         let step = 0.00022;
         let height = |d: Vec3| {
             let q = p + d;
-            relief(src, q, uv + vec2(d.dot(gu), d.dot(gv)), self.seed) + self.paint.as_ref().map_or(0.0, |f| f(q, n).height)
+            relief(src, q, uv + vec2(d.dot(gu), d.dot(gv)), self.seed) + self.paint.as_ref().map_or(0.0, |f| f(q, n).height) + self.marks.iter().map(|m| m.depth(q, n)).sum::<f32>()
         };
         let h = height(Vec3::ZERO);
         let slope = (vec2(height(tx * step) - h, height(ty * step) - h) / step).clamp_length_max(1.2);
@@ -535,6 +589,12 @@ impl Job {
             s.albedo *= c.tint;
             s.rough += c.rough;
         }
+        // Dirt settles in what is cut in.
+        let cut: f32 = self.marks.iter().map(|m| m.depth(p, n)).sum();
+        let filled = smooth(-0.000_05, -0.000_5, cut) * 0.62;
+        s.albedo = s.albedo.lerp(vec3(0.02, 0.017, 0.014), filled);
+        s.rough += (0.9 - s.rough) * filled;
+        s.metal *= 1.0 - filled;
         let q = vec3(nn.dot(tx), nn.dot(ty), nn.dot(n)).normalize_or(Vec3::Z);
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         [
@@ -648,6 +708,15 @@ impl Job {
                 c = c.lerp(c * 1.7 + 0.015, worn(0.1) * 0.6);
             }
             Finish::Skin => dirt = 0.0,
+            Finish::Bone => {
+                // Stained in long streaks, yellow where it was touched
+                let streak = fbm(p * vec3(210.0, 210.0, 26.0), 4, 0, 57);
+                c = c.lerp(vec3(0.3, 0.2, 0.1), smooth(0.42, 0.75, streak) * 0.55 + (1.0 - open) * 0.5);
+                c = c.lerp(c * vec3(0.95, 0.78, 0.55), broad * 0.8) * (0.75 + 0.4 * fine);
+                c = c.lerp(c * 1.25, worn(0.15) * 0.6);
+                rough = 0.42 + 0.3 * fine;
+                metal = 0.0;
+            }
             Finish::Raw => {
                 if src.plain {
                     c *= 0.85 + 0.3 * fine;
@@ -684,6 +753,7 @@ fn relief(src: &Source, p: Vec3, uv: Vec2, seed: u32) -> f32 {
         Finish::Rope => strands(uv) * 0.0007 + fine(2600.0) * 0.000_05,
         Finish::Plastic => fine(1900.0) * 0.000_016,
         Finish::Stone => fbm(p * 160.0, 4, 0, seed) * 0.000_22,
+        Finish::Bone => fbm(p * vec3(420.0, 420.0, 60.0), 3, 0, seed) * 0.000_2,
         Finish::Raw => fbm(p * 240.0, 3, 0, seed) * 0.000_08,
         Finish::Cloth | Finish::Skin => 0.0,
     }
@@ -823,8 +893,8 @@ impl Bvh {
         (self.nodes[0].hi - self.nodes[0].lo).length()
     }
 
-    /// Distance to the closest hit, negative if it is a back face. `any` stops at the first one.
-    fn cast(&self, o: Vec3, d: Vec3, max: f32, any: bool) -> Option<f32> {
+    /// Distance to the closest hit, negative if it is a back face, and the face's direction.
+    fn cast(&self, o: Vec3, d: Vec3, max: f32) -> Option<(f32, Vec3)> {
         let inv = d.map(|v| if v.abs() < 1e-9 { 1e9f32.copysign(v) } else { 1.0 / v });
         let (mut best, mut far) = (None, max);
         let mut stack = [0u32; 64];
@@ -857,10 +927,7 @@ impl Bvh {
                 let k = e2.dot(q) / det;
                 if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && k > 1e-6 && k < far {
                     far = k;
-                    best = Some(if det > 0.0 { k } else { -k });
-                    if any {
-                        return best;
-                    }
+                    best = Some((if det > 0.0 { k } else { -k }, e1.cross(e2)));
                 }
             }
         }
@@ -870,15 +937,25 @@ impl Bvh {
     /// Share of the hemisphere that is free, weighted by how close things are.
     fn open(&self, p: Vec3, n: Vec3, turn: f32, reach: f32, rays: u32) -> f32 {
         let o = p + n * 0.0006;
-        let free = |i| self.cast(o, around(n, i, rays, turn, true), reach, false).map_or(1.0, |k| (k.abs() / reach).powf(0.7));
+        let free = |i| self.cast(o, around(n, i, rays, turn, true), reach).map_or(1.0, |(k, _)| (k.abs() / reach).powf(0.7));
         (0..rays).map(free).sum::<f32>() / rays as f32
     }
 
-    /// Share of short rays into the body that come out again.
-    fn edge(&self, p: Vec3, n: Vec3, turn: f32, width: f32, rays: u32) -> f32 {
+    /// Share of short rays into the body that come out again, and where to.
+    fn edge(&self, p: Vec3, n: Vec3, turn: f32, width: f32, rays: u32) -> (f32, Vec3) {
         let o = p - n * 0.0002;
-        let hits = (0..rays).filter(|&i| self.cast(o, around(-n, i, rays, turn, false), width, true).is_some()).count();
-        hits as f32 / rays as f32
+        let (mut hits, mut sum) = (0, Vec3::ZERO);
+        for i in 0..rays {
+            if let Some((_, to)) = self.cast(o, around(-n, i, rays, turn, false), width) {
+                hits += 1;
+                let to = to.normalize_or(n);
+                // The far side of a thin plate doesn't count.
+                if to.dot(n) > -0.5 {
+                    sum += to;
+                }
+            }
+        }
+        (hits as f32 / rays as f32, sum / rays as f32)
     }
 
     fn buried(&self, t: &[Vec3; 3]) -> bool {
@@ -886,7 +963,7 @@ impl Bvh {
         let far = self.size();
         [[1.0, 1.0, 1.0], [6.0, 1.0, 1.0], [1.0, 6.0, 1.0], [1.0, 1.0, 6.0]].iter().all(|w| {
             let p = (t[0] * w[0] + t[1] * w[1] + t[2] * w[2]) / w.iter().sum::<f32>() + n * 0.0004;
-            (0..10).all(|i| self.cast(p, around(n, i, 10, 0.4, false), far, false).is_some_and(|k| k < 0.0))
+            (0..10).all(|i| self.cast(p, around(n, i, 10, 0.4, false), far).is_some_and(|(k, _)| k < 0.0))
         })
     }
 }

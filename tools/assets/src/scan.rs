@@ -15,9 +15,9 @@ use crate::{Error, Result};
 
 /// Every scan models may use. The order decides the atlas layout.
 const SCANS: &[&str] = &[
-    "service_pistol", "bolt_action_rifle_7_62", "hatchet", "machete",
-    "picke_dirty_01", "rusted_spade_01", "cross_pein_hammer", "adjustable_wrench",
-    "Drill_01", "rock_07", "rock_09",
+    "stick_grenade", "propane_torch", "ammo_box", "cement_bag",
+    "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
+    "binder_notebook", "rock_07", "rock_09",
     "namaqualand_boulder_05", "rock_moss_set_01", "stone_01", "tree_stump_01",
     "dead_tree_trunk_02", "dry_branches_medium_01", "stone_fire_pit", "Barrel_01",
     "Barrel_02", "painted_wooden_chair_01", "bench_vice_01", "can_rusted",
@@ -42,6 +42,14 @@ const SCANS: &[&str] = &[
     "plastic_monobloc_chair_01", "metal_stool_01", "hand_truck",
     "medical_box", "vintage_microwave", "classic_laptop", "retro_multimeter",
     "Lantern_01",
+    "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin",
+    "plastic_jerrycan", "retro_multimeter", "lubricant_spray", "cleaner_tin_01", "crowbar_01",
+];
+
+/// Things held close to the eye: 2k textures of their own.
+const HEROES: &[&str] = &[
+    "service_pistol", "bolt_action_rifle_7_62", "wooden_axe_03", "machete", "picke_dirty_01", "rusted_spade_01", "cross_pein_hammer",
+    "adjustable_wrench", "Drill_01", "baseball_bat", "wooden_handle_saber", "fish_knife", "small_plastic_torch",
 ];
 
 /// Scans with alpha-masked leaves.
@@ -93,7 +101,7 @@ struct Raw {
 }
 
 fn load_all() -> Result<Library> {
-    let ids: Vec<&'static str> = SCANS.iter().chain(FOLIAGE).copied().collect();
+    let ids: Vec<&'static str> = SCANS.iter().chain(FOLIAGE).chain(HEROES).copied().collect();
     let raws: Vec<Raw> = ids
         .par_iter()
         .map(|&id| {
@@ -144,6 +152,24 @@ fn load_all() -> Result<Library> {
                 arm: uri(pbr.metallic_roughness_texture().map(|t| t.texture()))?,
                 alpha: foliage,
             };
+            if HEROES.contains(&raw.id) {
+                let key = |f: &str| Some(format!("file:{}/{}", cell.dir, f.replace("_1k.", "_2k.")));
+                // Shop colours that have seen better days
+                let faded = match raw.id {
+                    "Drill_01" => "#d62",
+                    "small_plastic_torch" => "#d55",
+                    _ => "",
+                };
+                let id = Mat::register(Mat {
+                    name: format!("hero_{}_{}", raw.id, mats.len()),
+                    base: key(&(cell.diff.clone() + faded)),
+                    mr: key(&cell.arm),
+                    normal: key(&cell.normal),
+                    ..Mat::default()
+                });
+                mats.push((id, None));
+                continue;
+            }
             let slot = &mut open[usize::from(foliage)];
             let atlas = match *slot {
                 Some(a) if atlases[a].len() < 4 => a,

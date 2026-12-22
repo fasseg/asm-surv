@@ -259,6 +259,8 @@ fn library() -> Vec<Mat> {
         ph("linen", "rough_linen", "#d100#m.42,.37,.28", 0.3, w, 1.0),
         ph("linen_red", "rough_linen", "#d100#m.3,.04,.03", 0.3, w, 1.0),
         ph("cotton_worn", "rough_linen", "#d100#m.082,.088,.096", 0.22, w, 1.0),
+        ph("burlap_tar", "rough_linen", "#d100#m.05,.038,.026", 0.3, w, 0.85),
+        ph("stone_knapped", "rock_boulder_dry", "#d70#m.13,.125,.12", 0.5, w, 0.7),
         ph("canvas_olive", "rough_linen", "#d100#m.085,.09,.05", 0.3, w, 1.0),
         ph("canvas_tan", "rough_linen", "#d100#m.27,.2,.12", 0.3, w, 1.0),
         ph("canvas_grey", "rough_linen", "#d100#m.11,.11,.115", 0.3, w, 1.0),

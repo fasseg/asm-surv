@@ -493,6 +493,7 @@ fn hull(body: &Sculpture, cell: f32) -> MeshData {
 
 /// First index is `chars::skeletons().len()`, in this order. Drones follow.
 const NAMES: [&str; 5] = ["char_wolf", "char_boar", "char_deer", "char_bear", "char_crawler"];
+pub const COUNT: usize = NAMES.len() + DRONES.len();
 const DRONES: [&str; 2] = ["drone_scout", "drone_assault"];
 
 static BEASTS: LazyLock<Vec<Beast>> = LazyLock::new(|| {

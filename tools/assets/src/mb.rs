@@ -6,6 +6,7 @@ use std::f32::consts::{PI, TAU};
 use cooker::scene::Skin;
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
+use crate::worn::Mark;
 use crate::mats::{Mat, MatId};
 use crate::noise::Rng;
 
@@ -69,6 +70,7 @@ pub struct Model {
     pub parts: Vec<Part>,
     /// Index into the skeleton list.
     pub skeleton: Option<usize>,
+    pub marks: Vec<Mark>,
 }
 
 #[derive(Clone, Debug)]
@@ -112,6 +114,8 @@ pub struct B {
     pub ready: Vec<Part>,
     /// Edge wear of the following boxes and extrusions, 0 for none.
     pub wear: f32,
+    /// Engravings for models with a texture of their own, in model space.
+    pub marks: Vec<Mark>,
 }
 
 pub fn t(x: f32, y: f32, z: f32) -> Affine3A {
@@ -141,6 +145,7 @@ impl B {
             skeleton: None,
             ready: Vec::new(),
             wear: 0.0,
+            marks: Vec::new(),
         }
     }
 
@@ -154,7 +159,7 @@ impl B {
             .collect();
         // Ids depend on which thread was first, names do not.
         parts.sort_by(|a, b| (&Mat::get(a.mat).name, a.bone).cmp(&(&Mat::get(b.mat).name, b.bone)));
-        Model { name: name.into(), parts, skeleton: self.skeleton }
+        Model { name: name.into(), parts, skeleton: self.skeleton, marks: self.marks }
     }
 
     pub fn mat(&mut self, name: &str) -> &mut Self {
@@ -361,7 +366,7 @@ impl B {
     /// Windings of cord or tape around the line a..b.
     pub fn wrap(&mut self, a: Vec3, b: Vec3, r: f32, cord: f32, turns: u32) -> &mut Self {
         let rot = Quat::from_rotation_arc(Vec3::Y, (b - a).normalize());
-        let n = turns * 10;
+        let n = turns * 14;
         let path: Vec<Vec3> = (0..=n)
             .map(|i| {
                 let f = i as f32 / n as f32;
@@ -369,7 +374,7 @@ impl B {
                 a.lerp(b, f) + rot * vec3(ang.cos() * r, 0.0, ang.sin() * r)
             })
             .collect();
-        self.tube(&path, cord, 4)
+        self.tube(&path, cord, 6)
     }
 
     /// Hexagonal bolt head on a surface.

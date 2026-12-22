@@ -2,9 +2,11 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Affine3A, Vec2, Vec3, vec2, vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
-use crate::mb::{B, rx, ry, rz, t};
+use crate::worn::Mark;
+use crate::mb::{B, rx, ry, rz, spline, t};
+use crate::rig::{Bone, Clip, Key, Skeleton};
 use crate::texgen::{label, screen};
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -15,63 +17,102 @@ pub fn build(b: &mut B, name: &str) -> bool {
     match name {
         "tool_hatchet_stone" => {
             haft(b, 0.12, -0.36, 0.017, "wood_fresh");
-            b.at(t(0.0, 0.055, -0.33) * rx(-90.0), |b| flint(b, 0.19, 0.055, 0.02, 0.35, "rock_dark"));
-            lashing(b, -0.33, 0.032);
+            b.at(t(0.0, 0.05, -0.32) * rx(-90.0), |b| {
+                knapped(b, 0.19, 0.056, 0.019, |f| (0.42 + 0.58 * f.powf(1.4) - (f - 0.93).max(0.0) * 1.6, (0.75 + f).min(1.0) * (1.0 - f.powi(3)).max(0.03)), "stone_knapped");
+            });
+            lashing(b, -0.32, 0.02, 0.029);
         }
-        "tool_hatchet_metal" => hold(b, "hatchet", &[], 4000, axe, [0.5, 0.55, 0.82], 0.36),
+        "tool_hatchet_metal" => hold(b, "wooden_axe_03", &[], 3900, axe, [0.5, 0.5, 0.8], 0.44),
         "tool_pickaxe_stone" => {
             haft(b, 0.25, -0.5, 0.019, "wood_fresh");
             for (s, l) in [(1.0f32, 0.26), (-1.0, 0.2)] {
-                b.at(t(0.0, 0.0, -0.46) * rx(98.0 * s), |b| flint(b, l, 0.032, 0.026, 0.0, "rock_dark"));
+                b.at(t(0.0, 0.0, -0.46) * rx(98.0 * s), |b| flint(b, l, 0.032, 0.024, 0.0, "stone_knapped"));
             }
-            lashing(b, -0.46, 0.034);
+            lashing(b, -0.46, 0.025, 0.028);
         }
-        "tool_pickaxe_metal" => hold(b, "picke_dirty_01", &[], 4000, hammer, [0.5, 0.5, 0.62], 0.85),
-        "tool_shovel" => hold(b, "rusted_spade_01", &[], 4500, rx(90.0), [0.5, 0.5, 0.62], 1.05),
+        "tool_pickaxe_metal" => hold(b, "picke_dirty_01", &[], 6200, hammer, [0.5, 0.5, 0.62], 0.85),
+        "tool_shovel" => hold(b, "rusted_spade_01", &[], 8000, rx(90.0), [0.5, 0.5, 0.62], 1.05),
         "tool_hammer" => hold(b, "cross_pein_hammer", &[], 2100, hammer, [0.5, 0.5, 0.8], 0.33),
         "tool_wrench" => hold(b, "adjustable_wrench", &[], 4500, hammer, [0.5, 0.5, 0.8], 0.29),
         "tool_drill" => hold(b, "Drill_01", &[], 2900, ry(-90.0), [0.5, 0.5, 0.6], 0.24),
-        "tool_knife" => knife(b),
+        "tool_knife" => hold(b, "fish_knife", &[], 2700, ry(90.0), [0.5, 0.5, 0.74], 0.235),
         "tool_sickle" => sickle(b),
         "tool_chainsaw" => chainsaw(b),
         "tool_scanner" => scanner(b),
-        "tool_torch" => {
-            haft(b, 0.12, -0.38, 0.018, "wood_dark");
-            b.mat("burlap").vary();
-            for i in 0..5 {
-                let z = -0.36 - 0.035 * i as f32;
-                let tilt = b.rng.range(-0.3, 0.3);
-                b.torus(vec3(0.0, 0.0, z), vec3(tilt, 0.1, 1.0), 0.026, 0.021, 14, 7);
-            }
-            b.mat("bark_burnt").sphere(vec3(0.0, 0.0, -0.53), vec3(0.042, 0.042, 0.03), 12);
-            b.mat("ember");
-            for _ in 0..12 {
-                let d = b.rng.dir();
-                b.sphere(vec3(0.0, 0.0, -0.5) + d * vec3(0.043, 0.043, 0.045), Vec3::splat(0.009), 6);
-            }
-            b.mat("iron_raw").wrap(vec3(0.0, 0.0, -0.33), vec3(0.0, 0.0, -0.52), 0.048, 0.0025, 4);
-        }
+        "tool_torch" => torch(b),
         "tool_flashlight" => {
-            b.mat("paint_olive").at(rx(-90.0), |b| {
-                b.lathe(
-                    &[(0.0, -0.09), (0.014, -0.09), (0.018, -0.085), (0.018, -0.07), (0.0165, -0.068), (0.0165, 0.07),
-                      (0.02, 0.078), (0.031, 0.11), (0.033, 0.112), (0.033, 0.14), (0.029, 0.142), (0.029, 0.136)],
-                    24, TAU);
-                b.mat("rubber");
-                for i in 0..7 {
-                    b.torus(vec3(0.0, -0.05 + 0.014 * i as f32, 0.0), Vec3::Y, 0.0165, 0.0022, 20, 5);
-                }
-                b.mat("glow_white").cyl_y([0.0, 0.128, 0.0], 0.0285, 0.006, 20);
-                b.mat("plastic_black").cube(vec3(0.0, 0.055, 0.0175), vec3(0.005, 0.011, 0.004), 0.002);
+            hold(b, "small_plastic_torch", &[], 9000, ry(180.0), [0.5, 0.42, 0.62], 0.21);
+            b.mat("glow_white").cyl(vec3(0.0, 0.004, -0.1262), vec3(0.0, 0.004, -0.1268), 0.0265, 0.0265, 24);
+        },
+        "tool_hammer_stone" => {
+            haft(b, 0.12, -0.33, 0.0165, "wood_fresh");
+            b.scan_in("stone_01", &[], 1600, rz(90.0), vec3(0.0, 0.0, -0.3), vec3(0.045, 0.078, 0.045));
+            lashing(b, -0.3, 0.031, 0.034);
+        }
+        "tool_knife_stone" => {
+            b.mat("wood_fresh").cyl(vec3(0.0, 0.0, 0.062), vec3(0.0, 0.0, -0.05), 0.0135, 0.0125, 16);
+            b.at(t(0.0, 0.0, -0.035), |b| flint(b, 0.15, 0.021, 0.0075, 0.0, "stone_knapped"));
+            bandage(b, "leather", |_| 0.0145, 0.052, -0.052, 0.013, 9.0);
+            b.mat("rope").wrap(vec3(0.0, 0.0, -0.036), vec3(0.0, 0.0, -0.062), 0.0145, 0.0019, 8);
+        }
+        "wpn_dagger_bone" => {
+            // A split long bone ground to a point, the joint is the pommel
+            let keys = [[0.078, 0.004, 0.004, 0.0], [0.074, 0.017, 0.012, 0.0], [0.062, 0.021, 0.0145, 0.0], [0.05, 0.016, 0.012, 0.0], [0.03, 0.0125, 0.0105, 0.0], [-0.03, 0.0125, 0.0095, 0.0], [-0.06, 0.0165, 0.0085, 0.0],
+                [-0.1, 0.0165, 0.0068, 0.002], [-0.15, 0.0125, 0.005, 0.004], [-0.19, 0.0075, 0.0033, 0.006], [-0.215, 0.0015, 0.0012, 0.008]];
+            let along: Vec<Vec3> = spline(&keys.iter().map(|k| vec3(k[0], k[1], k[2])).collect::<Vec<_>>(), 4);
+            let lifts: Vec<Vec3> = spline(&keys.iter().map(|k| vec3(k[0], k[3], 0.0)).collect::<Vec<_>>(), 4);
+            let rings: Vec<Vec<Vec3>> = along
+                .iter()
+                .zip(&lifts)
+                .map(|(k, l)| {
+                    let (z, h, w, lift) = (k.x, k.y.max(0.001), k.z.max(0.001), l.y);
+                    (0..18)
+                        .rev()
+                        .map(|k| {
+                            let a = k as f32 / 18.0 * TAU;
+                            // The knob has two lobes, the blade a hollow side.
+                            let lobe = if z > 0.055 { 1.0 - 0.22 * (a * 2.0).cos().max(0.0) } else { 1.0 };
+                            let hollow = if z < -0.05 && a.cos() > 0.0 { 0.35 } else { 1.0 };
+                            vec3(a.cos() * w * hollow, a.sin() * h * lobe + lift, z)
+                        })
+                        .collect()
+                })
+                .collect();
+            b.mat("bone").vary().loft(&rings, true, true, 50.0);
+            bandage(b, "leather_dark", |_| 0.0128, 0.046, -0.044, 0.012, 8.0);
+            b.mat("rope").wrap(vec3(0.0, 0.0, -0.034), vec3(0.0, 0.0, -0.05), 0.0135, 0.0018, 5);
+        }
+        "tool_shovel_wood" => {
+            haft(b, 0.36, -0.42, 0.0165, "wood_fresh");
+            b.mat("wood").vary().at(t(0.0, 0.0, -0.36), |b| {
+                let rows = 14;
+                let rings: Vec<Vec<Vec3>> = (0..=rows)
+                    .map(|i| {
+                        let f = i as f32 / rows as f32;
+                        let w = 0.088 * (f * 9.0).min(1.0).sqrt() * (1.0 - (f - 0.55).max(0.0).powi(2) * 2.2);
+                        (0..18)
+                            .rev()
+                            .map(|k| {
+                                let a = k as f32 / 18.0 * TAU;
+                                let x = a.cos();
+                                let y = a.sin() * 0.0085 * (1.0 - f * 0.55) + x * x * 0.018 - f * f * 0.02;
+                                vec3(x * w, y, -0.29 * f)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                b.loft(&rings, true, true, 40.0);
             });
+            lashing(b, -0.385, 0.018, 0.024);
         }
         "wpn_club" => club(b),
         "wpn_mace" => mace(b),
         "wpn_spear_stone" => {
             haft(b, 0.85, -0.95, 0.016, "wood_fresh");
-            b.at(t(0.0, 0.0, -0.9) * rz(20.0), |b| flint(b, 0.24, 0.038, 0.016, 0.03, "rock_dark"));
-            lashing(b, -0.92, 0.021);
-            b.mat("leather").wrap(vec3(0.0, 0.0, 0.09), vec3(0.0, 0.0, -0.09), 0.019, 0.004, 14);
+            b.at(t(0.0, 0.0, -0.9) * rz(20.0), |b| flint(b, 0.24, 0.036, 0.013, 0.03, "stone_knapped"));
+            lashing(b, -0.925, 0.0165, 0.02);
+            bandage(b, "leather", |_| 0.0185, 0.09, -0.09, 0.017, 12.0);
+            bandage(b, "leather", |_| 0.0185, -0.29, -0.43, 0.017, 9.0);
         }
         "wpn_spear_metal" => {
             b.mat("rust_dark").cyl(vec3(0.0, 0.0, 0.85), vec3(0.0, 0.0, -0.85), 0.015, 0.015, 12);
@@ -85,7 +126,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("leather_dark").wrap(vec3(0.0, 0.0, 0.1), vec3(0.0, 0.0, -0.1), 0.017, 0.004, 16);
             b.mat("linen_red").wrap(vec3(0.0, 0.0, -0.7), vec3(0.0, 0.0, -0.76), 0.018, 0.005, 5);
         }
-        "wpn_sword" => sword(b),
+        "wpn_sword" => hold(b, "wooden_handle_saber", &[], 4000, axe, [0.5, 0.5, 0.89], 0.94),
         "wpn_machete" => hold(b, "machete", &[], 3000, axe, [0.5, 0.5, 0.85], 0.72),
         "wpn_arc_blade" => arc_blade(b),
         "wpn_bow" => bow(b),
@@ -93,9 +134,18 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_crossbow" => crossbow(b),
         "wpn_pipe_pistol" => pipe_pistol(b),
         "wpn_revolver" => revolver(b),
-        "wpn_pistol" => hold(b, "service_pistol", &["_a", "!magazine", "!bullet"], 6000, gun, [0.5, 0.42, 0.75], 0.205),
+        "wpn_pistol" => {
+            b.skeleton = Some(held());
+            let into = foot("service_pistol", &["=service_pistol_pistol_a"]) - foot("service_pistol", &["magazine_loaded"]);
+            let groups: [(&[&str], _, _); 3] = [
+                (&["pistol_a", "hammer_a", "trigger_a"], None, Vec3::ZERO),
+                (&["slide_a"], SLIDE, Vec3::ZERO),
+                (&["magazine_loaded"], MAG, into + Vec3::Y * 0.004),
+            ];
+            hold_parts(b, "service_pistol", &groups, 6500, gun, [0.5, 0.42, 0.75], 0.205);
+        }
         "wpn_smg" => smg(b),
-        "wpn_rifle_bolt" => hold(b, "bolt_action_rifle_7_62", &["!scope", "!bulle"], 6500, gun, [0.5, 0.36, 0.73], 1.12),
+        "wpn_rifle_bolt" => rifle(b, &["!scope", "!bulle", "!bolt"], 1.12),
         "wpn_sniper" => sniper(b),
         "wpn_rifle_auto" => rifle_auto(b),
         "wpn_shotgun" => shotgun(b),
@@ -133,12 +183,35 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 &[(0.0, -0.13), (0.032, -0.13), (0.036, -0.124), (0.036, 0.02), (0.03, 0.045), (0.015, 0.075), (0.0135, 0.12), (0.016, 0.122), (0.016, 0.135), (0.0, 0.135)],
                 20, TAU);
             b.mat("linen").vary();
-            b.cable(&[vec3(0.0, 0.12, 0.0), vec3(0.0, 0.15, 0.0), vec3(0.015, 0.18, 0.005), vec3(0.045, 0.17, 0.012), vec3(0.055, 0.13, 0.01)], 0.011, 7);
-            b.wrap(vec3(0.0, 0.095, 0.0), vec3(0.0, 0.118, 0.0), 0.017, 0.005, 3);
+            for (turn, long) in [(0.0f32, 1.0f32), (100.0, 0.7), (215.0, 0.85)] {
+                b.at(ry(turn), |b| {
+                    let path = spline(&[vec3(0.002, 0.1, 0.0), vec3(0.003, 0.142, 0.0), vec3(0.014, 0.165 * long.powf(0.3), 0.003), vec3(0.034, 0.158 * long, 0.007), vec3(0.047, 0.128 * long, 0.005)], 5);
+                    let rings: Vec<Vec<Vec3>> = path
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| {
+                            let f = i as f32 / (path.len() - 1) as f32;
+                            let d = (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
+                            let (right, w) = (Vec3::Z, 0.0055 + 0.0085 * f);
+                            let up = right.cross(d);
+                            let wave = |u: f32| (u * 4.0 + f * 5.0 + turn).sin() * 0.0025 * f;
+                            [(1.0f32, 0.0f32), (0.4, -1.0), (-0.4, -1.0), (-1.0, 0.0), (-0.4, 1.0), (0.4, 1.0)].iter().map(|&(u, v)| *c + right * u * w + up * (v * 0.0013 + wave(u))).collect()
+                        })
+                        .collect();
+                    b.loft(&rings, true, true, 60.0);
+                });
+            }
+            b.wrap(vec3(0.0, 0.098, 0.0), vec3(0.0, 0.116, 0.0), 0.0146, 0.002, 5);
             b.mat("label").at(ry(20.0), |b| {
-                b.decal(vec3(0.0, -0.05, 0.0365), vec3(0.02, 0.0, 0.0), vec3(0.0, 0.028, 0.0), label("paper"));
+                for k in 0..6 {
+                    let r = label("paper");
+                    let (a, w) = ((k as f32 - 2.5) * 10.0, 0.0365);
+                    b.at(ry(a), |b| {
+                        b.decal(vec3(0.0, -0.05, w), vec3(w * 5.0f32.to_radians().tan(), 0.0, 0.0), vec3(0.0, 0.028, 0.0), [r[0] + r[2] * k as f32 / 6.0, r[1], r[2] / 6.0, r[3]]);
+                    });
+                }
             });
-            b.mat("ember").sphere(vec3(0.055, 0.128, 0.01), Vec3::splat(0.011), 8);
+            b.mat("ember").sphere(vec3(0.047, 0.127, 0.005), vec3(0.002, 0.003, 0.009), 8);
         }
         "wpn_mine" => {
             b.mat("paint_olive").lathe(&[(0.0, -0.03), (0.13, -0.03), (0.14, -0.022), (0.14, 0.012), (0.125, 0.022), (0.0, 0.022)], 32, TAU);
@@ -162,24 +235,69 @@ pub fn build(b: &mut B, name: &str) -> bool {
     true
 }
 
+/// Bones of the moving parts, all at the origin. The app moves them while reloading and drawing.
+const HELD_BONES: [&str; 9] = ["root", "mag", "slide", "string_u", "string_l", "limb_u", "limb_l", "arrow", "drum"];
+const MAG: Option<u32> = Some(1);
+const SLIDE: Option<u32> = Some(2);
+const STRINGS: [Option<u32>; 2] = [Some(3), Some(4)];
+const LIMBS: [Option<u32>; 2] = [Some(5), Some(6)];
+const ARROW: Option<u32> = Some(7);
+const DRUM: Option<u32> = Some(8);
+
+/// Comes right after the animals.
+fn held() -> usize {
+    super::chars::COUNT + super::animals::COUNT
+}
+
+pub fn skeleton() -> Skeleton {
+    let bones: Vec<Bone> = HELD_BONES
+        .iter()
+        .enumerate()
+        .map(|(i, n)| Bone { name: (*n).into(), parent: (i > 0).then_some(0), pos: Vec3::ZERO, rot: Quat::IDENTITY })
+        .collect();
+    let rest: Vec<Key> = bones.iter().map(|b| Key { pos: b.pos, rot: b.rot }).collect();
+    Skeleton { name: "held".into(), bones, clips: vec![Clip { name: "idle".into(), looped: true, frames: vec![rest; 2] }] }
+}
+
 /// Places a scan so that the point `grip` (0..1 within its turned bounds) is at the origin.
 fn hold(b: &mut B, id: &str, filter: &[&str], tris: usize, rot: Affine3A, grip: [f32; 3], length: f32) {
-    let parts = crate::scan::parts(id, filter, tris);
-    let (lo, hi) = parts.iter().flat_map(|(_, p)| &p.pos).fold(
-        (Vec3::INFINITY, Vec3::NEG_INFINITY),
-        |(lo, hi), p| {
-            let p = rot.transform_point3(*p);
-            (lo.min(p), hi.max(p))
-        },
-    );
+    hold_parts(b, id, &[(filter, None, Vec3::ZERO)], tris, rot, grip, length);
+}
+
+/// The same with some nodes on bones of their own, shifted in the scan's space.
+fn hold_parts(b: &mut B, id: &str, groups: &[(&[&str], Option<u32>, Vec3)], tris: usize, rot: Affine3A, grip: [f32; 3], length: f32) {
+    let share = |i: usize| if i == 0 { tris } else { tris / 3 };
+    let parts: Vec<_> = groups.iter().enumerate().map(|(i, g)| (crate::scan::parts(id, g.0, share(i)), g.1, g.2)).collect();
+    // The first group decides about place and size.
+    let (lo, hi) = parts[0].0.iter().flat_map(|(_, p)| &p.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+        let p = rot.transform_point3(*p);
+        (lo.min(p), hi.max(p))
+    });
     let at = lo + (hi - lo) * Vec3::from(grip);
     let s = length / (hi.z - lo.z);
     b.at(Affine3A::from_scale(Vec3::splat(s)) * Affine3A::from_translation(-at) * rot, |b| {
-        for (mat, mesh) in parts {
-            b.mat_id(mat);
-            b.add_raw(mesh);
+        for (meshes, bone, shift) in parts {
+            b.bone(bone).at(Affine3A::from_translation(shift), |b| {
+                for (mat, mesh) in meshes {
+                    b.mat_id(mat);
+                    b.add_raw(mesh);
+                }
+            });
         }
+        b.bone(None);
     });
+}
+
+/// Middle of the lowest two centimetres of some nodes.
+fn foot(id: &str, filter: &[&str]) -> Vec3 {
+    let parts = crate::scan::parts(id, filter, 100_000);
+    let low = parts.iter().flat_map(|(_, m)| &m.pos).map(|p| p.y).fold(f32::INFINITY, f32::min);
+    let (lo, hi) = parts
+        .iter()
+        .flat_map(|(_, m)| &m.pos)
+        .filter(|p| p.y < low + 0.02)
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    vec3((lo.x + hi.x) * 0.5, low, (lo.z + hi.z) * 0.5)
 }
 
 /// Draw in side view: x forward, y up, thickness along z.
@@ -199,97 +317,282 @@ fn tube_z(b: &mut B, mat: &str, y: f32, z0: f32, z1: f32, r0: f32, r1: f32, seg:
     b.mat(mat).cyl(vec3(0.0, y, z0), vec3(0.0, y, z1), r0, r1, seg);
 }
 
-/// Barrel with a visible bore.
+/// Barrel with a crowned muzzle and a visible bore.
 fn barrel(b: &mut B, mat: &str, y: f32, z0: f32, z1: f32, r: f32) {
-    b.mat(mat).pipe(vec3(0.0, y, z0), vec3(0.0, y, z1), r, r * 0.45, 16);
-    tube_z(b, "gunmetal", y, z0, z1 + r * 2.5, r * 0.56, r * 0.56, 10);
+    b.mat(mat).at(t(0.0, y, 0.0) * rx(-90.0), |b| {
+        b.lathe(&[(r, -z0), (r, -z1 - r * 0.25), (r * 0.8, -z1), (r * 0.52, -z1 - r * 0.12), (r * 0.48, -z1 - r * 3.0), (0.0, -z1 - r * 3.0)], 24, TAU);
+    });
 }
 
-/// Slightly crooked stick from z0 (butt) to z1.
-fn haft(b: &mut B, z0: f32, z1: f32, r: f32, mat: &str) {
-    let n = 7;
-    let mut path = Vec::new();
-    let mut radii = Vec::new();
-    for i in 0..=n {
-        let f = i as f32 / n as f32;
-        let wob = r * 0.35;
-        path.push(vec3(b.rng.range(-wob, wob), b.rng.range(-wob, wob), z0 + (z1 - z0) * f));
-        radii.push(r * b.rng.range(0.92, 1.08));
+/// Rounded box along the barrel through stations (forward, bottom, top, half width, corner radius).
+fn bar(b: &mut B, mat: &str, stations: &[[f32; 5]]) {
+    let rings: Vec<Vec<Vec3>> = stations
+        .iter()
+        .map(|&[x, y0, y1, w, r]| {
+            let r = r.min(w).min((y1 - y0) * 0.5) * 0.999;
+            let corners = [(w - r, y1 - r), (r - w, y1 - r), (r - w, y0 + r), (w - r, y0 + r)];
+            let mut ring: Vec<Vec3> = Vec::new();
+            for (k, (cx, cy)) in corners.into_iter().enumerate() {
+                for i in 0..5 {
+                    let d = Vec2::from_angle((k as f32 + i as f32 / 4.0) * PI * 0.5) * r;
+                    ring.push(vec3(cx + d.x, cy + d.y, -x));
+                }
+            }
+            ring.reverse();
+            ring
+        })
+        .collect();
+    b.mat(mat).vary().loft(&rings, true, true, 34.0);
+}
+
+/// Bent strip seen from the side, like a trigger guard: points are (forward, up).
+fn strap(b: &mut B, mat: &str, points: &[(f32, f32)], thick: f32, width: f32) {
+    let line: Vec<Vec3> = spline(&points.iter().map(|&(x, y)| vec3(x, y, 0.0)).collect::<Vec<_>>(), 5);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    for i in 0..line.len() {
+        let d = (line[(i + 1).min(line.len() - 1)] - line[i.saturating_sub(1)]).truncate().normalize_or(Vec2::X);
+        let n = d.perp() * thick * 0.5;
+        left.push(line[i].truncate() + n);
+        right.push(line[i].truncate() - n);
     }
-    radii[0] *= 0.85;
-    b.mat(mat).vary().tube_r(&path, &radii, 10);
+    right.extend(left.into_iter().rev());
+    side(b, |b| {
+        b.mat(mat).extrude(&right, width, (thick * 0.25).min(0.0008));
+    });
 }
 
-fn lashing(b: &mut B, z: f32, r: f32) {
+/// Flat band of cloth or tape wound around z (backwards from z0 to z1) over the radius `r(z)`.
+fn bandage(b: &mut B, mat: &str, r: impl Fn(f32) -> f32, z0: f32, z1: f32, width: f32, turns: f32) {
+    let n = (turns * 22.0) as i32;
+    let slope = (z1 - z0) / (turns * TAU);
+    let start = b.rng.range(0.0, TAU);
+    let rings: Vec<Vec<Vec3>> = (0..=n)
+        .map(|i| {
+            let f = i as f32 / n as f32;
+            let a = start + f * turns * TAU;
+            let z = z0 + (z1 - z0) * f + (a * 1.7).sin() * width * 0.05;
+            let out = vec3(a.cos(), a.sin(), 0.0);
+            let along = vec3(-a.sin(), a.cos(), slope / r(z).max(0.004)).normalize();
+            let side = along.cross(out);
+            let th = 0.0016 * (f * 40.0).min((1.0 - f) * 40.0).clamp(0.15, 1.0);
+            // Each winding lies on the edge of the one before.
+            let shape = [(0.5, 0.2), (0.46, -0.3), (-0.46, -0.3), (-0.5, 0.2), (-0.42, 1.0), (-0.15, 1.35), (0.15, 1.3), (0.42, 1.0)];
+            shape
+                .iter()
+                .map(|&(u, v)| {
+                    let q = z + side.z * u * width;
+                    let sag = 0.0005 * (a * 5.0 + u * 7.0).sin();
+                    out * (r(q) + v * th + sag + (0.5 - u * side.z.signum() * (z1 - z0).signum()) * 0.0012) + vec3(0.0, 0.0, z) + side * u * width
+                })
+                .collect()
+        })
+        .collect();
+    b.mat(mat).vary().loft(&rings, true, true, 50.0);
+}
+
+/// Seam cut into both sides. Points are (forward, up) in the current space.
+fn seam(b: &mut B, points: &[(f32, f32)], width: f32) {
+    let path = points
+        .iter()
+        .map(|&(x, y)| {
+            let p = b.xf.transform_point3(vec3(0.0, y, -x));
+            vec2(p.z, p.y)
+        })
+        .collect();
+    b.marks.push(Mark::Side { path, width, depth: 0.0007 });
+}
+
+fn checker(b: &mut B, lo: Vec3, hi: Vec3, pitch: f32) {
+    let (p, q) = (b.xf.transform_point3(lo), b.xf.transform_point3(hi));
+    b.marks.push(Mark::Checker { lo: p.min(q), hi: p.max(q), pitch, depth: 0.0005 });
+}
+
+/// Stick with knots from z0 (butt) to z1.
+fn haft(b: &mut B, z0: f32, z1: f32, r: f32, mat: &str) {
+    let ctrl: Vec<Vec3> = (0..=6)
+        .map(|i| {
+            let wob = r * 0.4;
+            vec3(b.rng.range(-wob, wob), b.rng.range(-wob, wob), z0 + (z1 - z0) * i as f32 / 6.0)
+        })
+        .collect();
+    let path = spline(&ctrl, 7);
+    let last = path.len() - 1;
+    let knots: Vec<(f32, f32)> = (0..5).map(|_| (b.rng.range(0.05, 0.95), b.rng.range(0.0, TAU))).collect();
+    let seed = b.rng.range(0.0, 50.0);
+    let rings: Vec<Vec<Vec3>> = path
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let f = i as f32 / last as f32;
+            // Cut at a slant, with a small chamfer
+            let end = if i == 0 || i == last { 0.82 } else { 1.0 };
+            (0..14)
+                .rev()
+                .map(|k| {
+                    let a = k as f32 / 14.0 * TAU;
+                    let mut q = 1.0 + 0.035 * (a * 2.0 + seed).sin() + 0.02 * (a * 5.0 + f * 9.0 + seed).sin();
+                    for (at, turn) in &knots {
+                        let d = ((f - at) * (z0 - z1).abs() / r / 0.9).powi(2) + (1.0 - (a - turn).cos()) * 3.0;
+                        q += 0.22 * (-d).exp();
+                    }
+                    *c + vec3(a.cos(), a.sin(), 0.0) * r * q * end
+                })
+                .collect()
+        })
+        .collect();
+    b.mat(mat).vary().loft(&rings, true, true, 40.0);
+}
+
+/// Cord wound around the haft and crossed over a head that is `hx` thick to the sides and `hz` along.
+fn lashing(b: &mut B, z: f32, hx: f32, hz: f32) {
+    const HAFT: f32 = 0.0178;
     b.mat("rope");
-    b.wrap(vec3(0.0, 0.0, z + 0.045), vec3(0.0, 0.0, z - 0.045), r, 0.0042, 9);
-    for s in [1.0f32, -1.0] {
-        let path: Vec<Vec3> = (0..=16)
-            .map(|i| {
-                let a = i as f32 / 16.0 * TAU;
-                vec3(a.cos() * r * 1.1, a.sin() * r * 1.1, z + a.cos() * 0.04 * s)
+    for k in [1.0f32, -1.0] {
+        b.wrap(vec3(0.0, 0.0, z + k * (hz + 0.002)), vec3(0.0, 0.0, z + k * (hz + 0.021)), HAFT + 0.0012, 0.0021, 5);
+    }
+    for i in 0..8 {
+        let s = if i % 2 == 0 { 1.0f32 } else { -1.0 };
+        let lift = 0.0012 + 0.0011 * (i / 2) as f32;
+        let wide = hz * 0.55 + 0.0042 * (i / 2) as f32;
+        let path: Vec<Vec3> = (0..=36)
+            .map(|k| {
+                let a = k as f32 / 36.0 * TAU;
+                let q = |v: f32| v.signum() * v.abs().powf(0.85);
+                vec3(q(a.cos()) * (hx.max(HAFT) + lift), q(a.sin()) * (HAFT + lift), z + (a.sin() * 1.5).clamp(-1.0, 1.0) * wide * s)
             })
             .collect();
-        b.tube(&path, 0.0042, 5);
+        b.tube(&path, 0.0021, 7);
+    }
+}
+
+/// Branch with tarred cloth, burnt at the top. The flame is an effect of the app.
+fn torch(b: &mut B) {
+    haft(b, 0.13, -0.42, 0.0165, "wood");
+    let r = |z: f32| 0.017 + 0.017 * (1.0 - ((z + 0.455) / 0.105).powi(2)).max(0.0).sqrt();
+    b.mat("bark_burnt").sphere(vec3(0.0, 0.0, -0.455), vec3(0.031, 0.031, 0.099), 24);
+    bandage(b, "burlap_tar", r, -0.36, -0.545, 0.036, 6.5);
+    b.at(rz(130.0), |b| bandage(b, "burlap", |z| r(z) + 0.0022, -0.545, -0.365, 0.03, 4.5));
+    bandage(b, "burlap_tar", |z| r(z) + 0.0044, -0.4, -0.53, 0.032, 3.0);
+    // A loose end
+    b.mat("burlap_tar").sheet(8, 3, vec2(0.07, 0.02), |u, v| vec3(0.022 + 0.012 * (u * 2.6).sin(), -0.012 - u * 0.055, -0.375 + v * 0.02 - u * 0.012));
+    b.sheet(8, 3, vec2(0.07, 0.02), |u, v| vec3(0.0212 + 0.012 * (u * 2.6).sin(), -0.012 - u * 0.055, -0.355 - v * 0.02 - u * 0.012));
+    b.mat("iron_raw").wrap(vec3(0.0, 0.0, -0.352), vec3(0.0, 0.0, -0.366), 0.0225, 0.0014, 5);
+    b.cable(&[vec3(0.0, 0.0215, -0.36), vec3(0.02, 0.034, -0.42), vec3(0.0, 0.039, -0.47), vec3(-0.03, 0.022, -0.51), vec3(-0.02, -0.01, -0.548)], 0.0013, 7);
+    b.mat("ember");
+    for _ in 0..26 {
+        let a = b.rng.range(0.0, TAU);
+        let z = -0.47 - 0.08 * b.rng.range(0.0, 1.0f32).sqrt();
+        let q = r(z) + 0.0062;
+        let size = b.rng.range(0.0018, 0.0048);
+        b.sphere(vec3(a.cos() * q, a.sin() * q, z), vec3(size, size * 0.8, size * 1.3), 7);
     }
 }
 
 /// Knapped blade along -z starting at the origin: `w` half width, `th` half thickness.
 fn flint(b: &mut B, len: f32, w: f32, th: f32, blunt: f32, mat: &str) {
-    let mut rings = Vec::new();
-    let n = 9;
-    for i in 0..=n {
-        let f = i as f32 / n as f32;
-        let taper = if f < 0.25 { 0.6 + f * 1.6 } else { (1.0 - ((f - 0.25) / 0.75).powf(1.7)).max(blunt).max(0.03) };
-        let ring = (0..10)
-            .map(|k| {
-                let a = k as f32 / 10.0 * TAU;
-                let jitter = b.rng.range(0.8, 1.12);
-                let x = a.cos().signum() * a.cos().abs().powf(0.8) * th * taper.powf(0.7) * jitter;
-                let y = a.sin().signum() * a.sin().abs().powf(1.2) * w * taper * b.rng.range(0.9, 1.05);
-                vec3(x, y, -len * f)
-            })
-            .rev()
-            .collect::<Vec<_>>();
-        rings.push(ring);
-    }
-    b.mat(mat).vary().loft(&rings, true, true, 12.0);
+    let taper = |f: f32| if f < 0.25 { 0.6 + f * 1.6 } else { (1.0 - ((f - 0.25) / 0.75).powf(1.8)).max(blunt).max(0.02) };
+    knapped(b, len, w, th, |f| (taper(f), taper(f).powf(0.6)), mat);
 }
 
-/// Pistol grip around the origin, tilted back.
+/// Stone along -z whose width and thickness follow `shape`.
+fn knapped(b: &mut B, len: f32, w: f32, th: f32, shape: impl Fn(f32) -> (f32, f32), mat: &str) {
+    const AROUND: usize = 20;
+    let rows = 16;
+    let seed = b.rng.range(0.0, 90.0);
+    // Flakes struck off the edges leave shallow scars.
+    let scars: Vec<(f32, f32, f32, f32)> = (0..34)
+        .map(|i| (b.rng.range(0.02, 1.0), if i % 2 == 0 { 1.0 } else { -1.0 }, b.rng.range(-1.0, 1.0f32).signum() * b.rng.range(0.45, 0.95), b.rng.range(0.28, 0.6)))
+        .collect();
+    let rings: Vec<Vec<Vec3>> = (0..=rows)
+        .map(|i| {
+            let f = i as f32 / rows as f32;
+            let (wide, thin) = shape(f);
+            (0..AROUND)
+                .rev()
+                .map(|k| {
+                    let a = k as f32 / AROUND as f32 * TAU;
+                    let across = a.sin();
+                    let face = a.cos().signum();
+                    let mut thick = (1.0 - across.abs().powf(1.7)).max(0.0) * 0.95 + 0.05;
+                    for &(at, side, y, size) in &scars {
+                        let d = ((f - at) * len / w / size).hypot((across - y) / size);
+                        if side == face && d < 1.0 {
+                            thick -= 0.3 * (1.0 - d * d) * thick;
+                        }
+                    }
+                    let nick = 1.0 + 0.06 * (f * 41.0 + seed + face).sin() * (f * 17.0 + seed).cos();
+                    vec3(face * thick * th * thin, across * w * wide * nick, -len * f)
+                })
+                .collect()
+        })
+        .collect();
+    b.mat(mat).vary().loft(&rings, true, true, 16.0);
+}
+
+/// Pistol grip around the origin, tilted back, with a swell for the palm.
 fn pistol_grip(b: &mut B, mat: &str, width: f32, height: f32) {
     let h = height;
-    profile(
-        b,
-        mat,
-        &[(-0.052, -h * 0.55), (-0.012, -h * 0.6), (0.004, -h * 0.25), (0.004, 0.0), (0.02, h * 0.35), (0.022, h * 0.45), (-0.032, h * 0.45), (-0.026, h * 0.2), (-0.032, -h * 0.1)],
-        width,
-        width * 0.28,
-    );
+    // Up, back, front, width
+    let keys = [
+        [0.46, -0.032, 0.021, 0.94], [0.34, -0.030, 0.017, 0.94], [0.2, -0.026, 0.008, 0.96], [0.06, -0.028, 0.004, 1.0], [-0.1, -0.034, 0.003, 1.06],
+        [-0.25, -0.041, -0.001, 1.06], [-0.4, -0.047, -0.007, 1.0], [-0.52, -0.052, -0.011, 1.0], [-0.55, -0.0545, -0.009, 1.08], [-0.6, -0.055, -0.0095, 1.08], [-0.615, -0.053, -0.012, 0.98],
+    ];
+    let rings: Vec<Vec<Vec3>> = keys
+        .iter()
+        .map(|&[y, back, front, w]| {
+            let (c, d) = ((back + front) * 0.5, (front - back) * 0.5);
+            (0..24)
+                .map(|k| {
+                    let a = k as f32 / 24.0 * TAU;
+                    let q = |v: f32| v.signum() * v.abs().powf(0.68);
+                    vec3(q(a.cos()) * width * 0.5 * w, y * h, -(c - q(a.sin()) * d))
+                })
+                .collect()
+        })
+        .collect();
+    b.mat(mat).vary().loft(&rings, true, true, 40.0);
+    checker(b, vec3(-0.04, -h * 0.5, -0.02), vec3(0.04, h * 0.02, 0.05), 0.0016);
+    b.mat("steel_dark");
+    for s in [1.0f32, -1.0] {
+        b.cyl(vec3(s * width * 0.44, h * 0.16, 0.009), vec3(s * (width * 0.5 + 0.0002), h * 0.16, 0.009), 0.0042, 0.0036, 12);
+    }
 }
 
 /// Guard loop and trigger in front of the grip; `y` is the receiver's lower edge.
 fn trigger(b: &mut B, y: f32) {
-    b.mat("gunmetal");
-    b.cable(&[vec3(0.0, y, -0.02), vec3(0.0, y - 0.035, -0.024), vec3(0.0, y - 0.042, -0.045), vec3(0.0, y - 0.03, -0.075), vec3(0.0, y, -0.08)], 0.0032, 6);
-    b.cable(&[vec3(0.0, y, -0.045), vec3(0.0, y - 0.013, -0.049), vec3(0.0, y - 0.027, -0.043)], 0.003, 6);
+    strap(b, "gunmetal", &[(0.012, y + 0.003), (0.0165, y - 0.018), (0.028, y - 0.034), (0.046, y - 0.038), (0.066, y - 0.032), (0.079, y - 0.014), (0.083, y + 0.003)], 0.0026, 0.0115);
+    strap(b, "steel_dark", &[(0.043, y + 0.004), (0.0475, y - 0.007), (0.0485, y - 0.017), (0.0435, y - 0.028)], 0.0038, 0.0062);
 }
 
+/// Accessory rail with cross slots.
 fn rail(b: &mut B, z0: f32, z1: f32, y: f32) {
-    b.mat("gunmetal");
-    b.bx([-0.009, y, z1], [0.009, y + 0.005, z0], 0.001);
+    b.mat("gunmetal").bx([-0.0078, y - 0.001, z1], [0.0078, y + 0.0032, z0], 0.0006);
+    let tooth: [Vec2; 8] = [
+        vec2(-0.0078, 0.0025), vec2(0.0078, 0.0025), vec2(0.0106, 0.0053), vec2(0.0106, 0.0066), vec2(0.0082, 0.009), vec2(-0.0082, 0.009), vec2(-0.0106, 0.0066), vec2(-0.0106, 0.0053),
+    ];
     let n = ((z0 - z1) / 0.01) as i32;
     for i in 0..n {
-        let z = z0 - 0.005 - 0.01 * i as f32;
-        b.cube(vec3(0.0, y + 0.007, z), vec3(0.0105, 0.0025, 0.0028), 0.0);
+        b.at(t(0.0, y, z0 - 0.005 - 0.01 * i as f32), |b| {
+            b.extrude(&tooth, 0.0052, 0.0004);
+        });
     }
 }
 
+/// Tube sight without a visible pane, so that one can look through it.
 fn red_dot(b: &mut B, y: f32, z: f32) {
-    b.mat("plastic_black").bx([-0.014, y, z - 0.03], [0.014, y + 0.012, z + 0.03], 0.003);
-    b.mat("gunmetal").pipe(vec3(0.0, y + 0.03, z + 0.03), vec3(0.0, y + 0.03, z - 0.03), 0.02, 0.003, 20);
-    b.mat("lens").cyl(vec3(0.0, y + 0.03, z - 0.02), vec3(0.0, y + 0.03, z - 0.022), 0.017, 0.017, 18);
-    b.mat("steel_dark").cyl(vec3(0.018, y + 0.03, z), vec3(0.03, y + 0.03, z), 0.007, 0.007, 10);
+    bar(b, "gunmetal", &[[-z - 0.026, y - 0.001, y + 0.009, 0.0115, 0.002], [-z + 0.026, y - 0.001, y + 0.009, 0.0115, 0.002]]);
+    bar(b, "gunmetal", &[[-z - 0.018, y + 0.006, y + 0.018, 0.006, 0.002], [-z + 0.018, y + 0.006, y + 0.018, 0.006, 0.002]]);
+    b.mat("plastic_black").at(t(0.0, y + 0.03, z) * rx(-90.0), |b| {
+        b.lathe(
+            &[(0.0158, -0.034), (0.0195, -0.034), (0.0205, -0.032), (0.0205, -0.026), (0.0185, -0.024), (0.0185, -0.004), (0.0192, -0.002), (0.0192, 0.004), (0.0185, 0.006),
+              (0.0185, 0.022), (0.0208, 0.026), (0.0208, 0.036), (0.0198, 0.038), (0.0165, 0.038), (0.0158, 0.034), (0.0158, -0.034)],
+            32, TAU);
+    });
+    b.mat("steel_dark").cyl(vec3(0.018, y + 0.03, z), vec3(0.029, y + 0.03, z), 0.0075, 0.0072, 16);
+    b.mat("gunmetal").cyl(vec3(0.0, y + 0.048, z), vec3(0.0, y + 0.0535, z), 0.0068, 0.0064, 16);
+    b.cyl(vec3(-0.0095, y + 0.004, z - 0.012), vec3(-0.016, y + 0.004, z - 0.012), 0.0045, 0.0045, 6);
+    b.cyl(vec3(-0.0095, y + 0.004, z + 0.012), vec3(-0.016, y + 0.004, z + 0.012), 0.0045, 0.0045, 6);
+    b.mat("glow_red").sphere(vec3(0.0, y + 0.03, z - 0.03), Vec3::splat(0.00045), 6);
 }
 
 fn iron_sights(b: &mut B, y: f32, rear: f32, front: f32) {
@@ -301,42 +604,43 @@ fn iron_sights(b: &mut B, y: f32, rear: f32, front: f32) {
     b.cube(vec3(0.0, y - 0.002, front), vec3(0.006, 0.003, 0.009), 0.001);
 }
 
+/// Slotted screws on both sides.
 fn screws(b: &mut B, points: &[(f32, f32)], x: f32) {
-    b.mat("steel_dark");
     for &(z, y) in points {
+        b.mat("steel_dark");
         for s in [1.0f32, -1.0] {
-            b.cyl(vec3(s * (x - 0.001), y, -z), vec3(s * (x + 0.0015), y, -z), 0.004, 0.0032, 8);
+            b.cyl(vec3(s * (x - 0.001), y, -z), vec3(s * (x + 0.0013), y, -z), 0.0042, 0.0035, 14);
         }
+        let d = Vec2::from_angle(b.rng.range(0.0, PI)) * 0.0032;
+        let c = b.xf.transform_point3(vec3(0.0, y, -z));
+        b.marks.push(Mark::Side { path: vec![vec2(c.z - d.x, c.y - d.y), vec2(c.z + d.x, c.y + d.y)], width: 0.0009, depth: 0.0006 });
     }
 }
 
-/// Dark slots on both sides.
+/// Rounded dark slots on both sides.
 fn vents(b: &mut B, z0: f32, step: f32, n: i32, y: f32, h: f32, x: f32) {
+    let r = (step * 0.26).min(h);
+    let poly: Vec<Vec2> = (0..16)
+        .map(|k| {
+            let d = Vec2::from_angle((k as f32 + 0.5) / 16.0 * TAU) * r;
+            vec2(d.x, d.y + d.y.signum() * (h - r))
+        })
+        .collect();
     b.mat("plastic_black");
     for i in 0..n {
         for s in [1.0f32, -1.0] {
-            b.cube(vec3(s * x, y, z0 - step * i as f32), vec3(0.0012, h, step * 0.28), 0.0008);
+            b.at(t(s * x, y, z0 - step * i as f32) * ry(90.0), |b| {
+                b.extrude(&poly, 0.0008, 0.0002);
+            });
         }
     }
 }
 
 fn tape(b: &mut B, mat: &str, y: f32, z0: f32, z1: f32, r: f32, turns: u32) {
-    b.mat(mat).wrap(vec3(0.0, y, z0), vec3(0.0, y, z1), r, (z0 - z1) / turns as f32 * 0.55, turns);
+    let width = (z0 - z1) / turns as f32 * 1.35;
+    b.at(t(0.0, y, 0.0), |b| bandage(b, mat, |_| r, z0 - width * 0.5, z1 + width * 0.5, width, turns as f32));
 }
 
-fn knife(b: &mut B) {
-    side(b, |b| {
-        b.mat("steel_bright");
-        let poly = [vec2(0.07, -0.017), vec2(0.15, -0.02), vec2(0.2, -0.014), vec2(0.245, 0.012), vec2(0.17, 0.014), vec2(0.07, 0.013)];
-        b.blade(&poly, |p| if p.y < -0.01 || p.x > 0.23 { 0.0003 } else { 0.0021 });
-        b.mat("steel_dark").extrude(&[vec2(0.058, -0.027), vec2(0.07, -0.029), vec2(0.07, 0.021), vec2(0.058, 0.019)], 0.02, 0.003);
-    });
-    profile(b, "wood_handle", &[(-0.06, -0.017), (-0.035, -0.013), (0.0, -0.017), (0.035, -0.013), (0.058, -0.015), (0.058, 0.013), (0.0, 0.014), (-0.05, 0.013), (-0.062, 0.004)], 0.022, 0.007);
-    b.mat("brass");
-    for z in [0.035f32, -0.005, -0.04] {
-        b.cyl(vec3(-0.0118, 0.0, z), vec3(0.0118, 0.0, z), 0.0035, 0.0035, 10);
-    }
-}
 
 fn sickle(b: &mut B) {
     b.mat("wood_handle").at(rx(-90.0), |b| {
@@ -367,20 +671,18 @@ fn sickle(b: &mut B) {
 }
 
 fn club(b: &mut B) {
-    b.mat("wood").vary().at(rx(-90.0), |b| {
-        b.lathe(&[(0.0, -0.1), (0.024, -0.098), (0.026, -0.085), (0.017, -0.07), (0.018, 0.1), (0.03, 0.32), (0.038, 0.52), (0.034, 0.6), (0.0, 0.615)], 16, TAU);
-    });
-    b.mat("leather_dark").wrap(vec3(0.0, 0.0, 0.065), vec3(0.0, 0.0, -0.09), 0.019, 0.0045, 17);
-    b.mat("rust");
-    for i in 0..15 {
+    hold(b, "baseball_bat", &[], 2600, Affine3A::IDENTITY, [0.5, 0.5, 0.84], 0.72);
+    bandage(b, "canvas_grey", |_| 0.0162, 0.07, -0.1, 0.022, 9.0);
+    for i in 0..19 {
         let a = i as f32 * 2.4;
-        let z = -0.33 - 0.018 * i as f32;
-        let d = vec3(a.cos(), a.sin(), b.rng.range(-0.25, 0.25)).normalize();
+        let z = -0.36 - 0.0125 * i as f32;
+        let d = vec3(a.cos(), a.sin(), b.rng.range(-0.28, 0.28)).normalize();
         let p = vec3(0.0, 0.0, z);
-        b.cyl(p + d * 0.02, p + d * 0.075, 0.0024, 0.0008, 6);
-        b.cyl(p - d * 0.033, p - d * 0.04, 0.006, 0.006, 7);
+        let bend = vec3(b.rng.range(-0.012, 0.012), b.rng.range(-0.012, 0.012), b.rng.range(-0.012, 0.012));
+        b.mat("rust").tube_r(&[p + d * 0.01, p + d * 0.04, p + d * 0.062 + bend, p + d * 0.076 + bend * 1.8], &[0.0021, 0.0021, 0.0019, 0.0003], 9);
+        b.cyl(p - d * 0.0225, p - d * 0.0275, 0.0052, 0.0048, 12);
     }
-    b.mat("iron_raw").wrap(vec3(0.0, 0.0, -0.36), vec3(0.0, 0.0, -0.42), 0.036, 0.0025, 5);
+    b.mat("iron_raw").wrap(vec3(0.0, 0.0, -0.31), vec3(0.0, 0.0, -0.345), 0.0245, 0.0014, 9);
 }
 
 fn mace(b: &mut B) {
@@ -407,126 +709,228 @@ pub fn gear(b: &mut B, r: f32, width: f32, teeth: usize) {
     b.extrude(&poly, width, (r * 0.03).min(width * 0.2));
 }
 
-fn sword(b: &mut B) {
-    side(b, |b| {
-        b.mat("steel").vary();
-        let mut poly = vec![vec2(0.1, -0.022), vec2(0.35, -0.024)];
-        // A few nicks in the edge
-        for i in 0..4 {
-            let x = 0.42 + 0.07 * i as f32;
-            poly.extend([vec2(x, -0.0245), vec2(x + 0.007, -0.0205), vec2(x + 0.016, -0.0245)]);
-        }
-        poly.extend([vec2(0.78, -0.018), vec2(0.86, 0.006), vec2(0.76, 0.022), vec2(0.1, 0.022)]);
-        b.blade(&poly, |p| if p.y < -0.017 || p.y > 0.0215 || p.x > 0.8 { 0.0004 } else { 0.003 });
-        b.mat("steel_dark");
-        for z in [1.0f32, -1.0] {
-            b.cube(vec3(0.38, 0.004, z * 0.0022), vec3(0.27, 0.003, 0.0012), 0.0005);
-        }
-        b.mat("rust_dark").extrude(&[vec2(0.085, -0.075), vec2(0.105, -0.085), vec2(0.105, 0.06), vec2(0.085, 0.07)], 0.018, 0.003);
-    });
-    tube_z(b, "steel_dark", 0.0, 0.1, -0.09, 0.012, 0.012, 10);
-    b.mat("leather").wrap(vec3(0.0, 0.0, 0.085), vec3(0.0, 0.0, -0.08), 0.0145, 0.0048, 17);
-    b.mat("iron_raw").cyl(vec3(0.0, 0.0, 0.09), vec3(0.0, 0.0, 0.118), 0.021, 0.019, 6);
-}
 
 fn arc_blade(b: &mut B) {
-    profile(b, "composite_dark", &[(-0.09, -0.02), (-0.04, -0.014), (0.0, -0.018), (0.05, -0.014), (0.08, -0.03), (0.11, -0.03), (0.11, 0.025), (0.08, 0.02), (-0.08, 0.016), (-0.098, 0.004)], 0.028, 0.008);
-    b.mat("rubber");
-    for i in 0..7 {
-        b.cube(vec3(0.0, -0.002, 0.045 - 0.014 * i as f32), vec3(0.0155, 0.017, 0.0035), 0.002);
-    }
+    let grip: Vec<[f32; 5]> = [(-0.1, 0.013), (-0.096, 0.016), (-0.085, 0.017), (-0.07, 0.0155), (-0.02, 0.0165), (0.03, 0.0155), (0.055, 0.0165)].iter().map(|&(x, h)| [x, -h, h, h * 0.78, h * 0.7]).collect();
+    bar(b, "rubber", &grip);
+    checker(b, vec3(-0.03, -0.03, -0.045), vec3(0.03, 0.03, 0.065), 0.0022);
+    // Guard with the coil that feeds the edge
+    bar(b, "composite_dark", &[[0.052, -0.02, 0.02, 0.014, 0.009], [0.058, -0.026, 0.024, 0.0175, 0.011], [0.075, -0.029, 0.026, 0.0185, 0.012], [0.08, -0.025, 0.023, 0.0155, 0.01]]);
+    b.mat("copper").wrap(vec3(0.0, -0.001, -0.081), vec3(0.0, -0.001, -0.107), 0.0165, 0.0016, 8);
+    bar(b, "composite_dark", &[[0.078, -0.013, 0.012, 0.0115, 0.008], [0.108, -0.013, 0.012, 0.0115, 0.008]]);
+    bar(b, "composite_dark", &[[0.107, -0.024, 0.022, 0.0135, 0.009], [0.112, -0.028, 0.025, 0.0155, 0.01], [0.135, -0.027, 0.027, 0.0125, 0.008], [0.168, -0.018, 0.029, 0.0062, 0.004]]);
     side(b, |b| {
+        // Ground spine, hollow face, then the glowing edge set into a channel
         b.mat("titanium").vary();
-        b.blade(&[vec2(0.1, -0.012), vec2(0.74, -0.012), vec2(0.8, 0.01), vec2(0.72, 0.03), vec2(0.16, 0.03), vec2(0.1, 0.02)], |_| 0.0035);
-        b.mat("glow_cyan");
-        b.blade(&[vec2(0.115, -0.026), vec2(0.73, -0.026), vec2(0.815, 0.009), vec2(0.735, -0.012), vec2(0.115, -0.012)], |p| if p.y < -0.02 || p.x > 0.8 { 0.0004 } else { 0.0032 });
-        b.mat("composite_dark");
-        for i in 0..6 {
-            b.extrude(&[vec2(0.16 + 0.095 * i as f32, 0.002), vec2(0.2 + 0.095 * i as f32, 0.002), vec2(0.215 + 0.095 * i as f32, 0.024), vec2(0.175 + 0.095 * i as f32, 0.024)], 0.0095, 0.001);
+        let spine = |x: f32| 0.03 + 0.004 * ((x - 0.12) * 4.6).sin();
+        let mut poly = vec![vec2(0.13, -0.014), vec2(0.72, -0.014), vec2(0.795, 0.006)];
+        poly.extend((0..9).map(|i| 0.76 - 0.0788 * i as f32).map(|x| vec2(x, spine(x))));
+        b.blade(&poly, |p| if p.y > 0.0 && p.x < 0.79 { 0.0016 } else { 0.0034 });
+        b.mat("gunmetal").blade(&[vec2(0.13, -0.017), vec2(0.722, -0.017), vec2(0.803, 0.006), vec2(0.79, 0.0075), vec2(0.716, -0.011), vec2(0.13, -0.011)], |_| 0.0042);
+        b.mat("glow_cyan").blade(&[vec2(0.14, -0.0235), vec2(0.725, -0.0235), vec2(0.818, 0.006), vec2(0.802, 0.0062), vec2(0.722, -0.0168), vec2(0.14, -0.0168)], |p| if p.y < -0.02 || p.x > 0.81 { 0.0002 } else { 0.0019 });
+        for i in 0..7 {
+            let x = 0.175 + 0.075 * i as f32;
+            b.mat("composite_dark").extrude(&[vec2(x, -0.0125), vec2(x + 0.028, -0.0125), vec2(x + 0.035, 0.011), vec2(x + 0.007, 0.011)], 0.0076, 0.0008);
+            b.mat("glow_cyan").extrude(&[vec2(x + 0.009, -0.001), vec2(x + 0.024, -0.001), vec2(x + 0.0245, 0.0006), vec2(x + 0.0095, 0.0006)], 0.0082, 0.0);
         }
     });
-    b.mat("glow_cyan").cyl(vec3(0.0, 0.0, 0.101), vec3(0.0, 0.0, 0.094), 0.007, 0.009, 10);
-    b.mat("copper").wrap(vec3(0.0, 0.0, -0.112), vec3(0.0, 0.0, -0.14), 0.02, 0.0025, 5);
+    for x in [0.145f32, 0.158] {
+        seam(b, &[(x, -0.02), (x, 0.028)], 0.001);
+    }
+    b.mat("steel_dark").cyl(vec3(0.0, 0.0, 0.099), vec3(0.0, 0.0, 0.106), 0.009, 0.0078, 18);
+    b.mat("glow_cyan").cyl(vec3(0.0, 0.0, 0.105), vec3(0.0, 0.0, 0.1065), 0.0035, 0.0035, 12);
 }
 
+/// Shoulder stock in one piece from the butt at -0.34 to the receiver at `x`; `y0..y1` there.
+fn stock(b: &mut B, mat: &str, x: f32, y0: f32, y1: f32, width: f32) {
+    let w = width * 0.5;
+    let at = |f: f32, low: f32, high: f32, k: f32| [-0.335 + (x + 0.335) * f, low, high, w * k, w * k * 0.8];
+    let top = (0.066 + y1) * 0.5;
+    bar(b, mat, &[at(0.0, -0.062, 0.062, 0.86), at(0.02, -0.067, 0.066, 1.0), at(0.3, -0.052, top, 1.03), at(0.6, -0.024 + y0 * 0.3, top, 0.95), at(0.85, y0 * 0.8, y1 * 0.98, 0.92), at(1.0, y0, y1, 0.98)]);
+    bar(b, "rubber", &[[-0.351, -0.061, 0.06, w * 0.84, w * 0.6], [-0.347, -0.067, 0.066, w * 1.01, w * 0.8], [-0.334, -0.067, 0.0665, w * 1.02, w * 0.8]]);
+}
+
+/// Limbs, string and the nocked arrow follow bones; the string's halves meet at the grip's height.
 fn bow(b: &mut B) {
-    let mut path = Vec::new();
-    let mut radii = Vec::new();
-    for i in -12..=12 {
-        let f = i as f32 / 12.0;
+    b.skeleton = Some(held());
+    // Recurve: back towards the archer, tips forward again.
+    let z = |a: f32| 0.16 * (a * 1.7).powi(2) / 2.0 - 0.17 * (a - 0.7).max(0.0).powi(2) * 4.0;
+    let shape = |f: f32| {
         let a = f.abs();
-        // Recurve: back towards the archer, tips forward again.
-        let z = 0.16 * (a * 1.7).powi(2) / 2.0 - 0.17 * (a - 0.7).max(0.0).powi(2) * 4.0;
-        path.push(vec3(0.0, f * 0.72, z));
-        radii.push(0.015 * (1.0 - a * 0.62));
-    }
-    b.mat("wood_handle").vary().at(Affine3A::from_scale(vec3(1.25, 1.0, 0.8)), |b| {
-        b.tube_r(&path, &radii, 10);
+        // Flat, wide limbs that turn into a round handle
+        let limb = ((a - 0.1) / 0.14).clamp(0.0, 1.0);
+        (0.0148 + 0.004 * limb - 0.0165 * (a - 0.3).max(0.0), 0.0165 - 0.0065 * limb - 0.0048 * a)
+    };
+    let ring = |f: f32| -> Vec<Vec3> {
+        let (w, d) = shape(f);
+        let wob = 0.0014 * (f * 23.0).sin();
+        (0..14)
+            .map(|k| {
+                let a = -(k as f32) / 14.0 * TAU;
+                vec3(a.cos() * w + wob, f * 0.72, z(f.abs()) + a.sin() * d * if a.sin() > 0.0 { 0.75 } else { 1.1 })
+            })
+            .collect()
+    };
+    let span = |a: f32, c: f32, n: i32| -> Vec<Vec<Vec3>> { (0..=n).map(|i| ring(a + (c - a) * i as f32 / n as f32)).collect() };
+    let split = 0.12 / 0.72;
+    b.mat("wood_handle").vary().loft(&span(-split, split, 12), true, false, 60.0);
+    b.bone(LIMBS[0]).loft(&span(split - 0.01, 1.0, 26), true, true, 60.0);
+    b.bone(LIMBS[1]).loft(&span(-1.0, 0.01 - split, 26), true, true, 60.0);
+    b.bone(None).mat("leather").at(rx(90.0), |b| {
+        bandage(b, "leather", |_| 0.0168, 0.066, -0.066, 0.016, 10.0);
     });
-    b.mat("leather").wrap(vec3(0.0, -0.065, 0.0), vec3(0.0, 0.065, 0.0), 0.0175, 0.0045, 15);
-    b.mat("rope");
-    for s in [1.0f32, -1.0] {
-        b.wrap(vec3(0.0, s * 0.2, 0.008), vec3(0.0, s * 0.235, 0.012), 0.0155, 0.0022, 8);
-        b.wrap(vec3(0.0, s * 0.5, 0.053), vec3(0.0, s * 0.525, 0.058), 0.012, 0.002, 6);
+    for (i, s) in [1.0f32, -1.0].into_iter().enumerate() {
+        b.bone(LIMBS[i]).mat("rope");
+        b.at(Affine3A::from_translation(vec3(0.0, 0.0, 0.0)), |b| {
+            b.wrap(vec3(0.0, s * 0.175, 0.016), vec3(0.0, s * 0.2, 0.02), 0.0185, 0.0014, 9);
+            b.wrap(vec3(0.0, s * 0.665, 0.13), vec3(0.0, s * 0.69, 0.133), 0.0098, 0.0012, 9);
+        });
+        // Sinew and feathers dangling from the tips
+        b.mat("leather_tan").cable(&[vec3(0.009, s * 0.668, 0.135), vec3(0.016, s * 0.668 - 0.02, 0.14), vec3(0.014, s * 0.668 - 0.05, 0.142)], 0.0013, 6);
     }
-    let tip = path[24];
-    b.mat("linen").tube(&[vec3(0.0, -tip.y, tip.z), vec3(0.0, 0.0, tip.z + 0.002), tip], 0.0016, 5);
+    let tip = vec3(0.0, 0.7, z(0.972) + 0.004);
+    let twist = |s: f32| [vec3(0.0, s * tip.y, tip.z), vec3(0.0, s * 0.055, tip.z), vec3(0.0, 0.0, tip.z)];
+    for (i, s) in [1.0f32, -1.0].into_iter().enumerate() {
+        b.bone(STRINGS[i]).mat("linen").tube(&twist(s), 0.0015, 8);
+        b.mat("rope").wrap(vec3(0.0, 0.0, tip.z), vec3(0.0, s * 0.05, tip.z), 0.0013, 0.0009, 16);
+    }
+    b.bone(ARROW).at(t(0.004, 0.03, tip.z - 0.36), |b| arrow(b, 0.72, 0.0042, false));
+    b.bone(None);
 }
 
 fn compound_bow(b: &mut B) {
+    b.skeleton = Some(held());
     let riser = [
         (0.0, -0.30), (0.03, -0.29), (0.05, -0.2), (0.022, -0.09), (0.018, 0.0), (0.024, 0.06), (0.06, 0.13), (0.055, 0.22), (0.03, 0.30),
         (0.0, 0.30), (0.02, 0.2), (0.022, 0.13), (-0.008, 0.07), (-0.02, 0.0), (-0.016, -0.08), (0.015, -0.19),
     ];
-    profile(b, "gunmetal", &riser, 0.026, 0.004);
+    let smooth: Vec<Vec3> = spline(&riser.iter().map(|&(x, y)| vec3(x, y, 0.0)).collect::<Vec<_>>(), 4);
+    let points: Vec<(f32, f32)> = smooth.iter().map(|p| (p.x, p.y)).collect();
+    profile(b, "gunmetal", &points, 0.026, 0.004);
+    // Windows cut through to save weight
+    for (x, y) in [(0.036f32, 0.165f32), (0.038, 0.2), (0.033, 0.235), (0.033, -0.16), (0.034, -0.2), (0.026, -0.24)] {
+        b.mat("plastic_black");
+        side(b, |b| {
+            let poly: Vec<Vec2> = (0..12).map(|k| Vec2::from_angle(k as f32 / 12.0 * TAU) * vec2(0.0075, 0.012) + vec2(x, y)).collect();
+            b.extrude(&poly, 0.0264, 0.0004);
+        });
+    }
     pistol_grip(b, "rubber", 0.028, 0.09);
-    for s in [1.0f32, -1.0] {
-        b.mat("composite_dark").at(t(0.0, s * 0.29, -0.012), |b| {
-            for x in [-0.011f32, 0.011] {
-                b.tube_r(&[vec3(x, 0.0, 0.0), vec3(x, s * 0.12, 0.045), vec3(x, s * 0.2, 0.13)], &[0.0075, 0.006, 0.005], 6);
+    for (i, s) in [1.0f32, -1.0].into_iter().enumerate() {
+        b.mat("steel_dark").cube(vec3(0.0, s * 0.285, -0.016), vec3(0.0165, 0.022, 0.011), 0.004);
+        b.bolt(vec3(0.0, s * 0.285, -0.027), -Vec3::Z, 0.0065);
+        b.bone(LIMBS[i]).mat("composite_dark").at(t(0.0, s * 0.29, -0.012), |b| {
+            for x in [-0.0112f32, 0.0112] {
+                let path = spline(&[vec3(x, -s * 0.03, 0.0), vec3(x, s * 0.06, 0.012), vec3(x, s * 0.14, 0.058), vec3(x, s * 0.212, 0.137)], 5);
+                let rings: Vec<Vec<Vec3>> = path
+                    .iter()
+                    .enumerate()
+                    .map(|(k, c)| {
+                        let d = (path[(k + 1).min(path.len() - 1)] - path[k.saturating_sub(1)]).normalize();
+                        let up = Vec3::X.cross(d).normalize();
+                        let (w, h) = (0.0072, 0.0052 - 0.0022 * k as f32 / path.len() as f32);
+                        // Clockwise seen along the way
+                        let ring = [(1.0, 0.6), (1.0, -0.6), (0.8, -1.0), (-0.8, -1.0), (-1.0, -0.6), (-1.0, 0.6), (-0.8, 1.0), (0.8, 1.0)];
+                        let right = d.cross(up);
+                        ring.iter().map(|&(u, v)| *c + right * u * w + up * v * h).collect()
+                    })
+                    .collect();
+                b.loft(&rings, true, true, 40.0);
             }
         });
+        // Cams with spokes
         let c = vec3(0.0, s * 0.5, 0.125);
-        b.mat("steel_dark").cyl(c - Vec3::X * 0.006, c + Vec3::X * 0.006, 0.036, 0.036, 22);
-        b.mat("steel").cyl(c - Vec3::X * 0.013, c + Vec3::X * 0.013, 0.008, 0.008, 10);
-        b.mat("glow_orange").cube(c + vec3(0.0, 0.0, 0.0), vec3(0.0065, 0.012, 0.002), 0.0);
+        b.at(Affine3A::from_translation(c) * ry(90.0), |b| {
+            for k in 0..3 {
+                b.at(rz(120.0 * k as f32 + 20.0 * s), |b| {
+                    b.mat("steel_dark").cube(vec3(0.018, 0.0, 0.0), vec3(0.016, 0.0042, 0.0028), 0.001);
+                });
+            }
+            b.mat("steel_dark").at(rx(90.0), |b| {
+                b.lathe(&[(0.0295, -0.0055), (0.037, -0.0055), (0.0375, -0.0045), (0.0345, 0.0), (0.0375, 0.0045), (0.037, 0.0055), (0.0295, 0.0055), (0.0295, -0.0055)], 40, TAU);
+            });
+        });
+        b.mat("steel").cyl(c - Vec3::X * 0.0165, c + Vec3::X * 0.0165, 0.0058, 0.0058, 16);
+        b.mat("paint_orange").cyl(c - Vec3::X * 0.0062, c + Vec3::X * 0.0062, 0.0095, 0.0095, 18);
+        b.bone(STRINGS[i]).mat("linen").tube(&[vec3(0.0, s * 0.5, 0.16), vec3(0.0, 0.0, 0.16)], 0.0014, 8);
+        b.mat("plastic_red").wrap(vec3(0.0, 0.0, 0.16), vec3(0.0, s * 0.055, 0.16), 0.0012, 0.0009, 18);
+        b.bone(None);
     }
     b.mat("linen");
-    b.tube(&[vec3(0.0, -0.5, 0.16), vec3(0.0, 0.5, 0.16)], 0.0015, 5);
-    b.tube(&[vec3(0.005, -0.5, 0.093), vec3(0.008, 0.5, 0.158)], 0.0014, 5);
-    b.tube(&[vec3(0.005, 0.5, 0.093), vec3(0.008, -0.5, 0.158)], 0.0014, 5);
-    // Sight and stabiliser
-    b.mat("plastic_black").cube(vec3(0.02, 0.12, -0.075), vec3(0.004, 0.02, 0.03), 0.002);
-    b.mat("gunmetal").torus(vec3(0.0, 0.12, -0.105), Vec3::Z, 0.022, 0.0025, 20, 6);
-    b.mat("glow_green").sphere(vec3(0.0, 0.12, -0.105), Vec3::splat(0.0022), 6);
-    tube_z(b, "composite_dark", -0.08, -0.02, -0.2, 0.008, 0.008, 12);
-    tube_z(b, "rubber", -0.08, -0.19, -0.23, 0.014, 0.012, 14);
+    b.tube(&[vec3(0.006, -0.49, 0.095), vec3(0.009, 0.49, 0.15)], 0.0012, 6);
+    b.tube(&[vec3(0.006, 0.49, 0.095), vec3(0.009, -0.49, 0.15)], 0.0012, 6);
+    // Sight with pins, rest and stabiliser
+    b.mat("gunmetal").cube(vec3(0.019, 0.12, -0.075), vec3(0.003, 0.012, 0.035), 0.0015);
+    b.torus(vec3(0.0, 0.12, -0.105), Vec3::Z, 0.022, 0.0022, 36, 10);
+    for (k, m) in ["glow_green", "glow_orange", "glow_red"].iter().enumerate() {
+        let y = 0.127 - 0.0085 * k as f32;
+        b.mat("steel_dark").cyl(vec3(0.021, y, -0.105), vec3(0.0006, y, -0.105), 0.0006, 0.0005, 6);
+        b.mat(m).sphere(vec3(0.0, y, -0.105), Vec3::splat(0.0011), 8);
+    }
+    b.mat("composite_dark").at(t(0.0, -0.08, 0.0) * rx(-90.0), |b| {
+        b.lathe(&[(0.0, 0.015), (0.01, 0.015), (0.01, 0.04), (0.0062, 0.044), (0.0062, 0.18), (0.0, 0.18)], 22, TAU);
+        b.mat("rubber").lathe(&[(0.0, 0.176), (0.012, 0.176), (0.0145, 0.18), (0.0125, 0.187), (0.0145, 0.194), (0.0125, 0.201), (0.0145, 0.208), (0.0125, 0.215), (0.013, 0.226), (0.009, 0.232), (0.0, 0.232)], 26, TAU);
+    });
+    b.bone(ARROW).at(t(0.004, 0.03, 0.16 - 0.36), |b| arrow(b, 0.72, 0.0036, true));
+    b.bone(None);
 }
 
+/// The string's halves end in the middle, "string_u" is the right one. Drawn back in the model.
 fn crossbow(b: &mut B) {
-    profile(b, "wood_handle", &[(-0.33, -0.09), (-0.32, -0.12), (-0.18, -0.05), (-0.06, -0.012), (-0.045, -0.075), (-0.012, -0.085), (0.0, -0.02), (0.3, -0.005), (0.38, 0.0), (0.38, 0.032), (-0.1, 0.04), (-0.33, 0.01)], 0.04, 0.009);
-    b.mat("steel_dark").bx([-0.008, 0.038, -0.37], [0.008, 0.043, 0.02], 0.001);
-    let prod: Vec<Vec3> = (-10..=10)
-        .map(|i| {
-            let f = i as f32 / 10.0;
-            vec3(f * 0.32, 0.022, -0.36 + 0.13 * f * f)
+    b.skeleton = Some(held());
+    stock(b, "wood_handle", -0.05, -0.006, 0.04, 0.038);
+    bar(b, "wood_handle", &[[-0.052, -0.006, 0.04, 0.0186, 0.014], [0.0, -0.014, 0.04, 0.0195, 0.012], [0.09, -0.013, 0.04, 0.0195, 0.012], [0.12, -0.006, 0.0395, 0.019, 0.013], [0.3, -0.004, 0.037, 0.0185, 0.014], [0.372, 0.0, 0.036, 0.019, 0.013], [0.38, 0.004, 0.033, 0.016, 0.012]]);
+    checker(b, vec3(-0.03, -0.01, -0.33), vec3(0.03, 0.022, -0.2), 0.002);
+    pistol_grip(b, "wood_handle", 0.031, 0.098);
+    // Steel track with the groove for the bolt
+    bar(b, "steel_dark", &[[-0.02, 0.036, 0.0432, 0.0105, 0.001], [0.372, 0.036, 0.0432, 0.0105, 0.001]]);
+    b.mat("plastic_black").bx([-0.0016, 0.043, -0.37], [0.0016, 0.0435, -0.045], 0.0);
+    let prod: Vec<Vec3> = (-14..=14).map(|i| i as f32 / 14.0).map(|f| vec3(f * 0.32, 0.024, -0.36 + 0.13 * f * f)).collect();
+    let rings: Vec<Vec<Vec3>> = prod
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let f = (i as f32 - 14.0) / 14.0;
+            let d = (prod[(i + 1).min(28)] - prod[i.saturating_sub(1)]).normalize();
+            let back = d.cross(Vec3::Y);
+            let (h, th) = (0.0155 - 0.0065 * f.abs(), 0.0052 - 0.0022 * f.abs());
+            [(1.0, 0.5), (0.8, 1.0), (-0.8, 1.0), (-1.0, 0.5), (-1.0, -0.5), (-0.8, -1.0), (0.8, -1.0), (1.0, -0.5)].iter().map(|&(u, v)| *c + Vec3::Y * u * h + back * v * th).collect()
         })
         .collect();
-    let radii: Vec<f32> = (-10..=10).map(|i| 0.011 - 0.005 * (i as f32 / 10.0).abs()).collect();
-    b.mat("steel").at(Affine3A::from_scale(vec3(1.0, 1.0, 1.0)), |b| {
-        b.tube_r(&prod, &radii, 8);
-    });
-    b.mat("rope").wrap(vec3(-0.03, 0.022, -0.36), vec3(0.03, 0.022, -0.36), 0.016, 0.004, 8);
-    b.mat("linen").tube(&[prod[0], vec3(0.0, 0.046, -0.06), prod[20]], 0.0022, 5);
-    b.mat("steel_dark").cyl(vec3(-0.014, 0.046, -0.05), vec3(0.014, 0.046, -0.05), 0.011, 0.011, 12);
-    b.mat("iron_raw").cable(&[vec3(-0.03, 0.03, -0.37), vec3(-0.035, 0.0, -0.42), vec3(0.0, -0.01, -0.445), vec3(0.035, 0.0, -0.42), vec3(0.03, 0.03, -0.37)], 0.005, 7);
-    trigger(b, -0.015);
-    iron_sights(b, 0.052, 0.06, -0.33);
-    b.at(t(0.0, 0.049, -0.24), |b| arrow(b, 0.36, 0.0045, true));
+    b.mat("steel").vary().loft(&rings, true, true, 40.0);
+    b.mat("rope");
+    for s in [1.0f32, -1.0] {
+        let bind: Vec<Vec3> = (0..=70)
+            .map(|k| {
+                let a = k as f32 / 10.0 * TAU;
+                vec3(s * (0.0215 + 0.0005 * k as f32 * 0.4), 0.018 + a.sin() * 0.0265, -0.361 + a.cos() * 0.0095)
+            })
+            .collect();
+        b.tube(&bind, 0.0017, 6);
+        b.mat("linen").wrap(vec3(s * 0.302, 0.024, -0.244), vec3(s * 0.312, 0.024, -0.236), 0.0115, 0.0013, 4);
+        b.mat("rope");
+    }
+    for (i, s) in [1.0f32, -1.0].into_iter().enumerate() {
+        b.bone(STRINGS[i]).mat("linen").tube(&[vec3(s * 0.312, 0.026, -0.236), vec3(0.0, 0.0462, -0.06)], 0.0019, 8);
+    }
+    b.bone(None);
+    // Lock with a claw, stirrup
+    bar(b, "steel_dark", &[[0.016, 0.036, 0.0475, 0.0125, 0.003], [0.02, 0.036, 0.0505, 0.0145, 0.004], [0.05, 0.036, 0.0505, 0.0145, 0.004], [0.056, 0.036, 0.0465, 0.012, 0.003]]);
+    b.mat("steel").cyl(vec3(-0.0155, 0.0425, -0.042), vec3(0.0155, 0.0425, -0.042), 0.0046, 0.0046, 16);
+    for s in [1.0f32, -1.0] {
+        b.cube(vec3(s * 0.0062, 0.0505, -0.055), vec3(0.0024, 0.0048, 0.0065), 0.0014);
+    }
+    b.mat("iron_raw").cable(&[vec3(-0.03, 0.028, -0.365), vec3(-0.036, 0.004, -0.42), vec3(0.0, -0.008, -0.448), vec3(0.036, 0.004, -0.42), vec3(0.03, 0.028, -0.365)], 0.0046, 12);
+    b.cyl(vec3(-0.032, 0.026, -0.366), vec3(0.032, 0.026, -0.366), 0.0052, 0.0052, 14);
+    trigger(b, -0.012);
+    iron_sights(b, 0.052, 0.045, -0.335);
+    screws(b, &[(0.105, 0.012), (0.345, 0.018), (-0.03, 0.02)], 0.0192);
+    b.bone(ARROW).at(t(0.0, 0.0475, -0.246), |b| arrow(b, 0.36, 0.0042, true));
+    b.bone(None);
 }
 
 fn pipe_pistol(b: &mut B) {
-    profile(b, "wood", &[(-0.055, -0.09), (-0.018, -0.1), (0.004, -0.03), (0.03, 0.0), (0.12, 0.012), (0.12, 0.032), (-0.03, 0.036), (-0.04, 0.0)], 0.03, 0.007);
+    profile(b, "wood", &[(-0.058, -0.092), (-0.05, -0.099), (-0.02, -0.1), (-0.014, -0.09), (0.002, -0.03), (0.012, -0.01), (0.035, 0.0), (0.115, 0.01), (0.121, 0.017), (0.12, 0.032), (-0.03, 0.036), (-0.041, 0.024), (-0.04, 0.0)], 0.03, 0.0085);
     barrel(b, "rust_dark", 0.045, 0.02, -0.19, 0.0135);
     b.mat("rust").cyl(vec3(0.0, 0.045, 0.045), vec3(0.0, 0.045, 0.01), 0.018, 0.018, 6);
     b.cyl(vec3(0.0, 0.045, 0.058), vec3(0.0, 0.045, 0.045), 0.0055, 0.0055, 8);
@@ -535,159 +939,283 @@ fn pipe_pistol(b: &mut B) {
         b.torus(vec3(0.0, 0.032, z), Vec3::Z, 0.0265, 0.0028, 18, 5);
         b.cube(vec3(0.0, 0.062, z), vec3(0.006, 0.004, 0.005), 0.001);
     }
-    tape(b, "plastic_blue", 0.0, 0.0, 0.0001, 0.0, 1);
-    b.mat("canvas_grey").at(t(0.0, -0.05, 0.022) * rx(20.0), |b| {
-        b.wrap(vec3(0.0, -0.03, 0.0), vec3(0.0, 0.03, 0.0), 0.0215, 0.004, 8);
-    });
+    b.at(t(0.0, -0.05, 0.026) * rx(-72.0) * Affine3A::from_scale(vec3(0.82, 1.22, 1.0)), |b| bandage(b, "canvas_grey", |_| 0.0206, 0.034, -0.03, 0.017, 6.0));
     b.mat("steel_dark").cable(&[vec3(0.0, 0.05, 0.055), vec3(0.008, 0.07, 0.03), vec3(0.008, 0.066, 0.0)], 0.0022, 5);
     trigger(b, 0.0);
     b.mat("steel").cube(vec3(0.0, 0.062, -0.182), vec3(0.0015, 0.005, 0.004), 0.0005);
 }
 
 fn revolver(b: &mut B) {
-    profile(b, "wood_handle", &[(-0.06, -0.085), (-0.018, -0.095), (-0.006, -0.05), (0.002, 0.0), (-0.004, 0.022), (-0.03, 0.022), (-0.034, 0.0), (-0.036, -0.03)], 0.03, 0.009);
-    profile(b, "gunmetal", &[(-0.036, 0.0), (0.0, 0.0), (0.02, 0.0), (0.028, 0.005), (0.075, 0.005), (0.075, 0.068), (-0.01, 0.068), (-0.03, 0.055), (-0.04, 0.035)], 0.021, 0.004);
-    let c = 0.034;
-    b.mat("steel_dark").cyl(vec3(0.0, c, -0.021), vec3(0.0, c, -0.066), 0.0215, 0.0215, 24);
+    // Grip: two wooden halves on the frame
+    let keys: [[f32; 4]; 9] = [
+        [0.03, -0.034, -0.004, 0.0105], [0.018, -0.038, -0.002, 0.0125], [0.0, -0.039, 0.0005, 0.014], [-0.02, -0.0385, -0.0035, 0.0145], [-0.042, -0.043, -0.0075, 0.015],
+        [-0.064, -0.0515, -0.011, 0.0155], [-0.082, -0.0605, -0.0145, 0.0155], [-0.092, -0.063, -0.018, 0.0145], [-0.097, -0.06, -0.023, 0.011],
+    ];
+    let rings: Vec<Vec<Vec3>> = keys
+        .iter()
+        .map(|&[y, back, front, w]| {
+            (0..24)
+                .map(|k| {
+                    let a = k as f32 / 24.0 * TAU;
+                    let q = |v: f32| v.signum() * v.abs().powf(0.75);
+                    vec3(q(a.cos()) * w, y, -((back + front) * 0.5 - q(a.sin()) * (front - back) * 0.5))
+                })
+                .collect()
+        })
+        .collect();
+    b.mat("wood_handle").vary().loft(&rings, true, true, 40.0);
+    checker(b, vec3(-0.04, -0.074, 0.008), vec3(0.04, -0.008, 0.054), 0.0017);
+    b.mat("brass").cyl(vec3(-0.0149, -0.004, 0.02), vec3(0.0149, -0.004, 0.02), 0.0042, 0.0042, 16);
+    profile(b, "gunmetal", &[(-0.034, -0.004), (-0.004, -0.004), (0.022, 0.0), (0.075, 0.004), (0.082, 0.012), (0.082, 0.0155), (0.02, 0.0125), (0.0195, 0.056), (0.078, 0.0565), (0.078, 0.0685), (0.004, 0.0685), (-0.012, 0.062), (-0.026, 0.05), (-0.038, 0.034)], 0.0205, 0.0035);
+    let c = 0.0345;
+    b.bone(DRUM);
+    // Fluted cylinder
+    let poly: Vec<Vec2> = (0..96)
+        .map(|k| {
+            let a = k as f32 / 96.0 * TAU;
+            let q = ((a * 6.0 / TAU + 0.5).rem_euclid(1.0) - 0.5).abs() * 2.0;
+            Vec2::from_angle(a + 0.52) * (0.0212 - 0.0034 * (1.0 - (q / 0.5).powi(2)).max(0.0).sqrt())
+        })
+        .collect();
+    let round: Vec<Vec2> = (0..36).map(|k| Vec2::from_angle(k as f32 / 36.0 * TAU) * 0.0212).collect();
+    b.mat("steel_dark").at(t(0.0, c, -0.0545), |b| {
+        b.extrude(&poly, 0.024, 0.0006);
+    });
+    b.at(t(0.0, c, -0.0325), |b| {
+        b.extrude(&round, 0.0212, 0.0008);
+    });
     for i in 0..6 {
-        let d = Vec2::from_angle(i as f32 * TAU / 6.0 + 0.52);
-        b.mat("gunmetal").cyl(vec3(d.x * 0.0205, c + d.y * 0.0205, -0.035), vec3(d.x * 0.0205, c + d.y * 0.0205, -0.0665), 0.004, 0.0045, 8);
-        b.mat("brass").cyl(vec3(d.x * 0.013, c + d.y * 0.013, -0.0195), vec3(d.x * 0.013, c + d.y * 0.013, -0.0215), 0.0055, 0.0055, 10);
+        let d = Vec2::from_angle(i as f32 * TAU / 6.0) * 0.0128;
+        b.mat("brass").cyl(vec3(d.x, c + d.y, -0.0215), vec3(d.x, c + d.y, -0.0205), 0.0056, 0.0054, 16);
+        b.mat("copper").sphere(vec3(d.x, c + d.y, -0.066), vec3(0.0042, 0.0042, 0.0045), 12);
     }
-    barrel(b, "gunmetal", 0.051, -0.07, -0.215, 0.0095);
-    b.mat("gunmetal").bx([-0.0045, 0.058, -0.21], [0.0045, 0.067, -0.072], 0.0015);
-    b.bx([-0.006, 0.03, -0.17], [0.006, 0.042, -0.072], 0.003);
-    profile(b, "steel_dark", &[(-0.034, 0.045), (-0.022, 0.05), (-0.024, 0.07), (-0.042, 0.078), (-0.046, 0.073), (-0.034, 0.064)], 0.007, 0.0015);
-    iron_sights(b, 0.066, 0.0, -0.2);
+    b.bone(None);
+    // Heavy barrel with a full lug and rib
+    barrel(b, "gunmetal", 0.0525, -0.074, -0.218, 0.0092);
+    bar(b, "gunmetal", &[[0.076, 0.056, 0.0675, 0.0055, 0.0015], [0.212, 0.056, 0.0675, 0.005, 0.0015], [0.215, 0.058, 0.0665, 0.004, 0.001]]);
+    bar(b, "gunmetal", &[[0.078, 0.031, 0.052, 0.0072, 0.006], [0.176, 0.033, 0.052, 0.0068, 0.006], [0.186, 0.041, 0.05, 0.005, 0.004]]);
+    tube_z(b, "steel", 0.0345, -0.079, -0.172, 0.0026, 0.0026, 12);
+    profile(b, "steel_dark", &[(-0.03, 0.04), (-0.016, 0.048), (-0.02, 0.063), (-0.027, 0.07), (-0.045, 0.079), (-0.0475, 0.0755), (-0.037, 0.066), (-0.0335, 0.055)], 0.0068, 0.0012);
+    checker(b, vec3(-0.01, 0.068, 0.02), vec3(0.01, 0.085, 0.05), 0.0014);
+    seam(b, &[(-0.018, 0.012), (0.004, 0.044), (0.012, 0.05)], 0.0007);
+    iron_sights(b, 0.0665, 0.0, -0.2);
     trigger(b, 0.0);
+    screws(b, &[(-0.008, 0.022), (0.013, 0.0055)], 0.0102);
 }
 
+/// Curved box magazine on its bone, with pressed ribs and a floor plate.
 #[allow(clippy::too_many_arguments)]
 fn magazine(b: &mut B, mat: &str, z: f32, y: f32, len: f32, depth: f32, curve: f32, width: f32) {
-    let n = 6;
-    let mut front = Vec::new();
-    let mut back = Vec::new();
-    for i in 0..=n {
-        let f = i as f32 / n as f32;
-        let x = -z + curve * f * f;
-        front.push((x + depth * 0.5, y - len * f));
-        back.push((x - depth * 0.5, y - len * f + depth * 0.1 * f));
+    b.bone(MAG);
+    let n = 10;
+    let at = |f: f32, u: f32| {
+        let slope = 2.0 * curve * f / len;
+        let c = vec2(-z + curve * f * f, y - len * f);
+        c + vec2(1.0, slope) .normalize() * depth * u
+    };
+    let outline = |f0: f32, f1: f32, g: f32| -> Vec<Vec2> {
+        let step = |i: i32| f0 + (f1 - f0) * i as f32 / n as f32;
+        (0..=n).map(|i| at(step(i), -0.5 - g)).chain((0..=n).rev().map(|i| at(step(i), 0.5 + g))).collect()
+    };
+    side(b, |b| {
+        b.mat(mat).vary().extrude(&outline(0.0, 0.97, 0.0), width, 0.0022);
+        b.extrude(&outline(0.955, 1.0, 0.05), width + 0.004, 0.0014);
+        b.extrude(&outline(0.2, 0.93, -0.36), width + 0.0022, 0.0009);
+    });
+    for u in [-0.28f32, 0.3] {
+        let path = (2..=n - 1).map(|i| at(i as f32 / n as f32, u)).map(|p| vec2(-p.x, p.y)).collect();
+        b.marks.push(Mark::Side { path, width: 0.004, depth: 0.0009 });
     }
-    // Counter-clockwise: down the back, up the front.
-    back.extend(front.into_iter().rev());
-    profile(b, mat, &back, width, 0.003);
-    b.mat("gunmetal");
-    for i in 1..5 {
-        let f = i as f32 / 5.0;
-        let c = vec3(0.0, y - len * f, z - curve * f * f);
-        b.cube(c, vec3(width * 0.5 + 0.0008, 0.0012, depth * 0.38), 0.0004);
-    }
+    b.bone(None);
 }
 
 fn smg(b: &mut B) {
-    // Welded from square tube and pipe.
-    b.mat("rust_dark").vary().bx([-0.02, 0.02, -0.24], [0.02, 0.07, 0.12], 0.004);
-    b.mat("gunmetal").pipe(vec3(0.0, 0.048, -0.23), vec3(0.0, 0.048, -0.36), 0.0185, 0.002, 18);
-    barrel(b, "steel_dark", 0.048, -0.24, -0.4, 0.009);
+    // Welded from square tube and pipe
+    b.skeleton = Some(held());
+    bar(b, "rust_dark", &[[-0.121, 0.024, 0.066, 0.016, 0.003], [-0.12, 0.02, 0.07, 0.02, 0.004], [0.239, 0.02, 0.07, 0.02, 0.004], [0.24, 0.022, 0.068, 0.018, 0.003]]);
+    b.mat("gunmetal").pipe(vec3(0.0, 0.048, -0.225), vec3(0.0, 0.048, -0.36), 0.0185, 0.0022, 28);
+    b.at(t(0.0, 0.048, 0.0) * rx(-90.0), |b| {
+        for y in [0.24f32, 0.354] {
+            b.lathe(&[(0.018, y - 0.006), (0.0205, y - 0.005), (0.0205, y + 0.005), (0.018, y + 0.006)], 28, TAU);
+        }
+    });
+    barrel(b, "steel_dark", 0.048, -0.24, -0.405, 0.0085);
     for i in 0..5 {
         for k in 0..6 {
-            let a = k as f32 * TAU / 6.0 + (i % 2) as f32 * 0.5;
+            let a = k as f32 * TAU / 6.0 + (i % 2) as f32 * TAU / 12.0;
             let d = vec3(a.cos(), a.sin(), 0.0);
-            let p = vec3(0.0, 0.048, -0.255 - 0.021 * i as f32);
-            b.mat("plastic_black").cyl(p + d * 0.0178, p + d * 0.019, 0.0055, 0.0055, 8);
+            let p = vec3(0.0, 0.048, -0.258 - 0.021 * i as f32);
+            b.mat("plastic_black").cyl(p + d * 0.0176, p + d * 0.0187, 0.0056, 0.0056, 12);
         }
     }
-    pistol_grip(b, "wood_handle", 0.03, 0.105);
+    pistol_grip(b, "wood_handle", 0.031, 0.105);
     trigger(b, 0.02);
-    magazine(b, "steel_dark", -0.13, 0.025, 0.19, 0.034, 0.02, 0.024);
-    b.mat("rust").bx([-0.0235, -0.012, -0.152], [0.0235, 0.022, -0.108], 0.003);
-    b.mat("steel_dark").cyl(vec3(0.02, 0.055, -0.03), vec3(0.045, 0.055, -0.03), 0.005, 0.006, 8);
-    b.mat("plastic_black").cube(vec3(0.0205, 0.055, -0.09), vec3(0.001, 0.008, 0.035), 0.0005);
-    b.mat("iron_raw");
+    magazine(b, "steel_dark", -0.13, 0.03, 0.195, 0.034, 0.012, 0.024);
+    bar(b, "rust", &[[0.106, -0.012, 0.024, 0.0165, 0.004], [0.108, -0.014, 0.024, 0.0185, 0.004], [0.152, -0.014, 0.024, 0.0185, 0.004], [0.154, -0.012, 0.024, 0.0165, 0.004]]);
+    // Weld beads
+    b.mat("steel_dark");
     for s in [1.0f32, -1.0] {
-        b.cable(&[vec3(s * 0.016, 0.06, 0.11), vec3(s * 0.016, 0.055, 0.3), vec3(s * 0.013, 0.05, 0.315)], 0.0045, 7);
+        let bead: Vec<Vec3> = (0..=24).map(|i| vec3(s * 0.0192, 0.0215 + 0.0006 * (i as f32 * 2.6).sin(), -0.104 - 0.0022 * i as f32)).collect();
+        let radii: Vec<f32> = (0..=24).map(|i| 0.0021 + 0.0006 * (i as f32 * 1.9).cos()).collect();
+        b.tube_r(&bead, &radii, 7);
+        b.cable(&[vec3(s * 0.016, 0.06, 0.1), vec3(s * 0.016, 0.055, 0.3), vec3(s * 0.013, 0.05, 0.315)], 0.0045, 10);
     }
-    b.cable(&[vec3(-0.013, 0.05, 0.312), vec3(-0.012, -0.05, 0.325), vec3(0.012, -0.05, 0.325), vec3(0.013, 0.05, 0.312)], 0.0055, 7);
-    tape(b, "canvas_grey", 0.048, -0.275, -0.3, 0.02, 4);
-    screws(b, &[(-0.1, 0.045), (-0.04, 0.045), (0.2, 0.045)], 0.02);
+    b.mat("iron_raw").cable(&[vec3(-0.013, 0.05, 0.312), vec3(-0.012, -0.05, 0.325), vec3(0.012, -0.05, 0.325), vec3(0.013, 0.05, 0.312)], 0.0055, 10);
+    // Bolt behind its slot
+    b.mat("plastic_black").cube(vec3(0.0197, 0.055, -0.075), vec3(0.0005, 0.0068, 0.06), 0.0003);
+    b.bone(SLIDE).mat("steel_bright").cube(vec3(0.0199, 0.055, -0.1), vec3(0.0006, 0.0058, 0.032), 0.0003);
+    b.mat("steel_dark").cyl(vec3(0.0195, 0.055, -0.075), vec3(0.039, 0.055, -0.075), 0.0042, 0.0042, 14);
+    b.sphere(vec3(0.041, 0.055, -0.075), Vec3::splat(0.0068), 16);
+    b.bone(None);
+    tape(b, "canvas_grey", 0.048, -0.29, -0.325, 0.0188, 3);
+    screws(b, &[(-0.1, 0.045), (-0.04, 0.03), (0.2, 0.045)], 0.02);
+    seam(b, &[(0.095, 0.0705), (0.095, 0.02)], 0.0008);
     iron_sights(b, 0.07, 0.06, -0.345);
 }
 
 fn sniper(b: &mut B) {
-    hold(b, "bolt_action_rifle_7_62", &["!bulle"], 8000, ry(90.0), [0.5, 0.36, 0.73], 1.18);
-    // Suppressor, bipod and cheek rest set it apart from the plain rifle.
+    rifle(b, &["!bulle", "!bolt"], 1.18);
+    // Suppressor and bipod set it apart from the plain rifle.
     let y = 0.062;
-    tube_z(b, "gunmetal", y, -0.84, -1.05, 0.021, 0.021, 20);
-    tube_z(b, "plastic_black", y, -1.05, -1.053, 0.008, 0.008, 12);
-    b.mat("gunmetal");
-    for i in 0..4 {
-        b.torus(vec3(0.0, y, -0.87 - 0.05 * i as f32), Vec3::Z, 0.021, 0.0016, 20, 5);
-    }
-    b.cube(vec3(0.0, 0.015, -0.6), vec3(0.018, 0.012, 0.02), 0.004);
-    for s in [1.0f32, -1.0] {
-        b.mat("steel_dark").cable(&[vec3(s * 0.012, 0.01, -0.6), vec3(s * 0.05, -0.1, -0.605), vec3(s * 0.085, -0.19, -0.61)], 0.006, 8);
-        b.mat("rubber").sphere(vec3(s * 0.085, -0.195, -0.61), vec3(0.012, 0.008, 0.012), 8);
-    }
-    b.mat("canvas_olive").at(t(0.0, 0.012, 0.2), |b| {
-        b.wrap(vec3(0.0, 0.0, -0.05), vec3(0.0, -0.008, 0.06), 0.036, 0.009, 7);
+    b.mat("gunmetal").at(t(0.0, y, 0.0) * rx(-90.0), |b| {
+        b.lathe(
+            &[(0.012, 0.835), (0.0185, 0.837), (0.0205, 0.842), (0.0205, 0.868), (0.0192, 0.87), (0.0192, 0.876), (0.0215, 0.88), (0.0215, 1.025), (0.0192, 1.029), (0.0192, 1.034), (0.0205, 1.036),
+              (0.0205, 1.048), (0.0175, 1.053), (0.007, 1.053), (0.006, 1.02), (0.0, 1.02)],
+            32, TAU);
     });
+    bar(b, "gunmetal", &[[0.58, 0.004, 0.03, 0.016, 0.004], [0.62, 0.004, 0.03, 0.016, 0.004]]);
+    for s in [1.0f32, -1.0] {
+        let (top, foot) = (vec3(s * 0.014, 0.012, -0.6), vec3(s * 0.085, -0.19, -0.612));
+        let mid = top.lerp(foot, 0.55);
+        b.mat("steel_dark").cyl(top, mid, 0.0075, 0.007, 16);
+        b.mat("steel").cyl(mid, foot, 0.0048, 0.0048, 14);
+        b.mat("gunmetal").cyl(mid + (top - mid) * 0.12, mid + (foot - mid) * 0.06, 0.009, 0.009, 16);
+        b.mat("rubber").sphere(foot, vec3(0.011, 0.01, 0.014), 14);
+        b.mat("steel_dark").cyl(vec3(s * 0.008, 0.014, -0.6), vec3(s * 0.022, 0.014, -0.6), 0.006, 0.006, 14);
+    }
+}
+
+fn rifle(b: &mut B, body: &[&str], length: f32) {
+    b.skeleton = Some(held());
+    hold_parts(b, "bolt_action_rifle_7_62", &[(body, None, Vec3::ZERO), (&["bolt"], SLIDE, Vec3::ZERO)], 9000, ry(90.0), [0.5, 0.36, 0.73], length);
 }
 
 fn rifle_auto(b: &mut B) {
     let body = "gunmetal";
-    profile(b, body, &[(-0.09, 0.02), (0.0, 0.015), (0.05, 0.012), (0.12, 0.012), (0.13, 0.03), (0.17, 0.035), (0.17, 0.088), (-0.09, 0.088), (-0.1, 0.06)], 0.034, 0.005);
-    profile(b, "plastic_olive", &[(0.17, 0.034), (0.4, 0.04), (0.41, 0.06), (0.4, 0.086), (0.17, 0.09)], 0.04, 0.009);
-    vents(b, -0.2, 0.034, 6, 0.064, 0.008, 0.0202);
-    barrel(b, body, 0.066, -0.4, -0.6, 0.0085);
-    b.mat("steel_dark").pipe(vec3(0.0, 0.066, -0.585), vec3(0.0, 0.066, -0.635), 0.0125, 0.004, 14);
-    for i in 0..3 {
-        b.mat("plastic_black").cube(vec3(0.0, 0.066, -0.598 - 0.011 * i as f32), vec3(0.0131, 0.0025, 0.0032), 0.0005);
-    }
-    b.mat(body).cyl(vec3(0.0, 0.085, -0.4), vec3(0.0, 0.085, -0.5), 0.005, 0.005, 8);
-    b.cube(vec3(0.0, 0.075, -0.5), vec3(0.008, 0.017, 0.012), 0.003);
+    b.skeleton = Some(held());
+    // Lower: fire control, magazine well with a flared mouth
+    profile(b, body, &[(-0.094, 0.026), (-0.07, 0.016), (0.0, 0.014), (0.066, 0.012), (0.07, -0.002), (0.074, -0.012), (0.135, -0.02), (0.139, -0.008), (0.143, 0.05), (-0.094, 0.05)], 0.0285, 0.0032);
+    strap(b, body, &[(0.071, -0.0115), (0.105, -0.0165), (0.1375, -0.0215)], 0.0055, 0.034);
+    // Upper: rounded shoulders under the rail
+    bar(b, body, &[[-0.096, 0.052, 0.082, 0.0125, 0.005], [-0.093, 0.048, 0.086, 0.0155, 0.006], [0.15, 0.048, 0.0875, 0.0155, 0.006], [0.156, 0.044, 0.0885, 0.0185, 0.008], [0.172, 0.044, 0.0885, 0.0185, 0.008], [0.175, 0.047, 0.086, 0.016, 0.007]]);
+    // Handguard
+    bar(b, "plastic_olive", &[[0.175, 0.042, 0.084, 0.0185, 0.008], [0.179, 0.038, 0.088, 0.0225, 0.011], [0.4, 0.04, 0.088, 0.021, 0.011], [0.413, 0.044, 0.086, 0.0185, 0.009], [0.416, 0.047, 0.083, 0.016, 0.008]]);
+    vents(b, -0.203, 0.036, 6, 0.064, 0.0062, 0.0218);
+    seam(b, &[(0.185, 0.0475), (0.405, 0.0495)], 0.0011);
+    barrel(b, body, 0.066, -0.4, -0.61, 0.0082);
+    // Gas block and front sight
+    bar(b, body, &[[0.474, 0.056, 0.09, 0.0095, 0.004], [0.477, 0.054, 0.093, 0.0115, 0.005], [0.503, 0.054, 0.093, 0.0115, 0.005], [0.507, 0.056, 0.09, 0.0095, 0.004]]);
+    tube_z(b, "steel_dark", 0.0835, -0.4, -0.48, 0.0042, 0.0042, 14);
+    // Muzzle brake
+    b.mat("steel_dark").at(t(0.0, 0.066, 0.0) * rx(-90.0), |b| {
+        b.lathe(
+            &[(0.0085, 0.572), (0.0115, 0.574), (0.0125, 0.578), (0.0125, 0.598), (0.0108, 0.6), (0.0108, 0.604), (0.0125, 0.606), (0.0125, 0.613), (0.0108, 0.615), (0.0108, 0.619), (0.0125, 0.621),
+              (0.0125, 0.634), (0.0112, 0.637), (0.0062, 0.637), (0.0055, 0.615), (0.0, 0.612)],
+            28, TAU);
+    });
     pistol_grip(b, "plastic_olive", 0.03, 0.105);
     trigger(b, 0.014);
-    magazine(b, "steel_dark", -0.1, 0.02, 0.18, 0.056, 0.035, 0.023);
-    // Stock
-    tube_z(b, body, 0.066, 0.08, 0.25, 0.014, 0.014, 14);
-    profile(b, "plastic_olive", &[(-0.32, -0.055), (-0.305, -0.06), (-0.2, 0.03), (-0.13, 0.05), (-0.13, 0.082), (-0.3, 0.09), (-0.32, 0.085)], 0.034, 0.008);
-    b.mat("rubber").bx([-0.016, -0.056, 0.3175], [0.016, 0.086, 0.33], 0.004);
+    magazine(b, "steel_dark", -0.106, 0.02, 0.185, 0.056, 0.034, 0.0235);
+    // Bolt behind the ejection port, brass deflector, forward assist
+    b.mat("plastic_black").cube(vec3(0.0152, 0.066, -0.06), vec3(0.0005, 0.0085, 0.038), 0.0003);
+    b.bone(SLIDE).mat("steel_bright").cube(vec3(0.0155, 0.066, -0.0605), vec3(0.0005, 0.0068, 0.035), 0.0003);
+    b.mat("steel_dark").cyl(vec3(0.015, 0.071, -0.036), vec3(0.03, 0.071, -0.036), 0.0042, 0.0046, 14);
+    b.bone(None);
+    strap(b, "gunmetal", &[(0.02, 0.0555), (0.06, 0.0545), (0.1, 0.0555)], 0.0024, 0.0335);
+    b.mat("gunmetal").cyl(vec3(0.014, 0.07, 0.03), vec3(0.027, 0.07, 0.042), 0.0062, 0.0062, 16);
+    // Selector, magazine catch and pins
+    b.mat("steel_dark");
+    for s in [1.0f32, -1.0] {
+        b.cyl(vec3(s * 0.013, 0.03, 0.012), vec3(s * 0.0165, 0.03, 0.012), 0.0062, 0.0058, 18);
+        b.at(t(s * 0.0172, 0.0315, 0.004) * rx(-14.0), |b| {
+            b.cube(Vec3::ZERO, vec3(0.0014, 0.0026, 0.0105), 0.0008);
+        });
+        b.cyl(vec3(s * 0.0135, 0.021, -0.076), vec3(s * 0.0162, 0.021, -0.076), 0.0052, 0.0048, 16);
+        for (x, y) in [(-0.082f32, 0.037f32), (0.027, 0.034), (0.056, 0.026), (0.13, 0.038)] {
+            b.cyl(vec3(s * 0.0135, y, -x), vec3(s * 0.0149, y, -x), 0.0033, 0.003, 14);
+        }
+    }
+    seam(b, &[(-0.095, 0.0495), (0.15, 0.0495)], 0.0009);
+    seam(b, &[(0.074, 0.046), (0.074, 0.002), (0.083, -0.004)], 0.0011);
+    // Stock on a buffer tube
+    b.mat(body).at(t(0.0, 0.066, 0.0) * rx(-90.0), |b| {
+        b.lathe(&[(0.0, -0.3), (0.013, -0.3), (0.0145, -0.298), (0.0145, -0.112), (0.0185, -0.11), (0.0185, -0.1), (0.0165, -0.098), (0.0165, -0.09)], 28, TAU);
+    });
+    bar(b, "plastic_olive", &[[-0.318, -0.05, 0.086, 0.0165, 0.007], [-0.312, -0.054, 0.09, 0.0185, 0.009], [-0.285, -0.05, 0.09, 0.0185, 0.009], [-0.255, -0.012, 0.09, 0.019, 0.01], [-0.215, 0.026, 0.089, 0.0195, 0.011],
+        [-0.16, 0.036, 0.087, 0.0195, 0.012], [-0.146, 0.04, 0.085, 0.018, 0.011]]);
+    seam(b, &[(-0.3, -0.03), (-0.3, 0.06), (-0.16, 0.06)], 0.0016);
+    bar(b, "rubber", &[[-0.336, -0.05, 0.084, 0.0145, 0.007], [-0.332, -0.055, 0.089, 0.0175, 0.009], [-0.317, -0.055, 0.089, 0.0175, 0.009]]);
     rail(b, 0.08, -0.4, 0.088);
-    red_dot(b, 0.098, -0.05);
-    b.mat("plastic_black").cube(vec3(0.0172, 0.062, -0.05), vec3(0.001, 0.009, 0.032), 0.0005);
-    b.mat("steel_dark").cyl(vec3(-0.017, 0.06, 0.06), vec3(-0.03, 0.06, 0.06), 0.004, 0.005, 8);
-    screws(b, &[(-0.07, 0.035), (0.09, 0.025), (0.15, 0.075), (0.02, 0.025)], 0.017);
-    // Foregrip
-    b.mat("plastic_olive").cyl(vec3(0.0, 0.04, -0.33), vec3(0.0, -0.045, -0.325), 0.015, 0.013, 12);
+    red_dot(b, 0.0965, -0.05);
+    screws(b, &[(0.163, 0.066)], 0.0185);
+    // Upright foregrip
+    b.mat("plastic_olive").at(t(0.0, 0.0, -0.33), |b| {
+        b.lathe(&[(0.0, -0.05), (0.0125, -0.05), (0.0142, -0.047), (0.0135, -0.03), (0.0122, -0.004), (0.0135, 0.018), (0.0165, 0.032), (0.0165, 0.042), (0.0, 0.043)], 24, TAU);
+    });
+    tape(b, "canvas_grey", 0.063, -0.245, -0.29, 0.0258, 2);
 }
 
 fn shotgun(b: &mut B) {
-    profile(b, "wood_handle", &[(-0.34, -0.075), (-0.33, -0.09), (-0.12, -0.035), (-0.05, -0.012), (0.01, 0.01), (0.01, 0.06), (-0.04, 0.05), (-0.1, 0.03), (-0.33, 0.035), (-0.345, 0.03)], 0.038, 0.01);
-    profile(b, "steel_dark", &[(-0.005, 0.005), (0.02, 0.0), (0.19, 0.0), (0.2, 0.01), (0.2, 0.066), (0.03, 0.07), (-0.005, 0.055)], 0.034, 0.005);
-    barrel(b, "gunmetal", 0.052, -0.2, -0.66, 0.0125);
-    tube_z(b, "gunmetal", 0.022, -0.2, -0.56, 0.0125, 0.0125, 14);
-    tube_z(b, "steel_dark", 0.022, -0.56, -0.575, 0.014, 0.012, 14);
-    b.mat("steel_dark").cube(vec3(0.0, 0.037, -0.54), vec3(0.015, 0.03, 0.007), 0.003);
-    b.mat("wood_handle").vary().at(t(0.0, 0.02, -0.31) * rx(-90.0), |b| {
-        b.lathe(&[(0.014, -0.075), (0.022, -0.072), (0.0235, -0.05), (0.0235, 0.05), (0.022, 0.072), (0.014, 0.075)], 14, TAU);
-        b.mat("wood_dark");
-        for i in 0..9 {
-            b.torus(vec3(0.0, -0.05 + 0.0125 * i as f32, 0.0), Vec3::Y, 0.0232, 0.0014, 16, 4);
-        }
+    b.skeleton = Some(held());
+    // Stock with comb, wrist and grip in one piece of walnut
+    bar(b, "wood_handle", &[[-0.342, -0.086, 0.034, 0.0175, 0.012], [-0.336, -0.09, 0.037, 0.0195, 0.014], [-0.28, -0.077, 0.038, 0.0205, 0.016], [-0.2, -0.057, 0.036, 0.0195, 0.016], [-0.14, -0.043, 0.031, 0.0175, 0.016],
+        [-0.095, -0.033, 0.027, 0.0165, 0.016], [-0.055, -0.021, 0.034, 0.0165, 0.016], [-0.02, -0.003, 0.052, 0.0175, 0.012], [0.008, 0.007, 0.062, 0.0172, 0.008]]);
+    checker(b, vec3(-0.04, -0.03, 0.045), vec3(0.04, 0.018, 0.125), 0.0018);
+    bar(b, "steel_dark", &[[-0.012, 0.012, 0.055, 0.0135, 0.004], [0.0, 0.004, 0.068, 0.0175, 0.005], [0.024, 0.0, 0.0715, 0.018, 0.006], [0.19, 0.0, 0.0705, 0.018, 0.006], [0.2, 0.004, 0.068, 0.0165, 0.006]]);
+    barrel(b, "gunmetal", 0.052, -0.195, -0.66, 0.0122);
+    b.mat("gunmetal").at(t(0.0, 0.0215, 0.0) * rx(-90.0), |b| {
+        b.lathe(&[(0.0122, 0.195), (0.0122, 0.552), (0.0142, 0.554), (0.0142, 0.576), (0.0125, 0.58), (0.007, 0.584), (0.0, 0.585)], 26, TAU);
     });
-    b.mat("plastic_black").cube(vec3(0.0172, 0.045, -0.1), vec3(0.001, 0.011, 0.035), 0.0005);
-    trigger(b, 0.004);
-    b.mat("rubber").bx([-0.018, -0.082, 0.336], [0.018, 0.033, 0.35], 0.004);
-    // Shells on the stock
-    b.mat("leather").bx([-0.0215, -0.03, 0.14], [0.0215, 0.012, 0.25], 0.004);
-    for i in 0..5 {
-        let z = 0.15 + 0.022 * i as f32;
-        b.mat("plastic_red").cyl(vec3(0.0245, -0.03, z), vec3(0.0245, 0.018, z), 0.0085, 0.0085, 10);
-        b.mat("brass").cyl(vec3(0.0245, -0.042, z), vec3(0.0245, -0.028, z), 0.0092, 0.0088, 10);
+    checker(b, vec3(-0.02, 0.0, -0.576), vec3(0.02, 0.036, -0.556), 0.0016);
+    bar(b, "steel_dark", &[[0.531, 0.006, 0.067, 0.0135, 0.0125], [0.533, 0.005, 0.068, 0.0155, 0.014], [0.545, 0.005, 0.068, 0.0155, 0.014], [0.547, 0.006, 0.067, 0.0135, 0.0125]]);
+    // Fore-end, pumped with its action bars
+    b.bone(SLIDE);
+    b.mat("wood_handle").vary().at(t(0.0, 0.02, -0.33) * rx(-90.0), |b| {
+        let mut p = vec![(0.0135, -0.078), (0.0195, -0.077), (0.0215, -0.072), (0.0222, -0.058)];
+        for i in 0..11 {
+            let y = -0.052 + 0.0095 * i as f32;
+            p.extend([(0.0225, y), (0.0225, y + 0.0055), (0.0208, y + 0.0068), (0.0208, y + 0.0085)]);
+        }
+        p.extend([(0.0222, 0.06), (0.021, 0.073), (0.019, 0.078), (0.0135, 0.079)]);
+        b.lathe(&p, 28, TAU);
+    });
+    b.mat("steel_dark");
+    for s in [1.0f32, -1.0] {
+        b.bx([s * 0.0135 - 0.0015, 0.012, -0.28], [s * 0.0135 + 0.0015, 0.021, -0.17], 0.0005);
     }
-    tape(b, "canvas_grey", 0.0, 0.05, 0.02, 0.028, 5);
-    screws(b, &[(0.02, 0.025), (0.17, 0.02)], 0.017);
-    b.mat("brass").sphere(vec3(0.0, 0.067, -0.65), Vec3::splat(0.003), 8);
+    b.mat("steel_bright").cube(vec3(0.0183, 0.045, -0.115), vec3(0.0005, 0.0085, 0.032), 0.0003);
+    b.bone(None);
+    b.mat("plastic_black").cube(vec3(0.018, 0.045, -0.115), vec3(0.0004, 0.0105, 0.037), 0.0002);
+    b.cube(vec3(0.0, 0.0002, -0.115), vec3(0.0095, 0.0005, 0.04), 0.0003);
+    trigger(b, 0.003);
+    seam(b, &[(0.012, 0.012), (0.075, 0.012), (0.08, 0.006), (0.185, 0.006)], 0.0009);
+    seam(b, &[(0.02, 0.0615), (0.19, 0.0615)], 0.0008);
+    bar(b, "rubber", &[[-0.36, -0.086, 0.031, 0.0155, 0.01], [-0.356, -0.09, 0.036, 0.019, 0.013], [-0.34, -0.09, 0.0365, 0.0195, 0.013]]);
+    // Shells in a leather cuff on the stock
+    bar(b, "leather", &[[-0.262, -0.077, 0.041, 0.0232, 0.018], [-0.16, -0.05, 0.0365, 0.0215, 0.0175]]);
+    for i in 0..5 {
+        let z = 0.172 + 0.0195 * i as f32;
+        let y = -0.012 - 0.007 * i as f32 * 0.4;
+        b.at(t(0.0265, y, z) * rx(-8.0), |b| {
+            b.mat("plastic_red").lathe(&[(0.0, 0.034), (0.006, 0.034), (0.0081, 0.032), (0.0081, -0.018), (0.0, -0.018)], 18, TAU);
+            b.mat("brass").lathe(&[(0.0084, -0.014), (0.0084, -0.0295), (0.0092, -0.0298), (0.0092, -0.032), (0.0, -0.032)], 18, TAU);
+        });
+    }
+    b.mat("leather_dark");
+    bar(b, "leather_dark", &[[-0.255, -0.018, 0.0, 0.0352, 0.004], [-0.165, -0.012, 0.006, 0.0352, 0.004]]);
+    screws(b, &[(0.034, 0.028), (0.176, 0.024)], 0.018);
+    b.mat("brass").sphere(vec3(0.0, 0.0665, -0.648), Vec3::splat(0.0028), 12);
+    bar(b, "gunmetal", &[[0.64, 0.06, 0.0655, 0.0028, 0.001], [0.656, 0.06, 0.0655, 0.0028, 0.001]]);
 }
 
 fn flamethrower(b: &mut B) {
@@ -796,7 +1324,7 @@ fn coilgun(b: &mut B) {
     b.mat("screen").at(t(-0.0245, 0.05, 0.06) * ry(-90.0), |b| {
         b.decal(Vec3::ZERO, vec3(0.022, 0.0, 0.0), vec3(0.0, 0.017, 0.0), screen(6));
     });
-    profile(b, "wood_handle", &[(-0.34, -0.06), (-0.3, -0.065), (-0.13, 0.015), (-0.13, 0.065), (-0.34, 0.075)], 0.032, 0.008);
+    stock(b, "wood_handle", -0.125, 0.016, 0.066, 0.036);
     screws(b, &[(-0.11, 0.025), (0.14, 0.025), (0.14, 0.072), (-0.11, 0.072)], 0.024);
     b.mat("glow_cyan").cyl(vec3(0.0, 0.052, -0.615), vec3(0.0, 0.052, -0.622), 0.006, 0.006, 10);
 }
@@ -883,7 +1411,8 @@ fn plasma_rifle(b: &mut B) {
 }
 
 fn tesla(b: &mut B) {
-    profile(b, "wood_handle", &[(-0.3, -0.055), (-0.28, -0.065), (-0.1, 0.0), (0.12, 0.004), (0.12, 0.04), (-0.12, 0.045), (-0.3, 0.05)], 0.044, 0.011);
+    stock(b, "wood_handle", -0.1, 0.0, 0.046, 0.042);
+    bar(b, "wood_handle", &[[-0.102, 0.0, 0.046, 0.0208, 0.012], [0.02, 0.002, 0.044, 0.0215, 0.01], [0.115, 0.002, 0.042, 0.0215, 0.012], [0.122, 0.007, 0.038, 0.017, 0.01]]);
     pistol_grip(b, "leather_dark", 0.03, 0.105);
     trigger(b, 0.004);
     b.mat("brass").vary().bx([-0.028, 0.035, -0.14], [0.028, 0.095, 0.06], 0.006);
@@ -998,7 +1527,7 @@ fn arrow(b: &mut B, len: f32, r: f32, bolt: bool) {
         }
         tube_z(b, "steel_dark", 0.0, tip + 0.01, tip - 0.045, r * 1.25, 0.0005, 8);
     } else {
-        b.at(t(0.0, 0.0, tip + 0.012), |b| flint(b, 0.055, 0.0135, 0.0045, 0.0, "rock_dark"));
+        b.at(t(0.0, 0.0, tip + 0.012), |b| flint(b, 0.055, 0.0125, 0.004, 0.0, "stone_knapped"));
         b.mat("rope").wrap(vec3(0.0, 0.0, tip + 0.03), vec3(0.0, 0.0, tip + 0.004), r * 1.15, 0.0012, 8);
         b.wrap(vec3(0.0, 0.0, tail - 0.02), vec3(0.0, 0.0, tail - 0.03), r * 1.1, 0.001, 5);
     }

@@ -47,6 +47,7 @@ pub fn role_of(key: &str) -> Role {
         "nor" => Role::Normal,
         "arm" | "mr" | "data" => Role::MetallicRoughness,
         _ if key.starts_with("file:") && (key.contains("_normal") || key.contains("_nor_gl")) => Role::Normal,
+        _ if key.starts_with("file:polyhaven") && key.contains("_arm_") => Role::MetallicRoughness,
         _ => Role::Color,
     }
 }
