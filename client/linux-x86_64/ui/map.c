@@ -1,33 +1,9 @@
 #include "ui/screens.h"
 #include <stdio.h>
 
-enum { CELLS = 110 };
-static color cells[CELLS][CELLS]; static u64 drawn_seed; static int ready;
-
-static void bake(const sim *s) {
-    static const float base[GROUND_COUNT][3] = { { 188, 172, 132 }, { 178, 142, 98 }, { 118, 122, 72 }, { 82, 88, 62 }, { 118, 116, 112 }, { 214, 220, 226 }, { 88, 82, 60 }, { 104, 100, 98 } };
-    for (int z = 0; z < CELLS; z++) for (int x = 0; x < CELLS; x++) {
-        const float wx = ((float)x + 0.5f) / CELLS * 2 * WORLD_HALF - WORLD_HALF, wz = ((float)z + 0.5f) / CELLS * 2 * WORLD_HALF - WORLD_HALF;
-        const float h = terrain_height(s->ground, wx, wz);
-        const float light = clampf(0.72f + (h - terrain_height(s->ground, wx - 30, wz - 30)) * 0.022f, 0.35f, 1.25f);
-        const float *k = base[terrain_ground(s->ground, wx, wz)];
-        float r = k[0] * light, gr = k[1] * light, b = k[2] * light;
-        if (h < SEA_LEVEL) { const float d = clampf(-h / 14, 0.25f, 1); r = lerpf(r, 28, d); gr = lerpf(gr, 58, d); b = lerpf(b, 70, d); }
-        cells[z][x] = RGBA(clampf(r, 0, 255), clampf(gr, 0, 255), clampf(b, 0, 255), 255);
-    }
-    drawn_seed = s->seed;
-    ready = 1;
-}
-
 void map_draw(sim *s, rect r) {
-    if (!ready || drawn_seed != s->seed) bake(s);
-    const float size = r.h - 30, x0 = r.x + 20, y0 = r.y + 15, c = size / CELLS;
-    for (int z = 0; z < CELLS; z++) for (int x = 0; x < CELLS;) {   /* runs of one colour become one quad */
-        int n = 1;
-        while (x + n < CELLS && cells[z][x + n] == cells[z][x]) n++;
-        ui_box((rect){ x0 + (float)x * c, y0 + (float)z * c, c * (float)n + 0.6f, c + 0.6f }, cells[z][x], 0);
-        x += n;
-    }
+    const float size = r.h - 30, x0 = r.x + 20, y0 = r.y + 15;
+    ui_terrain((rect){ x0, y0, size, size }, -WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF, SEA_LEVEL + s->weather.flood);
     ui_border((rect){ x0, y0, size, size }, C_LINE, 2, 2);
     #define MX(v) (x0 + ((v) + WORLD_HALF) / (2 * WORLD_HALF) * size)
     #define MY(v) (y0 + ((v) + WORLD_HALF) / (2 * WORLD_HALF) * size)

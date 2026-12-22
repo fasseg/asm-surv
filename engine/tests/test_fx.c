@@ -96,8 +96,9 @@ static void on_update(void *user, const eng_frame *f) {
         { 30, 30, 110, 110, 0, 0, 1, 1, 0xffffffff, 0xffffffff, 0, ENG_QUAD_IMAGE | 1 << 8, 0, 0, 0, 0 },
         { 120, 30, 200, 110, 0, 0, 1, 1, 0xff40c0ff, 0xff40c0ff, 0, ENG_QUAD_ARC, 0, 8, 0, 4 },
         { 210, 30, 310, 110, 0, 0, 1, 1, 0xff40ff40, 0xff40ff40, 0, ENG_QUAD_LINE, 0, 3, 0, 0 },
+        { 330, 30, 530, 230, -200, -200, 200, 200, 0xffffffff, 0xffffffff, 0, ENG_QUAD_TERRAIN, 0, 0, 0, 0 },
     };
-    eng_quads_set(quads, 4);
+    eng_quads_set(quads, 5);
     const float bend = sinf((float)f->time);
     const float bones[24] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, bend, 0, 1, 0, 0, 0, 0, 1, 0 };
     eng_skin_pose(&skinned, 1, bones, 2);

@@ -43,6 +43,8 @@ void ui_border(rect r, color c, float radius, float width);
 void ui_glow(rect r, color c, float radius, float spread);
 void ui_panel(rect r);
 void ui_line(float x0, float y0, float x1, float y1, float width, color c);
+/* The ground from above, x0 z0 at the top left corner, in metres */
+void ui_terrain(rect r, float x0, float z0, float x1, float z1, float water);
 void ui_arc(float cx, float cy, float radius, float width, float from, float to, color c);   /* turns, clockwise from the top */
 void ui_image(rect r, u32 texture, const float uv[4], color c);
 void ui_model_icon(rect r, int content_model, color c);

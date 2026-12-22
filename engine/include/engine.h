@@ -209,7 +209,8 @@ typedef struct eng_quad {
     uint32_t texture, kind;          /* kind: ENG_QUAD_* | (1 + index of the clipping quad) << 8 */
     float radius, border, p0, p1;
 } eng_quad;
-enum { ENG_QUAD_BOX, ENG_QUAD_IMAGE, ENG_QUAD_GLYPH, ENG_QUAD_ARC, ENG_QUAD_LINE };
+enum { ENG_QUAD_BOX, ENG_QUAD_IMAGE, ENG_QUAD_GLYPH, ENG_QUAD_ARC, ENG_QUAD_LINE,
+       ENG_QUAD_TERRAIN };           /* the ground from above: u, v are world x, z in metres, p0 the water level */
 enum { ENG_MAX_SPRITES = 8192, ENG_MAX_LINES = 8192, ENG_MAX_QUADS = 16384, ENG_MAX_BONES = 16384, ENG_MAX_SKIN_JOBS = 4096 };
 typedef struct eng_skin_vertex { uint8_t bones[4], weights[4]; } eng_skin_vertex;
 typedef struct eng_pass_time { char name[8]; float ms; } eng_pass_time;

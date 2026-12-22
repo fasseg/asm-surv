@@ -82,6 +82,10 @@ void ui_line(float x0, float y0, float x1, float y1, float width, color c) {
     eng_quad *q = push((rect){ x0, y0, x1 - x0, y1 - y0 }, c, c, ENG_QUAD_LINE);
     q->border = maxf(width * ui.scale, 1);
 }
+void ui_terrain(rect r, float x0, float z0, float x1, float z1, float water) {
+    eng_quad *const q = push(r, RGBA(255, 255, 255, 255), RGBA(255, 255, 255, 255), ENG_QUAD_TERRAIN);
+    q->u0 = x0; q->v0 = z0; q->u1 = x1; q->v1 = z1; q->p0 = water;
+}
 void ui_arc(float cx, float cy, float radius, float width, float from, float to, color c) {
     eng_quad *q = push((rect){ cx - radius, cy - radius, 2 * radius, 2 * radius }, c, c, ENG_QUAD_ARC);
     q->border = width * ui.scale;
