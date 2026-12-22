@@ -6,7 +6,8 @@
 #define DISTANT 90.0f
 
 typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
-typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw; } creature_vis;
+typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw;
+    float speed, spin, side, up, hp, shock; vec3 slope; } creature_vis;    /* eased, for the animation */
 typedef struct faller { vis v; vec3 pos; float yaw, scale, t, dir; } faller;
 
 static piece_vis pieces[MAX_PIECES];
@@ -411,6 +412,71 @@ static void containers_frame(const sim *s) {
     }
 }
 
+/* Some creatures come in several looks, always the same one for the same creature */
+static int creature_model(const sim *s, const creature_def *d, int i) {
+    static const char *const looks[] = { "", "_b", "_c" };
+    char name[48];
+    snprintf(name, sizeof name, "%s%s", s->c->models[d->model].id, looks[((u32)i * 2654435761u >> 8) % 3]);
+    const int m = assets_model(name);
+    return m >= 0 ? m : g_assets.model_of[d->model];
+}
+
+static u32 creature_tint(const creature_def *d, int i) {
+    const float shade = 0.86f + 0.14f * (float)(((u32)i * 2246822519u >> 12) % 8) / 7;
+    const int plain = d->tint[0] + d->tint[1] + d->tint[2] <= 0;
+    u32 tint = 0x80;
+    for (int k = 2; k >= 0; k--) tint = tint << 8 | (u32)(clampf(plain ? 1 : d->tint[k], 0, 1) * shade * 255);
+    return tint;
+}
+
+/* Fills in how a creature moves and returns how it stands */
+static quat creature_motion(const sim *s, const creature *k, const creature_def *d, creature_vis *v, vec3 pos, float yaw, float scale, float dt) {
+    rig_motion *m = &v->body.motion;
+    const int dead = k->mode == CM_DEAD;
+    const float ease = 1 - expf(-dt * 9), slow = 1 - expf(-dt * 5);
+    const vec3 step = v3_mul(v3_sub(k->body.pos, v->prev), 1 / SIM_DT), ahead = look_dir(yaw, 0);
+    const float forward = v3_dot(step, ahead), right = step.z * ahead.x - step.x * ahead.z, pace = minf(sqrtf(step.x * step.x + step.z * step.z), d->run_speed * 1.3f);
+    const float spin = clampf(remainderf(k->yaw - v->prev_yaw, 2 * PI_F) / SIM_DT, -7, 7);
+    /* Shooters step sideways: legs go where the body goes, backwards past the shoulder */
+    float side = pace > 0.3f ? atan2f(-right, forward) : 0, way = 1;
+    if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
+    /* Turning on the spot takes steps too */
+    const float steps = d->flying ? pace : maxf(pace, fabsf(spin) * d->radius * 0.8f);
+    v->speed = lerpf(v->speed, way * steps / scale, ease);
+    v->spin = lerpf(v->spin, dead ? 0 : spin, ease);
+    m->walk = d->speed / scale;
+    m->run = maxf(d->run_speed, d->speed + 0.5f) / scale;
+    m->speed = dead ? 0 : v->speed;
+    m->flying = d->flying;
+    m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), slow);
+    m->bend = clampf(v->spin * 0.07f, -0.3f, 0.3f);
+    /* Eyes on the player once it knows of him */
+    const vec3 to = v3_sub(g.eye, v3_add(pos, v3(0, d->height * 0.85f, 0)));
+    const float away = remainderf(atan2f(-to.x, -to.z) - yaw, 2 * PI_F), flat = sqrtf(to.x * to.x + to.z * to.z);
+    const int watching = !dead && k->mode >= CM_ALERT && k->mode <= CM_ATTACK && fabsf(away) < 2.2f && flat < 60;
+    const float much = k->anim == 3 && !d->flying ? 0.4f : 1;
+    v->side = lerpf(v->side, watching ? clampf(away, -1.1f, 1.1f) * much : 0, slow);
+    v->up = lerpf(v->up, watching ? clampf(atan2f(to.y, maxf(flat, 0.3f)), -0.6f, 0.5f) * much : 0, slow);
+    m->look_yaw = v->side;
+    m->look_pitch = v->up;
+    /* Every wound shows, also those that do not stagger */
+    if (k->hp < v->hp - 0.5f) v->shock = 1;
+    v->hp = k->hp;
+    v->shock *= expf(-dt * 7);
+    const float jolt = v->shock * sinf(v->shock * PI_F), odd = (int)(k->hp * 7) & 1 ? 1.0f : -1.0f;
+    m->flinch = v3(0.3f * jolt, 0.22f * jolt * odd, 0.16f * jolt * odd);
+    /* Four legs and the dead lie along the slope, people stand upright. Not on floors. */
+    vec3 up = v3(0, 1, 0);
+    if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f)
+        up = terrain_normal(s->ground, pos.x, pos.z);
+    v->slope = v3_norm(v3_lerp(v->slope.y > 0 ? v->slope : up, up, ease));
+    const float lean = d->flying || dead ? 0 : clampf(v->spin * fabsf(v->speed) * 0.035f, -0.24f, 0.24f);
+    const vec3 axis = v3(v->slope.z, 0, -v->slope.x);
+    const float tilt = sqrtf(axis.x * axis.x + axis.z * axis.z);
+    const quat stand = quat_mul(quat_yaw(yaw), quat_axis(v3(0, 0, 1), lean));
+    return tilt > 1e-4f ? quat_mul(quat_axis(v3_mul(axis, 1 / tilt), asinf(minf(tilt, 0.7f))), stand) : stand;
+}
+
 static void creatures_frame(const sim *s, float alpha, float dt) {
     static u32 frame;
     frame++;
@@ -424,16 +490,20 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
         if (!want) continue;
         const creature_def *d = &s->c->creatures[k->def];
         if (!v->on) {
-            const u32 tint = 0x80000000u | (u32)(clampf(d->tint[2], 0, 1) * 255) << 16 | (u32)(clampf(d->tint[1], 0, 1) * 255) << 8 | (u32)(clampf(d->tint[0], 0, 1) * 255);
-            if (g_assets.model_of[d->model] == NONE16 || rig_create(&v->body, g_assets.model_of[d->model], (tint & 0xffffff) ? tint : TINT_DEFAULT)) continue;
+            if (g_assets.model_of[d->model] == NONE16 || rig_create(&v->body, creature_model(s, d, i), creature_tint(d, i))) continue;
             if (d->weapon_model != NONE16) v->weapon = vis_create_content(d->weapon_model, pos, 0, 1, TINT_DEFAULT);
             v->def = k->def;
             v->on = 1;
+            v->hp = k->hp;
+            v->speed = v->spin = v->side = v->up = v->shock = 0;
+            v->slope = v3(0, 0, 0);
+            v->body.time = (float)(i % 7) * 0.9f;               /* a herd does not breathe as one */
+            v->body.phase = (float)(i % 5) * 0.2f;
         }
         static const u8 clips[] = { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE };
         const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
         const int every = dist < 40 ? 1 : dist < 90 ? 2 : 5;
-        const quat q = quat_yaw(yaw);
+        const quat q = creature_motion(s, k, d, v, pos, yaw, scale, dt);
         rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, pos, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
         vec3 hp; quat hq;
         if (v->weapon.count && !rig_bone(&v->body, "grip_r", pos, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
@@ -552,7 +622,16 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
         const quat q = quat_yaw(g.yaw);
         const int clip = p->life.dead ? CLIP_DIE : !p->body.grounded && fabsf(p->body.vel.y) > 1.5f ? CLIP_JUMP : swing_t < 1 && d && d->attack != ATTACK_GUN ? CLIP_SWING
             : kick > 0 ? CLIP_SHOOT : p->draw > 0 ? CLIP_AIM : speed > 4.4f ? CLIP_RUN : speed > 0.4f ? CLIP_WALK : p->crouching ? CLIP_CROUCH : CLIP_IDLE;
-        rig_update(&self, clip, -1, dt * (clip == CLIP_RUN || clip == CLIP_WALK ? clampf(speed / (clip == CLIP_RUN ? 5.5f : 2.2f), 0.6f, 1.6f) : 1), feet, q, 1, 1);
+        /* The clips were made for these speeds */
+        const vec3 ahead = look_dir(g.yaw, 0);
+        float side = speed > 0.4f ? atan2f(p->body.vel.x * ahead.z - p->body.vel.z * ahead.x, p->body.vel.x * ahead.x + p->body.vel.z * ahead.z) : 0, way = 1;
+        if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
+        rig_motion *m = &self.motion;
+        m->walk = p->crouching ? 0 : 1.6f;
+        m->run = 5;
+        m->speed = lerpf(m->speed, p->life.dead ? 0 : way * speed, 1 - expf(-dt * 10));
+        m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), 1 - expf(-dt * 8));
+        rig_update(&self, clip, -1, dt * (p->crouching && speed > 0.4f ? clampf(speed / 1.6f, 0.4f, 1.6f) : 1), feet, q, 1, 1);
         for (int i = 0; i < WEAR_COUNT; i++) {
             const int w = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
             if (w != worn_item[i]) {

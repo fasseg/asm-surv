@@ -2,7 +2,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Quat, Vec2, Vec3, vec2, vec3};
+use glam::{Quat, Vec3, vec2, vec3};
 
 use super::dress;
 use crate::biped::euler;

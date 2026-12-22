@@ -17,15 +17,28 @@ void vis_free(vis *v);
 u32 vis_used(void);
 
 /* Skinned models share a pool of private mesh copies per model */
+/* What a body does beside its clip. Angles in radians, all of it eased by the caller. */
+typedef struct rig_motion {
+    float walk, run;                                        /* speeds the clips were made for, 0 = plain clips */
+    float speed;                                            /* m/s, negative goes backwards */
+    float heading;                                          /* legs turn this far from where the chest points */
+    float look_yaw, look_pitch;                             /* head and neck */
+    float bend;                                             /* chest into the curve */
+    vec3 flinch;                                            /* jolt of the chest: pitch, yaw, roll */
+    int flying;
+} rig_motion;
+
 typedef struct rig {
     vis v;
     int slot;                                               /* pool entry, -1 = rigid */
     int clip, last_clip; float time, last_time, fade;
+    rig_motion motion; float phase;                         /* of the gait, shared by walk and run */
     bone_pose global[MAX_BONES_PER_RIG];                    /* model space, for held things */
 } rig;
 int rig_create(rig *r, int pak_model, u32 tint);            /* 0 ok */
 void rig_free(rig *r);
-/* Advances and poses. clip: index into rig_clips. time < 0 lets it run by itself. */
+/* Advances and poses. clip: index into rig_clips. time < 0 lets it run by itself.
+   With motion.walk set, idle, walk and run are one blend by motion.speed whose feet keep up with the ground. */
 enum { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE, CLIP_JUMP, CLIP_SWING, CLIP_AIM, CLIP_SHOOT, CLIP_CROUCH, CLIP_COUNT };
 void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose);
 void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale);   /* clothes */

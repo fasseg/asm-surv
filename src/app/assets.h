@@ -33,7 +33,8 @@ const pak_clip *skeleton_clip(int skeleton, const char *name); /* 0 when missing
 typedef struct bone_pose { vec3 pos; quat rot; float scale; } bone_pose;
 void pose_sample(int skeleton, const pak_clip *clip, float time, bone_pose *local);
 void pose_blend(bone_pose *into, const bone_pose *other, int count, float t);
-void pose_global(int skeleton, const bone_pose *local, bone_pose *global);
+/* turns: more rotation per bone in model space, children follow. 0 = none */
+void pose_global(int skeleton, const bone_pose *local, const quat *turns, bone_pose *global);
 /* Where a rigid part that follows a bone goes, in model space */
 bone_pose pose_rigid(int skeleton, u32 bone, const bone_pose *global);
 /* 3x4 row-major skinning matrices for a model's skeleton, driven by another skeleton's global pose */

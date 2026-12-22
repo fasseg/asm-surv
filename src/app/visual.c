@@ -170,22 +170,105 @@ static const pak_clip *find_clip(int skeleton, int clip) {
     return c ? c : skeleton_clip(skeleton, "idle");
 }
 
+/* Shares of walk and run at a speed, the rest is standing */
+static void gait(const rig_motion *m, float *walk, float *run) {
+    const float v = fabsf(m->speed);
+    *run = smoothf(m->walk * 1.2f, m->walk + (m->run - m->walk) * 0.6f, v);
+    *walk = m->flying ? smoothf(0, m->walk, v) : smoothf(0.05f, m->walk * 0.6f, v);
+}
+
+static void gait_advance(rig *r, int skeleton, float dt) {
+    const rig_motion *m = &r->motion;
+    const pak_clip *walk = find_clip(skeleton, CLIP_WALK), *run = find_clip(skeleton, CLIP_RUN);
+    if (!walk || !run) return;
+    const float tw = maxf((float)walk->frame_count / 30, 0.1f), tr = maxf((float)run->frame_count / 30, 0.1f);
+    float moving, running;
+    gait(m, &moving, &running);
+    /* A cycle covers this much ground */
+    const float stride = lerpf(m->walk * tw, m->run * tr, running) * maxf(moving, 0.35f), period = lerpf(tw, tr, running);
+    const float rate = m->flying ? 1 / period : clampf(m->speed / stride, -1.7f / period, 1.7f / period);
+    r->phase += rate * dt;
+    r->phase -= floorf(r->phase);
+}
+
+/* One clip, or the blend of standing, walking and running */
+static void rig_sample(const rig *r, int skeleton, int clip, float time, bone_pose *local) {
+    const int bones = (int)g_assets.skeletons[skeleton].bone_count;
+    if (r->motion.walk <= 0 || clip > CLIP_RUN) { pose_sample(skeleton, find_clip(skeleton, clip), time, local); return; }
+    float walk, run;
+    gait(&r->motion, &walk, &run);
+    bone_pose other[MAX_BONES_PER_RIG];
+    const pak_clip *w = find_clip(skeleton, CLIP_WALK), *f = find_clip(skeleton, CLIP_RUN), *idle = find_clip(skeleton, CLIP_IDLE);
+    int any = 0;
+    if (w && walk > 0 && run < 1) { pose_sample(skeleton, w, r->phase * (float)w->frame_count / 30, local); any = 1; }
+    if (f && walk > 0 && run > 0) {
+        pose_sample(skeleton, f, r->phase * (float)f->frame_count / 30, any ? other : local);
+        if (any) pose_blend(local, other, bones, run);
+        any = 1;
+    }
+    if (walk < 1 || !any) {
+        /* Rotors turn as one, everything else breathes at its own pace */
+        const float t = r->motion.flying && idle ? r->phase * (float)idle->frame_count / 30 : time;
+        pose_sample(skeleton, idle, t, any ? other : local);
+        if (any) pose_blend(local, other, bones, 1 - walk);
+    }
+}
+
+/* People keep walking while their arms do something else */
+static void legs_walk(const rig *r, int skeleton, bone_pose *local) {
+    const float share = smoothf(0.25f, 0.8f, fabsf(r->motion.speed));
+    if (r->motion.walk <= 0 || r->motion.flying || share <= 0 || skeleton_bone(skeleton, "hips") != 0) return;
+    static const char *const names[] = { "hips", "upper_leg_l", "lower_leg_l", "foot_l", "toe_l", "upper_leg_r", "lower_leg_r", "foot_r", "toe_r" };
+    bone_pose gait_pose[MAX_BONES_PER_RIG];
+    rig_sample(r, skeleton, CLIP_WALK, r->time, gait_pose);
+    for (u32 i = 0; i < sizeof names / sizeof *names; i++) {
+        const int b = skeleton_bone(skeleton, names[i]);
+        if (b >= 0) pose_blend(&local[b], &gait_pose[b], 1, share);
+    }
+}
+
+static quat quat_euler(float pitch, float yaw, float roll) {
+    return quat_mul(quat_yaw(yaw), quat_mul(quat_axis(v3(1, 0, 0), pitch), quat_axis(v3(0, 0, 1), roll)));
+}
+
+/* Looking around, bending into curves and flinching on top of any clip. 0 = nothing to add */
+static int rig_turns(const rig *r, int skeleton, quat *turns) {
+    const rig_motion *m = &r->motion;
+    if (m->walk <= 0 || r->clip == CLIP_DIE) return 0;
+    for (u32 i = 0; i < g_assets.skeletons[skeleton].bone_count; i++) turns[i] = (quat){ 0, 0, 0, 1 };
+    const int hips = skeleton_bone(skeleton, "hips"), spine = skeleton_bone(skeleton, "spine"), chest = skeleton_bone(skeleton, "chest");
+    const int neck = skeleton_bone(skeleton, "neck"), head = skeleton_bone(skeleton, "head"), gun = skeleton_bone(skeleton, "gun");
+    if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading); }
+    if (chest >= 0) turns[chest] = quat_euler(m->flinch.x, m->bend + m->flinch.y, m->flinch.z);
+    /* What the chest adds, the head takes back */
+    if (neck >= 0) turns[neck] = quat_euler((m->look_pitch - m->flinch.x) * 0.45f, (m->look_yaw - m->bend) * 0.45f, 0);
+    if (head >= 0) turns[head] = quat_euler(m->look_pitch * 0.55f, (m->look_yaw - m->bend) * 0.55f, 0);
+    if (gun >= 0) turns[gun] = quat_euler(m->look_pitch, m->look_yaw, 0);
+    return 1;
+}
+
 void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose) {
     if (!r->v.count) return;
     const int skeleton = g_assets.models[r->v.model].skeleton;
     if (skeleton < 0) { rig_place(r, pos, rot, scale); return; }
+    if (r->motion.walk > 0) {
+        if (clip <= CLIP_RUN) { clip = CLIP_IDLE; time = -1; }
+        gait_advance(r, skeleton, dt);
+    }
     if (clip != r->clip) { r->last_clip = r->clip; r->last_time = r->time; r->clip = clip; r->time = 0; r->fade = 0; }
     r->time = time >= 0 ? time : r->time + dt;
     r->last_time += dt;
     r->fade = minf(1, r->fade + dt / 0.18f);
     if (pose) {
         bone_pose local[MAX_BONES_PER_RIG], other[MAX_BONES_PER_RIG];
-        pose_sample(skeleton, find_clip(skeleton, r->clip), r->time, local);
+        rig_sample(r, skeleton, r->clip, r->time, local);
+        if (r->clip == CLIP_ATTACK || r->clip == CLIP_HIT || (r->clip >= CLIP_SWING && r->clip <= CLIP_SHOOT)) legs_walk(r, skeleton, local);
         if (r->fade < 1) {
-            pose_sample(skeleton, find_clip(skeleton, r->last_clip), r->last_time, other);
-            pose_blend(local, other, (int)g_assets.skeletons[skeleton].bone_count, 1 - r->fade);
+            rig_sample(r, skeleton, r->last_clip, r->last_time, other);
+            pose_blend(local, other, (int)g_assets.skeletons[skeleton].bone_count, 1 - smoothf(0, 1, r->fade));
         }
-        pose_global(skeleton, local, r->global);
+        quat turns[MAX_BONES_PER_RIG];
+        pose_global(skeleton, local, rig_turns(r, skeleton, turns) ? turns : 0, r->global);
         rig_pose(r, skeleton, r->global);
     }
     rig_place(r, pos, rot, scale);

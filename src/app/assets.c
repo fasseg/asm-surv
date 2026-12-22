@@ -79,7 +79,7 @@ void assets_init(const content *c) {
     for (u32 i = 0; i < h->skeleton_count; i++) {
         bone_pose local[MAX_BONES_PER_RIG], rest[MAX_BONES_PER_RIG];
         pose_sample((int)i, 0, 0, local);
-        pose_global((int)i, local, rest);
+        pose_global((int)i, local, 0, rest);
         for (u32 k = 0; k < a->skeletons[i].bone_count; k++) {
             const bone_pose *r = &rest[k];
             const quat q = { -r->rot.x, -r->rot.y, -r->rot.z, r->rot.w };
@@ -138,14 +138,15 @@ void pose_sample(int skeleton, const pak_clip *clip, float time, bone_pose *loca
     }
 }
 
-void pose_global(int skeleton, const bone_pose *local, bone_pose *global) {
+void pose_global(int skeleton, const bone_pose *local, const quat *turns, bone_pose *global) {
     const pak_skeleton *s = &g_assets.skeletons[skeleton];
     for (u32 i = 0; i < s->bone_count; i++) {
         const i32 parent = g_assets.bones[s->first_bone + i].parent;
-        if (parent < 0) { global[i] = local[i]; continue; }
+        if (parent < 0) { global[i] = local[i]; if (turns) global[i].rot = quat_mul(turns[i], global[i].rot); continue; }
         const bone_pose *p = &global[parent];
         global[i].pos = v3_add(p->pos, v3_mul(quat_rotate(p->rot, local[i].pos), p->scale));
         global[i].rot = quat_mul(p->rot, local[i].rot);
+        if (turns) global[i].rot = quat_mul(turns[i], global[i].rot);
         global[i].scale = p->scale * local[i].scale;
     }
 }
