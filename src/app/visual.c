@@ -1,7 +1,7 @@
 #include "app/visual.h"
 #include <stdlib.h>
 
-enum { MAX_PARTS = 16, RIG_POOL = 256, CELLS = 64, CELL_COUNT = CELLS * CELLS };
+enum { MAX_PARTS = 64, RIG_POOL = 256, CELLS = 64, CELL_COUNT = CELLS * CELLS };
 #define CELL_SIZE (2 * WORLD_HALF / CELLS)
 
 /* --- instance slots --- */

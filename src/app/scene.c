@@ -118,7 +118,16 @@ void scene_attach(sim *s) {
     danger = 0;
     attached = s;
     stream_reset(s);
-    if (!s) return;
+    if (!s) {                                                  /* the title's drowned skyline */
+        static const struct { const char *model; float x, y, z, yaw; } skyline[] = {
+            { "apartment_block", -62, -6, 14, 0.3f }, { "apartment_block", -95, -8, -22, 1.2f }, { "apartment_block", -120, -10, 34, 2.0f }, { "apartment_block", -150, -7, -58, 0.1f },
+            { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_mast", -130, -6, -8, 0 } };
+        for (size_t i = 0; i < COUNT(skyline); i++) {
+            const int m = content_find_model(&g.c, skyline[i].model);
+            if (m >= 0) (void)vis_create_content(m, v3(skyline[i].x, skyline[i].y, skyline[i].z), skyline[i].yaw, 1, TINT_DEFAULT);
+        }
+        return;
+    }
     eng_terrain_set(s->ground->height, s->ground->splat, TERRAIN_N, TERRAIN_STEP, g_assets.ground);
     player_prev = s->player.body.pos;
     eye_prev = eye_now = player_eye(s).y - player_prev.y;
@@ -517,7 +526,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     static float raise;
     raise += (aim - raise) * minf(dt * 12, 1);
     const float bobx = sinf(bob_phase) * 0.012f * bob_amount, boby = -fabsf(cosf(bob_phase)) * 0.014f * bob_amount;
-    vec3 off = v3(lerpf(0.2f, 0.0f, raise) + bobx - sway_x, lerpf(-0.21f, -0.13f, raise) + boby + sway_y - land_dip * 0.4f, -0.42f + kick * 0.06f + maxf(p->draw, 0) * 0.05f);
+    vec3 off = v3(lerpf(0.25f, 0.0f, raise) + bobx - sway_x, lerpf(-0.27f, -0.13f, raise) + boby + sway_y - land_dip * 0.4f, -0.5f + kick * 0.06f + maxf(p->draw, 0) * 0.05f);
     quat tilt = quat_axis(v3(1, 0, 0), kick * 0.12f);
     if (swing_t < 1) {
         const float a = sinf(swing_t * PI_F), b = swing_t < 0.35f ? swing_t / 0.35f : 1 - (swing_t - 0.35f) / 0.65f;
@@ -528,12 +537,14 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     if (p->reload > 0) { off.y -= 0.1f; tilt = quat_mul(quat_axis(v3(0, 0, 1), 0.5f), quat_axis(v3(1, 0, 0), 0.5f)); }
     if (p->life.sleeping || g.building) off.y -= g.building ? 0.12f : 1;
     const quat view = quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), q = quat_mul(view, tilt);
-    const vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
+    vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
     /* Upright tools are modelled pointing to -z, melee ones look better raised */
     const int melee = d && (d->attack == ATTACK_MELEE || d->kind == ITEM_TOOL);
     vis_move(&held, grip, melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
     /* The arms model has its right grip at grip_r in the bind pose */
     rig_update(&arms, CLIP_IDLE, 0, dt, v3(0, 0, 0), quat_yaw(0), 1, 1);
+    /* The fist closes around a gun a little lower, or the thumb goes through it */
+    if (d && (d->attack == ATTACK_GUN || d->attack == ATTACK_BEAM)) grip = v3_mad(grip, quat_rotate(q, v3(0, -1, 0.35f)), 0.055f * near);
     vec3 gp; quat gq;
     if (!rig_bone(&arms, "grip_r", v3(0, 0, 0), quat_yaw(0), 1, &gp, &gq)) rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, gp), near)), q, near, 0);
     else rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, v3(0.17f, -0.02f, -0.42f)), near)), q, near, 0);
@@ -561,7 +572,7 @@ static void env_frame(const sim *s, float dt, int snap) {
     const float t = snap ? 1 : 1 - expf(-dt * 0.7f);
     static const weather none = { .cloud = 0.35f, .wind = 4 };
     const weather *w = s ? &s->weather : &none;
-    const double time = s ? s->time : DAY_SECONDS * 0.735;
+    const double time = s ? s->time : DAY_SECONDS * 0.405;
     const float h = sun_height(time);
     vec3 dir = sun_direction(time);
     const float gloom = clampf(maxf(w->cloud * w->cloud, maxf(w->rain, maxf(w->dust, w->snow))), 0, 1);
@@ -583,14 +594,14 @@ static void env_frame(const sim *s, float dt, int snap) {
         l = v3_norm(l);
         eng_sun_set((const float[3]){ l.x, l.y, l.z });
     } else {
-        const float k = 1.5f * smoothf(-0.03f, -0.25f, h) * (1 - 0.85f * gloom);
+        const float k = 1.1f * smoothf(-0.03f, -0.25f, h) * (1 - 0.85f * gloom);
         e->sun_color[0] = k * 0.62f; e->sun_color[1] = k * 0.78f; e->sun_color[2] = k * 1.1f;
         const vec3 moon = v3_norm(v3(-dir.x, maxf(-dir.y, 0.25f), -dir.z + 0.3f));
         eng_sun_set((const float[3]){ moon.x, moon.y, moon.z });
     }
     e->sky_sun[0] = dir.x; e->sky_sun[1] = dir.y; e->sky_sun[2] = dir.z;
     e->stars = smoothf(-0.02f, -0.2f, h) * (1 - gloom);
-    e->ambient = 1 + 0.8f * smoothf(0.08f, -0.08f, h);
+    e->ambient = 1;
     ease(&e->fog_density, fogs[b] + w->rain * 0.0035f + w->dust * 0.035f + w->snow * 0.022f + (w->kind == WEATHER_OVERCAST ? 0.001f : 0) + 0.0015f * low, t);
     ease(&e->fog_falloff, lerpf(b == BIOME_MARSH ? 0.09f : 0.025f, 0.006f, maxf(w->dust, w->snow)), t);
     e->fog_base = 0;
@@ -692,8 +703,8 @@ static void lights_frame(const sim *s) {
         if (shine > 0) {
             const vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 0.7f), v3(0, 0.15f, 0));
             const int torch = !stack_empty(h) && strstr(s->c->items[h->item].id, "torch");
-            const float k = torch ? 9 * (0.85f + 0.15f * sinf(g.time * 13) * sinf(g.time * 7)) : 8;
-            light_add(at, shine, k, k * (torch ? 0.55f : 0.95f), k * (torch ? 0.22f : 0.85f));
+            const float k = torch ? 26 * (0.85f + 0.15f * sinf(g.time * 13) * sinf(g.time * 7)) : 26;
+            light_add(at, shine * 1.5f, k, k * (torch ? 0.55f : 0.95f), k * (torch ? 0.22f : 0.85f));
         }
     }
     light_count += fx_lights(lights + light_count, (int)COUNT(lights) - light_count);

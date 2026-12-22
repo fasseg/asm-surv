@@ -26,6 +26,9 @@ all: $(BUILD)/asm-surv
 
 engine:
 	$(MAKE) -C $(ENGINE) build/libengine.a
+# Relinks the game only when the engine really changed
+$(ENGINE)/build/libengine.a: engine
+	@true
 
 $(BUILD)/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
 $(BUILD)/san/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
@@ -39,8 +42,8 @@ $(BUILD)/%.o: %.asm
 	@mkdir -p $(@D)
 	$(NASM) $(ASFLAGS) -o $@ $<
 
-$(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) | engine
-	$(CC) -o $@ $^ $(ENGINE)/build/libengine.a -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) -lm
+$(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) $(ENGINE)/build/libengine.a
+	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) -lm
 
 # tests/test_X.c links all engine-free code, with sanitizers. While modules are missing,
 # TEST_SRC="src/core/base.c ..." limits what is linked.

@@ -64,6 +64,7 @@ static void compass(const sim *s) {
         else ui_box((rect){ x - 1, y + 4, 2, 7 }, fade(C_DIM, a * 0.7f), 0);
     }
     const vec3 p = s->player.body.pos;
+    float best = 40; char label[64] = ""; float label_x = 0; color label_c = 0;
     for (int i = -1; i < s->layout->poi_count; i++) {
         const vec3 at = i < 0 ? s->player.spawn : s->layout->pois[i].pos;
         const float dist = sqrtf((at.x - p.x) * (at.x - p.x) + (at.z - p.z) * (at.z - p.z));
@@ -74,8 +75,11 @@ static void compass(const sim *s) {
         if (fabsf(x - cx) > half) continue;
         const color k = i < 0 ? C_GOOD : i == 1 ? C_COLD : C_ACCENT;
         ui_box((rect){ x - 4, y + 19, 8, 8 }, k, i < 0 ? 4 : 1);
-        if (fabsf(x - cx) < 40) ui_textf(x, y + 30, 14, k, CENTER, "%s %.0f m", i < 0 ? "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
+        if (fabsf(x - cx) >= best) continue;                   /* one name, the one closest to the middle */
+        best = fabsf(x - cx); label_x = x; label_c = k;
+        snprintf(label, sizeof label, "%s %.0f m", i < 0 ? "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
     }
+    if (label[0]) ui_text(label_x, y + 30, 14, label_c, CENTER, label);
     ui_unclip();
 }
 
