@@ -92,7 +92,8 @@ endstruc
 %define FXF_JOBS      (FXF_QUADS + MAX_QUADS * eng_quad_size)
 %define FXF_BONES     (FXF_JOBS + MAX_SKIN_JOBS * skin_job_size)
 %define FXF_ROOF      (FXF_BONES + MAX_BONES * 48)
-%define FXF_SIZE      (FXF_ROOF + 4096)
+%define COVER_WORDS   2048             ; 256 x 256 bits behind the roof heights
+%define FXF_SIZE      (FXF_ROOF + 4096 + COVER_WORDS * 4)
 
 ; GPU-only buffer
 %define FXG_STATE     0

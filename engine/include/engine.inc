@@ -161,7 +161,7 @@ extern eng_screenshot, eng_debug_set, eng_lights_set, eng_overlay
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes
-extern eng_roof_get, eng_scene_touch, eng_pak_extra, eng_env_get, eng_gfx_set, eng_gfx_reset_history, eng_terrain_set, eng_grass_set, eng_noise_set
+extern eng_roof_get, eng_cover_get, eng_scene_touch, eng_pak_extra, eng_env_get, eng_gfx_set, eng_gfx_reset_history, eng_terrain_set, eng_grass_set, eng_noise_set
 extern eng_sprites_set, eng_lines_set, eng_quads_set, eng_skin_vertices_set, eng_skin_create, eng_skin_pose, eng_pass_times
 extern eng_arena_init, eng_arena_alloc, eng_arena_reset, eng_arena_free
 %endif

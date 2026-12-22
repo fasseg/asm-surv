@@ -32,6 +32,10 @@ void main() {
     if (grown <= 0.0) return;
     const vec4 center = vec4(xz.x, y + 0.3, xz.y, 1.0);
     for (uint i = 0; i < 5; i++) if (dot(g.planes[i], center) < -0.9) return;
+    if (max(abs(xz.x - g.camPos.x), abs(xz.y - g.camPos.z)) < 94.0) {   // not through floors
+        const uvec2 at = uvec2(ivec2(floor(xz / 0.75))) & 255u;
+        if ((Uints(fx.roof).v[1024u + at.y * 8u + (at.x >> 5)] >> (at.x & 31u) & 1u) != 0u) return;
+    }
     if (dist < 11.0) {   // not indoors
         const uvec2 roof = uvec2(ivec2(floor(xz / 0.75))) & 31u;
         if (fx.roof.v[roof.y * 32 + roof.x] > y + 0.12) return;

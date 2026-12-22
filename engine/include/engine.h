@@ -193,6 +193,9 @@ eng_env *eng_env_get(void);          /* writable, used by the next frame */
 /* Keeps rain and snow out of buildings: 32 x 32 cells of 0.75 m, wrapping: cell (floor(x / 0.75) & 31) + 32 * (floor(z / 0.75) & 31).
  * Nothing falls below the height stored there. Writable, read every frame. */
 float *eng_roof_get(void);
+/* Keeps grass off built ground further out: 256 x 256 bits, cells of 0.75 m, wrapping: bit x & 31 of word (x & 255) / 32 + 8 * (z & 255)
+ * with x = floor(world x / 0.75), z likewise. Writable, read every frame. */
+uint32_t *eng_cover_get(void);
 void eng_gfx_set(const eng_gfx *g);
 void eng_gfx_reset_history(void);    /* after a camera cut */
 /* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied.

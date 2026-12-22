@@ -37,6 +37,7 @@ g_env:            resb eng_env_size
 g_skin_jobs:      resb MAX_SKIN_JOBS * skin_job_size
 bones:            resb MAX_BONES * 48
 roof:             resd 1024
+cover:            resd COVER_WORDS       ; follows roof, uploaded with it
 dyn_info:         resd DYN_MESHES * 4    ; src vertex, dst vertex, count, first skin vertex
 
 section .rodata
@@ -493,7 +494,7 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   lea rax, [rel bones]
   upload rax, [rel bone_count], 48, FXF_BONES
   lea rax, [rel roof]
-  upload rax, 1024, 4, FXF_ROOF
+  upload rax, 1024 + COVER_WORDS, 4, FXF_ROOF
   mov dword [rel bone_count], 0          ; g_skin_job_count is cleared once recorded
 
   mov rdi, rdx
@@ -523,6 +524,12 @@ endproc
 ; float *eng_roof_get(void)
 proc eng_roof_get
   lea rax, [rel roof]
+  return
+endproc
+
+; uint32_t *eng_cover_get(void)
+proc eng_cover_get
+  lea rax, [rel cover]
   return
 endproc
 
