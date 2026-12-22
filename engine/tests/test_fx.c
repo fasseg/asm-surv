@@ -38,8 +38,8 @@ static void on_init(void *user) {
         heights[z * N + x] = h * flat - 0.05f;
         splat[z * N + x] = h > 14 ? 0x000000f0u : h > 1 ? 0x0000000fu : 0x00000f00u;
     }
-    eng_ground ground[8];
-    for (int i = 0; i < 8; i++) ground[i] = (eng_ground){ 0, 1, 2, 3 };
+    eng_ground ground[10];
+    for (int i = 0; i < 10; i++) ground[i] = (eng_ground){ 0, 1, 2, 3 };
     eng_terrain_set(heights, splat, N, 2, ground);
 
     static eng_skin_vertex skin[65536];

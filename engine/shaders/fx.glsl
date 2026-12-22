@@ -50,7 +50,7 @@ layout(buffer_reference, scalar) readonly buffer Fx {
     uint terrainN, historyIndex;
     Env env;
     Gfx gfx;
-    Ground ground[8];
+    Ground ground[10];
     Floats heights;
     Uints splat;
     RwFloats state;      // ST_*

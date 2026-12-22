@@ -45,7 +45,7 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .history         resd 1
   .env             resb eng_env_size
   .gfx             resb eng_gfx_size
-  .ground          resb 8 * eng_ground_size
+  .ground          resb 10 * eng_ground_size
   .heights         resq 1
   .splat           resq 1
   .state           resq 1
@@ -71,7 +71,7 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .noise_tex       resd 2                ; and padding
   .roof            resq 1
 endstruc
-%if fx_params_size != 704
+%if fx_params_size != 736
   %error fx_params does not match the shader
 %endif
 

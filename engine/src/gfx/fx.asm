@@ -586,7 +586,7 @@ proc eng_gfx_set, 0, rbx
   return
 endproc
 
-; void eng_terrain_set(const float *heights, const u32 *splat, u32 n, float step, const eng_ground[8])
+; void eng_terrain_set(const float *heights, const u32 *splat, u32 n, float step, const eng_ground[10])
 proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov rbx, rdi
   mov r12, rsi
@@ -605,7 +605,7 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov [rel g_fx + fx_params.terrain_n], edx
   mov rsi, r14
   lea rdi, [rel g_fx + fx_params.ground]
-  mov ecx, 8 * eng_ground_size / 4
+  mov ecx, 10 * eng_ground_size / 4
   rep movsd
   imul r13, r13
   shl r13, 2                             ; bytes in one layer
