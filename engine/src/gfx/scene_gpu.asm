@@ -7,6 +7,7 @@
 %define MAX_MIPS         16
 %define TRANSFORM_GRAIN  1024          ; objects per job, keeps chunks 32-byte aligned
 
+extern lighting_frame, g_lights, g_light_count, g_text, g_overlay
 extern g_camera, g_sun, upload_begin, upload_end, g_scene_arena, g_debug
 
 section .bss
@@ -21,6 +22,9 @@ g_index_offset:  resq 1
 g_cull_buffer:   resb gpu_buffer_size  ; GPU-written: visibility, draw commands, remap
 g_commands_offset: resq 1              ; in g_cull_buffer
 g_template_offset: resq 1              ; blank draw commands in the per-frame buffer
+lights_offset:   resq 1                ; in the per-frame buffer
+text_offset:     resq 1
+cluster_buffer:  resb gpu_buffer_size  ; GPU-written light lists
 meshes:          resq 1                ; CPU copy of the mesh table
 counts:          resq 1                ; u32 instances per mesh
 g_bin_count:     resd 1                ; meshes * LODS
@@ -225,16 +229,16 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   mov rsi, [rsp]
   call load_textures
 
-  ; Shared GPU-only data. The remap needs room for every instance in each LOD, twice.
+  ; Shared GPU-only data. The remap needs room for every instance in each LOD, per phase.
   mov r12, [rel g_scene + eng_scene.capacity]
   mov ecx, [rel g_bin_count]
   mov [rel g_globals + globals.bin_count], ecx
   lea rsi, [r12 * 4]                   ; visibility, capacity is a multiple of 16
   mov [rel g_commands_offset], rsi
-  imul r13, rcx, 2 * COMMAND_SIZE
+  imul r13, rcx, PHASES * COMMAND_SIZE
   lea r13, [rsi + r13 + 63]
   and r13, -64                         ; remap offset
-  imul rsi, r12, LODS * 4 * 2
+  imul rsi, r12, LODS * 4 * PHASES
   add rsi, r13
   lea rdi, [rel g_cull_buffer]
   call buffer_create
@@ -251,13 +255,23 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   xor eax, eax
   rep stosd                            ; nothing was visible last frame
 
-  ; Per-frame data: globals, transforms, mesh ids, blank draw commands
+  ; Per-frame data: globals, transforms, mesh ids, blank draw commands, lights, text
   imul r13, r12, 48 + 4
   add r13, FRAME_GLOBALS_SPACE
   mov [rel g_template_offset], r13
   mov eax, [rel g_bin_count]
   imul rax, rax, COMMAND_SIZE
-  add r13, rax
+  lea r13, [r13 + rax + 63]
+  and r13, -64
+  mov [rel lights_offset], r13
+  add r13, MAX_LIGHTS * eng_light_size
+  mov [rel text_offset], r13
+  add r13, TEXT_COLS * TEXT_ROWS * 4
+  lea rdi, [rel cluster_buffer]
+  mov esi, CLUSTER_COUNT * CLUSTER_STRIDE * 4
+  call buffer_create
+  mov rax, [rel cluster_buffer + gpu_buffer.address]
+  mov [rel g_globals + globals.clusters], rax
   lea rbx, [rel g_frames]
   mov r12d, FRAMES_IN_FLIGHT
 .frame:
@@ -549,7 +563,7 @@ proc scene_gpu_frame, 16, rbx, r12, r13, r14
   vcvtsd2ss xmm1, xmm1, xmm1
   vmovss [rel g_globals + globals.time], xmm1
   lea rdi, [rel g_camera]
-  lea rsi, [rel g_globals + globals.view_proj]
+  lea rsi, [rel g_globals + globals.matrices]
   call eng_camera_matrix
   vmovss xmm0, [rel g_camera + eng_camera.fov_y]
   vmulss xmm0, xmm0, [rel f_half]
@@ -574,7 +588,7 @@ proc scene_gpu_frame, 16, rbx, r12, r13, r14
   mov [rel g_globals + globals.near], eax
   mov eax, [rel g_debug]
   mov [rel g_globals + globals.debug], eax
-  lea rdi, [rel g_globals + globals.view_proj]
+  lea rdi, [rel g_globals + globals.matrices]
   lea rsi, [rel g_globals + globals.planes]
   call eng_frustum_planes
   mov rax, [rel g_camera + eng_camera.pos]
@@ -585,8 +599,34 @@ proc scene_gpu_frame, 16, rbx, r12, r13, r14
   mov ecx, [rel g_sun + 8]
   mov [rel g_globals + globals.sun_dir], rax
   mov [rel g_globals + globals.sun_dir + 8], ecx
+  lea rdi, [rel g_globals]
+  call lighting_frame
   mov r12, [rel g_scene + eng_scene.count]
   mov [rel g_globals + globals.instance_count], r12d
+  mov rax, [rbx + frame_ctx.data + gpu_buffer.address]
+  mov rcx, rax
+  add rax, [rel lights_offset]
+  mov [rel g_globals + globals.lights], rax
+  add rcx, [rel text_offset]
+  mov [rel g_globals + globals.text], rcx
+  mov eax, [rel g_light_count]
+  mov [rel g_globals + globals.light_count], eax
+  mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
+  add rdi, [rel lights_offset]
+  lea rsi, [rel g_lights]
+  mov ecx, eax
+  shl ecx, 5
+  rep movsb
+  mov eax, [rel g_overlay]
+  mov [rel g_globals + globals.overlay], eax
+  test eax, eax
+  jz .instances
+  mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
+  add rdi, [rel text_offset]
+  lea rsi, [rel g_text]
+  mov ecx, TEXT_COLS * TEXT_ROWS
+  rep movsd
+.instances:
   mov rax, [rbx + frame_ctx.data + gpu_buffer.address]
   add rax, FRAME_GLOBALS_SPACE
   mov [rel g_globals + globals.transforms], rax
@@ -639,6 +679,8 @@ proc scene_gpu_shutdown, 0, rbx, r12
   lea rdi, [rel g_scene_buffer]
   call buffer_destroy
   lea rdi, [rel g_cull_buffer]
+  call buffer_destroy
+  lea rdi, [rel cluster_buffer]
   call buffer_destroy
   lea rbx, [rel g_frames]
   mov r12d, FRAMES_IN_FLIGHT

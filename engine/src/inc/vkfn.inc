@@ -61,6 +61,12 @@
   %1 vkCmdBindIndexBuffer
   %1 vkCmdDrawIndexedIndirect
   %1 vkCmdDispatch
+  %1 vkCmdDraw
+  %1 vkCreateQueryPool
+  %1 vkDestroyQueryPool
+  %1 vkCmdResetQueryPool
+  %1 vkCmdWriteTimestamp2
+  %1 vkGetQueryPoolResults
   %1 vkCmdCopyBuffer
   %1 vkCmdCopyImageToBuffer
   %1 vkCreateComputePipelines

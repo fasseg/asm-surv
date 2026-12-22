@@ -21,6 +21,7 @@ static const uint32_t c_layout[] = {
     sizeof(eng_spheres), O(eng_spheres, x), O(eng_spheres, r),
     sizeof(eng_camera), O(eng_camera, pos), O(eng_camera, yaw), O(eng_camera, pitch), O(eng_camera, fov_y), O(eng_camera, near),
     sizeof(eng_scene), O(eng_scene, mesh), O(eng_scene, count), O(eng_scene, capacity), O(eng_scene, mesh_count), O(eng_scene, bounds_min), O(eng_scene, bounds_max),
+    sizeof(eng_light), O(eng_light, pos), O(eng_light, radius), O(eng_light, color),
     ENG_VALIDATION, ENG_VSYNC,
 };
 

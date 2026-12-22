@@ -10,6 +10,7 @@
 %define PUSH_SIZE        16               ; globals address, phase, param
 %define MAX_LEVELS       14               ; depth pyramid mips, enough for 16k
 %define LODS             4
+%define FRAME_GLOBALS_SPACE 1024          ; transforms start here in the per-frame buffer
 %define COMMAND_SIZE     VkDrawIndexedIndirectCommand_sizeof
 %define STALE_MOVED      1                ; transforms
 %define STALE_MESHES     2                ; mesh ids or count
@@ -29,9 +30,19 @@ struc gpu_image
   .memory   resq 1
 endstruc
 
+%define CASCADES         3
+%define PHASES           (2 + CASCADES)   ; early, late, one per cascade
+%define SHADOW_SIZE      2048
+%define HDR_FORMAT       VK_FORMAT_B10G11R11_UFLOAT_PACK32
+%define MAX_LIGHTS       256
+%define CLUSTER_COUNT    (16 * 9 * 24)
+%define CLUSTER_STRIDE   64               ; u32 per cluster
+%define TEXT_COLS        24
+%define TEXT_ROWS        12
+
 struc globals            ; matches Globals in shaders/common.glsl
-  .view_proj       resd 16
-  .planes          resd 24
+  .matrices        resd 16 * (1 + CASCADES)
+  .planes          resd 24 * (1 + CASCADES)
   .cam_pos         resd 3
   .time            resd 1
   .sun_dir         resd 3
@@ -44,14 +55,34 @@ struc globals            ; matches Globals in shaders/common.glsl
   .visible         resq 1
   .commands        resq 1
   .remap           resq 1
+  .lights          resq 1
+  .clusters        resq 1
   .proj            resd 2
   .near            resd 1
   .lod_scale       resd 1
   .remap_stride    resd 1
   .bin_count       resd 1
   .debug           resd 1
+  .light_count     resd 1
+  .cascade_texel   resd 4
+  .text            resq 1
+  .overlay         resd 1
   .pad             resd 1
 endstruc
+%if globals_size > FRAME_GLOBALS_SPACE
+  %error globals outgrew their space
+%endif
+
+; GPU timer marks. Interval n runs from mark n to mark n + 1.
+%define MARK_START    0
+%define MARK_EARLY    1
+%define MARK_PYRAMID  2
+%define MARK_LATE     3
+%define MARK_SHADOW   4
+%define MARK_LIGHTS   5
+%define MARK_SHADE    6
+%define MARK_POST     7
+%define MARKS         8
 
 struc push                ; matches Push in shaders/common.glsl
   .globals         resq 1
@@ -59,7 +90,6 @@ struc push                ; matches Push in shaders/common.glsl
   .param           resd 1
 endstruc
 
-%define FRAME_GLOBALS_SPACE 1024   ; transforms start here in the per-frame buffer
 
 struc sc_image
   .image    resq 1
@@ -80,7 +110,9 @@ extern g_swapchain, g_sc_images, g_sc_w, g_sc_h, g_sc_format, g_sc_dirty
 extern g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit
 extern g_frames, g_depth, g_globals, g_scene, g_scene_loaded, g_scene_buffer, g_index_offset
 extern g_set, g_set_layout, g_target_set, g_target_layout, g_layout
-extern g_pipe_depth, g_pipe_color, g_pipe_cull, g_pipe_pyramid
+extern g_pipe_depth, g_pipe_color, g_pipe_shadow, g_pipe_tonemap
+extern g_pipe_cull, g_pipe_pyramid, g_pipe_clusters
+extern g_hdr, g_shadow, g_shadow_views, g_image_layers, g_props
 extern g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels
 extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins
 extern buffer_create, buffer_destroy, image_create, image_destroy

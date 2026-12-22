@@ -9,7 +9,7 @@ extern binary_sem_ci
 extern vk_init, vk_shutdown, swapchain_init, swapchain_create, swapchain_shutdown
 extern pipelines_init, pipelines_shutdown, memory_init, bindless_init
 extern scene_gpu_frame, scene_gpu_shutdown, targets_init, targets_shutdown
-extern render_depth, render_color, screenshot_record, screenshot_save, g_shot_path
+extern render_scene, timers_init, timers_shutdown, g_cpu_ns, screenshot_record, screenshot_save, g_shot_path
 
 section .bss
 alignb 8
@@ -81,11 +81,6 @@ vkstruct color_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTAC
   vkf_at clearValue
   dd 0.01, 0.012, 0.02, 1.0
 endvk
-vkstruct depth_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
-  vkf imageLayout, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
-  vkf loadOp, VK_ATTACHMENT_LOAD_OP_LOAD
-  vkf storeOp, VK_ATTACHMENT_STORE_OP_NONE
-endvk
 vkstruct rendering_info, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO
   vkf layerCount, 1
   vkf colorAttachmentCount, 1
@@ -139,6 +134,7 @@ proc gfx_init, 0, rbx, r12
   call memory_init
   call bindless_init
   call targets_init
+  call timers_init
   call swapchain_init
   call pipelines_init
 
@@ -195,7 +191,7 @@ proc gfx_init, 0, rbx, r12
 endproc
 
 ; int gfx_frame(const eng_frame *). 1 if a frame was submitted.
-proc gfx_frame, 0, rbx, r12, r13
+proc gfx_frame, 8, rbx, r12, r13
   mov r13, rdi
   ; Resize, or the last present asked for a new swapchain
   mov eax, [rel g_win_w]
@@ -251,6 +247,8 @@ proc gfx_frame, 0, rbx, r12, r13
   xor edx, edx
   vkcall vkResetCommandPool
   vkcheck "vkResetCommandPool"
+  call eng_time_ns
+  mov [rsp], rax
   cmp dword [rel g_scene_loaded], 0
   je .record
   vxorps xmm0, xmm0, xmm0
@@ -283,6 +281,9 @@ proc gfx_frame, 0, rbx, r12, r13
   xor ecx, ecx
   vkcall vkQueueSubmit2
   vkcheck "vkQueueSubmit2"
+  call eng_time_ns
+  sub rax, [rsp]
+  add [rel g_cpu_ns], rax
   cmp qword [rel g_shot_path], 0
   je .show
   call gfx_idle
@@ -320,9 +321,6 @@ proc record, 8, rbx, r12, r13
   mov [rel to_present + VkImageMemoryBarrier2.image], rax
   mov rax, [r12 + sc_image.view]
   mov [rel color_att + VkRenderingAttachmentInfo.imageView], rax
-  mov rax, [rel g_depth + gpu_image.view]
-  mov [rel depth_att + VkRenderingAttachmentInfo.imageView], rax
-
   mov eax, [rel g_sc_w]
   mov ecx, [rel g_sc_h]
   mov [rel scissor + VkRect2D.extent], eax
@@ -340,25 +338,16 @@ proc record, 8, rbx, r12, r13
   vkcall vkBeginCommandBuffer
   vkcheck "vkBeginCommandBuffer"
   cmp dword [rel g_scene_loaded], 0
-  je .color
-  lea rax, [rel depth_att]
-  mov [rel rendering_info + VkRenderingInfo.pDepthAttachment], rax
+  je .empty
   mov rdi, r13
-  call render_depth
-.color:
+  call render_scene
+  jmp .finished
+.empty:
   mov rdi, rbx
-  lea rsi, [rel dep_to_color]
-  vkcall vkCmdPipelineBarrier2
-  mov rdi, rbx
-  lea rsi, [rel rendering_info]
-  vkcall vkCmdBeginRendering
-  cmp dword [rel g_scene_loaded], 0
-  je .end
-  mov rdi, r13
-  call render_color
-.end:
+  call begin_backbuffer
   mov rdi, rbx
   vkcall vkCmdEndRendering
+.finished:
   cmp qword [rel g_shot_path], 0
   je .present
   mov rdi, rbx
@@ -373,6 +362,16 @@ proc record, 8, rbx, r12, r13
   mov rdi, rbx
   vkcall vkEndCommandBuffer
   vkcheck "vkEndCommandBuffer"
+  return
+endproc
+
+; begin_backbuffer(cmd): start rendering to the current swapchain image
+proc begin_backbuffer, 0, rbx
+  mov rbx, rdi
+  barrier rbx, dep_to_color
+  mov rdi, rbx
+  lea rsi, [rel rendering_info]
+  vkcall vkCmdBeginRendering
   return
 endproc
 
@@ -444,6 +443,7 @@ proc gfx_shutdown, 0, rbx, r12
   call pipelines_shutdown
   call scene_gpu_shutdown
   call targets_shutdown
+  call timers_shutdown
   call swapchain_shutdown
   call vk_shutdown
   mov eax, [rel g_vk_errors]

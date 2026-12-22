@@ -21,6 +21,7 @@ endstruc
 %define ENG_DEBUG_NO_OCCLUSION 1
 %define ENG_DEBUG_NO_CULLING   2
 %define ENG_DEBUG_NO_LOD       4
+%define ENG_DEBUG_NO_SHADOWS   8
 
 struc eng_frame
   .index       resq 1
@@ -87,6 +88,13 @@ struc eng_scene             ; starts like eng_transforms
   .reserved    resd 1
 endstruc
 
+struc eng_light             ; point light
+  .pos     resd 3
+  .radius  resd 1           ; no effect beyond
+  .color   resd 3           ; linear, intensity included
+  .pad     resd 1
+endstruc
+
 %define KEY_ESC 1
 %define KEY_Q 16
 %define KEY_W 17
@@ -97,12 +105,13 @@ endstruc
 %define KEY_D 32
 %define KEY_F 33
 %define KEY_M 50
+%define KEY_O 24
 
 %ifndef ENGINE_IMPL
 extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
 extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
 extern eng_scene_load, eng_scene_get, eng_scene_changed, eng_scene_moved, eng_camera_set, eng_sun_set
-extern eng_screenshot, eng_debug_set
+extern eng_screenshot, eng_debug_set, eng_lights_set, eng_overlay
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes

@@ -16,7 +16,7 @@ vec4 projectSphere(vec3 c, float r, vec2 proj) {
 }
 
 bool occluded(Globals g, vec3 center, float radius) {
-    const vec4 clip = g.viewProj * vec4(center, 1.0);
+    const vec4 clip = g.matrices[0] * vec4(center, 1.0);
     const vec3 view = vec3(clip.xy / g.proj, clip.w);
     if (view.z - radius <= g.near) return false;
     const vec4 uv = clamp(projectSphere(view, radius, g.proj), 0.0, 1.0);
@@ -47,7 +47,8 @@ void main() {
 
     bool visible = true;
     if ((g.debug & DEBUG_NO_CULLING) == 0) {
-        for (int i = 0; i < 5; i++) visible = visible && dot(g.planes[i], vec4(center, 1.0)) >= -radius;
+        const uint set = pc.phase < 2 ? 0 : (pc.phase - 1) * 6;
+        for (uint i = 0; i < 5; i++) visible = visible && dot(g.planes[set + i], vec4(center, 1.0)) >= -radius;
         if (pc.phase == 1 && visible && (g.debug & DEBUG_NO_OCCLUSION) == 0) visible = !occluded(g, center, radius);
     }
     if (pc.phase == 1) {

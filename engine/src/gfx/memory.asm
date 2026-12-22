@@ -12,6 +12,8 @@ alignb 8
 reqs:        resb VkMemoryRequirements_sizeof
 
 section .data
+global g_image_layers
+g_image_layers: dd 1                    ; for the next image_create, above 1 makes an array view
 vkstruct buffer_ci, VkBufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
   vkf usage, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
 endvk
@@ -32,8 +34,9 @@ endvk
 vkstruct view_ci, VkImageViewCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
   vkf viewType, VK_IMAGE_VIEW_TYPE_2D
   vkf_at subresourceRange
-view_aspect: dd 0, 0
-view_mips:   dd 0, 0, 1
+view_aspect: dd 0, 0                   ; aspect, base mip
+view_mips:   dd 0, 0                   ; mips, base layer
+view_layers: dd 1
 endvk
 
 section .text
@@ -148,6 +151,14 @@ proc image_create, 0, rbx
   mov [rel image_ci + VkImageCreateInfo.extent + 4], r8d
   mov [rel image_ci + VkImageCreateInfo.mipLevels], r9d
   mov [rel view_mips], r9d
+  mov eax, [rel g_image_layers]
+  mov [rel image_ci + VkImageCreateInfo.arrayLayers], eax
+  mov [rel view_layers], eax
+  cmp eax, 1
+  mov eax, VK_IMAGE_VIEW_TYPE_2D
+  mov ecx, VK_IMAGE_VIEW_TYPE_2D_ARRAY
+  cmova eax, ecx
+  mov [rel view_ci + VkImageViewCreateInfo.viewType], eax
   mov eax, VK_IMAGE_ASPECT_COLOR_BIT
   mov ecx, VK_IMAGE_ASPECT_DEPTH_BIT
   cmp esi, DEPTH_FORMAT

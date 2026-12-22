@@ -74,6 +74,13 @@ typedef struct eng_scene {
     uint32_t reserved;
 } eng_scene;
 
+typedef struct eng_light {
+    float pos[3];
+    float radius;   /* no effect beyond */
+    float color[3]; /* linear, intensity included */
+    float pad;
+} eng_light;
+
 /* Call once per process. 0 = ok, 3 = validation errors. Fatal setup errors exit(1). */
 int eng_run(const eng_desc *desc);
 void eng_quit(void);
@@ -94,11 +101,13 @@ eng_scene *eng_scene_get(void);
 void eng_scene_changed(void);
 void eng_scene_moved(void); /* cheaper, when only transforms changed */
 void eng_camera_set(const eng_camera *c);
+void eng_lights_set(const eng_light *lights, uint32_t count); /* copied, 256 at most */
+void eng_overlay(int on); /* frame timings on screen */
 void eng_sun_set(const float to_sun[3]); /* unit vector */
 
 /* Saves the next rendered frame as a PPM. Stalls, for tests and bug reports. */
 void eng_screenshot(const char *path);
-enum { ENG_DEBUG_NO_OCCLUSION = 1, ENG_DEBUG_NO_CULLING = 2, ENG_DEBUG_NO_LOD = 4 };
+enum { ENG_DEBUG_NO_OCCLUSION = 1, ENG_DEBUG_NO_CULLING = 2, ENG_DEBUG_NO_LOD = 4, ENG_DEBUG_NO_SHADOWS = 8 };
 void eng_debug_set(uint32_t flags);
 
 /* Jobs. eng_run starts and stops them itself. Workers: performance + efficiency cores. */

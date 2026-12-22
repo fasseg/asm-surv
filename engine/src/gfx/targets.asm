@@ -4,6 +4,11 @@
 
 section .bss
 alignb 8
+global g_hdr, g_shadow, g_shadow_views
+g_hdr:             resb gpu_image_size
+g_shadow:          resb gpu_image_size
+g_shadow_views:    resq CASCADES
+shadow_sampler:    resq 1
 global g_depth, g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels, g_target_set, g_target_layout
 g_depth:           resb gpu_image_size
 g_pyramid:         resb gpu_image_size
@@ -17,8 +22,9 @@ g_pyramid_levels:  resd 1
 
 section .rodata
 align 4
-binding_flags:     dd 0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
-pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2
+binding_flags:     dd 0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT, 0, 0, 0
+pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4
+                   dd VK_DESCRIPTOR_TYPE_SAMPLER, 1
                    dd VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_LEVELS
 
 section .data
@@ -42,18 +48,52 @@ vkstruct binding_levels, VkDescriptorSetLayoutBinding
   vkf descriptorCount, MAX_LEVELS
   vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT
 endvk
+vkstruct binding_shadow, VkDescriptorSetLayoutBinding
+  vkf binding, 3
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  vkf descriptorCount, 1
+  vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+endvk
+vkstruct binding_shadow_sampler, VkDescriptorSetLayoutBinding
+  vkf binding, 4
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLER
+  vkf descriptorCount, 1
+  vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+  vkf pImmutableSamplers, shadow_sampler
+endvk
+vkstruct binding_hdr, VkDescriptorSetLayoutBinding
+  vkf binding, 5
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  vkf descriptorCount, 1
+  vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+endvk
+vkstruct shadow_sampler_ci, VkSamplerCreateInfo, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
+  vkf magFilter, VK_FILTER_LINEAR
+  vkf minFilter, VK_FILTER_LINEAR
+  vkf addressModeU, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+  vkf addressModeV, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+  vkf compareEnable, 1
+  vkf compareOp, VK_COMPARE_OP_GREATER_OR_EQUAL       ; reverse-Z here too
+endvk
+vkstruct shadow_view_ci, VkImageViewCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
+  vkf viewType, VK_IMAGE_VIEW_TYPE_2D
+  vkf format, DEPTH_FORMAT
+  vkf_at subresourceRange
+  dd VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1
+shadow_layer:  dd 0, 1
+endvk
 vkstruct flags_ci, VkDescriptorSetLayoutBindingFlagsCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO
-  vkf bindingCount, 3
+  vkf bindingCount, 6
   vkf pBindingFlags, binding_flags
 endvk
 vkstruct layout_ci, VkDescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
   vkf pNext, flags_ci
-  vkf bindingCount, 3
+  vkf bindingCount, 6
   vkf pBindings, bindings
 endvk
 vkstruct pool_ci, VkDescriptorPoolCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
   vkf maxSets, 1
-  vkf poolSizeCount, 2
+  vkf poolSizeCount, 3
   vkf pPoolSizes, pool_sizes
 endvk
 vkstruct set_ai, VkDescriptorSetAllocateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO
@@ -76,8 +116,14 @@ endvk
 
 section .text
 
-; Layout and set. Runs once, before pipelines and the first swapchain.
-proc targets_init
+; Shadow map, layout and set. Runs once, before pipelines and the first swapchain.
+proc targets_init, 0, rbx, r12
+  mov rdi, [rel g_dev]
+  lea rsi, [rel shadow_sampler_ci]
+  xor edx, edx
+  lea rcx, [rel shadow_sampler]
+  vkcall vkCreateSampler
+  vkcheck "vkCreateSampler"
   mov rdi, [rel g_dev]
   lea rsi, [rel layout_ci]
   xor edx, edx
@@ -99,6 +145,37 @@ proc targets_init
   vkcheck "vkAllocateDescriptorSets"
   mov rax, [rel g_target_set]
   mov [rel write_image + VkWriteDescriptorSet.dstSet], rax
+
+  mov dword [rel g_image_layers], CASCADES
+  lea rdi, [rel g_shadow]
+  mov esi, DEPTH_FORMAT
+  mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+  mov ecx, SHADOW_SIZE
+  mov r8d, SHADOW_SIZE
+  mov r9d, 1
+  call image_create
+  mov dword [rel g_image_layers], 1
+  mov rdi, [rel g_shadow + gpu_image.view]
+  mov esi, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
+  mov edx, 3
+  xor ecx, ecx
+  mov r8d, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  call write_descriptor
+  mov rax, [rel g_shadow + gpu_image.image]
+  mov [rel shadow_view_ci + VkImageViewCreateInfo.image], rax
+  lea r12, [rel g_shadow_views]
+  xor ebx, ebx
+.cascade:
+  mov [rel shadow_layer], ebx
+  mov rdi, [rel g_dev]
+  lea rsi, [rel shadow_view_ci]
+  xor edx, edx
+  lea rcx, [r12 + rbx * 8]
+  vkcall vkCreateImageView
+  vkcheck "vkCreateImageView"
+  inc ebx
+  cmp ebx, CASCADES
+  jb .cascade
   return
 endproc
 
@@ -130,6 +207,20 @@ proc targets_create, 0, rbx, r12
   mov rdi, [rel g_depth + gpu_image.view]
   mov esi, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
   xor edx, edx
+  xor ecx, ecx
+  mov r8d, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  call write_descriptor
+
+  lea rdi, [rel g_hdr]
+  mov esi, HDR_FORMAT
+  mov edx, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+  mov ecx, [rel g_sc_w]
+  mov r8d, [rel g_sc_h]
+  mov r9d, 1
+  call image_create
+  mov rdi, [rel g_hdr + gpu_image.view]
+  mov esi, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+  mov edx, 5
   xor ecx, ecx
   mov r8d, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
   call write_descriptor
@@ -206,10 +297,28 @@ proc targets_destroy, 0, rbx
   call image_destroy
   lea rdi, [rel g_depth]
   call image_destroy
+  lea rdi, [rel g_hdr]
+  call image_destroy
   return
 endproc
 
-proc targets_shutdown
+proc targets_shutdown, 0, rbx
+  xor ebx, ebx
+.cascade:
+  lea rax, [rel g_shadow_views]
+  mov rsi, [rax + rbx * 8]
+  mov rdi, [rel g_dev]
+  xor edx, edx
+  vkcall vkDestroyImageView
+  inc ebx
+  cmp ebx, CASCADES
+  jb .cascade
+  lea rdi, [rel g_shadow]
+  call image_destroy
+  mov rdi, [rel g_dev]
+  mov rsi, [rel shadow_sampler]
+  xor edx, edx
+  vkcall vkDestroySampler
   mov rdi, [rel g_dev]
   mov rsi, [rel pool]
   xor edx, edx

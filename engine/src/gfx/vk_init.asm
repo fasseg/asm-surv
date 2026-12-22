@@ -10,7 +10,7 @@ extern vk_load_instance, vk_load_device
 
 section .bss
 alignb 8
-global g_instance, g_phys, g_dev, g_queue, g_surface, g_queue_family, g_flags, g_vk_errors
+global g_props, g_instance, g_phys, g_dev, g_queue, g_surface, g_queue_family, g_flags, g_vk_errors
 g_instance:      resq 1
 g_phys:          resq 1
 g_dev:           resq 1
@@ -25,7 +25,7 @@ supported:       resd 1
 alignb 8
 devices:         resq MAX_DEVICES
 families:        resb MAX_FAMILIES * VkQueueFamilyProperties_sizeof
-props:           resb VkPhysicalDeviceProperties_sizeof
+g_props:         resb VkPhysicalDeviceProperties_sizeof
 
 section .rodata
 s_engine:         db "engine-asm", 0
@@ -71,6 +71,7 @@ endvk
 vkstruct features10, VkPhysicalDeviceFeatures
   vkf multiDrawIndirect, 1
   vkf drawIndirectFirstInstance, 1
+  vkf depthClamp, 1
   vkf samplerAnisotropy, 1
   vkf textureCompressionBC, 1
   vkf shaderStorageImageArrayDynamicIndexing, 1
@@ -207,11 +208,11 @@ proc pick_device, 0, rbx, r12, r13, r14, r15
   mov r12, [rax + rbx * 8]
   inc ebx
   mov rdi, r12
-  lea rsi, [rel props]
+  lea rsi, [rel g_props]
   vkcall vkGetPhysicalDeviceProperties
-  cmp dword [rel props + VkPhysicalDeviceProperties.apiVersion], VK_API_VERSION_1_3
+  cmp dword [rel g_props + VkPhysicalDeviceProperties.apiVersion], VK_API_VERSION_1_3
   jb .device
-  mov r14d, [rel props + VkPhysicalDeviceProperties.deviceType]
+  mov r14d, [rel g_props + VkPhysicalDeviceProperties.deviceType]
   cmp qword [rel g_phys], 0
   je .families
   cmp r14d, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
@@ -255,10 +256,10 @@ proc pick_device, 0, rbx, r12, r13, r14, r15
   jnz .found
   panic "no Vulkan 1.3 GPU can present to this window"
 .found:
-  lea rsi, [rel props]
+  lea rsi, [rel g_props]
   vkcall vkGetPhysicalDeviceProperties
   log "engine: GPU: "
-  lea rdi, [rel props + VkPhysicalDeviceProperties.deviceName]
+  lea rdi, [rel g_props + VkPhysicalDeviceProperties.deviceName]
   call eng_log
   return
 endproc

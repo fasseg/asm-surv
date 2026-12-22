@@ -1,6 +1,7 @@
 ; The scene passes. Everything visible is decided on the GPU:
 ;   cull what was visible last frame -> depth -> depth pyramid
-;   -> cull the rest against it -> more depth -> shade with equal depth
+;   -> cull the rest against it -> more depth -> cull and draw each shadow cascade
+;   -> assign lights to clusters -> shade with equal depth -> tonemap
 %include "abi.inc"
 %include "engine.inc"
 %include "gfx.inc"
@@ -24,20 +25,15 @@
 %define L_DREAD        VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
 %define L_GENERAL      VK_IMAGE_LAYOUT_GENERAL
 
-extern viewport, scissor
+extern viewport, scissor, begin_backbuffer, timers_begin, timer_mark
 
 section .bss
 alignb 8
 push_data:   resb push_size
+copies:      resb PHASES * VkBufferCopy_sizeof   ; blank commands for every phase
 
 section .data
 align 8
-copy_regions:                          ; blank commands for both phases
-vkstruct copy_early, VkBufferCopy
-endvk
-vkstruct copy_late, VkBufferCopy
-endvk
-
 vkstruct depth_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
   vkf imageLayout, L_DEPTH
   vkf storeOp, VK_ATTACHMENT_STORE_OP_STORE
@@ -47,8 +43,45 @@ vkstruct depth_pass, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO
   vkf pDepthAttachment, depth_att
 endvk
 
+vkstruct shadow_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+  vkf imageLayout, L_DEPTH
+  vkf loadOp, VK_ATTACHMENT_LOAD_OP_CLEAR
+  vkf storeOp, VK_ATTACHMENT_STORE_OP_STORE
+endvk
+vkstruct shadow_pass, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO
+  vkf_at renderArea
+  dd 0, 0, SHADOW_SIZE, SHADOW_SIZE
+  vkf layerCount, 1
+  vkf pDepthAttachment, shadow_att
+endvk
+vkstruct shadow_viewport, VkViewport
+  vkf width, __float32__(2048.0)
+  vkf height, __float32__(2048.0)
+  vkf maxDepth, 1.0
+endvk
+vkstruct shadow_scissor, VkRect2D
+  vkf_at extent
+  dd SHADOW_SIZE, SHADOW_SIZE
+endvk
+vkstruct hdr_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+  vkf imageLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+  vkf loadOp, VK_ATTACHMENT_LOAD_OP_DONT_CARE          ; the tonemapper paints the sky itself
+  vkf storeOp, VK_ATTACHMENT_STORE_OP_STORE
+endvk
+vkstruct depth_test_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
+  vkf imageLayout, L_DREAD
+  vkf loadOp, VK_ATTACHMENT_LOAD_OP_LOAD
+  vkf storeOp, VK_ATTACHMENT_STORE_OP_NONE
+endvk
+vkstruct color_pass, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO
+  vkf layerCount, 1
+  vkf colorAttachmentCount, 1
+  vkf pColorAttachments, hdr_att
+  vkf pDepthAttachment, depth_test_att
+endvk
+
 ; The previous frame may still be reading commands, or culling
-membar bar_reset, INDIRECT | VS | CS, SWRITE, VK_PIPELINE_STAGE_2_COPY_BIT | CS, VK_ACCESS_2_TRANSFER_WRITE_BIT | SREAD | SWRITE
+membar bar_reset, INDIRECT | VS | FS | CS, SWRITE, VK_PIPELINE_STAGE_2_COPY_BIT | CS, VK_ACCESS_2_TRANSFER_WRITE_BIT | SREAD | SWRITE
 membar bar_copied, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, CS, SREAD | SWRITE
 membar bar_culled, CS, SWRITE, INDIRECT | VS | CS, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | SREAD | SWRITE
 membar bar_level, CS, SWRITE, CS, SREAD | SAMPLED
@@ -56,6 +89,11 @@ imgbar bar_depth_new, ASPECT_D, DEPTH_STAGES | FS | CS, DWRITE, DEPTH_STAGES, DR
 imgbar bar_depth_read, ASPECT_D, DEPTH_STAGES, DWRITE, CS, SAMPLED, L_DEPTH, L_DREAD
 imgbar bar_depth_more, ASPECT_D, CS, 0, DEPTH_STAGES, DREAD | DWRITE, L_DREAD, L_DEPTH
 imgbar bar_depth_done, ASPECT_D, DEPTH_STAGES, DWRITE, DEPTH_STAGES | FS, DREAD | SAMPLED, L_DEPTH, L_DREAD
+membar bar_clusters, CS, SWRITE, FS, SREAD
+imgbar bar_shadow_new, ASPECT_D, FS, 0, DEPTH_STAGES, DREAD | DWRITE, L_UNDEF, L_DEPTH
+imgbar bar_shadow_read, ASPECT_D, DEPTH_STAGES, DWRITE, FS, SAMPLED, L_DEPTH, L_DREAD
+imgbar bar_hdr_new, ASPECT_C, FS, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, L_UNDEF, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+imgbar bar_hdr_read, ASPECT_C, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, FS, SAMPLED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
 imgbar bar_pyramid, ASPECT_C, CS, 0, CS, SWRITE, L_UNDEF, L_GENERAL
 
 section .text
@@ -171,8 +209,30 @@ proc depth_phase, 0, rbx, r12
   return
 endproc
 
-; render_depth(frame_ctx *): culling and depth, up to a finished depth buffer
-proc render_depth, 0, rbx, r12, r13, r14
+%macro mark 1
+  mov rdi, rbx
+  mov esi, %1
+  call timer_mark
+%endmacro
+
+; set_view(cmd, const VkViewport *, const VkRect2D *)
+proc set_view, 8, rbx, r12, r13
+  mov rbx, rdi
+  mov r12, rdx
+  mov rcx, rsi
+  xor esi, esi
+  mov edx, 1
+  vkcall vkCmdSetViewport
+  mov rdi, rbx
+  xor esi, esi
+  mov edx, 1
+  mov rcx, r12
+  vkcall vkCmdSetScissor
+  return
+endproc
+
+; render_scene(frame_ctx *). Ends with the scene in the current swapchain image.
+proc render_scene, 0, rbx, r12, r13, r14
   mov r12, rdi
   mov rbx, [r12 + frame_ctx.cmd]
   mov rax, [r12 + frame_ctx.data + gpu_buffer.address]
@@ -186,10 +246,25 @@ proc render_depth, 0, rbx, r12, r13, r14
   mov [rel depth_att + VkRenderingAttachmentInfo.imageView], rax
   mov rax, [rel g_pyramid + gpu_image.image]
   mov [rel bar_pyramid_b + VkImageMemoryBarrier2.image], rax
+  mov rax, [rel g_shadow + gpu_image.image]
+  mov [rel bar_shadow_new_b + VkImageMemoryBarrier2.image], rax
+  mov [rel bar_shadow_read_b + VkImageMemoryBarrier2.image], rax
+  mov rax, [rel g_hdr + gpu_image.image]
+  mov [rel bar_hdr_new_b + VkImageMemoryBarrier2.image], rax
+  mov [rel bar_hdr_read_b + VkImageMemoryBarrier2.image], rax
+  mov rax, [rel g_hdr + gpu_image.view]
+  mov [rel hdr_att + VkRenderingAttachmentInfo.imageView], rax
+  mov rax, [rel g_depth + gpu_image.view]
+  mov [rel depth_test_att + VkRenderingAttachmentInfo.imageView], rax
   mov eax, [rel g_sc_w]
   mov ecx, [rel g_sc_h]
   mov [rel depth_pass + VkRenderingInfo.renderArea + VkRect2D.extent], eax
   mov [rel depth_pass + VkRenderingInfo.renderArea + VkRect2D.extent + 4], ecx
+  mov [rel color_pass + VkRenderingInfo.renderArea + VkRect2D.extent], eax
+  mov [rel color_pass + VkRenderingInfo.renderArea + VkRect2D.extent + 4], ecx
+  mov rdi, r12
+  call timers_begin
+  mark MARK_START
 
   ; State shared by every pass of the frame
   mov rdi, rbx
@@ -204,34 +279,29 @@ proc render_depth, 0, rbx, r12, r13, r14
   mov ecx, VK_INDEX_TYPE_UINT32
   vkcall vkCmdBindIndexBuffer
   mov rdi, rbx
-  xor esi, esi
-  mov edx, 1
-  lea rcx, [rel viewport]
-  vkcall vkCmdSetViewport
-  mov rdi, rbx
-  xor esi, esi
-  mov edx, 1
-  lea rcx, [rel scissor]
-  vkcall vkCmdSetScissor
+  lea rsi, [rel viewport]
+  lea rdx, [rel scissor]
+  call set_view
 
   ; Blank draw commands for both phases
   barrier rbx, bar_reset
   mov rax, [rel g_template_offset]
-  mov [rel copy_early + VkBufferCopy.srcOffset], rax
-  mov [rel copy_late + VkBufferCopy.srcOffset], rax
-  mov eax, [rel g_bin_count]
-  imul rax, rax, COMMAND_SIZE
-  mov [rel copy_early + VkBufferCopy.size], rax
-  mov [rel copy_late + VkBufferCopy.size], rax
-  mov rcx, [rel g_commands_offset]
-  mov [rel copy_early + VkBufferCopy.dstOffset], rcx
-  add rcx, rax
-  mov [rel copy_late + VkBufferCopy.dstOffset], rcx
+  mov ecx, [rel g_bin_count]
+  imul rcx, rcx, COMMAND_SIZE
+  mov rdx, [rel g_commands_offset]
+  lea r8, [rel copies]
+  %assign i 0
+  %rep PHASES
+    mov [r8 + i * VkBufferCopy_sizeof + VkBufferCopy.srcOffset], rax
+    mov [r8 + i * VkBufferCopy_sizeof + VkBufferCopy.dstOffset], rdx
+    mov [r8 + i * VkBufferCopy_sizeof + VkBufferCopy.size], rcx
+    add rdx, rcx
+    %assign i i + 1
+  %endrep
   mov rdi, rbx
   mov rsi, [r12 + frame_ctx.data + gpu_buffer.buffer]
   mov rdx, [rel g_cull_buffer + gpu_buffer.buffer]
-  mov ecx, 2
-  lea r8, [rel copy_regions]
+  mov ecx, PHASES
   vkcall vkCmdCopyBuffer
   barrier rbx, bar_copied
 
@@ -243,6 +313,7 @@ proc render_depth, 0, rbx, r12, r13, r14
   xor esi, esi
   mov edx, VK_ATTACHMENT_LOAD_OP_CLEAR
   call depth_phase
+  mark MARK_EARLY
 
   ; Depth pyramid, one dispatch per level
   barrier rbx, bar_depth_read
@@ -280,6 +351,7 @@ proc render_depth, 0, rbx, r12, r13, r14
   inc r13d
   cmp r13d, [rel g_pyramid_levels]
   jb .level
+  mark MARK_PYRAMID
 
   mov rdi, rbx
   mov esi, 1
@@ -290,12 +362,63 @@ proc render_depth, 0, rbx, r12, r13, r14
   xor edx, edx                         ; VK_ATTACHMENT_LOAD_OP_LOAD
   call depth_phase
   barrier rbx, bar_depth_done
-  return
-endproc
+  mark MARK_LATE
 
-; render_color(frame_ctx *): inside the colour pass begun by the caller
-proc render_color, 0, rbx
-  mov rbx, [rdi + frame_ctx.cmd]
+  ; Shadow cascades
+  %assign phase 2
+  %rep CASCADES
+    mov rdi, rbx
+    mov esi, phase
+    call cull
+    %assign phase phase + 1
+  %endrep
+  barrier rbx, bar_shadow_new
+  mov rdi, rbx
+  lea rsi, [rel shadow_viewport]
+  lea rdx, [rel shadow_scissor]
+  call set_view
+  xor r13d, r13d
+.cascade:
+  lea rax, [rel g_shadow_views]
+  mov rax, [rax + r13 * 8]
+  mov [rel shadow_att + VkRenderingAttachmentInfo.imageView], rax
+  mov rdi, rbx
+  lea rsi, [rel shadow_pass]
+  vkcall vkCmdBeginRendering
+  mov rdi, rbx
+  lea rsi, [rel g_pipe_shadow]
+  lea edx, [r13 + 2]
+  call draw_phase
+  mov rdi, rbx
+  vkcall vkCmdEndRendering
+  inc r13d
+  cmp r13d, CASCADES
+  jb .cascade
+  barrier rbx, bar_shadow_read
+  mark MARK_SHADOW
+
+  ; Light clusters
+  mov rdi, rbx
+  mov esi, VK_PIPELINE_BIND_POINT_COMPUTE
+  mov rdx, [rel g_pipe_clusters]
+  vkcall vkCmdBindPipeline
+  mov rdi, rbx
+  mov esi, CLUSTER_COUNT / 64
+  mov edx, 1
+  mov ecx, 1
+  vkcall vkCmdDispatch
+  barrier rbx, bar_clusters
+  mark MARK_LIGHTS
+
+  ; Shading
+  barrier rbx, bar_hdr_new
+  mov rdi, rbx
+  lea rsi, [rel viewport]
+  lea rdx, [rel scissor]
+  call set_view
+  mov rdi, rbx
+  lea rsi, [rel color_pass]
+  vkcall vkCmdBeginRendering
   mov rdi, rbx
   lea rsi, [rel g_pipe_color]
   xor edx, edx
@@ -304,5 +427,26 @@ proc render_color, 0, rbx
   lea rsi, [rel g_pipe_color]
   mov edx, 1
   call draw_phase
+  mov rdi, rbx
+  vkcall vkCmdEndRendering
+  barrier rbx, bar_hdr_read
+  mark MARK_SHADE
+
+  ; Tonemap into the swapchain
+  mov rdi, rbx
+  call begin_backbuffer
+  mov rdi, rbx
+  xor esi, esi
+  mov rdx, [rel g_pipe_tonemap]
+  vkcall vkCmdBindPipeline
+  mov rdi, rbx
+  mov esi, 3
+  mov edx, 1
+  xor ecx, ecx
+  xor r8d, r8d
+  vkcall vkCmdDraw
+  mov rdi, rbx
+  vkcall vkCmdEndRendering
+  mark MARK_POST
   return
 endproc

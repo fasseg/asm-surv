@@ -1,0 +1,36 @@
+#version 460
+// Assigns point lights to clusters. One invocation per cluster.
+#include "common.glsl"
+layout(local_size_x = 64) in;
+
+float sliceDepth(uint slice) {
+    if (slice == 0) return 0.0;
+    if (slice >= CLUSTERS.z) return 1e9;
+    return CLUSTER_NEAR * pow(CLUSTER_FAR / CLUSTER_NEAR, float(slice) / float(CLUSTERS.z));
+}
+
+void main() {
+    const uint id = gl_GlobalInvocationID.x;
+    if (id >= CLUSTERS.x * CLUSTERS.y * CLUSTERS.z) return;
+    Globals g = pc.g;
+    const uvec3 c = uvec3(id % CLUSTERS.x, (id / CLUSTERS.x) % CLUSTERS.y, id / (CLUSTERS.x * CLUSTERS.y));
+    const float z0 = sliceDepth(c.z), z1 = sliceDepth(c.z + 1);
+
+    // View-space box: x right, y down, z forward
+    const vec2 lo = (vec2(c.xy) / vec2(CLUSTERS.xy) * 2.0 - 1.0) / g.proj;
+    const vec2 hi = (vec2(c.xy + 1) / vec2(CLUSTERS.xy) * 2.0 - 1.0) / g.proj;
+    const vec3 boxMin = vec3(min(lo * z0, lo * z1), z0);
+    const vec3 boxMax = vec3(max(hi * z0, hi * z1), z1);
+
+    uint count = 0;
+    for (uint i = 0; i < g.lightCount && count < CLUSTER_STRIDE - 1; i++) {
+        const Light l = g.lights.v[i];
+        const vec4 clip = g.matrices[0] * vec4(l.pos, 1.0);
+        const vec3 view = vec3(clip.xy / g.proj, clip.w);
+        const vec3 d = view - clamp(view, boxMin, boxMax);
+        if (dot(d, d) > l.radius * l.radius) continue;
+        count++;
+        g.clusters.v[id * CLUSTER_STRIDE + count] = i;
+    }
+    g.clusters.v[id * CLUSTER_STRIDE] = count;
+}

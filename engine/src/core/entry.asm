@@ -5,6 +5,7 @@
 %define EXIT_VALIDATION 3
 
 extern cpu_init, window_init, window_poll, window_shutdown, g_win_quit, g_win_w, g_win_h
+extern timers_report, g_cpu_ns
 extern gfx_init, gfx_frame, gfx_idle, gfx_shutdown, log_u64
 
 section .rodata
@@ -71,6 +72,9 @@ proc eng_run, 8, rbx, r12, r13, r14
   mov rdi, [rbx + eng_desc.user]
   lea rsi, [rel frame]
   call rax
+  call eng_time_ns
+  sub rax, r13
+  add [rel g_cpu_ns], rax
 .render:
   lea rdi, [rel frame]
   call gfx_frame
@@ -107,6 +111,7 @@ proc eng_run, 8, rbx, r12, r13, r14
   mov rdi, rax
   call log_u64
   log 10
+  call timers_report
   call gfx_shutdown
   mov ebx, eax
   call window_shutdown

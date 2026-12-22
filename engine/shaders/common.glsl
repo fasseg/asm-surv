@@ -35,9 +35,24 @@ const uint DEBUG_NO_OCCLUSION = 1u;
 const uint DEBUG_NO_CULLING = 2u;
 const uint DEBUG_NO_LOD = 4u;
 
+const uint DEBUG_NO_SHADOWS = 8u;
+
+struct Light { vec3 pos; float radius; vec3 color; float pad; };
+layout(buffer_reference, scalar) readonly buffer Lights { Light v[]; };
+
+// Phases: 0 visible last frame, 1 newly visible, 2.. one per shadow cascade
+const uint CASCADES = 3;
+const float SHADOW_SIZE = 2048.0;
+
+// Light clusters: screen tiles by logarithmic depth slices, each a count plus indices
+const uvec3 CLUSTERS = uvec3(16, 9, 24);
+const uint CLUSTER_STRIDE = 64;
+const float CLUSTER_NEAR = 0.5;
+const float CLUSTER_FAR = 200.0;
+
 layout(buffer_reference, scalar) readonly buffer Globals {
-    mat4 viewProj;
-    vec4 planes[6];
+    mat4 matrices[1 + CASCADES];          // world to clip: camera, then cascades
+    vec4 planes[(1 + CASCADES) * 6];
     vec3 camPos;
     float time;
     vec3 sunDir;
@@ -50,20 +65,28 @@ layout(buffer_reference, scalar) readonly buffer Globals {
     RwUints visible;        // per instance: drawn last frame
     DrawCommands commands;  // binCount for each phase
     RwUints remap;          // instance ids, remapStride for each phase
+    Lights lights;
+    RwUints clusters;
     vec2 proj;              // x and y projection scale, both positive
     float near;
     float lodScale;         // world error / distance -> pixels
     uint remapStride;
     uint binCount;
     uint debug;
+    uint lightCount;
+    vec4 cascadeTexel;      // world size of a shadow texel per cascade
+    Uints text;             // overlay glyphs, TEXT_COLS * TEXT_ROWS
+    uint overlay;
     uint pad;
 };
 
 layout(push_constant, scalar) uniform Push {
     Globals g;
-    uint phase;             // 0 = visible last frame, 1 = newly visible
+    uint phase;
     uint param;
 } pc;
+
+mat4 phaseMatrix(Globals g) { return g.matrices[pc.phase < 2 ? 0 : pc.phase - 1]; }
 
 vec3 octDecode(uint packed) {
     const vec2 p = unpackSnorm2x16(packed);
@@ -75,4 +98,11 @@ vec3 octDecode(uint packed) {
 
 vec3 toWorld(Transform t, vec4 p) {
     return vec3(dot(t.row[0], p), dot(t.row[1], p), dot(t.row[2], p));
+}
+
+const vec3 SUN_COLOR = vec3(5.0, 4.6, 4.0);
+
+vec3 skyColor(vec3 dir) {
+    const vec3 horizon = vec3(0.55, 0.66, 0.80), zenith = vec3(0.12, 0.26, 0.58), ground = vec3(0.16, 0.14, 0.12);
+    return dir.y > 0.0 ? mix(horizon, zenith, sqrt(dir.y)) : mix(horizon, ground, min(-dir.y * 6.0, 1.0));
 }

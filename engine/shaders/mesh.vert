@@ -19,5 +19,5 @@ void main() {
     tangent = vec4(toWorld(t, vec4(octDecode(v.tangent), 0.0)), v.handedness);
     uv = v.uv;
     material = g.meshes.v[g.meshIds.v[id]].material;
-    gl_Position = g.viewProj * vec4(worldPos, 1.0);
+    gl_Position = phaseMatrix(g) * vec4(worldPos, 1.0);
 }

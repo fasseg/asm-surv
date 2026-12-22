@@ -2,8 +2,10 @@
 ; Options: --scene FILE, --validate, --vsync, --frames N
 ;   --pos X Y Z YAW PITCH   start pose, integers in 1/100 units and degrees
 ;   --stress N              N extra spinning instances
-;   --shot FILE             save frame 30 and quit
-; Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, Esc quits
+;   --lights N              moving point lights, 64 by default, 256 at most
+;   --overlay               start with the timing overlay on
+;   --shot FILE             save frame 30 and quit, at a fixed 60 steps per second
+; Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, O overlay, Esc quits
 %include "abi.inc"
 %include "engine.inc"
 
@@ -28,6 +30,16 @@ field_floor:   dd 0.5
 size_range:    dd 0.4
 size_min:      dd 0.1
 phase_step:    dd 0.37
+frame_step:    dd 0.016666668
+align 16
+light_lo:      dd -20.0, -1000.0, -20.0, 0.0   ; lights stay near the middle of big scenes
+light_hi:      dd 20.0, 1000.0, 20.0, 0.0
+light_height:  dd 4.0                  ; above the scene's lowest point
+light_floor:   dd 0.5
+light_bob:     dd 0.4
+light_radius:  dd 6.0
+light_power:   dd 6.0
+light_dim:     dd 0.5
 max_pitch:     dd 1.55
 min_pitch:     dd -1.55
 
@@ -51,6 +63,7 @@ istruc eng_camera
   at .near,   dd 0.05
 iend
 
+lights:        dq 64
 seed:          dd 0x2545f491
 
 section .bss
@@ -60,6 +73,13 @@ stress:        resq 1
 first_extra:   resq 1
 spin_time:     resd 1
 fullscreen:    resd 1
+overlay:       resd 1
+alignb 16
+light_data:    resb 256 * eng_light_size
+light_base:    resd 256                ; heights the lights bob around
+light_angle:   resd 256
+light_sin:     resd 256
+light_cos:     resd 256
 captured:      resd 1
 
 section .text
@@ -122,10 +142,22 @@ proc parse_args, 0, rbx, r12, r13, r14
   mov [rel shot_path], rdi
   jmp .next
 .stress:
-  option "--stress", .pos
+  option "--stress", .lights
   value
   call eng_parse_u64
   mov [rel stress], rax
+  jmp .next
+.lights:
+  option "--lights", .overlay
+  value
+  call eng_parse_u64
+  cmp rax, 256
+  ja .bad
+  mov [rel lights], rax
+  jmp .next
+.overlay:
+  option "--overlay", .pos
+  mov dword [rel overlay], 1
   jmp .next
 .pos:
   option "--pos", .bad
@@ -145,7 +177,7 @@ proc parse_args, 0, rbx, r12, r13, r14
   jnz .number
   jmp .next
 .bad:
-  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--shot FILE] [--validate] [--vsync] [--frames N]"
+  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--lights N] [--overlay] [--shot FILE] [--validate] [--vsync] [--frames N]"
 .done:
   return
 endproc
@@ -178,6 +210,9 @@ proc init, 0, rbx
   mov rax, [rbx + eng_scene.count]
   mov [rel first_extra], rax
   call scatter
+  call place_lights
+  mov edi, [rel overlay]
+  call eng_overlay
   lea rdi, [rel camera]
   call eng_camera_set
   return
@@ -251,6 +286,92 @@ proc scatter, 0, rbx, r12, r13
   return
 endproc
 
+; Random positions and hues for the lights. rbx = scene.
+proc place_lights, 0, rbx, r12, r13
+  vmovups xmm8, [rbx + eng_scene.bounds_min]
+  vmaxps xmm8, xmm8, [rel light_lo]
+  vmovups xmm9, [rbx + eng_scene.bounds_max - 4]  ; no read past the struct's vectors
+  vpermilps xmm9, xmm9, 0x39
+  vminps xmm9, xmm9, [rel light_hi]
+  vsubps xmm9, xmm9, xmm8
+  lea r12, [rel light_data]
+  xor r13d, r13d
+.next:
+  cmp r13, [rel lights]
+  jae .done
+  call random
+  vfmadd213ss xmm0, xmm9, xmm8
+  vmovss [r12 + eng_light.pos], xmm0
+  call random
+  vmovss xmm1, [rel light_height]
+  vfmadd213ss xmm0, xmm1, [rel light_floor]
+  vmovshdup xmm1, xmm8
+  vaddss xmm0, xmm0, xmm1
+  lea rax, [rel light_base]
+  vmovss [rax + r13 * 4], xmm0
+  call random
+  vunpckhps xmm1, xmm9, xmm9
+  vunpckhps xmm2, xmm8, xmm8
+  vfmadd213ss xmm0, xmm1, xmm2
+  vmovss [r12 + eng_light.pos + 8], xmm0
+  mov eax, [rel light_radius]
+  mov [r12 + eng_light.radius], eax
+  %assign c 0
+  %rep 3
+    call random
+    vmulss xmm0, xmm0, xmm0            ; squared, for stronger colours
+    vmulss xmm0, xmm0, [rel light_power]
+    vaddss xmm0, xmm0, [rel light_dim]
+    vmovss [r12 + eng_light.color + c], xmm0
+    %assign c c + 4
+  %endrep
+  add r12, eng_light_size
+  inc r13
+  jmp .next
+.done:
+  return
+endproc
+
+; move_lights(float seconds)
+proc move_lights
+  vbroadcastss ymm0, xmm0
+  lea rdi, [rel light_angle]
+  vpxor xmm1, xmm1, xmm1               ; light index, 8 at a time
+  xor eax, eax
+.angles:
+  vmovd xmm1, eax
+  vpbroadcastd ymm1, xmm1
+  vpaddd ymm1, ymm1, [rel iota]
+  vcvtdq2ps ymm1, ymm1
+  vaddps ymm1, ymm1, ymm0
+  vmovups [rdi + rax * 4], ymm1
+  add eax, 8
+  cmp eax, 256
+  jb .angles
+  vzeroupper
+  lea rsi, [rel light_sin]
+  lea rdx, [rel light_cos]
+  mov ecx, 256
+  call eng_sincos
+  lea rdi, [rel light_data]
+  lea rsi, [rel light_sin]
+  lea rdx, [rel light_base]
+  xor ecx, ecx
+.bob:
+  vmovss xmm0, [rsi + rcx * 4]
+  vmulss xmm0, xmm0, [rel light_bob]
+  vaddss xmm0, xmm0, [rdx + rcx * 4]
+  vmovss [rdi + eng_light.pos + 4], xmm0
+  add rdi, eng_light_size
+  inc ecx
+  cmp ecx, 256
+  jb .bob
+  lea rdi, [rel light_data]
+  mov esi, [rel lights]
+  call eng_lights_set
+  return
+endproc
+
 ; spin(float seconds): turn the --stress instances about y, each with its own phase
 proc spin
   vmovss [rel spin_time], xmm0
@@ -303,7 +424,7 @@ proc spin_job, 40, rbx, r12, r13, r14, r15
 endproc
 
 ; void update(void *user, const eng_frame *frame)
-proc update, 0, rbx, r12
+proc update, 16, rbx, r12
   mov r12, rsi
   call eng_input_get
   mov rbx, rax
@@ -322,21 +443,37 @@ proc update, 0, rbx, r12
 .capture:
   mov rax, [rbx + eng_input.keys_pressed]
   bt rax, KEY_M
-  jnc .move
+  jnc .overlay
   mov edi, [rel captured]
   xor edi, 1
   mov [rel captured], edi
   call eng_mouse_capture
+.overlay:
+  mov rax, [rbx + eng_input.keys_pressed]
+  bt rax, KEY_O
+  jnc .move
+  mov edi, [rel overlay]
+  xor edi, 1
+  mov [rel overlay], edi
+  call eng_overlay
 .move:
   mov rdi, rbx
   vmovss xmm0, [r12 + eng_frame.dt]
   call fly
   lea rdi, [rel camera]
   call eng_camera_set
+  vxorps xmm1, xmm1, xmm1
+  vcvtsd2ss xmm0, xmm1, [r12 + eng_frame.time]
+  cmp qword [rel shot_path], 0
+  je .timed
+  vcvtsi2ss xmm0, xmm1, qword [r12 + eng_frame.index]
+  vmulss xmm0, xmm0, [rel frame_step]
+.timed:
+  vmovss [rsp], xmm0
+  call move_lights
   cmp qword [rel stress], 0
   je .shot
-  vmovsd xmm0, [r12 + eng_frame.time]
-  vcvtsd2ss xmm0, xmm0, xmm0
+  vmovss xmm0, [rsp]
   call spin
   call eng_scene_moved
 .shot:
