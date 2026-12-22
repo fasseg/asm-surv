@@ -20,6 +20,8 @@ endstruc
 %define ENG_FULLSCREEN 4
 %define ENG_HEADLESS   8         ; no window or input, renders at the requested size
 
+%define ENG_FX         16        ; the full renderer
+
 %define ENG_DEBUG_NO_OCCLUSION 1
 %define ENG_DEBUG_NO_CULLING   2
 %define ENG_DEBUG_NO_LOD       4
@@ -44,7 +46,10 @@ struc eng_input
   .wheel         resd 1
   .buttons       resd 1    ; bit 0 left, 1 right, 2 middle
   .focused       resd 1
-  .reserved      resd 1
+  .buttons_pressed resd 1
+  .keys_released resq 4
+  .keys_typed    resq 4    ; pressed or auto-repeated this frame
+  .text          resb 32   ; typed this frame, UTF-8
 endstruc
 
 struc eng_arena
@@ -88,6 +93,7 @@ struc eng_scene             ; starts like eng_transforms
   .bounds_min  resd 3
   .bounds_max  resd 3
   .reserved    resd 1
+  .tint        resq 1       ; ENG_FX only
 endstruc
 
 struc eng_light             ; point light
@@ -96,6 +102,44 @@ struc eng_light             ; point light
   .color   resd 3           ; linear, intensity included
   .pad     resd 1
 endstruc
+
+; ENG_FX, see engine.h
+%define ENG_NO_MESH 0xffffffff
+struc eng_env
+  .sun_color    resd 4
+  .fog          resd 8
+  .wind         resd 3
+  .water_level  resd 1
+  .rest         resd 12
+  .tint         resd 4
+  .sky_sun      resd 4
+endstruc
+struc eng_gfx
+  .render_scale    resd 1
+  .taa             resd 1
+  .shadow_size     resd 1
+  .shadow_distance resd 1
+  .ao              resd 1
+  .ssr             resd 1
+  .fog             resd 1
+  .bloom           resd 1
+  .clouds          resd 1
+  .water           resd 1
+  .grass_density   resd 1
+  .grass_distance  resd 1
+  .lod_scale       resd 1
+  .sharpen         resd 1
+  .motion_blur     resd 1
+  .vsync           resd 1
+  .anisotropy      resd 1
+  .mip_bias        resd 1
+  .brightness      resd 1
+  .debug_view      resd 1
+endstruc
+%define eng_ground_size 16
+%define eng_sprite_size 48
+%define eng_line_size   32
+%define eng_quad_size   64
 
 %define KEY_ESC 1
 %define KEY_Q 16
@@ -117,6 +161,8 @@ extern eng_screenshot, eng_debug_set, eng_lights_set, eng_overlay
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes
+extern eng_scene_touch, eng_pak_extra, eng_env_get, eng_gfx_set, eng_gfx_reset_history, eng_terrain_set
+extern eng_sprites_set, eng_lines_set, eng_quads_set, eng_skin_vertices_set, eng_skin_create, eng_skin_pose, eng_pass_times
 extern eng_arena_init, eng_arena_alloc, eng_arena_reset, eng_arena_free
 %endif
 %endif

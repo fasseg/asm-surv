@@ -16,13 +16,17 @@ static const uint32_t c_layout[] = {
     sizeof(eng_frame), O(eng_frame, index), O(eng_frame, time), O(eng_frame, dt), O(eng_frame, width), O(eng_frame, height),
     sizeof(eng_input), O(eng_input, keys_down), O(eng_input, keys_pressed), O(eng_input, mouse_x), O(eng_input, mouse_y),
     O(eng_input, mouse_dx), O(eng_input, mouse_dy), O(eng_input, wheel), O(eng_input, buttons), O(eng_input, focused),
+    O(eng_input, buttons_pressed), O(eng_input, keys_released), O(eng_input, keys_typed), O(eng_input, text),
     sizeof(eng_arena), O(eng_arena, base), O(eng_arena, cap), O(eng_arena, used),
     sizeof(eng_transforms), O(eng_transforms, px), O(eng_transforms, qx), O(eng_transforms, qw), O(eng_transforms, scale),
     sizeof(eng_spheres), O(eng_spheres, x), O(eng_spheres, r),
     sizeof(eng_camera), O(eng_camera, pos), O(eng_camera, yaw), O(eng_camera, pitch), O(eng_camera, fov_y), O(eng_camera, near),
-    sizeof(eng_scene), O(eng_scene, mesh), O(eng_scene, count), O(eng_scene, capacity), O(eng_scene, mesh_count), O(eng_scene, bounds_min), O(eng_scene, bounds_max),
+    sizeof(eng_scene), O(eng_scene, mesh), O(eng_scene, count), O(eng_scene, capacity), O(eng_scene, mesh_count), O(eng_scene, bounds_min), O(eng_scene, bounds_max), O(eng_scene, tint),
+    sizeof(eng_env), O(eng_env, fog_color), O(eng_env, wind), O(eng_env, water_level), O(eng_env, wave_height), O(eng_env, tint), O(eng_env, sky_sun),
+    sizeof(eng_gfx), O(eng_gfx, shadow_size), O(eng_gfx, ao), O(eng_gfx, grass_density), O(eng_gfx, lod_scale), O(eng_gfx, vsync), O(eng_gfx, debug_view),
+    sizeof(eng_ground), sizeof(eng_sprite), sizeof(eng_line), sizeof(eng_quad),
     sizeof(eng_light), O(eng_light, pos), O(eng_light, radius), O(eng_light, color),
-    ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS,
+    ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS, ENG_FX,
 };
 
 static void test_core(void) {

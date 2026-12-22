@@ -49,6 +49,8 @@ extern wl_compositor_interface, wl_seat_interface
   ccall wl_proxy_add_listener
 %endmacro
 
+extern g_flags
+
 section .bss
 alignb 8
 global g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit
@@ -73,6 +75,13 @@ pending_h:      resd 1
 g_win_quit:     resd 1
 configured:     resd 1
 pointer_serial: resd 1
+alignb 8
+xkb_context:    resq 1
+xkb_state:      resq 1
+repeat_at:      resq 1                 ; ns, 0 = nothing held
+repeat_delay:   resq 1
+repeat_interval: resq 1
+repeat_key:     resd 1
 alignb 32
 input:          resb eng_input_size
 
@@ -118,7 +127,7 @@ toplevel_listener:  dq on_toplevel_configure, on_close
 seat_listener:      dq on_seat_caps, on_ignore
 pointer_listener:   dq on_ptr_enter, on_ignore, on_ptr_motion, on_ptr_button, on_ptr_axis
                     dq on_ignore, on_ignore, on_ignore, on_ignore
-keyboard_listener:  dq on_keymap, on_kb_enter, on_kb_leave, on_key, on_ignore, on_ignore
+keyboard_listener:  dq on_keymap, on_kb_enter, on_kb_leave, on_key, on_modifiers, on_repeat_info
 rel_listener:       dq on_rel_motion
 
 section .text
@@ -263,8 +272,11 @@ proc on_ptr_enter
   mov ecx, r8d
   mov r8d, r9d
   call store_mouse_pos
+  test dword [rel g_flags], ENG_FX     ; those draw their own
+  jnz .hide
   cmp qword [rel locked], 0
   je .done
+.hide:
   call hide_cursor
 .done:
   return
@@ -297,6 +309,9 @@ proc on_ptr_button
   test r9d, r9d
   jz .store
   bts eax, r8d
+  mov ecx, [rel input + eng_input.buttons_pressed]
+  bts ecx, r8d
+  mov [rel input + eng_input.buttons_pressed], ecx
 .store:
   mov [rel input + eng_input.buttons], eax
 .done:
@@ -329,10 +344,132 @@ proc on_rel_motion
   return
 endproc
 
-; (.., format, fd, size). Raw keycodes only, so just drop the fd.
-proc on_keymap
-  mov edi, ecx
+; (.., format, fd, size). The layout is only used for text, key bits are raw keycodes.
+proc on_keymap, 0, rbx, r12, r13
+  mov r12d, ecx
+  mov r13d, r8d
+  xor edi, edi
+  mov esi, r13d
+  mov edx, 1                           ; PROT_READ
+  mov r10d, 2                          ; MAP_PRIVATE
+  mov r8d, r12d
+  xor r9d, r9d
+  syscall3 SYS_mmap
+  mov rbx, rax
+  mov edi, r12d
   syscall3 SYS_close
+  cmp rbx, -4096
+  ja .done
+  cmp qword [rel xkb_context], 0
+  jne .has_context
+  xor edi, edi
+  ccall xkb_context_new
+  mov [rel xkb_context], rax
+  test rax, rax
+  jz .unmap
+.has_context:
+  mov rdi, [rel xkb_state]
+  test rdi, rdi
+  jz .no_state
+  ccall xkb_state_unref
+  mov qword [rel xkb_state], 0
+.no_state:
+  mov rdi, [rel xkb_context]
+  mov rsi, rbx
+  mov edx, 1                           ; XKB_KEYMAP_FORMAT_TEXT_V1
+  xor ecx, ecx
+  ccall xkb_keymap_new_from_string
+  test rax, rax
+  jz .unmap
+  mov r12, rax
+  mov rdi, rax
+  ccall xkb_state_new
+  mov [rel xkb_state], rax
+  mov rdi, r12
+  ccall xkb_keymap_unref               ; the state keeps it
+.unmap:
+  mov rdi, rbx
+  mov esi, r13d
+  syscall3 SYS_munmap
+.done:
+  return
+endproc
+
+; (.., serial, depressed, latched, locked, group)
+proc on_modifiers, 16
+  mov rdi, [rel xkb_state]
+  test rdi, rdi
+  jz .done
+  mov esi, ecx
+  mov edx, r8d
+  mov ecx, r9d
+  mov eax, [rbp + 16]
+  mov [rsp], rax
+  xor r8d, r8d
+  xor r9d, r9d
+  ccall xkb_state_update_mask
+.done:
+  return
+endproc
+
+; (.., rate per second, delay in ms). Rate 0 turns it off.
+proc on_repeat_info
+  mov ecx, ecx
+  imul rcx, rcx, 1000000
+  mov [rel repeat_delay], rcx
+  xor eax, eax
+  test edx, edx
+  jle .store
+  mov ecx, edx
+  mov eax, 1000000000
+  xor edx, edx
+  div rcx
+.store:
+  mov [rel repeat_interval], rax
+  return
+endproc
+
+; type_key(u32 key): marks it typed and appends its text
+proc type_key, 40, rbx
+  mov ebx, edi
+  mov ecx, ebx
+  shr ecx, 6
+  lea rdx, [rel input]
+  mov rax, [rdx + eng_input.keys_typed + rcx * 8]
+  bts rax, rbx
+  mov [rdx + eng_input.keys_typed + rcx * 8], rax
+  mov rdi, [rel xkb_state]
+  test rdi, rdi
+  jz .done
+  lea esi, [rbx + 8]                   ; evdev to xkb
+  mov rdx, rsp
+  mov ecx, 16
+  ccall xkb_state_key_get_utf8
+  test eax, eax
+  jle .done
+  cmp eax, 15
+  ja .done
+  cmp byte [rsp], 0x20                 ; no control characters
+  jb .done
+  cmp byte [rsp], 0x7f
+  je .done
+  mov ecx, eax
+  lea rdi, [rel input + eng_input.text]
+  mov edx, 32
+.end:                                  ; append at the terminator
+  cmp byte [rdi], 0
+  je .append
+  inc rdi
+  dec edx
+  jnz .end
+  jmp .done
+.append:
+  cmp ecx, edx
+  jae .done
+  mov rsi, rsp
+  rep movsb
+  mov byte [rdi], 0
+.done:
   return
 endproc
 
@@ -351,11 +488,13 @@ proc clear_keys
   vpxor xmm0, xmm0, xmm0
   vmovdqa [rel input + eng_input.keys_down], ymm0
   vzeroupper
+  mov qword [rel repeat_at], 0
   return
 endproc
 
 ; (.., serial, time, key, state)
-proc on_key
+proc on_key, 0, rbx
+  mov ebx, r8d
   cmp r8d, 255
   ja .done
   mov ecx, r8d
@@ -369,10 +508,25 @@ proc on_key
   mov rax, [rdx + eng_input.keys_pressed + rcx * 8]
   bts rax, r8
   mov [rdx + eng_input.keys_pressed + rcx * 8], rax
+  mov edi, ebx
+  call type_key
+  mov qword [rel repeat_at], 0
+  cmp qword [rel repeat_interval], 0
+  je .done
+  mov [rel repeat_key], ebx
+  call eng_time_ns
+  add rax, [rel repeat_delay]
+  mov [rel repeat_at], rax
   return
 .up:
   btr rax, r8
   mov [rdx + eng_input.keys_down + rcx * 8], rax
+  mov rax, [rdx + eng_input.keys_released + rcx * 8]
+  bts rax, r8
+  mov [rdx + eng_input.keys_released + rcx * 8], rax
+  cmp ebx, [rel repeat_key]
+  jne .done
+  mov qword [rel repeat_at], 0
 .done:
   return
 endproc
@@ -481,7 +635,11 @@ proc window_poll, 16, rbx
   mov rbx, [rel g_wl_display]
   vpxor xmm0, xmm0, xmm0
   vmovdqa [rel input + eng_input.keys_pressed], ymm0
+  vmovdqu [rel input + eng_input.keys_released], ymm0
+  vmovdqu [rel input + eng_input.keys_typed], ymm0
+  vmovdqu [rel input + eng_input.text], ymm0
   vzeroupper
+  mov dword [rel input + eng_input.buttons_pressed], 0
   xor eax, eax
   mov [rel input + eng_input.mouse_dx], rax
   mov [rel input + eng_input.wheel], eax
@@ -520,6 +678,23 @@ proc window_poll, 16, rbx
   ccall wl_display_dispatch_pending
   test eax, eax
   js .lost
+  cmp qword [rel repeat_at], 0
+  je .done
+  call eng_time_ns
+  mov rbx, rax
+.repeat:
+  mov rax, [rel repeat_at]
+  cmp rbx, rax
+  jb .done
+  mov rcx, rbx
+  sub rcx, rax
+  cmp rcx, 250000000                   ; after a stall, do not catch up
+  cmova rax, rbx
+  add rax, [rel repeat_interval]
+  mov [rel repeat_at], rax
+  mov edi, [rel repeat_key]
+  call type_key
+  jmp .repeat
 .done:
   return
 .lost:
@@ -531,6 +706,10 @@ endproc
 proc window_shutdown
   cmp qword [rel g_wl_display], 0
   je .done
+  mov rdi, [rel xkb_state]
+  ccall xkb_state_unref                ; both accept null
+  mov rdi, [rel xkb_context]
+  ccall xkb_context_unref
   wldestroy locked, 0
   wldestroy rel_pointer, 0
   wldestroy toplevel, 0

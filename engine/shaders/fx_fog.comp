@@ -1,0 +1,47 @@
+#version 460
+// Volumetric fog in view-aligned cells. param 0 lights them, 1 integrates along the view.
+#define FX_WRITE
+#include "fx.glsl"
+#include "fx_light.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+float sliceZ(float s) { return FOG_NEAR * pow(FOG_FAR / FOG_NEAR, s / float(FOG_D)); }
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    const uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= FOG_W || id.y >= FOG_H) return;
+    const vec2 uv = (vec2(id.xy) + 0.5) / vec2(FOG_W, FOG_H);
+    const vec3 ray = viewRay(g, fx, uv * 2.0 - 1.0);
+    if (pc.param == 1) {
+        if (id.z > 0) return;
+        const float len = length(ray);
+        vec4 sum = vec4(0.0, 0.0, 0.0, 1.0);
+        for (uint z = 0; z < FOG_D; z++) {
+            const vec4 c = texelFetch(fogTex[0], ivec3(id.xy, z), 0);
+            const float dt = (sliceZ(float(z + 1)) - (z == 0 ? 0.0 : sliceZ(float(z)))) * len;
+            const float step_ = exp(-c.a * dt);
+            sum.rgb += sum.a * c.rgb * (1.0 - step_) / max(c.a, 1e-6);
+            sum.a *= step_;
+            imageStore(fogImg[1], ivec3(id.xy, z), sum);
+        }
+        return;
+    }
+    const float jitter = ign(vec2(id.xy) + float(id.z) * 3.7, fx.frame);
+    const float z = sliceZ(float(id.z) + jitter);
+    const vec3 p = g.camPos + ray * z, dir = normalize(ray);
+    const Env e = fx.env;
+    float density = e.fogDensity * exp(clamp(-(p.y - e.fogBase) * e.fogFalloff, -20.0, 3.0));
+    density *= 0.45 + 1.1 * vnoise(p.xz * 0.06 + e.wind * g.time * 0.35 + p.y * 0.1);
+    const float mu = dot(dir, g.sunDir);
+    const float shadow = sunShadow(g, p, vec3(0, 1, 0), jitter, 1);
+    vec3 light = e.sunColor * shadow * mix(phaseMie(mu, 0.65), 1.0 / (4.0 * PI), 0.35);
+    light += ambientCube(fx, vec3(0, 1, 0)) * 0.55 * e.ambient * mix(0.35, 1.0, shadow);
+    const uint cluster = clusterAt(uv, z), count = min(g.clusters.v[cluster], 24u);
+    for (uint i = 1; i <= count; i++) {
+        const Light l = g.lights.v[g.clusters.v[cluster + i]];
+        const vec3 d = l.pos - p;
+        const float d2 = dot(d, d), x = d2 / (l.radius * l.radius);
+        if (x < 1.0) light += l.color * (1.0 - x) * (1.0 - x) / (d2 + 0.4) / (4.0 * PI) * 2.0;
+    }
+    imageStore(fogImg[0], ivec3(id), vec4(light * e.fogColor * density, density));
+}

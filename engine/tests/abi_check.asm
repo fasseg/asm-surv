@@ -88,12 +88,16 @@ asm_layout:
   dd eng_frame_size, eng_frame.index, eng_frame.time, eng_frame.dt, eng_frame.width, eng_frame.height
   dd eng_input_size, eng_input.keys_down, eng_input.keys_pressed, eng_input.mouse_x, eng_input.mouse_y
   dd eng_input.mouse_dx, eng_input.mouse_dy, eng_input.wheel, eng_input.buttons, eng_input.focused
+  dd eng_input.buttons_pressed, eng_input.keys_released, eng_input.keys_typed, eng_input.text
   dd eng_arena_size, eng_arena.base, eng_arena.cap, eng_arena.used
   dd eng_transforms_size, eng_transforms.px, eng_transforms.qx, eng_transforms.qw, eng_transforms.scale
   dd eng_spheres_size, eng_spheres.x, eng_spheres.r
   dd eng_camera_size, eng_camera.pos, eng_camera.yaw, eng_camera.pitch, eng_camera.fov_y, eng_camera.near
-  dd eng_scene_size, eng_scene.mesh, eng_scene.count, eng_scene.capacity, eng_scene.mesh_count, eng_scene.bounds_min, eng_scene.bounds_max
+  dd eng_scene_size, eng_scene.mesh, eng_scene.count, eng_scene.capacity, eng_scene.mesh_count, eng_scene.bounds_min, eng_scene.bounds_max, eng_scene.tint
+  dd eng_env_size, eng_env.fog, eng_env.wind, eng_env.water_level, eng_env.rest, eng_env.tint, eng_env.sky_sun
+  dd eng_gfx_size, eng_gfx.shadow_size, eng_gfx.ao, eng_gfx.grass_density, eng_gfx.lod_scale, eng_gfx.vsync, eng_gfx.debug_view
+  dd eng_ground_size, eng_sprite_size, eng_line_size, eng_quad_size
   dd eng_light_size, eng_light.pos, eng_light.radius, eng_light.color
-  dd ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS
+  dd ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS, ENG_FX
 global asm_layout_count
 asm_layout_count: dd ($ - asm_layout) / 4

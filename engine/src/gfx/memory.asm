@@ -12,7 +12,8 @@ alignb 8
 reqs:        resb VkMemoryRequirements_sizeof
 
 section .data
-global g_image_layers
+global g_image_layers, g_image_depth
+g_image_depth:  dd 1                    ; above 1 makes a 3D image
 g_image_layers: dd 1                    ; for the next image_create, above 1 makes an array view
 vkstruct buffer_ci, VkBufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
   vkf usage, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT
@@ -158,6 +159,15 @@ proc image_create, 0, rbx
   mov eax, VK_IMAGE_VIEW_TYPE_2D
   mov ecx, VK_IMAGE_VIEW_TYPE_2D_ARRAY
   cmova eax, ecx
+  mov ecx, VK_IMAGE_TYPE_2D
+  mov edx, [rel g_image_depth]
+  mov [rel image_ci + VkImageCreateInfo.extent + 8], edx
+  cmp edx, 1
+  jbe .flat
+  mov ecx, VK_IMAGE_TYPE_3D
+  mov eax, VK_IMAGE_VIEW_TYPE_3D
+.flat:
+  mov [rel image_ci + VkImageCreateInfo.imageType], ecx
   mov [rel view_ci + VkImageViewCreateInfo.viewType], eax
   mov eax, VK_IMAGE_ASPECT_COLOR_BIT
   mov ecx, VK_IMAGE_ASPECT_DEPTH_BIT

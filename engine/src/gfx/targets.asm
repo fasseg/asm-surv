@@ -1,6 +1,10 @@
 ; Window-sized render targets and the descriptor set that exposes them.
 %include "abi.inc"
+%include "engine.inc"
 %include "gfx.inc"
+%include "fx.inc"
+
+extern fx_targets_create, fx_targets_destroy
 
 section .bss
 alignb 8
@@ -9,6 +13,7 @@ g_hdr:             resb gpu_image_size
 g_shadow:          resb gpu_image_size
 g_shadow_views:    resq CASCADES
 shadow_sampler:    resq 1
+fx_samplers:       resq FX_SAMPLERS
 global g_depth, g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels, g_target_set, g_target_layout
 g_depth:           resb gpu_image_size
 g_pyramid:         resb gpu_image_size
@@ -22,12 +27,16 @@ g_pyramid_levels:  resd 1
 
 section .rodata
 align 4
-binding_flags:     dd 0, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT, 0, 0, 0
-pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4
-                   dd VK_DESCRIPTOR_TYPE_SAMPLER, 1
-                   dd VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_LEVELS
+binding_flags:     times 11 dd VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4 + FX_IMAGES + 2
+                   dd VK_DESCRIPTOR_TYPE_SAMPLER, 1 + FX_SAMPLERS
+                   dd VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_LEVELS + FX_IMAGES + 2
+fx_anisotropy:     dd 0.0, 0.0, 4.0, 8.0, 16.0
 
 section .data
+global g_shadow_size
+align 4
+g_shadow_size:     dd SHADOW_SIZE
 align 8
 bindings:
 vkstruct binding_depth, VkDescriptorSetLayoutBinding
@@ -52,13 +61,13 @@ vkstruct binding_shadow, VkDescriptorSetLayoutBinding
   vkf binding, 3
   vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
   vkf descriptorCount, 1
-  vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
 endvk
 vkstruct binding_shadow_sampler, VkDescriptorSetLayoutBinding
   vkf binding, 4
   vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLER
   vkf descriptorCount, 1
-  vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
   vkf pImmutableSamplers, shadow_sampler
 endvk
 vkstruct binding_hdr, VkDescriptorSetLayoutBinding
@@ -66,6 +75,43 @@ vkstruct binding_hdr, VkDescriptorSetLayoutBinding
   vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
   vkf descriptorCount, 1
   vkf stageFlags, VK_SHADER_STAGE_FRAGMENT_BIT
+endvk
+vkstruct binding_fx_tex, VkDescriptorSetLayoutBinding
+  vkf binding, 6
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  vkf descriptorCount, FX_IMAGES
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+endvk
+vkstruct binding_fx_img, VkDescriptorSetLayoutBinding
+  vkf binding, 7
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+  vkf descriptorCount, FX_IMAGES
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT
+endvk
+vkstruct binding_fx_smp, VkDescriptorSetLayoutBinding
+  vkf binding, 8
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLER
+  vkf descriptorCount, FX_SAMPLERS
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+  vkf pImmutableSamplers, fx_samplers
+endvk
+vkstruct binding_fog_tex, VkDescriptorSetLayoutBinding
+  vkf binding, 9
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  vkf descriptorCount, 2
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+endvk
+vkstruct binding_fog_img, VkDescriptorSetLayoutBinding
+  vkf binding, 10
+  vkf descriptorType, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+  vkf descriptorCount, 2
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT
+endvk
+vkstruct fx_sampler_ci, VkSamplerCreateInfo, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
+  vkf magFilter, VK_FILTER_LINEAR
+  vkf minFilter, VK_FILTER_LINEAR
+  vkf mipmapMode, VK_SAMPLER_MIPMAP_MODE_LINEAR
+  vkf maxLod, 1000.0
 endvk
 vkstruct shadow_sampler_ci, VkSamplerCreateInfo, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
   vkf magFilter, VK_FILTER_LINEAR
@@ -83,12 +129,12 @@ vkstruct shadow_view_ci, VkImageViewCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CRE
 shadow_layer:  dd 0, 1
 endvk
 vkstruct flags_ci, VkDescriptorSetLayoutBindingFlagsCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO
-  vkf bindingCount, 6
+  vkf bindingCount, 11
   vkf pBindingFlags, binding_flags
 endvk
 vkstruct layout_ci, VkDescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
   vkf pNext, flags_ci
-  vkf bindingCount, 6
+  vkf bindingCount, 11
   vkf pBindings, bindings
 endvk
 vkstruct pool_ci, VkDescriptorPoolCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO
@@ -124,6 +170,31 @@ proc targets_init, 0, rbx, r12
   lea rcx, [rel shadow_sampler]
   vkcall vkCreateSampler
   vkcheck "vkCreateSampler"
+  xor ebx, ebx
+.sampler:                              ; clamped, then repeating with growing anisotropy
+  mov eax, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+  xor ecx, ecx
+  test ebx, ebx
+  cmovnz eax, ecx
+  mov [rel fx_sampler_ci + VkSamplerCreateInfo.addressModeU], eax
+  mov [rel fx_sampler_ci + VkSamplerCreateInfo.addressModeV], eax
+  mov [rel fx_sampler_ci + VkSamplerCreateInfo.addressModeW], eax
+  lea rax, [rel fx_anisotropy]
+  mov eax, [rax + rbx * 4]
+  mov [rel fx_sampler_ci + VkSamplerCreateInfo.maxAnisotropy], eax
+  test eax, eax
+  setnz cl
+  mov [rel fx_sampler_ci + VkSamplerCreateInfo.anisotropyEnable], ecx
+  mov rdi, [rel g_dev]
+  lea rsi, [rel fx_sampler_ci]
+  xor edx, edx
+  lea rcx, [rel fx_samplers]
+  lea rcx, [rcx + rbx * 8]
+  vkcall vkCreateSampler
+  vkcheck "vkCreateSampler"
+  inc ebx
+  cmp ebx, FX_SAMPLERS
+  jb .sampler
   mov rdi, [rel g_dev]
   lea rsi, [rel layout_ci]
   xor edx, edx
@@ -146,12 +217,18 @@ proc targets_init, 0, rbx, r12
   mov rax, [rel g_target_set]
   mov [rel write_image + VkWriteDescriptorSet.dstSet], rax
 
+  call targets_shadow_create
+  return
+endproc
+
+; The shadow map at g_shadow_size, its descriptor and one view per cascade
+proc targets_shadow_create, 0, rbx, r12
   mov dword [rel g_image_layers], CASCADES
   lea rdi, [rel g_shadow]
   mov esi, DEPTH_FORMAT
   mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-  mov ecx, SHADOW_SIZE
-  mov r8d, SHADOW_SIZE
+  mov ecx, [rel g_shadow_size]
+  mov r8d, ecx
   mov r9d, 1
   call image_create
   mov dword [rel g_image_layers], 1
@@ -200,8 +277,8 @@ proc targets_create, 0, rbx, r12
   lea rdi, [rel g_depth]
   mov esi, DEPTH_FORMAT
   mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-  mov ecx, [rel g_sc_w]
-  mov r8d, [rel g_sc_h]
+  mov ecx, [rel g_rw]
+  mov r8d, [rel g_rh]
   mov r9d, 1
   call image_create
   mov rdi, [rel g_depth + gpu_image.view]
@@ -214,8 +291,8 @@ proc targets_create, 0, rbx, r12
   lea rdi, [rel g_hdr]
   mov esi, HDR_FORMAT
   mov edx, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
-  mov ecx, [rel g_sc_w]
-  mov r8d, [rel g_sc_h]
+  mov ecx, [rel g_rw]
+  mov r8d, [rel g_rh]
   mov r9d, 1
   call image_create
   mov rdi, [rel g_hdr + gpu_image.view]
@@ -227,13 +304,13 @@ proc targets_create, 0, rbx, r12
 
   ; Power of two at or below the window size, so every later level halves exactly
   mov edx, 1
-  mov eax, [rel g_sc_w]
+  mov eax, [rel g_rw]
   bsr ecx, eax
   shl edx, cl
   mov [rel g_pyramid_w], edx
   mov r9d, ecx
   mov edx, 1
-  mov eax, [rel g_sc_h]
+  mov eax, [rel g_rh]
   bsr ecx, eax
   shl edx, cl
   mov [rel g_pyramid_h], edx
@@ -279,6 +356,10 @@ proc targets_create, 0, rbx, r12
   inc ebx
   cmp ebx, [rel g_pyramid_levels]
   jb .level
+  test dword [rel g_flags], ENG_FX
+  jz .done
+  call fx_targets_create
+.done:
   return
 endproc
 
@@ -299,10 +380,14 @@ proc targets_destroy, 0, rbx
   call image_destroy
   lea rdi, [rel g_hdr]
   call image_destroy
+  test dword [rel g_flags], ENG_FX
+  jz .done
+  call fx_targets_destroy
+.done:
   return
 endproc
 
-proc targets_shutdown, 0, rbx
+proc targets_shadow_destroy, 0, rbx
   xor ebx, ebx
 .cascade:
   lea rax, [rel g_shadow_views]
@@ -315,6 +400,21 @@ proc targets_shutdown, 0, rbx
   jb .cascade
   lea rdi, [rel g_shadow]
   call image_destroy
+  return
+endproc
+
+proc targets_shutdown, 0, rbx
+  call targets_shadow_destroy
+  xor ebx, ebx
+.sampler:
+  lea rax, [rel fx_samplers]
+  mov rsi, [rax + rbx * 8]
+  mov rdi, [rel g_dev]
+  xor edx, edx
+  vkcall vkDestroySampler
+  inc ebx
+  cmp ebx, FX_SAMPLERS
+  jb .sampler
   mov rdi, [rel g_dev]
   mov rsi, [rel shadow_sampler]
   xor edx, edx

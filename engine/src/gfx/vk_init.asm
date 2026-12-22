@@ -72,11 +72,14 @@ vkstruct features11, VkPhysicalDeviceVulkan11Features, VK_STRUCTURE_TYPE_PHYSICA
 endvk
 
 vkstruct features10, VkPhysicalDeviceFeatures
+  vkf independentBlend, 1
   vkf multiDrawIndirect, 1
   vkf drawIndirectFirstInstance, 1
   vkf depthClamp, 1
   vkf samplerAnisotropy, 1
   vkf textureCompressionBC, 1
+  vkf shaderStorageImageWriteWithoutFormat, 1
+  vkf shaderSampledImageArrayDynamicIndexing, 1
   vkf shaderStorageImageArrayDynamicIndexing, 1
 endvk
 

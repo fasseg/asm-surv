@@ -14,6 +14,12 @@
 %define COMMAND_SIZE     VkDrawIndexedIndirectCommand_sizeof
 %define STALE_MOVED      1                ; transforms
 %define STALE_MESHES     2                ; mesh ids or count
+%define STALE_COMMANDS 4               ; only some chunks have new meshes
+%define SCENE_CHUNK      1024
+%define MAX_CHUNKS       128
+%define DYN_MESHES       256              ; ENG_FX: skinned copies
+%define DYN_MASKED       64               ; of those, with cut-out materials
+%define DYN_VERTICES     1048576
 %define DEPTH_FORMAT     VK_FORMAT_D32_SFLOAT
 
 struc gpu_buffer         ; device-local and persistently mapped
@@ -69,7 +75,8 @@ struc globals            ; matches Globals in shaders/common.glsl
   .overlay         resd 1
   .pad             resd 1
 endstruc
-%if globals_size > FRAME_GLOBALS_SPACE
+%define FX_LINK 1016              ; fx_params address, behind the globals
+%if globals_size > FX_LINK
   %error globals outgrew their space
 %endif
 
@@ -83,6 +90,7 @@ endstruc
 %define MARK_SHADE    6
 %define MARK_POST     7
 %define MARKS         8
+%define MAX_MARKS     16
 
 struc push                ; matches Push in shaders/common.glsl
   .globals         resq 1
@@ -103,10 +111,13 @@ struc frame_ctx
   .acquire  resq 1      ; semaphore
   .data     resb gpu_buffer_size  ; globals, transforms, mesh ids, blank draw commands
   .stale    resq 1      ; STALE_* bits: what must be rewritten
+  .moved    resq 2      ; the same for chunks of SCENE_CHUNK instances
+  .remeshed resq 2
 endstruc
 
 extern g_instance, g_phys, g_dev, g_queue, g_queue_family, g_surface, g_flags, g_vk_errors
 extern g_swapchain, g_sc_images, g_sc_w, g_sc_h, g_sc_format, g_sc_dirty
+extern g_rw, g_rh, g_shadow_size, g_image_depth, g_marks
 extern g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit
 extern g_frames, g_depth, g_globals, g_scene, g_scene_loaded, g_scene_buffer, g_index_offset
 extern g_set, g_set_layout, g_target_set, g_target_layout, g_layout

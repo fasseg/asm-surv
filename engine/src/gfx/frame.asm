@@ -9,6 +9,7 @@ extern binary_sem_ci
 extern vk_init, vk_shutdown, swapchain_init, swapchain_create, swapchain_shutdown
 extern pipelines_init, pipelines_shutdown, memory_init, bindless_init
 extern scene_gpu_frame, scene_gpu_shutdown, targets_init, targets_shutdown
+extern render_fx, fx_init, fx_shutdown, fx_pipelines_init, fx_pipelines_shutdown
 extern render_scene, timers_init, timers_shutdown, g_cpu_ns, screenshot_record, screenshot_save, g_shot_path
 
 section .bss
@@ -137,6 +138,11 @@ proc gfx_init, 0, rbx, r12
   call timers_init
   call swapchain_init
   call pipelines_init
+  test dword [rel g_flags], ENG_FX
+  jz .no_fx
+  call fx_init
+  call fx_pipelines_init
+.no_fx:
 
   mov rdi, [rel g_dev]
   lea rsi, [rel timeline_ci]
@@ -340,7 +346,12 @@ proc record, 8, rbx, r12, r13
   cmp dword [rel g_scene_loaded], 0
   je .empty
   mov rdi, r13
+  test dword [rel g_flags], ENG_FX
+  jnz .fx
   call render_scene
+  jmp .finished
+.fx:
+  call render_fx
   jmp .finished
 .empty:
   mov rdi, rbx
@@ -440,6 +451,11 @@ proc gfx_shutdown, 0, rbx, r12
   mov rsi, [rel upload_pool]
   xor edx, edx
   vkcall vkDestroyCommandPool
+  test dword [rel g_flags], ENG_FX
+  jz .no_fx
+  call fx_pipelines_shutdown
+  call fx_shutdown
+.no_fx:
   call pipelines_shutdown
   call scene_gpu_shutdown
   call targets_shutdown

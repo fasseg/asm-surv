@@ -1,0 +1,29 @@
+#version 460
+#include "fx.glsl"
+#include "fx_vertex.glsl"
+layout(location = 0) out vec3 worldPos;
+layout(location = 1) out vec3 normal;
+layout(location = 2) out vec4 tangent;
+layout(location = 3) out vec2 uv;
+layout(location = 4) flat out uint material;
+layout(location = 5) flat out uint tint;
+layout(location = 6) out vec4 clipNow;
+layout(location = 7) out vec4 clipBefore;
+invariant gl_Position;
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    const uint id = g.remap.v[pc.phase * g.remapStride + gl_InstanceIndex];
+    const Vertex v = g.vertices.v[gl_VertexIndex];
+    const Transform t = g.transforms.v[id];
+    material = g.meshes.v[g.meshIds.v[id]].material;
+    const uint flags = g.materials.v[material].flags;
+    worldPos = meshPosition(g, fx, t, v.pos, flags, g.time, id);
+    normal = toWorld(t, vec4(octDecode(v.normal), 0.0));
+    tangent = vec4(toWorld(t, vec4(octDecode(v.tangent), 0.0)), v.handedness);
+    uv = v.uv;
+    tint = fx.tints.v[id];
+    clipNow = fx.view * vec4(worldPos, 1.0);
+    clipBefore = fx.prevView * vec4(meshPosition(g, fx, fx.prevTransforms.v[id], v.pos, flags, fx.prevTime, id), 1.0);
+    gl_Position = phaseMatrix(g) * vec4(worldPos, 1.0);
+}

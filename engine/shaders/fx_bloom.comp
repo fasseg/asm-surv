@@ -1,0 +1,51 @@
+#version 460
+// param: 0..5 shrink into level n, 8..12 widen level n - 7 into n - 8, 16 exposure.
+#define FX_WRITE
+#include "fx.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+void main() {
+    Fx fx = fxParams();
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.param == 16) {
+        if (px != ivec2(0)) return;
+        // Middle-weighted log average of the smallest level
+        float sum = 0.0, total = 0.0;
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 12; x++) {
+            const vec2 uv = (vec2(x, y) + 0.5) / vec2(12.0, 8.0);
+            const vec3 c = textureLod(sampler2D(fxTex[FX_BLOOM + 5], samplers[0]), uv, 0.0).rgb;
+            const float w = 1.0 - 0.7 * length(uv - 0.5);
+            sum += log2(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4)) * w;
+            total += w;
+        }
+        const float average = exp2(sum / total);
+        // Night stays darker than day
+        const float key = mix(0.05, 0.17, smoothstep(-6.0, -1.0, log2(average)));
+        const float wanted = clamp(key / average, 0.04, 22.0);
+        const float old = fx.state.v[ST_EXPOSURE];
+        const float speed = wanted < old ? 2.6 : 1.1;
+        fx.state.v[ST_EXPOSURE] = fx.reset != 0 || !(old > 0.0) ? wanted : old * pow(wanted / old, 1.0 - exp(-fx.dt * speed));
+        return;
+    }
+    const bool shrink = pc.param < 8;
+    const uint dst = FX_BLOOM + (shrink ? pc.param : pc.param - 8);
+    const uint src = shrink ? (pc.param == 0 ? FX_HISTORY + fx.historyIndex : dst - 1) : dst + 1;
+    const ivec2 size = textureSize(fxTex[dst], 0);
+    if (any(greaterThanEqual(px, size))) return;
+    const vec2 uv = (vec2(px) + 0.5) / vec2(size), t = 1.0 / vec2(textureSize(fxTex[src], 0));
+    #define TAP(x, y) textureLod(sampler2D(fxTex[src], samplers[0]), uv + vec2(x, y) * t, 0.0).rgb
+    vec3 c;
+    if (shrink) {
+        const vec3 a = TAP(-1, -1), b = TAP(1, -1), d = TAP(-1, 1), e = TAP(1, 1);
+        if (pc.param == 0) {   // Karis average against fireflies
+            #define KW(v) (1.0 / (1.0 + max(v.r, max(v.g, v.b))))
+            const float wa = KW(a), wb = KW(b), wd = KW(d), we = KW(e);
+            c = (a * wa + b * wb + d * wd + e * we) / (wa + wb + wd + we);
+        } else {
+            c = (a + b + d + e) * 0.125 + TAP(0, 0) * 0.125 + (TAP(-2, 0) + TAP(2, 0) + TAP(0, -2) + TAP(0, 2)) * 0.0625 + (TAP(-2, -2) + TAP(2, -2) + TAP(-2, 2) + TAP(2, 2)) * 0.03125;
+        }
+    } else {
+        c = TAP(0, 0) * 0.25 + (TAP(-1, 0) + TAP(1, 0) + TAP(0, -1) + TAP(0, 1)) * 0.125 + (TAP(-1, -1) + TAP(1, -1) + TAP(-1, 1) + TAP(1, 1)) * 0.0625;
+        c = mix(texelFetch(fxTex[dst], px, 0).rgb, c, 0.6);
+    }
+    imageStore(fxImg[dst], px, vec4(c, 1.0));
+}

@@ -1,0 +1,43 @@
+#version 460
+// Lists the visible terrain blocks for the camera and every cascade.
+#include "fx.glsl"
+#include "fx_terrain.glsl"
+layout(local_size_x = 64) in;
+void main() {
+    const uint id = gl_GlobalInvocationID.x;
+    if (id >= TERRAIN_LEVELS * 64u) return;
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    if (fx.terrainN == 0) return;
+    const uint level = id / 64u;
+    const uvec2 cell = uvec2(id % 8u, id / 8u % 8u);
+    // The next finer level covers the middle, off by at most one of its double blocks
+    const float width = fx.terrainStep * BLOCK_QUADS * float(1u << level);
+    const vec2 lo = blockOrigin(g, fx, level, cell), hi = lo + width;
+    if (level > 0) {
+        const vec2 a = blockOrigin(g, fx, level - 1, uvec2(0)), b = blockOrigin(g, fx, level - 1, uvec2(8));
+        if (all(greaterThanEqual(lo, a - 0.1)) && all(lessThanEqual(hi, b + 0.1))) return;
+    }
+    const float edge = float(fx.terrainN - 1) * fx.terrainStep * 0.5 + 600.0;
+    if (any(greaterThan(lo, vec2(edge))) || any(lessThan(hi, vec2(-edge)))) return;
+    float bottom = 1e9, top = -1e9;
+    for (uint i = 0; i < 81; i++) {
+        const float h = terrainHeight(fx, lo + vec2(i % 9u, i / 9u) * width / 8.0);
+        bottom = min(bottom, h);
+        top = max(top, h);
+    }
+    const float slack = width * 0.12 + 2.0;
+    const vec3 c = vec3((lo.x + hi.x) * 0.5, (bottom + top) * 0.5, (lo.y + hi.y) * 0.5);
+    const vec3 e = vec3(width * 0.5, (top - bottom) * 0.5 + slack, width * 0.5);
+    for (uint view = 0; view < 1 + CASCADES; view++) {
+        bool visible = true;
+        for (uint i = 0; i < 5; i++) {
+            const vec4 p = g.planes[view * 6 + i];
+            visible = visible && dot(p.xyz, c) + p.w >= -dot(abs(p.xyz), e);
+        }
+        if (view > 0 && width > g.cascadeTexel[view - 1] * 40000.0) visible = false;
+        if (!visible) continue;
+        const uint slot = atomicAdd(fx.fxDraws.v[view].instanceCount, 1);
+        if (slot < TERRAIN_BLOCKS) fx.blocks.v[view * TERRAIN_BLOCKS + slot] = level << 8 | cell.y << 3 | cell.x;
+    }
+}

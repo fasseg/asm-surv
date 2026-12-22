@@ -2,7 +2,7 @@
 %ifndef PAK_INC
 %define PAK_INC
 %define PAK_MAGIC    0x4B415045
-%define PAK_VERSION  1
+%define PAK_VERSION  2                 ; 1 is the same without an extra section
 %define NO_TEXTURE   0xffffffff
 
 struc pak_header
@@ -23,7 +23,8 @@ struc pak_header
   .file_size       resq 1
   .bounds_min      resd 3
   .bounds_max      resd 3
-  .zero            resb 16
+  .extra_off       resq 1
+  .extra_size      resq 1
 endstruc
 
 struc pak_lod

@@ -68,6 +68,7 @@
   %1 vkCmdDrawIndexedIndirect
   %1 vkCmdDispatch
   %1 vkCmdDraw
+  %1 vkCmdDrawIndirect
   %1 vkCreateQueryPool
   %1 vkDestroyQueryPool
   %1 vkCmdResetQueryPool

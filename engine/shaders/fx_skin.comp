@@ -1,0 +1,28 @@
+#version 460
+// Writes posed vertices for one character part. param = job index.
+#include "fx.glsl"
+layout(local_size_x = 64) in;
+uint octPack(vec3 n) { return packSnorm2x16(octEncode(n)); }
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    const SkinJob job = fx.skinJobs.v[pc.param];
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= job.count) return;
+    Vertex v = g.vertices.v[job.src + i];
+    const SkinVertex sv = fx.skinVertices.v[job.skinFirst + i];
+    const vec4 w = unpackUnorm4x8(sv.weights);
+    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+    for (uint b = 0; b < 4; b++) {
+        if (w[b] == 0.0) continue;
+        const Transform t = fx.bones.v[job.firstBone + (sv.bones >> (b * 8) & 255u)];
+        r0 += t.row[0] * w[b];
+        r1 += t.row[1] * w[b];
+        r2 += t.row[2] * w[b];
+    }
+    const Transform t = Transform(vec4[](r0, r1, r2));
+    v.pos = toWorld(t, vec4(v.pos, 1.0));
+    v.normal = octPack(normalize(toWorld(t, vec4(octDecode(v.normal), 0.0))));
+    v.tangent = octPack(normalize(toWorld(t, vec4(octDecode(v.tangent), 0.0))));
+    RwVertices(g.vertices).v[job.dst + i] = v;
+}

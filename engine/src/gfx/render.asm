@@ -27,6 +27,11 @@
 
 extern viewport, scissor, begin_backbuffer, timers_begin, timer_mark
 
+global push_data, copies, shadow_att, shadow_pass, shadow_viewport, shadow_scissor
+global bar_reset, bar_copied, bar_pyramid, bar_depth_new, bar_depth_read, bar_depth_more, bar_depth_done
+global bar_shadow_new, bar_shadow_read, bar_level
+global bar_depth_new_b, bar_depth_read_b, bar_depth_more_b, bar_depth_done_b, bar_pyramid_b, bar_shadow_new_b, bar_shadow_read_b
+
 section .bss
 alignb 8
 push_data:   resb push_size
@@ -231,6 +236,45 @@ proc set_view, 8, rbx, r12, r13
   return
 endproc
 
+; pyramid(cmd): one dispatch per level
+proc pyramid, 0, rbx, r13
+  mov rbx, rdi
+  mov rdi, rbx
+  mov esi, VK_PIPELINE_BIND_POINT_COMPUTE
+  mov rdx, [rel g_pipe_pyramid]
+  vkcall vkCmdBindPipeline
+  xor r13d, r13d
+.level:
+  mov rdi, rbx
+  xor esi, esi
+  mov edx, r13d
+  call push_constants
+  mov ecx, r13d
+  mov esi, [rel g_pyramid_w]
+  shr esi, cl
+  add esi, PYRAMID_GROUP
+  dec esi
+  shr esi, 3
+  mov edx, [rel g_pyramid_h]
+  shr edx, cl
+  add edx, PYRAMID_GROUP
+  dec edx
+  shr edx, 3
+  mov eax, 1
+  test esi, esi
+  cmovz esi, eax
+  test edx, edx
+  cmovz edx, eax
+  mov rdi, rbx
+  mov ecx, 1
+  vkcall vkCmdDispatch
+  barrier rbx, bar_level
+  inc r13d
+  cmp r13d, [rel g_pyramid_levels]
+  jb .level
+  return
+endproc
+
 ; render_scene(frame_ctx *). Ends with the scene in the current swapchain image.
 proc render_scene, 0, rbx, r12, r13, r14
   mov r12, rdi
@@ -319,38 +363,7 @@ proc render_scene, 0, rbx, r12, r13, r14
   ; Depth pyramid, one dispatch per level
   barrier rbx, bar_depth_read
   mov rdi, rbx
-  mov esi, VK_PIPELINE_BIND_POINT_COMPUTE
-  mov rdx, [rel g_pipe_pyramid]
-  vkcall vkCmdBindPipeline
-  xor r13d, r13d
-.level:
-  mov rdi, rbx
-  xor esi, esi
-  mov edx, r13d
-  call push_constants
-  mov ecx, r13d
-  mov esi, [rel g_pyramid_w]
-  shr esi, cl
-  add esi, PYRAMID_GROUP
-  dec esi
-  shr esi, 3
-  mov edx, [rel g_pyramid_h]
-  shr edx, cl
-  add edx, PYRAMID_GROUP
-  dec edx
-  shr edx, 3
-  mov eax, 1
-  test esi, esi
-  cmovz esi, eax
-  test edx, edx
-  cmovz edx, eax
-  mov rdi, rbx
-  mov ecx, 1
-  vkcall vkCmdDispatch
-  barrier rbx, bar_level
-  inc r13d
-  cmp r13d, [rel g_pyramid_levels]
-  jb .level
+  call pyramid
   mark MARK_PYRAMID
 
   mov rdi, rbx

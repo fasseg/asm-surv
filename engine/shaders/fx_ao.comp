@@ -1,0 +1,67 @@
+#version 460
+// Ground-truth ambient occlusion (Jimenez 2016) at half resolution. param 0 traces, 1 blurs.
+#define FX_WRITE
+#include "fx.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+vec3 viewPos(Globals g, vec2 uv, vec2 texel) {
+    const float d = texelFetch(depthImage, ivec2(clamp(uv, vec2(0.0), vec2(0.99999)) * vec2(textureSize(depthImage, 0))), 0).r;
+    const float z = d > 0.0 ? g.near / d : 1e5;
+    return vec3((uv * 2.0 - 1.0) * z / g.proj, z);
+}
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy), size = textureSize(fxTex[FX_AO], 0);
+    if (any(greaterThanEqual(px, size))) return;
+    const vec2 texel = 1.0 / vec2(size), uv = (vec2(px) + 0.5) * texel;
+    if (pc.param == 1) {
+        const float z = viewPos(g, uv, texel).z;
+        float sum = 0.0, total = 0.0;
+        for (int y = -2; y <= 1; y++) for (int x = -2; x <= 1; x++) {
+            const ivec2 q = clamp(px + ivec2(x, y), ivec2(0), size - 1);
+            const float qz = viewPos(g, (vec2(q) + 0.5) * texel, texel).z;
+            const float w = max(0.0, 1.0 - abs(qz - z) / (z * 0.03 + 0.02));
+            sum += texelFetch(fxTex[FX_AO_RAW], q, 0).r * w;
+            total += w;
+        }
+        imageStore(fxImg[FX_AO], px, vec4(total > 0.0 ? sum / total : 1.0));
+        return;
+    }
+    const vec3 p = viewPos(g, uv, texel);
+    if (p.z > 300.0) { imageStore(fxImg[FX_AO_RAW], px, vec4(1.0)); return; }
+    const vec3 r = viewPos(g, uv + vec2(texel.x, 0), texel) - p, l = p - viewPos(g, uv - vec2(texel.x, 0), texel);
+    const vec3 b = viewPos(g, uv + vec2(0, texel.y), texel) - p, t = p - viewPos(g, uv - vec2(0, texel.y), texel);
+    const vec3 dx = abs(r.z) < abs(l.z) ? r : l, dy = abs(b.z) < abs(t.z) ? b : t;
+    vec3 n = normalize(cross(dy, dx));
+    const vec3 v = -normalize(p);
+    if (dot(n, v) < 0.0) n = -n;
+    const uint slices = fx.gfx.ao == 1 ? 1 : fx.gfx.ao == 2 ? 2 : 3, steps = fx.gfx.ao == 1 ? 4 : 6;
+    const float world = 1.4;
+    const float radius = clamp(world * g.proj.x / p.z * 0.5, texel.x * 3.0, 0.18);
+    const float n1 = ign(vec2(px), fx.frame), n2 = fract(n1 * 7.13 + 0.37);
+    const vec2 aspect = vec2(1.0, float(size.x) / float(size.y));
+    float visibility = 0.0;
+    for (uint s = 0; s < slices; s++) {
+        const float phi = (float(s) + n1) * PI / float(slices);
+        const vec2 dir = vec2(cos(phi), sin(phi));
+        const vec3 plane = vec3(dir, 0.0);
+        const vec3 ortho = plane - dot(plane, v) * v, axis = normalize(cross(ortho, v));
+        const vec3 pn = n - axis * dot(n, axis);
+        const float len = max(length(pn), 1e-4), cosN = clamp(dot(pn, v) / len, 0.0, 1.0);
+        const float gamma = sign(dot(ortho, pn)) * acos(cosN);
+        float h[2] = float[](cos(gamma + PI * 0.5), cos(gamma - PI * 0.5));
+        const float low[2] = h;
+        for (uint side = 0; side < 2; side++) {
+            for (uint i = 0; i < steps; i++) {
+                const float f = (float(i) + n2) / float(steps);
+                const vec3 q = viewPos(g, uv + dir * aspect * (side == 0 ? 1.0 : -1.0) * (f * f * radius + texel.x), texel) - p;
+                const float d2 = dot(q, q);
+                const float fade = clamp(1.0 - d2 / (world * world), 0.0, 1.0);
+                h[side] = max(h[side], mix(low[side], dot(q, v) * inversesqrt(d2 + 1e-6), fade));
+            }
+        }
+        const float h0 = gamma + min(acos(clamp(h[0], -1.0, 1.0)) - gamma, PI * 0.5), h1 = gamma + max(-acos(clamp(h[1], -1.0, 1.0)) - gamma, -PI * 0.5);
+        visibility += len * 0.25 * ((cosN + 2.0 * h0 * sin(gamma) - cos(2.0 * h0 - gamma)) + (cosN + 2.0 * h1 * sin(gamma) - cos(2.0 * h1 - gamma)));
+    }
+    imageStore(fxImg[FX_AO_RAW], px, vec4(clamp(visibility / float(slices), 0.03, 1.0)));
+}

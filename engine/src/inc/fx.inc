@@ -1,0 +1,108 @@
+; The full renderer (ENG_FX). Layouts match shaders/fx.glsl.
+%ifndef FX_INC
+%define FX_INC
+
+%define FX_HDR        0
+%define FX_VELOCITY   1
+%define FX_NORMAL     2
+%define FX_AO_RAW     3
+%define FX_AO         4
+%define FX_SCENE      5
+%define FX_HISTORY    6
+%define FX_BLOOM      8
+%define FX_SKY        14
+%define FX_IMAGES     15
+%define BLOOM_LEVELS  6
+%define FX_SAMPLERS   5
+%define FOG_W         128
+%define FOG_H         72
+%define FOG_D         64
+
+%define TERRAIN_LEVELS  6
+%define TERRAIN_BLOCKS  256
+%define BLOCK_QUADS     32
+%define MAX_BLADES      262144
+%define MAX_SPRITES     8192
+%define MAX_LINES       8192
+%define MAX_QUADS       16384
+%define MAX_BONES       8192
+%define MAX_SKIN_JOBS   512
+%define WEATHER_PARTICLES 12000
+
+struc fx_params                        ; matches Fx in shaders/fx.glsl
+  .view            resd 16
+  .prev_view       resd 16
+  .jitter          resd 2
+  .prev_jitter     resd 2
+  .render_size     resd 2
+  .output_size     resd 2
+  .prev_cam        resd 3
+  .frame           resd 1
+  .dt              resd 1
+  .terrain_step    resd 1
+  .terrain_n       resd 1
+  .history         resd 1
+  .env             resb eng_env_size
+  .gfx             resb eng_gfx_size
+  .ground          resb 8 * eng_ground_size
+  .heights         resq 1
+  .splat           resq 1
+  .state           resq 1
+  .prev_transforms resq 1
+  .tints           resq 1
+  .sprites         resq 1
+  .lines           resq 1
+  .quads           resq 1
+  .blades          resq 1
+  .blocks          resq 1
+  .draws           resq 1
+  .skin_vertices   resq 1
+  .skin_jobs       resq 1
+  .bones           resq 1
+  .sprite_count    resd 1
+  .line_count      resd 1
+  .quad_count      resd 1
+  .skin_count      resd 1
+  .prev_time       resd 1
+  .reset           resd 1
+  .noise_tex       resd 1
+  .blade_tex       resd 1
+endstruc
+%if fx_params_size != 688
+  %error fx_params does not match the shader
+%endif
+
+struc skin_job
+  .src         resd 1
+  .dst         resd 1
+  .count       resd 1
+  .skin_first  resd 1
+  .first_bone  resd 1
+  .pad         resd 3
+endstruc
+
+; Per-frame upload buffer
+%define FXF_DRAWS     1024             ; blank indirect commands
+%define FXF_SPRITES   2048
+%define FXF_LINES     (FXF_SPRITES + MAX_SPRITES * eng_sprite_size)
+%define FXF_QUADS     (FXF_LINES + MAX_LINES * eng_line_size)
+%define FXF_JOBS      (FXF_QUADS + MAX_QUADS * eng_quad_size)
+%define FXF_BONES     (FXF_JOBS + MAX_SKIN_JOBS * skin_job_size)
+%define FXF_SIZE      (FXF_BONES + MAX_BONES * 48)
+
+; GPU-only buffer
+%define FXG_STATE     0
+%define FXG_DRAWS     256
+%define FXG_BLOCKS    512
+%define FXG_INDICES   (FXG_BLOCKS + 4 * TERRAIN_BLOCKS * 4)
+%define FXG_BLADES    (FXG_INDICES + BLOCK_QUADS * BLOCK_QUADS * 6 * 4 + 64)
+%define FXG_SIZE      (FXG_BLADES + MAX_BLADES * 16)
+%define FX_DRAW_COUNT 5                ; terrain for camera and cascades, grass
+
+extern g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_gfx, g_fx_fresh, g_terrain_n
+extern g_skin_job_count, g_skin_jobs, g_grass_cells
+extern g_fxp_depth, g_fxp_shadow, g_fxp_color
+extern g_fxp_terrain_depth, g_fxp_terrain_shadow, g_fxp_terrain, g_fxp_grass_depth, g_fxp_grass
+extern g_fxp_sprite, g_fxp_final, g_fxp_ui
+extern g_fxp_terrain_cull, g_fxp_grass_cull, g_fxp_skin, g_fxp_sky, g_fxp_ao, g_fxp_fog, g_fxp_compose, g_fxp_taa, g_fxp_bloom
+%endif

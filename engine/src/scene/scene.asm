@@ -12,8 +12,9 @@
 
 %define STALE_MOVED    1                ; as in gfx.inc
 %define STALE_ALL      3
+%define FX_MESHES      256              ; DYN_MESHES in gfx.inc
 
-extern scene_gpu_load, scene_gpu_changed
+extern scene_gpu_load, scene_gpu_changed, scene_gpu_touch, g_flags
 
 section .bss
 alignb 32
@@ -24,6 +25,8 @@ g_scene_arena:   resb eng_arena_size
 g_camera:        resb eng_camera_size
 g_scene_loaded:  resd 1
 g_debug:         resd 1
+alignb 8
+extra:           resq 2                 ; address, size
 
 section .data
 align 4
@@ -66,8 +69,23 @@ proc pak_valid, 0, rbx, r12
   jb .bad
   cmp dword [rbx + pak_header.magic], PAK_MAGIC
   jne .bad
-  cmp dword [rbx + pak_header.version], PAK_VERSION
-  jne .bad
+  mov eax, [rbx + pak_header.version]
+  dec eax
+  cmp eax, PAK_VERSION
+  jae .bad
+  test eax, eax
+  jz .no_extra
+  mov rdi, [rbx + pak_header.extra_off]
+  mov rax, [rbx + pak_header.extra_size]
+  test edi, 63
+  jnz .bad
+  cmp rdi, r12
+  ja .bad
+  mov rcx, r12
+  sub rcx, rdi
+  cmp rax, rcx
+  ja .bad
+.no_extra:
   cmp [rbx + pak_header.file_size], r12
   jne .bad
   cmp dword [rbx + pak_header.mesh_count], 0
@@ -130,10 +148,11 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   and r14, -16
   mov [rel g_scene + eng_scene.capacity], r14
   lea rdi, [rel g_scene_arena]
-  imul rsi, r14, 9 * 4
+  imul rsi, r14, 10 * 4
   mov eax, [rbx + pak_header.mesh_count]
+  add rax, FX_MESHES
   imul rax, rax, pak_mesh_size + 4
-  lea rsi, [rsi + rax + 128]
+  lea rsi, [rsi + rax + 1024]
   call eng_arena_init
   test eax, eax
   js .unmap_fail
@@ -157,6 +176,15 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   inc r13d
   cmp r13d, 9
   jb .array
+  lea rdi, [rel g_scene_arena]
+  lea rsi, [r14 * 4]
+  mov edx, 64
+  call eng_arena_alloc
+  mov [rel g_scene + eng_scene.tint], rax
+  mov rdi, rax
+  mov rcx, r14
+  mov eax, 0x80ffffff
+  rep stosd
 
   mov eax, [rbx + pak_header.mesh_count]
   mov [rel g_scene + eng_scene.mesh_count], eax
@@ -168,6 +196,18 @@ proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
   mov rsi, r12
   call scene_gpu_load
   mov dword [rel g_scene_loaded], 1
+  cmp dword [rbx + pak_header.version], 2
+  jb .unmap
+  mov rax, [rbx + pak_header.extra_size]
+  test rax, rax
+  jz .unmap
+  mov [rel extra + 8], rax
+  mov rax, [rbx + pak_header.extra_off]
+  add rax, rbx
+  mov [rel extra], rax                 ; the mapping stays
+  xor eax, eax
+  return
+.unmap:
   mov rdi, rbx
   mov rsi, r12
   syscall3 SYS_munmap
@@ -197,6 +237,28 @@ proc eng_scene_changed
   return
 .too_many:
   panic "eng_scene.count is larger than its capacity"
+endproc
+
+; void eng_scene_touch(u64 first, u64 count, int moved_only)
+proc eng_scene_touch
+  lea rax, [rdi + rsi]
+  cmp rax, [rel g_scene + eng_scene.capacity]
+  ja .too_many
+  test rsi, rsi
+  jz .done
+  call scene_gpu_touch
+.done:
+  return
+.too_many:
+  panic "eng_scene_touch: outside the scene's capacity"
+endproc
+
+; const void *eng_pak_extra(u64 *size)
+proc eng_pak_extra
+  mov rax, [rel extra + 8]
+  mov [rdi], rax
+  mov rax, [rel extra]
+  return
 endproc
 
 ; Only transforms changed. Cheaper.

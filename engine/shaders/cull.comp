@@ -39,6 +39,7 @@ void main() {
     const bool drawnEarly = g.visible.v[id] != 0;
     if (pc.phase == 0 && !drawnEarly) return;
 
+    if (g.meshIds.v[id] == NO_TEXTURE) return;   // hidden instance
     const Transform t = g.transforms.v[id];
     const Mesh mesh = g.meshes.v[g.meshIds.v[id]];
     const vec3 center = toWorld(t, vec4(mesh.sphere.xyz, 1.0));

@@ -7,7 +7,8 @@ extern "C" {
 #endif
 
 enum { ENG_VALIDATION = 1, ENG_VSYNC = 2, ENG_FULLSCREEN = 4,
-       ENG_HEADLESS = 8 /* no window or input, renders at the requested size */ };
+       ENG_HEADLESS = 8 /* no window or input, renders at the requested size */,
+       ENG_FX = 16 /* the full renderer: terrain, sky, water, post effects, UI. See the end of this file */ };
 
 typedef struct eng_frame {
     uint64_t index;
@@ -37,7 +38,10 @@ typedef struct eng_input {
     float wheel;
     uint32_t buttons;         /* bit 0 left, 1 right, 2 middle */
     uint32_t focused;
-    uint32_t reserved;
+    uint32_t buttons_pressed; /* went down this frame */
+    uint64_t keys_released[4];
+    uint64_t keys_typed[4];   /* pressed or auto-repeated this frame */
+    char text[32];            /* typed this frame, UTF-8, follows the keyboard layout */
 } eng_input;
 
 typedef struct eng_arena {
@@ -73,6 +77,7 @@ typedef struct eng_scene {
     uint32_t mesh_count;
     float bounds_min[3], bounds_max[3];
     uint32_t reserved;
+    uint32_t *tint;           /* ENG_FX: bits 0-23 colour, 24-30 glow, 31 exposed to weather. Default 0x80ffffff */
 } eng_scene;
 
 typedef struct eng_light {
@@ -134,6 +139,71 @@ int eng_arena_init(eng_arena *a, uint64_t cap); /* 0 or -errno */
 void *eng_arena_alloc(eng_arena *a, uint64_t size, uint64_t align); /* align: power of two <= 4096 */
 void eng_arena_reset(eng_arena *a);
 void eng_arena_free(eng_arena *a);
+
+/* --- ENG_FX --- */
+
+#define ENG_NO_MESH 0xffffffffu      /* instance mesh id that draws nothing */
+
+/* Tell the engine which instances changed. moved: transforms. Otherwise also mesh ids and tints. */
+void eng_scene_touch(uint64_t first, uint64_t count, int moved_only);
+/* The application's own data inside the pak, mapped until exit. 0 if there is none. */
+const void *eng_pak_extra(uint64_t *size);
+
+typedef struct eng_env {             /* the world's look, read every frame. Colours are linear */
+    float sun_color[3], ambient;     /* light of whatever eng_sun_set points at: sun or moon */
+    float fog_color[3], fog_density; /* density per metre at fog_base */
+    float fog_falloff, fog_base, cloud_cover, cloud_dark;
+    float wind[2], wind_strength, water_level;
+    float wave_height, water_murk, rain, snow;
+    float wetness, snow_cover, dust, stars;
+    float exposure, saturation, vignette, grain;
+    float tint[3], tint_strength;
+    float sky_sun[3], flash;         /* unit vector to the real sun, also below the horizon; lightning */
+} eng_env;
+
+typedef struct eng_gfx {             /* quality settings, may change at any time */
+    float render_scale;              /* 0.4..1 */
+    uint32_t taa, shadow_size;       /* shadow_size: 1024..4096 */
+    float shadow_distance;
+    uint32_t ao, ssr, fog, bloom;    /* ao 0..3, ssr 0..2, fog 0 flat 1 volumetric */
+    uint32_t clouds, water;          /* 0..2 */
+    float grass_density, grass_distance; /* blades per square metre, metres */
+    float lod_scale, sharpen, motion_blur; /* lod_scale 1 = one pixel of error, less is coarser */
+    uint32_t vsync, anisotropy;      /* anisotropy 0..3: 1x 4x 8x 16x */
+    float mip_bias, brightness;
+    uint32_t debug_view;             /* 0 none 1 ao 2 normals 3 motion 4 roughness 5 sky 6 depth */
+} eng_gfx;
+
+typedef struct eng_ground { uint32_t base, normal, mr; float tile; } eng_ground;
+typedef struct eng_sprite { float pos[3], size; float vel[3], rot; uint32_t color; float glow; uint32_t kind; float stretch; } eng_sprite; /* kind 0 smoke 1 spark 2 chip 3 ring 4 flame */
+typedef struct eng_line { float a[3]; uint32_t color; float b[3]; float width; } eng_line;
+typedef struct eng_quad {
+    float x0, y0, x1, y1;            /* pixels */
+    float u0, v0, u1, v1;
+    uint32_t color, color2;          /* sRGB 0xAABBGGRR, top to bottom gradient */
+    uint32_t texture, kind;          /* kind: ENG_QUAD_* | (1 + index of the clipping quad) << 8 */
+    float radius, border, p0, p1;
+} eng_quad;
+enum { ENG_QUAD_BOX, ENG_QUAD_IMAGE, ENG_QUAD_GLYPH, ENG_QUAD_ARC, ENG_QUAD_LINE };
+enum { ENG_MAX_SPRITES = 8192, ENG_MAX_LINES = 8192, ENG_MAX_QUADS = 16384, ENG_MAX_BONES = 8192, ENG_MAX_SKIN_JOBS = 512 };
+typedef struct eng_skin_vertex { uint8_t bones[4], weights[4]; } eng_skin_vertex;
+typedef struct eng_pass_time { char name[8]; float ms; } eng_pass_time;
+
+eng_env *eng_env_get(void);          /* writable, used by the next frame */
+void eng_gfx_set(const eng_gfx *g);
+void eng_gfx_reset_history(void);    /* after a camera cut */
+/* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied. Once. */
+void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, float step, const eng_ground ground[8]);
+/* These keep the pointer: the arrays must stay valid until the next frame has been drawn. */
+void eng_sprites_set(const eng_sprite *s, uint32_t count);  /* sort back to front */
+void eng_lines_set(const eng_line *l, uint32_t count);
+void eng_quads_set(const eng_quad *q, uint32_t count);
+/* Skinning. Upload all skin vertices once, make a private copy of a mesh for each character,
+ * then pose it whenever it moves. bones: row-major 3x4 matrices, mesh space to mesh space. */
+void eng_skin_vertices_set(const eng_skin_vertex *v, uint32_t count);
+uint32_t eng_skin_create(uint32_t mesh, uint32_t skin_first, uint32_t vertex_count); /* new mesh id, or ENG_NO_MESH when full */
+void eng_skin_pose(const uint32_t *meshes, uint32_t mesh_count, const float *bones, uint32_t bone_count);
+uint32_t eng_pass_times(eng_pass_time *out, uint32_t max);  /* smoothed, "CPU" first */
 
 #ifdef __cplusplus
 }

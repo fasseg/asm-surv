@@ -1,0 +1,37 @@
+#version 460
+// Scatters blades of grass on the terrain around the camera.
+#include "fx.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+const uint MAX_BLADES = 262144;
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    // param = cells per side, set by the engine from density and distance
+    const float spacing = 2.0 * fx.gfx.grassDistance / float(pc.param);
+    const ivec2 cell = ivec2(floor(g.camPos.xz / spacing)) + ivec2(gl_GlobalInvocationID.xy) - int(pc.param / 2);
+    const uint h = hash(uint(cell.x) * 73856093u ^ uint(cell.y) * 19349663u);
+    const vec2 xz = (vec2(cell) + vec2(hashf(h), hashf(h + 1u))) * spacing;
+    const float half_ = float(fx.terrainN - 1) * fx.terrainStep * 0.5 - 1.0;
+    if (any(greaterThan(abs(xz), vec2(half_)))) return;
+    const vec2 q = xz / fx.terrainStep + float(fx.terrainN - 1) * 0.5;
+    const uvec2 c = uvec2(q);
+    const uint w = fx.splat.v[c.y * fx.terrainN + c.x];
+    const float grass = float(w >> 8 & 15u), forest = float(w >> 12 & 15u), mud = float(w >> 24 & 15u), sand = float(w & 15u);
+    const float clump = fbm(xz * 0.35, 3);
+    const float cover = (grass * 1.3 + forest * 0.5 + mud * 0.45 + sand * 0.05) / 15.0 * smoothstep(0.25, 0.62, clump);
+    if (hashf(h + 2u) > cover) return;
+    const float y = terrainHeight(fx, xz);
+    if (y < fx.env.waterLevel + 0.15) return;
+    const float dist = distance(vec3(xz.x, y, xz.y), g.camPos);
+    // Thin out with distance, what stays gets wider
+    const float keep = 1.0 - smoothstep(0.25, 1.0, dist / fx.gfx.grassDistance);
+    if (hashf(h + 3u) > keep) return;
+    const vec4 center = vec4(xz.x, y + 0.3, xz.y, 1.0);
+    for (uint i = 0; i < 5; i++) if (dot(g.planes[i], center) < -0.8) return;
+    const uint slot = atomicAdd(fx.fxDraws.v[4].instanceCount, 1);
+    if (slot >= MAX_BLADES) { atomicAdd(fx.fxDraws.v[4].instanceCount, -1); return; }
+    const float height = (0.25 + 0.55 * hashf(h + 4u)) * (0.5 + clump) * (grass > 4.0 ? 1.0 : 0.65);
+    const uint kind = mud > grass ? 2u : forest > grass ? 1u : 0u;
+    fx.blades.v[slot] = Blade(vec3(xz.x, y - 0.02, xz.y),
+        packUnorm4x8(vec4(hashf(h + 5u), clamp(height, 0.0, 1.0), (float(kind) * 64.0 + hashf(h + 6u) * 63.0) / 255.0, clamp(keep, 0.05, 1.0))));
+}

@@ -3,7 +3,7 @@
 %include "engine.inc"
 %include "gfx.inc"
 
-%define INTERVALS      (MARKS - 1)
+%define INTERVALS      (MAX_MARKS - 1)
 %define BUCKETS        1024            ; CPU frame times in steps of 10 us, the last takes the rest
 %define BUCKET_NS      10000
 %define SPACE          37              ; glyph index
@@ -19,7 +19,7 @@ g_cpu_ns:      resq 1                  ; accumulated by the main loop and gfx_fr
 last_cpu_ns:   resq 1
 cpu_average:   resq 1
 samples:       resq 1
-ticks:         resq MARKS
+ticks:         resq MAX_MARKS
 totals:        resq INTERVALS          ; ns
 averages:      resq INTERVALS          ; ns, exponential
 histogram:     resd BUCKETS
@@ -41,19 +41,45 @@ labels:
   label "LIGHTS"
   label "SHADE"
   label "POST"
+fx_labels:
+  label "EARLY"
+  label "PYRAMID"
+  label "LATE"
+  label "SHADOW"
+  label "LIGHTS"
+  label "SKYAO"
+  label "FOG"
+  label "SHADE"
+  label "COMPOSE"
+  label "SPRITES"
+  label "TAA"
+  label "BLOOM"
+  label "FINAL"
+align 4
+ns_to_ms:      dd 1.0e-6
 s_cpu:         db "CPU", 0
 s_gpu:         db "GPU", 0
 s_objects:     db "OBJECTS", 0
 
 section .data
+global g_marks
+align 8
+label_table:   dq labels
+g_marks:       dd MARKS                ; in use, the fx renderer has more
 vkstruct pool_ci, VkQueryPoolCreateInfo, VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO
   vkf queryType, VK_QUERY_TYPE_TIMESTAMP
-  vkf queryCount, MARKS * FRAMES_IN_FLIGHT
+  vkf queryCount, MAX_MARKS * FRAMES_IN_FLIGHT
 endvk
 
 section .text
 
 proc timers_init
+  test dword [rel g_flags], ENG_FX
+  jz .classic
+  mov dword [rel g_marks], 14
+  lea rax, [rel fx_labels]
+  mov [rel label_table], rax
+.classic:
   mov rdi, [rel g_dev]
   lea rsi, [rel pool_ci]
   xor edx, edx
@@ -91,7 +117,7 @@ proc timers_begin, 16, rbx, r12
   mov ecx, frame_ctx_size
   div rcx
   mov r12d, eax                        ; slot
-  shl eax, 3                           ; * MARKS
+  shl eax, 4                           ; * MAX_MARKS
   mov [rel first_query], eax
   lea rcx, [rel used]
   cmp dword [rcx + r12 * 4], 0
@@ -100,8 +126,8 @@ proc timers_begin, 16, rbx, r12
   mov rdi, [rel g_dev]
   mov rsi, [rel pool]
   mov edx, eax
-  mov ecx, MARKS
-  mov r8d, MARKS * 8
+  mov ecx, [rel g_marks]
+  mov r8d, MAX_MARKS * 8
   lea r9, [rel ticks]
   mov qword [rsp], 8
   mov qword [rsp + 8], VK_QUERY_RESULT_64_BIT
@@ -113,7 +139,7 @@ proc timers_begin, 16, rbx, r12
   mov rdi, rbx
   mov rsi, [rel pool]
   mov edx, [rel first_query]
-  mov ecx, MARKS
+  mov ecx, MAX_MARKS
   vkcall vkCmdResetQueryPool
   return
 endproc
@@ -153,7 +179,8 @@ proc accumulate, 0, rbx, r12
   add [rdi + rdx * 8], rax
   smooth [r8 + rdx * 8]
   inc edx
-  cmp edx, INTERVALS
+  lea eax, [rdx + 1]
+  cmp eax, [rel g_marks]
   jb .interval
   mov rax, [rel g_cpu_ns]
   mov rdx, rax
@@ -187,7 +214,8 @@ proc accumulate, 0, rbx, r12
 .sum:
   add rdx, [r8 + rcx * 8]
   inc ecx
-  cmp ecx, INTERVALS
+  lea eax, [rcx + 1]
+  cmp eax, [rel g_marks]
   jb .sum
   mov edi, 1
   lea rsi, [rel s_gpu]
@@ -195,15 +223,19 @@ proc accumulate, 0, rbx, r12
   xor ebx, ebx
 .line:
   lea edi, [rbx + 2]
-  lea rsi, [rel labels]
+  mov rsi, [rel label_table]
   lea rsi, [rsi + rbx * 8]
   lea rdx, [rel averages]
   mov rdx, [rdx + rbx * 8]
   call text_line_ms
   inc ebx
-  cmp ebx, INTERVALS
+  lea eax, [rbx + 1]
+  cmp eax, [rel g_marks]
+  jae .objects
+  cmp ebx, TEXT_ROWS - 3
   jb .line
-  mov edi, INTERVALS + 2
+.objects:
+  lea edi, [rbx + 2]
   lea rsi, [rel s_objects]
   call text_label
   mov rax, [rel g_scene + eng_scene.count]
@@ -281,14 +313,15 @@ proc timers_report, 0, rbx, r12
 .sum:
   add rax, [rdx + rcx * 8]
   inc ecx
-  cmp ecx, INTERVALS
+  lea edi, [rcx + 1]
+  cmp edi, [rel g_marks]
   jb .sum
   call .average
   log " ="
   xor ebx, ebx
 .interval:
   log " "
-  lea rdi, [rel labels]
+  mov rdi, [rel label_table]
   lea rdi, [rdi + rbx * 8]
   extern log_raw
   call log_raw
@@ -297,7 +330,8 @@ proc timers_report, 0, rbx, r12
   mov rax, [rax + rbx * 8]
   call .average
   inc ebx
-  cmp ebx, INTERVALS
+  lea eax, [rbx + 1]
+  cmp eax, [rel g_marks]
   jb .interval
   log 10
   log "engine: cpu us: median "
@@ -342,5 +376,39 @@ proc timers_report, 0, rbx, r12
   mov rdi, rax
   call log_u64
   add rsp, 8
+  ret
+endproc
+
+; u32 eng_pass_times(eng_pass_time *out, u32 max). CPU first, then every GPU pass.
+proc eng_pass_times
+  xor ecx, ecx
+  test esi, esi
+  jz .done
+  mov dword [rdi], 'CPU'
+  mov dword [rdi + 4], 0
+  mov rax, [rel cpu_average]
+  call .put
+  mov r8, [rel label_table]
+  lea r9, [rel averages]
+.pass:
+  cmp ecx, esi
+  jae .done
+  cmp ecx, [rel g_marks]
+  jae .done
+  mov rax, [r8 + rcx * 8 - 8]
+  mov [rdi], rax
+  mov rax, [r9 + rcx * 8 - 8]
+  call .put
+  jmp .pass
+.done:
+  mov eax, ecx
+  return
+.put:                                  ; rax = ns
+  vxorps xmm0, xmm0, xmm0
+  vcvtsi2ss xmm0, xmm0, rax
+  vmulss xmm0, xmm0, [rel ns_to_ms]
+  vmovss [rdi + 8], xmm0
+  add rdi, 12
+  inc ecx
   ret
 endproc

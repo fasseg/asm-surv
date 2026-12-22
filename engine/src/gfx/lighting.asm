@@ -15,12 +15,16 @@ xyz_mask:       dd -1, -1, -1, 0
 last_row:       dd 0.0, 0.0, 0.0, 1.0
 x_axis:         dd 1.0, 0.0, 0.0, 0.0
 abs_mask:       dd 0x7fffffff, 0, 0, 0
-splits:         dd 0.0, 10.0, 35.0, 120.0   ; cascade ranges along the view direction
 half:           dd 0.5
 one:            dd 1.0
 two:            dd 2.0
 steep:          dd 0.99
-texel_scale:    dd 0.0009765625             ; 2 / SHADOW_SIZE
+
+section .data
+align 4
+global g_splits, g_texel_scale
+g_splits:       dd 0.0, 10.0, 35.0, 120.0   ; cascade ranges along the view direction
+g_texel_scale:  dd 0.0009765625             ; 2 / shadow map size
 
 section .text
 
@@ -85,7 +89,7 @@ proc lighting_frame, 16
   lea rsi, [rdi + globals.matrices + 64 * CASCADES]
   lea rdx, [rdi + globals.planes + 96 * CASCADES]
   lea r8, [rdi + globals.cascade_texel + 4 * (CASCADES - 1)]
-  lea r9, [rel splits + 4 * (CASCADES - 1)]
+  lea r9, [rel g_splits + 4 * (CASCADES - 1)]
   mov ecx, CASCADES                    ; largest first
 .cascade:
   ; Smallest sphere around the slice [n, f]: centre at distance xmm4, radius xmm5
@@ -114,7 +118,7 @@ proc lighting_frame, 16
   vsqrtss xmm5, xmm5, xmm5
   vmulss xmm5, xmm5, [rel half]
 .sphere:
-  vmulss xmm6, xmm5, [rel texel_scale]
+  vmulss xmm6, xmm5, [rel g_texel_scale]
   vmovss [r8], xmm6                    ; world size of a shadow texel
   vbroadcastss xmm4, xmm4
   vfmadd213ps xmm4, xmm8, xmm13        ; world centre

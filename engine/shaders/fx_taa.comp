@@ -1,0 +1,67 @@
+#version 460
+// Temporal antialiasing and upscaling into the output-sized history.
+#define FX_WRITE
+#include "fx.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+vec3 toYcc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0.0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 fromYcc(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+vec3 squash(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 unsquash(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 1e-3); }
+vec3 history(uint image, vec2 uv, vec2 size) {   // Catmull-Rom in five bilinear taps
+    const vec2 p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
+    const vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    const vec2 w12 = w1 + w2, t0 = (c - 1.0) / size, t3 = (c + 2.0) / size, t12 = (c + w2 / w12) / size;
+    #define TAP(x, y) textureLod(sampler2D(fxTex[image], samplers[0]), vec2(x, y), 0.0).rgb
+    vec4 s = vec4(TAP(t12.x, t12.y), 1.0) * (w12.x * w12.y);
+    s += vec4(TAP(t12.x, t0.y), 1.0) * (w12.x * w0.y) + vec4(TAP(t0.x, t12.y), 1.0) * (w0.x * w12.y);
+    s += vec4(TAP(t3.x, t12.y), 1.0) * (w3.x * w12.y) + vec4(TAP(t12.x, t3.y), 1.0) * (w12.x * w3.y);
+    return max(s.rgb / s.a, vec3(0.0));
+}
+void main() {
+    Fx fx = fxParams();
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, ivec2(fx.outputSize)))) return;
+    const uint target = FX_HISTORY + fx.historyIndex, source = FX_HISTORY + 1 - fx.historyIndex;
+    const vec2 uv = (vec2(px) + 0.5) / fx.outputSize;
+    if (fx.gfx.taa == 0) {
+        imageStore(fxImg[target], px, vec4(textureLod(sampler2D(fxTex[FX_SCENE], samplers[0]), uv, 0.0).rgb, 1.0));
+        return;
+    }
+    // Where this output pixel falls in the jittered input
+    const vec2 p = uv * fx.renderSize + fx.jitter * 0.5 * fx.renderSize;
+    const ivec2 center = ivec2(floor(p)), top = ivec2(fx.renderSize) - 1;
+    vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
+    float total = 0.0, nearest = -1.0, best = 0.0;
+    ivec2 front = center;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        const ivec2 q = clamp(center + ivec2(x, y), ivec2(0), top);
+        const vec3 c = toYcc(squash(texelFetch(fxTex[FX_SCENE], q, 0).rgb));
+        const vec2 d = vec2(q) + 0.5 - p;
+        const float w = exp(-dot(d, d) * 2.2);
+        sum += c * w;
+        total += w;
+        best = max(best, w);
+        m1 += c;
+        m2 += c * c;
+        const float z = texelFetch(depthImage, q, 0).r;
+        if (z > nearest) { nearest = z; front = q; }
+    }
+    const vec3 now = sum / total;
+    const vec2 velocity = texelFetch(fxTex[FX_VELOCITY], front, 0).rg;
+    const vec2 old = uv - velocity;
+    vec3 result = now;
+    if (fx.reset == 0 && all(greaterThan(old, vec2(0.0))) && all(lessThan(old, vec2(1.0)))) {
+        m1 /= 9.0;
+        const vec3 dev = sqrt(max(m2 / 9.0 - m1 * m1, vec3(0.0)));
+        const float speed = length(velocity * fx.outputSize);
+        const vec3 box_ = dev * mix(1.35, 0.9, clamp(speed / 12.0, 0.0, 1.0)) + 1e-4;
+        vec3 h = toYcc(squash(history(source, old, fx.outputSize)));
+        const vec3 off = h - m1, unit = abs(off / box_);
+        const float m = max(unit.x, max(unit.y, unit.z));
+        if (m > 1.0) h = m1 + off / m;
+        // Trust a sample by how close it is to the pixel's centre
+        const float alpha = clamp(mix(0.045, 0.11, best) + clamp(speed / 200.0, 0.0, 0.1), 0.0, 1.0);
+        result = mix(h, now, alpha);
+    }
+    imageStore(fxImg[target], px, vec4(unsquash(clamp(fromYcc(result), vec3(0.0), vec3(0.999))), 1.0));
+}

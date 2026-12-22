@@ -4,7 +4,7 @@ BUILD   := build
 MAKEFLAGS += -j$(shell nproc)
 ASFLAGS := -f elf64 -g -F dwarf -w+all -w-reloc-rel-dword -w-reloc-abs-qword -Isrc/inc/ -Iinclude/ -I$(BUILD)/shaders/
 CFLAGS  := -O2 -g -Wall -Wextra -Iinclude
-LIBS    := -lvulkan -lwayland-client -lc
+LIBS    := -lvulkan -lwayland-client -lxkbcommon -lc
 LDFLAGS := -pie -z now -z noexecstack --gc-sections --dynamic-linker /lib64/ld-linux-x86-64.so.2
 
 SRC     := $(sort $(wildcard src/*/*.asm))
@@ -14,7 +14,7 @@ SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
 SUITES  := core math jobs
-.PHONY: all assets test test-window test-render test-demos test-validate test-pak $(SUITES:%=test-%) bench shaders run run-debug vk clean
+.PHONY: all assets test test-window test-render test-fx test-demos test-validate test-pak $(SUITES:%=test-%) bench shaders run run-debug vk clean
 all: $(BUILD)/bin/demo $(BUILD)/bin/demo_c
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
@@ -79,6 +79,10 @@ $(BUILD)/bin/test_render: tests/test_render.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
+$(BUILD)/bin/test_fx: tests/test_fx.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
 $(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -mfma -ffp-contract=off -o $@ $(filter-out %.h,$^) $(LIBS) -lm
@@ -100,6 +104,11 @@ PAK ?= $(BUILD)/assets/demo.pak
 test-render: $(BUILD)/bin/test_render $(PAK)
 	@mkdir -p $(BUILD)/shots
 	$< $(PAK) $(BUILD)/shots
+
+# The ENG_FX renderer: every pass and preset under the validation layer
+test-fx: $(BUILD)/bin/test_fx $(PAK)
+	@mkdir -p $(BUILD)/shots
+	$< $(PAK) $(BUILD)/shots --validate
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window

@@ -2,7 +2,7 @@
 %include "engine.inc"
 %include "gfx.inc"
 
-extern targets_create, targets_destroy
+extern targets_create, targets_destroy, fx_render_size
 
 %define MAX_FORMATS  64
 %define MAX_MODES    16
@@ -19,6 +19,7 @@ g_sc_h:        resd 1
 g_sc_format:   resd 1
 g_sc_dirty:    resd 1
 count:         resd 1
+fast_mode:     resd 1                 ; the best mode without vsync
 caps:          resb VkSurfaceCapabilitiesKHR_sizeof
 formats:       resb MAX_FORMATS * VkSurfaceFormatKHR_sizeof
 modes:         resd MAX_MODES
@@ -72,8 +73,6 @@ proc swapchain_init
   mov [rel view_ci + VkImageViewCreateInfo.format], eax
   mov [rel swapchain_ci + VkSwapchainCreateInfoKHR.imageFormat], rax
 
-  test dword [rel g_flags], ENG_VSYNC
-  jnz .create
   ; Unthrottled: mailbox, then immediate, then the FIFO default
   mov dword [rel count], MAX_MODES
   mov rdi, [rel g_phys]
@@ -84,7 +83,8 @@ proc swapchain_init
   vkcheck "vkGetPhysicalDeviceSurfacePresentModesKHR"
   lea rsi, [rel modes]
   mov ecx, [rel count]
-  lea rdx, [rel swapchain_ci + VkSwapchainCreateInfoKHR.presentMode]
+  lea rdx, [rel fast_mode]
+  mov dword [rdx], VK_PRESENT_MODE_FIFO_KHR
 .mode:
   test ecx, ecx
   jz .create
@@ -100,7 +100,21 @@ proc swapchain_init
 .mailbox:
   mov [rdx], eax
 .create:
+  xor edi, edi
+  test dword [rel g_flags], ENG_VSYNC
+  setnz dil
+  call swapchain_vsync
   call swapchain_create
+  return
+endproc
+
+; swapchain_vsync(int on), for the next swapchain_create
+proc swapchain_vsync
+  mov eax, [rel fast_mode]
+  mov ecx, VK_PRESENT_MODE_FIFO_KHR
+  test edi, edi
+  cmovnz eax, ecx
+  mov [rel swapchain_ci + VkSwapchainCreateInfoKHR.presentMode], eax
   return
 endproc
 
@@ -120,6 +134,7 @@ proc swapchain_create, 0, rbx, r12, r13
   mov [rel swapchain_ci + VkSwapchainCreateInfoKHR.imageExtent], eax
   mov [rel swapchain_ci + VkSwapchainCreateInfoKHR.imageExtent + 4], ecx
 
+  call fx_render_size
   mov eax, [rel caps + VkSurfaceCapabilitiesKHR.minImageCount]
   inc eax
   mov ecx, 3
