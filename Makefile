@@ -13,7 +13,7 @@ SODIUM_CFLAGS := $(shell pkg-config --cflags libsodium)
 SODIUM_LIBS := $(shell pkg-config --libs libsodium)
 
 # Engine-free code: everything the tests link
-CORE_SRC := $(wildcard src/core/*.c src/world/*.c src/phys/*.c src/sim/*.c)
+CORE_SRC := $(wildcard src/core/*.c src/world/*.c src/phys/*.c src/sim/*.c src/guard/*.c)
 CORE_ASM := $(wildcard src/core/*.asm src/world/*.asm src/phys/*.asm src/sim/*.asm)
 AUDIO_SRC := $(wildcard src/audio/*.c)
 AUDIO_ASM := $(wildcard src/audio/*.asm)
