@@ -17,6 +17,6 @@ typedef struct interest {
 } interest;
 
 /* For player `who`, at most `targets` hidden candidates are looked at with rays; the others keep their answer until their turn. */
-void interest_update(interest *it, const sim *s, u32 who, u32 tick, int targets);
+void interest_update(interest *it, const sim *s, u32 who, u32 tick, int targets, u32 creatures);   /* creatures: slots to look at; never fewer than before */
 /* One free line from eye to a body at `feet` of that height? */
 int interest_sight(const sim *s, vec3 eye, vec3 feet, float height);

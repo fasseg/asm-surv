@@ -34,6 +34,7 @@ typedef struct snap_job {
     u32 who, tick, ack;             /* ack: the last input of this client that was carried out */
     const snap_wire *decoy; u32 decoy_index;   /* a creature only this client is told about, or 0 */
     int budget;                     /* bytes */
+    u32 creatures;                  /* creature slots to look at: past every one this client may know and the decoy */
 } snap_job;
 /* Writes one PM_SNAPSHOT message. Returns its length; *tag is what to hand to the channel with it. */
 int snap_build(snap_client *sc, const snap_job *j, u8 *out, int cap, u32 *tag);

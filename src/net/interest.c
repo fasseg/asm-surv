@@ -46,8 +46,8 @@ static int sorted(interest *it, const sim *s, u32 id, u32 tick, vec3 eye, vec3 *
 /* Looks cost rays, and a crowd is many targets: each round has `targets` looks. Those not told of at the moment come
  * first, in turn, so that whoever steps out of cover is found within a round or two; the rest go to those that are
  * told of, to notice when one has been out of view for INTEREST_HIDE_TICKS. Who is not looked at stays as he was. */
-void interest_update(interest *it, const sim *s, u32 who, u32 tick, int targets) {
-    enum { IDS = MAX_PLAYERS + MAX_CREATURES };
+void interest_update(interest *it, const sim *s, u32 who, u32 tick, int targets, u32 creatures) {
+    const u32 IDS = MAX_PLAYERS + (u32)mini((int)creatures, MAX_CREATURES);
     const vec3 eye = player_eye(s, who), eye_vel = s->players[who].body.vel;
     int left = maxi(targets - 2, 1), waiting = 0;
     u32 next = it->cursor;

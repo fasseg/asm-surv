@@ -126,7 +126,7 @@ int snap_build(snap_client *sc, const snap_job *j, u8 *out, int cap, u32 *tag) {
     int n = 0;
     const vec3 eye = me->body.pos;
     for (u32 i = 0; i < MAX_PLAYERS; i++) if (i != j->who) consider(list, &n, &sc->players[i], &j->cache->players[i], NK_PLAYER << NK_SHIFT | i, j->see->see_player[i], eye);
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    for (u32 i = 0; i < j->creatures && i < MAX_CREATURES; i++) {
         const int fake = j->decoy && i == j->decoy_index;
         consider(list, &n, &sc->creatures[i], fake ? j->decoy : &j->cache->creatures[i], NK_CREATURE << NK_SHIFT | i, fake || j->see->see_creature[i], eye);
     }

@@ -178,6 +178,7 @@ static void show(client *cl) {
         top = (int)i + 1;
     }
     if (s) s->player_top = maxi(top, 1);
+    top = 0;
     for (u32 i = 0; i < MAX_CREATURES; i++) {
         actor *const a = &cl->creatures[i];
         const int here = a->have == AG_ALL && a->count;
@@ -193,7 +194,9 @@ static void show(client *cl) {
         c->body.pos = a->pos; c->body.vel = a->vel; c->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
         c->yaw = c->target_yaw = a->yaw;
         c->target = c->base = NOBODY; c->body_id = PHYS_NONE; c->target_piece = NONE32;
+        top = (int)i + 1;
     }
+    if (s) s->creature_top = top;            /* filled by hand: the loops of scene and simulation stop there */
 }
 
 /* --- what the server says --- */

@@ -701,6 +701,7 @@ static void crowd_frame(const sim *s, float dt) {
 static void others_frame(const sim *s, float alpha, float dt) {
     static u32 frame;
     frame++;
+    const float scope = tanf(g.fov * PI_F / 360) / tanf(29 * PI_F / 180);        /* through a scope the far ones are near */
     for (u32 i = 0; i < MAX_PLAYERS; i++) {
         human *const h = &others[i];
         const player *const p = &s->players[i];
@@ -712,7 +713,7 @@ static void others_frame(const sim *s, float alpha, float dt) {
         st.swinging = p->swing > 0;
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
-        human_show(h, s->c, &st, dt, dist < 40 || (frame + i) % (dist < 90 ? 2 : 5) == 0);
+        human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));
     }
 }
 

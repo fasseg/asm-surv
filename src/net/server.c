@@ -32,6 +32,7 @@ typedef struct session {
     u64 malformed;
     float rtt_ms, jitter_ms;
     u32 other_bytes;                /* events and pieces sent since the last snapshot: it is that much smaller */
+    u32 ctop;                       /* the server's, and past its decoy */
     u64 since; u32 errors;          /* before it plays: when it connected, and what it sent that made no sense */
 } session;
 
@@ -47,6 +48,7 @@ struct server {
     u32 piece_rev[MAX_PIECES], piece_hash[MAX_PIECES];
     int piece_top;
     u8 hurt[MAX_PLAYERS], moved[MAX_CREATURES];
+    u32 ctop;                       /* the most creature slots the world ever used: nobody looks further */
     sim_cmd cmds[SV_CMDS]; int cmd_count;
     server_stats n;
 };
@@ -270,7 +272,7 @@ static int look_back(server *sv, session *x, int back) {
         if (back) { sv->kept_player[i] = p->body.pos; if (v3_dist(players[i], p->body.pos) < 20) p->body.pos = players[i]; }
         else p->body.pos = sv->kept_player[i];
     }
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    for (u32 i = 0; i < sv->ctop; i++) {
         creature *const c = &s->creatures[i];
         if (back) {
             sv->moved[i] = c->used && v3_dist(c->body.pos, here) < 300 && v3_dist(creatures[i], c->body.pos) < 20;
@@ -366,7 +368,7 @@ static void watch(server *sv) {
                 const float d = v3_len(to), off = d > 1 && d < 150 ? acosf(clampf(v3_dot(to, dir) / d, -1, 1)) : 9;
                 if (off < best) { best = off; v.target = v3_add(eye, to); v.target_id = 1 + k; v.radius = 0.4f; }
             }
-            for (u32 k = 0; k < MAX_CREATURES; k++) {
+            for (u32 k = 0; k < (u32)s->creature_top; k++) {
                 const creature *c = &s->creatures[k];
                 if (!c->used || c->mode == CM_DEAD) continue;
                 const float h = s->c->creatures[c->def].height;
@@ -516,7 +518,8 @@ static void tell(server *sv) {
         a.anim = sv->hurt[i] & 15;
         snap_wire_make(&sv->cache.players[i], &a, NK_PLAYER);
     }
-    for (u32 i = 0; i < MAX_CREATURES; i++) {
+    sv->ctop = (u32)clampi(maxi((int)sv->ctop, s->creature_top), 0, MAX_CREATURES);
+    for (u32 i = 0; i < sv->ctop; i++) {
         sv->cache.creatures[i].used = 0;
         if (!s->creatures[i].used) continue;
         net_actor a;
@@ -537,7 +540,8 @@ static void tell(server *sv) {
         if (x->state != S_PLAYING || !x->any_input || !player_active(s, x->slot)) continue;
         if ((now + x->slot * 7) % 30 == 0) pieces_out(sv, x);
         if ((now + x->slot) % PROTO_SNAP_TICKS) continue;
-        if ((now + x->slot) % (2 * PROTO_SNAP_TICKS) == 0) { const u64 before = x->see.rays; interest_update(&x->see, s, x->slot, now, RAY_TARGETS); sv->n.rays += x->see.rays - before; }
+        x->ctop = (u32)maxi((int)x->ctop, (int)sv->ctop);
+        if ((now + x->slot) % (2 * PROTO_SNAP_TICKS) == 0) { const u64 before = x->see.rays; interest_update(&x->see, s, x->slot, now, RAY_TARGETS, x->ctop); sv->n.rays += x->see.rays - before; }
 
         /* A decoy is a creature like any other on the wire: a number no real one has, a kind, a walk */
         const guard_decoy *d = guard_decoy_of(sv->g, x->slot);
@@ -546,6 +550,7 @@ static void tell(server *sv) {
             for (u32 k = 0; k < MAX_CREATURES && !x->decoy_on; k++) if (!s->creatures[k].used && !x->snap.creatures[k].known) { x->decoy_index = k; x->decoy_on = 1; x->decoy_prev = d->pos; }
         }
         if (x->decoy_on && (!d || s->creatures[x->decoy_index].used)) x->decoy_on = 0;
+        if (x->decoy_on) x->ctop = (u32)maxi((int)x->ctop, (int)x->decoy_index + 1);
         if (x->decoy_on) {
             net_actor a = { .pos = d->pos, .vel = v3_mul(v3_sub(d->pos, x->decoy_prev), (float)SIM_HZ / PROTO_SNAP_TICKS), .yaw = d->yaw,
                             .def = (u16)(d->look % maxi(s->c->creature_count, 1)), .flags = ACT_GROUNDED, .anim = 1 };
@@ -557,7 +562,7 @@ static void tell(server *sv) {
         u8 pkt[CHAN_MAX_UNRELIABLE];
         u32 tag = 0;
         const snap_job job = { .s = s, .cache = &sv->cache, .see = &x->see, .who = x->slot, .tick = now, .ack = x->done_seq,
-                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index,
+                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index, .creatures = x->ctop,
                                .budget = clampi(mini(host_budget(sv->h, x->conn), DOWN_BYTES * PROTO_SNAP_TICKS / SIM_HZ - PACKET_COST - (int)x->other_bytes), 200, 1100) };
         x->other_bytes = 0;
         const int len = snap_build(&x->snap, &job, pkt, sizeof pkt, &tag);
@@ -575,7 +580,7 @@ void server_tick(server *sv) {
     inputs(sv);
     const u32 now = (u32)s->tick;
     for (u32 i = 0; i < MAX_PLAYERS; i++) sv->past_player[now % SV_HISTORY][i] = s->players[i].body.pos;
-    for (u32 i = 0; i < MAX_CREATURES; i++) sv->past_creature[now % SV_HISTORY][i] = s->creatures[i].body.pos;
+    for (u32 i = 0; i < (u32)s->creature_top; i++) sv->past_creature[now % SV_HISTORY][i] = s->creatures[i].body.pos;
     watch(sv);
     events_out(sv);
     tell(sv);
