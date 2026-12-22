@@ -40,7 +40,7 @@ typedef struct prop { u16 model; u16 poi; vec3 pos; float yaw, scale; } prop;   
 typedef struct loot_spawn { u16 table; u16 poi; vec3 pos; float yaw; } loot_spawn;        /* table = index into content.loot */
 typedef struct node_spawn { u16 type; vec3 pos; float yaw, scale; } node_spawn;           /* type = index into content.nodes */
 
-enum { MAX_POIS = 64, MAX_PROPS = 16384, MAX_LOOT = 1024, MAX_NODES = 49152 };
+enum { MAX_POIS = 64, MAX_PROPS = 16384, MAX_LOOT = 1024, MAX_NODES = 73728 };
 typedef struct world_layout {
     poi pois[MAX_POIS]; int poi_count;
     prop props[MAX_PROPS]; int prop_count;

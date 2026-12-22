@@ -2,7 +2,7 @@
 #include "sim/content.h"
 #include <stdio.h>
 
-enum { PARTS_MAX = 5 /* STACK_PARTS */, NODE_LIMIT = 45000, ORDERS = 24 };
+enum { PARTS_MAX = 5 /* STACK_PARTS */, NODE_LIMIT = 70000, ORDERS = 24 };
 #define MAP_HECTARES (4 * WORLD_HALF * WORLD_HALF / 10000)
 
 typedef struct checker {
