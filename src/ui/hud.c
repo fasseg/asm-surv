@@ -351,7 +351,7 @@ void hud_draw(sim *s) {
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
     if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
     if (g.scope > 0.02f && !g.win) scope_view(g.scope);
-    if (set.hud <= 0) return;
+    if (set.hud <= 0 || me()->life.dead) return;
     compass(s);
     clock_box(s);
     vitals();

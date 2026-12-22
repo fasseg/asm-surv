@@ -855,11 +855,13 @@ void scene_frame(sim *s, float alpha, float dt) {
         g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);
         if (g.third_person || p->life.dead) {
             g.eye_yaw += g.third_angle;
+            const int dead = p->life.dead;                     /* from above, clear of the bags of those who fell here before */
+            if (dead) g.eye_pitch = minf(g.eye_pitch, -0.55f);
             const vec3 back = v3_mul(look_dir(g.eye_yaw, g.eye_pitch), -1);
             ray_hit hit;
-            float d = 3.4f;
-            const float aside = g.third_angle != 0 ? 0 : 0.35f;
-            const vec3 from = v3_add(g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
+            float d = dead ? 4.4f : 3.4f;
+            const float aside = dead || g.third_angle != 0 ? 0 : 0.35f;
+            const vec3 from = v3_add(dead ? v3_add(feet, v3(0, 1.7f, 0)) : g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
             if (phys_raycast(s->phys, from, back, d, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
             g.eye = v3_mad(from, back, d);
             g.eye.y = maxf(g.eye.y, terrain_height(s->ground, g.eye.x, g.eye.z) + 0.2f);
