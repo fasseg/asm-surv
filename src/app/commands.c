@@ -103,6 +103,7 @@ static void c_tp(int argc, const char **argv) {
         return;
     }
     move_to(v3(clampf(a, -WORLD_HALF + 5, WORLD_HALF - 5), 0, clampf(b, -WORLD_HALF + 5, WORLD_HALF - 5)));
+    if (argc > 3) { NUMBER(y, 3, 0); g.s->player.body.pos.y = y; }      /* under a roof */
 }
 static void c_time(int argc, const char **argv) {
     NEED_GAME
@@ -288,7 +289,7 @@ void commands_init(void) {
     cmd_register("craft.free", "[0|1]", "no costs for crafting", C, c_craft_free, 0);
     cmd_register("ai.freeze", "[0|1]", "creatures stand still", C, c_no_ai, 0);
     cmd_register("weather.freeze", "[0|1]", "weather stays as it is", C, c_no_weather, 0);
-    cmd_register("tp", "[place | x z]", "travel, lists the places without arguments", C, c_tp, 0);
+    cmd_register("tp", "[place | x z [y]]", "travel, lists the places without arguments", C, c_tp, 0);
     cmd_register("time", "[hour]", "forward to an hour of the day", C, c_time, 0);
     cmd_register("weather", "[kind] [seconds]", "change the weather", C, c_weather, weather_list);
     cmd_register("season", "[name]", "forward to a season", C, c_season, season_list);

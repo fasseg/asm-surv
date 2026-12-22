@@ -175,7 +175,7 @@ impl Tree {
             .iter()
             .filter(|p| {
                 let m = Mat::get(p.mat);
-                m.cutoff == 0.0 && !["glass", "label", "screen", "glow"].iter().any(|g| m.name.starts_with(g))
+                m.cutoff == 0.0 && !["glass", "label", "screen", "glow", "decal"].iter().any(|g| m.name.starts_with(g))
             })
             .flat_map(|p| p.mesh.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| p.mesh.pos[i as usize])))
             .collect();

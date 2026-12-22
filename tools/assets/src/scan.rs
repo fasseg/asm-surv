@@ -272,6 +272,10 @@ pub fn atlas_image(key: &str) -> Result<Image> {
                 }
             }
         }
+        // Some come with an empty occlusion channel
+        if map == "arm" && image.pixels.iter().step_by(4).map(|&r| u64::from(r)).sum::<u64>() < (side * side * 16) as u64 {
+            image.pixels.iter_mut().step_by(4).for_each(|r| *r = 255);
+        }
         let (ox, oy) = (i % 2 * side, i / 2 * side);
         for y in 0..side {
             let to = ((oy + y) * side * 2 + ox) * 4;

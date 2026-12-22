@@ -1864,7 +1864,7 @@ fn conveyor(b: &mut B) {
     for i in 0..14 {
         let z = -1.35 + 0.2 * i as f32;
         // Chevrons show the way
-        b.mat("plastic_yellow");
+        b.mat("decal_yellow");
         for s in [-1.0f32, 1.0] {
             b.at(t(s * 0.05, 0.667, z) * ry(s * -45.0), |b| {
                 b.cube(Vec3::ZERO, vec3(0.055, 0.0025, 0.009), 0.0);

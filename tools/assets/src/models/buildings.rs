@@ -31,9 +31,9 @@ pub fn shell_floors(b: &mut B, w: f32, d: f32, h: f32, floor: &str, ceiling: &st
     layer(b, floor, 0.0, true, vec2(-hw, -hd), vec2(hw, hd), 0.03, 1.4, WHOLE);
     let dirt = |p: Vec2| {
         let wall = (hw - p.x.abs()).min(hd - p.y.abs());
-        0.3 - wall * 0.75 + 0.55 * patch(p, 1.4, seed)
+        0.3 - wall * 0.75 + 0.55 * patch(p, 1.4, seed) + 0.3 * patch(p, 0.4, seed + 3)
     };
-    layer(b, "soil", 0.007, true, vec2(-hw, -hd), vec2(hw, hd), 0.007, 0.5, &dirt);
+    layer(b, "soil", 0.007, true, vec2(-hw, -hd), vec2(hw, hd), 0.007, 0.3, &dirt);
     if !ceiling.is_empty() {
         b.mat("concrete_dark").bx([-hw, h - 0.09, -hd], [hw, h, hd], 0.0);
         let left = |p: Vec2| 0.45 + patch(p, 1.9, seed + 7);
@@ -45,8 +45,8 @@ pub fn shell_floors(b: &mut B, w: f32, d: f32, h: f32, floor: &str, ceiling: &st
 fn flat_roof(b: &mut B, w: f32, d: f32, h: f32, parapet: f32, wall: &str, seed: u32) {
     let (hw, hd) = (w * 0.5, d * 0.5);
     b.mat("concrete_old").bx([-hw - 0.08, h, -hd - 0.08], [hw + 0.08, h + 0.12, hd + 0.08], 0.02);
-    let moss = |p: Vec2| patch(p, 1.1, seed) - 0.42;
-    layer(b, "moss", h + 0.128, true, vec2(-hw, -hd), vec2(hw, hd), 0.008, 0.4, &moss);
+    let moss = |p: Vec2| patch(p, 1.1, seed) + 0.5 * patch(p, 0.32, seed + 5) - 0.6;
+    layer(b, "moss", h + 0.128, true, vec2(-hw, -hd), vec2(hw, hd), 0.008, 0.17, &moss);
     sides(b, w, d, |b, i, len| {
         let field = |p: Vec2| (parapet + 0.4 + 0.5 * patch(p, 2.0, seed + 11 + i as u32)) - p.y - 0.2;
         b.at(t(0.0, h + 0.1, 0.02), |b| {
