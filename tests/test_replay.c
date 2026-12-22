@@ -998,6 +998,33 @@ static void play(run *r, u64 seed) {
 
 /* A save written by the first version of the format has to load and play on exactly like the game it was taken from. */
 #define OLD_SAVE "tests/replay_v1.sav"
+/* What a version 1 file could not know is filled in: its one player is number 0 and built everything, the dice
+ * roll from the seed. Such a game can be opened to others and saved as it is then. */
+static void old_save_shared(void) {
+    char error[128] = "";
+    int mine = 0, foreign = 0;
+    for (int i = 0; i < S->piece_top; i++) if (S->pieces[i].used) { const int world = S->pieces[i].owner == NOBODY; mine += S->pieces[i].owner == 0 && S->pieces[i].base == 0; foreign += !world && S->pieces[i].owner != 0; }
+    CHECK(S->player_top == 1 && S->players[0].used && S->players[0].online && !S->rules.online && !S->rules.pvp && !S->rules.raze, "one player in a game of their own");
+    CHECK(S->secret == S->seed && mine >= 16 && foreign == 0 && S->bases[0].used, "%d pieces of player 0, %d of somebody else", mine, foreign);
+    sim_go_online(S);
+    CHECK(sim_player_add(S) == 1 && player_active(S, 1) && v3_dist(S->players[1].body.pos, S->players[0].body.pos) > 0.5f, "somebody joins the old game");
+    int based = 0;
+    for (int i = 0; i < S->piece_top; i++) based += S->pieces[i].used && S->pieces[i].owner == 0 && S->pieces[i].base < MAX_BASES && S->bases[S->pieces[i].base].used;
+    CHECK(based == mine, "online, %d of %d pieces belong to a base", based, mine);
+    const sim_input both[2] = { IN, { .move_z = -1 } };
+    for (int t = 0; t < 120; t++) sim_tick(S, both, 2, 0, 0);
+    const u64 hash = sim_hash(S);
+    CHECK(sim_save(S, save_path) == 0, "cannot write %s", save_path);
+    FILE *file = fopen(save_path, "rb");
+    u8 start[8] = { 0 };
+    if (file) { if (fread(start, 1, sizeof start, file) != sizeof start) start[4] = 0; fclose(file); }
+    CHECK(start[4] == 2, "saved as version %d", start[4]);
+    sim *again = make_world(4242);
+    CHECK(sim_load(again, save_path, error, sizeof error) == 0 && sim_hash(again) == hash && again->player_top == 2 && again->rules.online, "the opened game, saved and loaded: %s", error);
+    sim_destroy(again);
+    for (int i = 0; i <= 3; i++) { char path[540]; snprintf(path, sizeof path, i ? "%s.%d" : "%s", save_path, i); unlink(path); }
+}
+
 static void old_save(const run *recorded) {
     static run after;
     memset(&after, 0, sizeof after);
@@ -1017,6 +1044,7 @@ static void old_save(const run *recorded) {
     IN.yaw = ME(S)->yaw; IN.pitch = ME(S)->pitch;           /* looking where the saved one looked */
     wait(EVERY);
     CHECK(S->tick == later->tick && digest(S) == later->digest, "the old save plays on differently");
+    old_save_shared();
     sim_destroy(S);
     S = 0;
 }

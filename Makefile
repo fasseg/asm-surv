@@ -79,8 +79,9 @@ bench-net: $(BUILD)/tests/bench_net
 $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
 test: $(TESTS:%=test-%) test-replay-plain
-# The recorded game once more without sanitizers: both builds have to play the same game
-$(BUILD)/plain/test_replay: $(BUILD)/tests/test_replay.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+# The recorded game once more without sanitizers: both builds have to play the same game.
+# build/plain/test_players with PLAYERS_TIME=1 says what a tick costs with 1 and with 128 players.
+$(BUILD)/plain/test_%: $(BUILD)/tests/test_%.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
 	$(CC) -o $@ $^ -lm
 test-replay-plain: $(BUILD)/plain/test_replay
