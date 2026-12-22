@@ -25,7 +25,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine run install assets test $(TESTS:%=test-%) check-data fuzz-net bench-net clean
+.PHONY: all engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net clean
 all: $(BUILD)/asm-surv
 
 engine:
@@ -78,7 +78,13 @@ bench-net: $(BUILD)/tests/bench_net
 
 $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
-test: $(TESTS:%=test-%)
+test: $(TESTS:%=test-%) test-replay-plain
+# The recorded game once more without sanitizers: both builds have to play the same game
+$(BUILD)/plain/test_replay: $(BUILD)/tests/test_replay.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ -lm
+test-replay-plain: $(BUILD)/plain/test_replay
+	$<
 
 # Content checks alone: ids, cycles, unreachable things
 check-data: test-content
