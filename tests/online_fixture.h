@@ -70,3 +70,68 @@ static void online_end(online *o) {
     server_destroy(o->sv);
     net_sim_destroy(o->net);
 }
+
+/* --- players without a face, who play by the rules ---
+ * Orders and held keys as players_fixture.h's driver makes them, without sense or purpose, but sent as a client sends them:
+ * one order at a time, over the line. Every fourth is a hunter: he turns to what is near as fast as a hand does,
+ * goes for it and strikes or shoots. The guard must find nothing in any of them. */
+typedef struct bots { driver d; float yaw[ON_MAX], pitch[ON_MAX]; u64 orders, strikes; } bots;
+[[maybe_unused]] static void bots_step(online *o, bots *b, const sim *s, int t) {
+    drive(&b->d, s);
+    for (int i = 0; i < o->count; i++) {
+        if (!o->cl[i] || client_state_of(o->cl[i]) != CL_PLAYING) continue;
+        const u32 slot = client_me(o->cl[i]);
+        const player *const p = &s->players[slot];
+        sim_input in = b->d.in[slot];
+        if (i % 4 == 0 && !p->life.dead) {
+            const vec3 eye = player_eye(s, slot);
+            int best = -1; float near = 30;
+            for (int k = 0; k < s->creature_top; k++) {
+                const creature *const c = &s->creatures[k];
+                if (c->used && c->mode != CM_DEAD && v3_dist(c->body.pos, eye) < near) { near = v3_dist(c->body.pos, eye); best = k; }
+            }
+            if (best >= 0) {
+                const creature *const c = &s->creatures[best];
+                const vec3 to = v3_sub(v3_add(c->body.pos, v3(0, s->c->creatures[c->def].height * 0.5f, 0)), eye);
+                /* a wrist: 7 rad/s at most, never quite still, never quite on the spot */
+                const float want_yaw = atan2f(-to.x, -to.z) + 0.03f * sinf((float)(t + i * 17) * 0.11f), want_pitch = atan2f(to.y, hypotf(to.x, to.z)) + 0.02f * sinf((float)(t + i * 5) * 0.07f);
+                const float dy = remainderf(want_yaw - b->yaw[i], 2 * PI_F), dp = want_pitch - b->pitch[i];
+                b->yaw[i] = remainderf(b->yaw[i] + clampf(dy * 0.25f, -0.12f, 0.12f), 2 * PI_F);
+                b->pitch[i] = clampf(b->pitch[i] + clampf(dp * 0.25f, -0.08f, 0.08f), -1.4f, 1.4f);
+                const int on = fabsf(dy) < 0.12f && fabsf(dp) < 0.15f;
+                in = (sim_input){ .yaw = b->yaw[i], .pitch = b->pitch[i], .move_z = near > 2.2f ? -1 : 0, .sprint = near > 12, .attack = on && (t + i * 3) % 45 < 30, .aim = on && near > 6 };
+                b->strikes += in.attack && (t + i * 3) % 45 == 0;
+            } else { b->yaw[i] = in.yaw; b->pitch[i] = in.pitch; }
+        }
+        o->in[i] = in;
+    }
+    for (int k = 0; k < b->d.n; k++) {
+        const u32 slot = b->d.cmd[k].who;
+        for (int i = 0; i < o->count; i++) {
+            if (!o->cl[i] || client_state_of(o->cl[i]) != CL_PLAYING || client_me(o->cl[i]) != slot || o->has_cmd[i]) continue;
+            o->cmd[i] = b->d.cmd[k]; o->has_cmd[i] = 1; b->orders++;
+        }
+    }
+    b->d.n = 0;
+}
+/* What the guard holds against the players that are here: the worst verdict; the evidence is printed when there is any */
+[[maybe_unused]] static int bots_verdict(server *sv, int say) {
+    guard *const g = server_guard(sv);
+    int worst = VERDICT_CLEAR;
+    u32 count[EVI_COUNT] = { 0 };
+    float top = 0;
+    for (u32 id = 1; id < 4 * MAX_PLAYERS; id++) {
+        const guard_record *const r = guard_find(g, id);
+        if (!r) continue;
+        worst = maxi(worst, r->verdict);
+        top = maxf(top, guard_score(r));
+        for (int k = 0; k < EVI_COUNT; k++) count[k] += r->count[k];
+        if (r->verdict != VERDICT_CLEAR && say) { char text[1024]; if (guard_case_json(g, id, text, sizeof text)) printf("    %s\n", text); }
+    }
+    if (say) {
+        printf("  the guard: worst verdict %d, highest score %.1f; noted", worst, (double)top);
+        for (int k = 0; k < EVI_COUNT; k++) if (count[k]) printf(" %s x%u", evidence_name((evidence)k), count[k]);
+        printf("\n");
+    }
+    return worst;
+}

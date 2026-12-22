@@ -1,7 +1,7 @@
 /* What a tick costs on a full server, and in the worst moments such a server can have. A plain build: make bench-sim,
  * one scene alone: build/plain/bench_sim town. The town is the goal: 128 players, 30,000 pieces and 500 creatures,
  * a tick below GOAL_MEAN ms on average and never above GOAL_WORST. The other scenes have to stay below GOAL_WORST. */
-#include "players_fixture.h"
+#include "online_fixture.h"
 #include <sys/stat.h>
 
 enum { TOWN_PIECES = 30000, TOWN_CREATURES = 500, BIG = 30, BIG_STOREYS = 7, BIG_POWERED = 2000 };
@@ -146,8 +146,8 @@ static void plan_plant(void) {
 }
 
 /* A house of n x n cells and so many storeys, corner at `o`. Every `spacing`-th cell inside gets a thing from the list,
- * at most `things` of them. Stops when the world has `limit` pieces. Returns the switch of its power line. */
-static u32 house(sim *s, u32 who, vec3 o, int n, int storeys, const char *tier, const thing *list, int list_n, int things, int spacing, int limit) {
+ * at most `most` of them. Stops when the world has `limit` pieces. Returns the switch of its power line. */
+static u32 house(sim *s, u32 who, vec3 o, int n, int storeys, const char *tier, const thing *list, int list_n, int most, int spacing, int limit) {
     char id[40];
     #define ID(shape) (snprintf(id, sizeof id, "%s_%s", shape, tier), id)
     #define MORE (placed < limit)
@@ -168,7 +168,7 @@ static u32 house(sim *s, u32 who, vec3 o, int n, int storeys, const char *tier, 
         }
         for (int z = 0; z < n - 1 && MORE; z += 2) for (int x = 0; x < n - 1 && MORE; x += 2) put(s, who, ID("pillar"), v3(o.x + 3 * (float)x + 1.5f, y, o.z + 3 * (float)z + 1.5f), 0);
         for (int z = 1; z < n - 1 && MORE; z++) for (int x = 1; x < n - 1 && MORE; x++) {
-            if ((x + z * 3) % spacing || put_things >= things || (f == 0 && x == n / 2)) continue;     /* the way in stays free */
+            if ((x + z * 3) % spacing || put_things >= most || (f == 0 && x == n / 2)) continue;     /* the way in stays free */
             const thing *t = &list[put_things % list_n];
             const u32 i = put(s, who, t->id, v3(o.x + 3 * (float)x, y, o.z + 3 * (float)z), (float)(put_things % 4) * PI_F * 0.5f);
             put_things++;
@@ -270,10 +270,10 @@ static void wildlife(town *t, int count) {
 static int live(const sim *s) { int n = 0; for (int i = 0; i < s->creature_top; i++) n += s->creatures[i].used && s->creatures[i].mode != CM_DEAD; return n; }
 static int pieces_of(const sim *s) { int n = 0; for (int i = 0; i < s->piece_top; i++) n += s->pieces[i].used; return n; }
 static void state(const sim *s) {
-    int drops = 0, online = 0;
+    int drops = 0, here = 0;
     for (int i = 0; i < s->drop_top; i++) drops += s->drops[i].used;
-    for (int i = 0; i < s->player_top; i++) online += player_active(s, (u32)i);
-    printf("  now: %d players, %d pieces, %d creatures alive, %d drops, %d rooms\n", online, pieces_of(s), live(s), drops, s->room_count);
+    for (int i = 0; i < s->player_top; i++) here += player_active(s, (u32)i);
+    printf("  now: %d players, %d pieces, %d creatures alive, %d drops, %d rooms\n", here, pieces_of(s), live(s), drops, s->room_count);
 }
 
 /* --- the scenes --- */
@@ -526,6 +526,79 @@ static void scene_join(void) {
     sim_destroy(s);
 }
 
+/* --- the town on a server ---
+ * All 128 connected over a bad line (150 ms each way, 5 % lost), doing what players do. The whole server tick is
+ * measured: the simulation, the guard, what everybody is sent. And nobody may be noted by the guard for playing.
+ * A minute; ten with ONLINE_TIME=1. */
+static void scene_online(void) {
+    sim *s = town_copy(0);
+    const int all = s->player_top, seconds = getenv("ONLINE_TIME") ? 600 : 60;
+    /* everybody's body waits for its owner, known by the key the fixture's clients come with */
+    for (int w = 0; w < all; w++) {
+        sec_identity id; u8 seed[32] = { (u8)w, (u8)(w >> 8), 77 };
+        sec_identity_from_seed(&id, seed);
+        memcpy(s->players[w].id, id.pk, SEC_KEY);
+    }
+    static online O;
+    static bots B;
+    const net_link wire = { .delay_ms = 150, .jitter_ms = 10, .loss = 0.05f };
+    online_start(&O, s, &wire, (server_config){ .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 } });
+    B.d = (driver){ .r = rng_seed(7), .kinds = ALL_KINDS & ~KIND(CMD_SLEEP), .every = 60 };
+    B.orders = B.strikes = 0;
+    double t0 = wall_ms(), join_worst = 0;
+    int t = 0;
+    for (; t < 90 * SIM_HZ && online_playing(&O) < all; t++) {
+        for (int k = 0; k < 2 && O.count < all; k++) { char name[16]; snprintf(name, sizeof name, "Bot %d", O.count); online_join(&O, 0, name); }
+        bots_step(&O, &B, s, t);
+        const double a = wall_ms();
+        server_tick(O.sv);
+        join_worst = fmax(join_worst, wall_ms() - a);
+        for (int i = 0; i < O.count; i++) { client *const cl = O.cl[i]; if (client_update(cl) == CL_MAKING) client_attach_bare(cl, O.terrain, O.layout); client_tick(cl, &O.in[i], &O.cmd[i], O.has_cmd[i]); O.has_cmd[i] = 0; }
+        net_sim_advance(O.net, O.ticks % 3 ? 16667 : 16666);
+        O.ticks++;
+    }
+    int own = 0;
+    for (int i = 0; i < O.count; i++) own += O.cl[i] && client_state_of(O.cl[i]) == CL_PLAYING && client_me(O.cl[i]) == (u32)i;
+    printf("  %d of %d in after %.1f s of game time (%.1f s here), %d in the body that was theirs; the worst tick while they came %.2f ms\n", online_playing(&O), all, (double)t / SIM_HZ, (wall_ms() - t0) * 1e-3, own, join_worst);
+    for (int k = 0; k < 5 * SIM_HZ; k++, t++) { bots_step(&O, &B, s, t); online_step(&O); }       /* the last ones get their surroundings */
+    server_stats s0, s1;
+    server_get_stats(O.sv, &s0);
+    const int n = seconds * SIM_HZ;
+    float *each = malloc(sizeof(float) * (size_t)n);
+    double sum = 0, worst = 0;
+    const u64 orders0 = B.orders, strikes0 = B.strikes;
+    t0 = wall_ms();
+    for (int k = 0; k < n; k++, t++) {
+        bots_step(&O, &B, s, t);
+        const double a = wall_ms();
+        server_tick(O.sv);
+        const double took = wall_ms() - a;
+        each[k] = (float)took; sum += took; worst = fmax(worst, took);
+        for (int i = 0; i < O.count; i++) { client *const cl = O.cl[i]; client_update(cl); client_tick(cl, &O.in[i], &O.cmd[i], O.has_cmd[i]); O.has_cmd[i] = 0; }
+        net_sim_advance(O.net, O.ticks % 3 ? 16667 : 16666);
+        O.ticks++;
+    }
+    const double real = (wall_ms() - t0) * 1e-3;
+    server_get_stats(O.sv, &s1);
+    qsort(each, (size_t)n, sizeof *each, by_time);
+    const double mean = sum / n;
+    const int over = mean > GOAL_MEAN || worst > GOAL_WORST;
+    missed |= over;
+    printf("%-28s mean %6.3f ms  p99 %6.3f  p99.9 %6.3f  worst %6.3f  (goal %.0f / %.0f)%s\n", "town on a server, 128 on a bad line", mean, (double)each[n * 99 / 100], (double)each[(int)((double)n * 0.999)], worst, GOAL_MEAN, GOAL_WORST, over ? "  ABOVE" : "");
+    free(each);
+    const double per = 1.0 / ((double)seconds * all);
+    printf("  %d s of game time in %.0f s: to each %.2f kB/s (positions %.2f, things %.2f, own %.2f, events %.2f, what flies %.2f); %llu orders sent, %llu carried out, %llu held back by the limits; "
+           "%llu blows and shots by the hunters, %llu looked back for; %llu of %llu input ticks made up\n", seconds, real,
+           (double)(s1.snapshot_bytes + s1.thing_bytes + s1.own_bytes + s1.event_bytes + s1.shot_bytes - s0.snapshot_bytes - s0.thing_bytes - s0.own_bytes - s0.event_bytes - s0.shot_bytes) * per / 1000,
+           (double)(s1.snapshot_bytes - s0.snapshot_bytes) * per / 1000, (double)(s1.thing_bytes - s0.thing_bytes) * per / 1000, (double)(s1.own_bytes - s0.own_bytes) * per / 1000, (double)(s1.event_bytes - s0.event_bytes) * per / 1000,
+           (double)(s1.shot_bytes - s0.shot_bytes) * per / 1000, (unsigned long long)(B.orders - orders0), (unsigned long long)(s1.commands - s0.commands), (unsigned long long)(s1.commands_refused - s0.commands_refused),
+           (unsigned long long)(B.strikes - strikes0), (unsigned long long)(s1.rewinds - s0.rewinds), (unsigned long long)(s1.inputs_idle - s0.inputs_idle), (unsigned long long)(s1.inputs - s0.inputs));
+    const int found = bots_verdict(O.sv, 1);
+    if (found != VERDICT_CLEAR || s1.cases || online_playing(&O) != all) { printf("  PLAYING BY THE RULES WAS NOTED: verdict %d, %llu cases, %d of %d still in\n", found, (unsigned long long)s1.cases, online_playing(&O), all); missed = 1; }
+    state(s);
+    online_end(&O);                              /* the server took the world over, and takes it along */
+}
+
 /* --- memory and saving at the limits --- */
 
 static void scene_full(void) {
@@ -584,7 +657,7 @@ int main(int argc, char **argv) {
     (void)world_flat;
     static const struct { const char *name; void (*run)(void); int town; } scenes[] = {
         { "town", scene_town, 1 }, { "busy", scene_busy, 1 }, { "fight", scene_fight, 1 }, { "collapse", scene_collapse, 1 }, { "power", scene_power, 1 },
-        { "raid", scene_raid, 1 }, { "load", scene_load, 1 }, { "join", scene_join, 1 }, { "full", scene_full, 0 }, { "giant", scene_giant, 0 },
+        { "raid", scene_raid, 1 }, { "load", scene_load, 1 }, { "join", scene_join, 1 }, { "online", scene_online, 1 }, { "full", scene_full, 0 }, { "giant", scene_giant, 0 },
     };
     int need_town = 0;
     for (size_t k = 0; k < COUNT(scenes); k++) for (int a = 1; a < argc || (argc == 1 && a == 1); a++) need_town |= scenes[k].town && (argc == 1 || !strcmp(argv[a], scenes[k].name));

@@ -42,6 +42,16 @@ static size_t frame(u8 *buf, size_t cap, u32 type, rng *r, vec3 near, const u8 h
         break;
     }
     case PM_COMMAND: { sim_cmd m = any_cmd(r, near); proto_cmd_x(&b, &m); break; }
+    case PM_CHAT: case PM_ADMIN: {
+        /* talk and console lines: words that mean something to the server's console, and noise */
+        static const char *const lines[] = { "give plasma_rifle 99", "god 1", "tp 1e30 nan", "kill", "place foundation_wood 0 0 0", "spawn bear 60 1", "research all", "time -1", "weather flood 1e9", "connect 0 0 items", "\"\" \"", "%s%s%n%x" };
+        char text[PROTO_CHAT] = "";
+        if (rng_below(r, 3)) snprintf(text, sizeof text, "%s", lines[rng_below(r, COUNT(lines))]);
+        else { const u32 n = rng_below(r, sizeof text - 1); for (u32 i = 0; i < n; i++) text[i] = (char)(32 + rng_below(r, 95)); }
+        if (type == PM_CHAT) { proto_chat m = { .from = (u8)pick(r), .kind = (u8)rng_below(r, 4) }; memcpy(m.text, text, sizeof m.text); proto_chat_x(&b, &m); }
+        else { proto_admin m = { 0 }; memcpy(m.line, text, sizeof m.line); proto_admin_x(&b, &m); }
+        break;
+    }
     default: for (int i = (int)rng_below(r, 60); i > 0; i--) { u32 v = rng_below(r, 256); bits_uint(&b, &v, 0, 255); } break;    /* a message only the server may send, or none at all */
     }
     return b.bad ? 0 : bits_size(&b);
@@ -58,7 +68,7 @@ static size_t spoil(u8 *buf, size_t len, size_t cap, rng *r) {
 /* One message of Mallory's: now well formed, now broken, on any stream */
 static void attack(host *h, host_conn c, rng *r, vec3 near, const u8 hash[2][8], int orders_only) {
     u8 buf[512];
-    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_THINGS, PM_EVENTS, 200 };
+    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_THINGS, PM_EVENTS, PM_CHAT, PM_ADMIN, PM_ADMIN, PM_OWN, PM_SHOTS, PM_ROSTER, PM_INFO, 200 };
     const u32 type = orders_only ? PM_COMMAND : kinds[rng_below(r, COUNT(kinds))];
     size_t len = frame(buf, sizeof buf - 64, type, r, near, hash);
     const int broken = !orders_only && rng_below(r, 3) == 0;
@@ -170,6 +180,8 @@ static void test_insider(int kick, int pvp) {
     CHECK(low > 99, "and nobody has hurt her: %.1f", (double)low);
     for (int k = 0; k < 2; k++) CHECK(mine[k] != NONE32 && S->pieces[mine[k]].used && S->pieces[mine[k]].owner == pa && S->pieces[mine[k]].hp >= hp[k], "her %s stands untouched", ids[k]);
     CHECK(v3_dist(O.world[A]->players[pa].body.pos, S->players[pa].body.pos) < 0.5f, "and she is where she thinks she is");
+    CHECK(s1.admin == s0.admin && !S->players[pm].cheats.god && !S->players[pm].cheats.noclip && !slots_count(S->players[pm].bag, BAG_SLOTS, item_of("plasma_rifle")) && !S->cheats.no_ai,
+          "console lines of somebody who is no admin: %llu carried out, %llu refused", (unsigned long long)(s1.admin - s0.admin), (unsigned long long)(s1.admin_refused - s0.admin_refused));
     CHECK(guard_verdict(server_guard(O.sv), pa) == VERDICT_CLEAR, "nothing of it sticks to Ada");
     if (kick) {
         CHECK(gone_at >= 0 && client_state_of(O.cl[M]) == CL_ENDED && client_reason(O.cl[M], 0) == NET_KICKED, "Mallory is thrown out: state %d, reason %d", client_state_of(O.cl[M]), client_reason(O.cl[M], 0));
@@ -280,9 +292,13 @@ static void test_lying_server(int rounds) {
     put_player(S, pa, 100, 100); put_player(S, pb, 106, 100);
     S->players[pa].cheats.build_free = 1;
     creature_spawn(S, creature_of("wolf"), ground_at(S, 112, 108), 0);
+    S->players[pb].bag[0] = stack_make(&C, item_of("bow"), 1, 50); S->players[pb].bag[1] = stack_make(&C, item_of("arrow"), 20, 50);        /* so that something flies */
     for (int t = 0; t < 8 * SIM_HZ; t++) {
         O.in[A] = (sim_input){ .yaw = 0.02f * (float)t, .pitch = -0.4f, .move_z = -1, .jump = t % 90 == 0, .attack = t % 50 < 5 };
-        O.in[B] = (sim_input){ .yaw = -0.03f * (float)t, .move_z = -1, .crouch = t % 200 < 40 };
+        O.in[B] = (sim_input){ .yaw = -0.03f * (float)t, .move_z = -1, .crouch = t % 200 < 40, .attack = t % 120 < 80 };
+        if (t == 100) client_say(O.cl[B], CHAT_ALL, "anybody there?");
+        if (t == 200) server_notice(O.sv, NOBODY, "Welcome.");
+        if (t == 300) client_admin(O.cl[A], "god 1");
         if (t % 60 == 30) {
             placement p;
             build_snap(S, pa, piece_of(t % 120 == 30 ? "foundation_wood" : "campfire"), player_eye(S, pa), look_dir(S->players[pa].yaw, S->players[pa].pitch), 0, &p);
@@ -295,6 +311,7 @@ static void test_lying_server(int rounds) {
     int kinds[32] = { 0 };
     for (int i = 0; i < g_tape.count; i++) if (g_tape.list[i].len) kinds[g_tape.list[i].data[0] & 31]++;
     CHECK(kinds[PM_WELCOME] == 1 && kinds[PM_ENTER] == 1 && kinds[PM_SNAPSHOT] > 100 && kinds[PM_THINGS] > 0 && kinds[PM_EVENTS] > 10 && kinds[PM_ROSTER] > 0, "the tape has %d messages", g_tape.count);
+    CHECK(kinds[PM_OWN] > 3 && kinds[PM_SHOTS] > 5 && kinds[PM_CHAT] >= 3 && kinds[PM_INFO] == 1 && kinds[PM_PINGS] >= 1 && kinds[PM_SETTLED] >= 1, "the tape has the newer kinds: own %d, shots %d, talk %d, card %d, pings %d, settled %d", kinds[PM_OWN], kinds[PM_SHOTS], kinds[PM_CHAT], kinds[PM_INFO], kinds[PM_PINGS], kinds[PM_SETTLED]);
     online_end(&O);
 
     int played = 0, ended = 0;

@@ -107,10 +107,10 @@ $(BUILD)/plain/test_%: $(BUILD)/tests/test_%.o $(call OBJ,$(CORE_SRC)) $(call AS
 test-replay-plain: $(BUILD)/plain/test_replay
 	$<
 # What a tick costs with 128 players, 30,000 pieces and 500 creatures, and in the worst moments: about 4 minutes on one
-# core. One scene alone: build/plain/bench_sim town|busy|fight|collapse|power|raid|load|join|full
-$(BUILD)/plain/bench_sim: $(BUILD)/tests/bench_sim.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+# core. One scene alone: build/plain/bench_sim town|busy|fight|collapse|power|raid|load|join|online|full
+$(BUILD)/plain/bench_sim: $(BUILD)/tests/bench_sim.o $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
-	$(CC) -o $@ $^ -lm
+	$(CC) -o $@ $^ -lsodium -lpthread -lm
 bench-sim: $(BUILD)/plain/bench_sim
 	$<
 

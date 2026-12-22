@@ -127,6 +127,31 @@ int main(void) {
     server_get_stats(O.sv, &st);
     CHECK(st.inputs_idle * 50 < st.inputs, "%llu of %llu input ticks were made up", (unsigned long long)st.inputs_idle, (unsigned long long)st.inputs);
     for (u32 i = 0; i < MAX_PLAYERS; i++) CHECK(guard_verdict(server_guard(O.sv), i) == VERDICT_CLEAR, "player %u is under suspicion for playing", i);
+
+    /* A bad line, and everybody doing what players do: orders of every kind, animals to hunt. Nobody is noted for it.
+     * (The long run, in a town, over ten minutes: build/plain/bench_sim online, with ONLINE_TIME=1.) */
+    net_sim_link(O.net, &(net_link){ .delay_ms = 150, .jitter_ms = 10, .loss = 0.05f });
+    static bots B;
+    B.d = (driver){ .r = rng_seed(7), .kinds = ALL_KINDS & ~KIND(CMD_SLEEP), .every = 60 };
+    static const char *const game[] = { "wolf", "boar", "deer", "bear" };
+    for (int i = 0; i < O.count; i++) {
+        const u32 slot = client_me(O.cl[i]);
+        const int group = i / 8;
+        put_player(S, slot, (float)(group % 4) * 60 - 90 + (float)(i % 8) * 2, (float)(group / 4) * 60 - 90);
+        kit(S, slot, 3);
+        if (i % 8 == 0) for (int k = 0; k < 4; k++) creature_spawn(S, creature_of(game[k]), ground_at(S, S->players[slot].body.pos.x + 6 + (float)k * 3, S->players[slot].body.pos.z + 14), 0);
+    }
+    server_stats before;
+    server_get_stats(O.sv, &before);
+    const int bad_seconds = getenv("ONLINE_TIME") ? 120 : 20;
+    for (int t = 0; t < bad_seconds * SIM_HZ; t++) { bots_step(&O, &B, S, t); online_step(&O); }
+    server_get_stats(O.sv, &st);
+    const int worst = bots_verdict(O.sv, 1);
+    printf("  %d s at 150 ms each way and 5%% loss: %llu orders sent, %llu carried out, %llu refused; %llu blows and shots by the hunters, %llu looked back for\n", bad_seconds, (unsigned long long)B.orders,
+           (unsigned long long)(st.commands - before.commands), (unsigned long long)(st.commands_refused - before.commands_refused), (unsigned long long)B.strikes, (unsigned long long)(st.rewinds - before.rewinds));
+    CHECK(worst == VERDICT_CLEAR && st.cases == 0, "playing by the rules on a bad line: verdict %d, %llu cases", worst, (unsigned long long)st.cases);
+    CHECK(online_playing(&O) == MAX_PLAYERS, "nobody was thrown out: %d", online_playing(&O));
+    CHECK(B.orders > (u64)bad_seconds * 60 && st.commands - before.commands > B.orders * 9 / 10 && B.strikes > 50 && st.rewinds > before.rewinds, "they did play");
     online_end(&O);
     if (g_fails) printf("%d failed\n", g_fails); else printf("online crowd ok\n");
     return g_fails != 0;
