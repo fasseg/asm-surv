@@ -1242,7 +1242,7 @@ item shovel_wood {
 }
 item torch {
   name "Torch"
-  desc "Light and a little warmth for a few minutes."
+  desc "Light for the first nights. It also shows others where you are."
   model tool_torch
   weight 0.5
   kind tool
@@ -1408,7 +1408,7 @@ item drill {
 }
 item scanner {
   name "Resource scanner"
-  desc "Marks ore and wrecks nearby."
+  desc "In your hand it marks ore and wrecks within 80 m on the compass."
   model tool_scanner
   weight 0.8
   kind tool

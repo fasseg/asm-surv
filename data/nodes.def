@@ -358,6 +358,7 @@ node rock_c {
 }
 node ore_copper {
   name "Copper vein"
+  scan 1
   model ore_copper
   tool mine
   min_power 1
@@ -371,6 +372,7 @@ node ore_copper {
 }
 node ore_coal {
   name "Coal seam"
+  scan 1
   model ore_coal
   tool mine
   min_power 1
@@ -384,6 +386,7 @@ node ore_coal {
 }
 node ore_iron {
   name "Iron vein"
+  scan 1
   model ore_iron
   tool mine
   respawn_hours 120
@@ -397,6 +400,7 @@ node ore_iron {
 }
 node crystal_quartz {
   name "Quartz crystals"
+  scan 1
   model crystal_quartz
   tool mine
   respawn_hours 120
@@ -409,6 +413,7 @@ node crystal_quartz {
 }
 node ore_lithium {
   name "Lithium deposit"
+  scan 1
   model ore_lithium
   tool mine
   respawn_hours 120
@@ -422,6 +427,7 @@ node ore_lithium {
 }
 node ore_titanium {
   name "Titanium vein"
+  scan 1
   model ore_titanium
   tool mine
   respawn_hours 120
@@ -434,6 +440,7 @@ node ore_titanium {
 }
 node ore_uranium {
   name "Uranium vein"
+  scan 1
   model ore_uranium
   tool mine
   respawn_hours 120
@@ -489,6 +496,7 @@ node sand_salt {
 # --- broken up with a hammer or wrench ---
 node scrap_heap {
   name "Scrap heap"
+  scan 1
   model scrap_heap
   tool hammer
   min_power 1
@@ -502,6 +510,7 @@ node scrap_heap {
 }
 node car_wreck {
   name "Car wreck"
+  scan 1
   model car_wreck
   tool hammer
   min_power 1
@@ -517,6 +526,7 @@ node car_wreck {
 }
 node barrel_oil {
   name "Oil barrel"
+  scan 1
   model barrel_oil
   tool hammer
   min_power 1
@@ -530,6 +540,7 @@ node barrel_oil {
 }
 node e_waste {
   name "Electronic waste"
+  scan 1
   model e_waste
   tool hammer
   min_power 1

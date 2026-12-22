@@ -49,10 +49,39 @@ void hud_event(sim *s, const sim_event *e) {
     }
 }
 
+/* Held in the hand, the resource scanner puts the nearest ores and wrecks on the compass */
+typedef struct scan_mark { u32 node; float dist; } scan_mark;
+static scan_mark scan_marks[12]; static int scan_count; static float scan_at;
+
+static void scan_update(const sim *s) {
+    const item_stack *const h = &me()->bag[me()->hotbar];
+    if (stack_empty(h) || strcmp(s->c->items[h->item].id, "scanner")) { scan_count = 0; scan_at = 0; return; }
+    if (scan_at > 0 && g.time >= scan_at && g.time < scan_at + 0.4f) return;      /* tens of thousands of nodes: twice a second is enough */
+    scan_at = g.time;
+    scan_count = 0;
+    item_stats st;
+    stack_stats(s->c, h, &st);
+    const vec3 p = me()->body.pos;
+    for (int i = 0; i < s->layout->node_count; i++) {
+        const node_spawn *const n = &s->layout->nodes[i];
+        if (!s->c->nodes[n->type].scan || s->nodes[i].gone) continue;
+        const float dist = hypotf(n->pos.x - p.x, n->pos.z - p.z);
+        if (dist > st.v[STAT_range]) continue;
+        int at = scan_count < (int)COUNT(scan_marks) ? scan_count++ : scan_count;
+        while (at > 0 && scan_marks[at - 1].dist > dist) { if (at < (int)COUNT(scan_marks)) scan_marks[at] = scan_marks[at - 1]; at--; }
+        if (at < (int)COUNT(scan_marks)) scan_marks[at] = (scan_mark){ (u32)i, dist };
+    }
+}
+
+static float compass_x(vec3 from, vec3 to, float cx) {
+    const float d = fmodf(atan2f(from.x - to.x, from.z - to.z) - g.yaw + 21 * PI_F, 2 * PI_F) - PI_F;
+    return cx - d * 260;
+}
+
 static void compass(const sim *s) {
     const float cx = ui.w * 0.5f, y = 26, half = 330;
     ui_gradient((rect){ cx - half - 20, y - 8, 2 * half + 40, 34 }, RGBA(10, 12, 13, 120), RGBA(10, 12, 13, 60), 6);
-    ui_clip((rect){ cx - half, 0, half * 2, 70 });
+    ui_clip((rect){ cx - half, 0, half * 2, 80 });
     static const char *const names[] = { "N", "NW", "W", "SW", "S", "SE", "E", "NE" };
     for (int i = 0; i < 24; i++) {
         float d = (float)i * PI_F / 12 - g.yaw;
@@ -69,15 +98,23 @@ static void compass(const sim *s) {
         const vec3 at = i < 0 ? me()->spawn : s->layout->pois[i].pos;
         const float dist = sqrtf((at.x - p.x) * (at.x - p.x) + (at.z - p.z) * (at.z - p.z));
         if (i == 0 || dist < 12 || (i >= 2 && dist > 700)) continue;
-        float d = atan2f(p.x - at.x, p.z - at.z) - g.yaw;
-        d = fmodf(d + 21 * PI_F, 2 * PI_F) - PI_F;
-        const float x = cx - d * 260;
+        const float x = compass_x(p, at, cx);
         if (fabsf(x - cx) > half) continue;
         const color k = i < 0 ? C_GOOD : i == 1 ? C_COLD : C_ACCENT;
         ui_box((rect){ x - 4, y + 19, 8, 8 }, k, i < 0 ? 4 : 1);
         if (fabsf(x - cx) >= best) continue;                   /* one name, the one closest to the middle */
         best = fabsf(x - cx); label_x = x; label_c = k;
         snprintf(label, sizeof label, "%s %.0f m", i < 0 ? "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
+    }
+    scan_update(s);
+    for (int i = scan_count - 1; i >= 0; i--) {
+        const node_spawn *const n = &s->layout->nodes[scan_marks[i].node];
+        const float x = compass_x(p, n->pos, cx), off = fabsf(x - cx);
+        if (off > half) continue;
+        ui_box((rect){ x - 3, y + 20, 6, 6 }, C_TEXT, 3);
+        if (off >= best) continue;
+        best = off; label_x = x; label_c = C_TEXT;
+        snprintf(label, sizeof label, "%s %.0f m", s->c->nodes[n->type].name, (double)scan_marks[i].dist);
     }
     if (label[0]) ui_text(label_x, y + 30, 14, label_c, CENTER, label);
     ui_unclip();
@@ -291,7 +328,7 @@ static void hints(sim *s) {
         { "A place to work", "Build a workbench. Better stations unlock better recipes.", bench },
         { "Learn", "Dismantle finds in the inventory to gain insight, then spend it at N. Ruins hold blueprints.", studied > 3 },
         { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", me()->stats.raids_survived > 0 },
-        { "The climate station", "Follow the blue marker. The core needs five parts from every era. Repair it to end this.", s->climate_stage >= 5 },
+        { "The climate station", "Follow the blue marker. The core needs five parts, one from each era. Repair it to end this.", s->climate_stage >= 5 },
     };
     while (hint_step < 9 && steps[hint_step].done) hint_step++;
     if (hint_step > 8) return;

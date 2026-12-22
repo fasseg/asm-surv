@@ -123,7 +123,7 @@ static const field creature_fields[] = {
     FLOAT(creature_def, bleed, 0, 1), FLOAT(creature_def, infect, 0, 1), FLOAT(creature_def, poison, 0, 1), FLOATS(creature_def, "tint", tint, 3, 0, 4), { 0 } };
 
 static const field node_fields[] = {
-    TEXT(node_def, name), NAME(node_def, "tool", tool, tool_names, TOOL_KIND_COUNT), INT8(node_def, min_power, 0, 255), INT8(node_def, pickup, 0, 1),
+    TEXT(node_def, name), NAME(node_def, "tool", tool, tool_names, TOOL_KIND_COUNT), INT8(node_def, min_power, 0, 255), INT8(node_def, pickup, 0, 1), INT8(node_def, scan, 0, 1),
     REF(node_def, model, KIND_MODEL), REF(node_def, stump_model, KIND_MODEL), FLOAT(node_def, hp, 0.1f, 1e5f), FLOAT(node_def, respawn_hours, 0, 1e5f),
     FLOATS(node_def, "density", density[0], BIOME_COUNT, 0, 50), FLOAT(node_def, min_height, -500, 2000), FLOAT(node_def, max_height, -500, 2000),
     FLOAT(node_def, max_slope, 0, 90), FLOAT(node_def, min_scale, 0.1f, 10), FLOAT(node_def, max_scale, 0.1f, 10),

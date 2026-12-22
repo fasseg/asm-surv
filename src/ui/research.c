@@ -84,7 +84,7 @@ void research_draw(sim *s, rect r) {
 
     const float x = r.x + r.w - 390, w = 370;
     ui_textf(x, r.y + 16, 24, C_COLD, LEFT, "%u insight", me()->insight);
-    ui_wrap(x, r.y + 48, w, 14, C_DIM, "Dismantle finds you haven't studied yet to gain insight. Each era needs its own research bench.");
+    ui_wrap(x, r.y + 48, w, 14, C_DIM, "Dismantle finds you haven't studied yet to gain insight. Every era after the first needs its own research bench.");
     if (chosen < 0 || chosen >= c->research_count) return;
     const research_def *d = &c->research[chosen];
     float y = r.y + 104;

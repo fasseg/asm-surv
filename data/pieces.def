@@ -1339,7 +1339,7 @@ piece switch_box {
 }
 piece lamp_oil {
   name "Oil lamp"
-  desc "Burns fat. Smells like it."
+  desc "A small warm light. Smells of old fat."
   model lamp_oil
   shape prop
   needs_support 1

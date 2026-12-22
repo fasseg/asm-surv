@@ -259,7 +259,7 @@ research bronze_casting {
 }
 research ore_crushing {
   name "Ore crushing"
-  desc "Crush ore first and gain half again as much metal."
+  desc "Crush ore first and get three times as much metal."
   era scrap
   column 4
   cost 10
@@ -464,7 +464,7 @@ research steelmaking {
 }
 research aluminium_recycling {
   name "Aluminium recycling"
-  desc "Light metal from cars and cans."
+  desc "Light metal from electronic scrap."
   era industrial
   column 4
   cost 14

@@ -117,6 +117,16 @@ void slots_end(sim *s) {
     over = NONE32;
 }
 
+/* The same question as dismantle() in the simulation asks: is there anything to gain */
+static int can_dismantle(const item_stack *st) {
+    const content *const c = g.s->c;
+    const item_def *const d = &c->items[st->item];
+    if (d->insight && !me()->studied[st->item]) return 1;
+    for (int i = 0; i < 4; i++) if (d->salvage[i].count && d->salvage[i].item < c->item_count) return 1;
+    for (int i = 0; i < STACK_PARTS; i++) if (st->parts[i].item != NONE16) return 1;
+    return 0;
+}
+
 static void details(sim *s, rect r) {
     const item_stack *st = selected == NONE32 ? 0 : slot_ptr(s, g.me, selected);
     if (!st || stack_empty(st)) { selected = NONE32; ui_wrap(r.x, r.y, r.w, 15, C_DIM, "Click an item to work on it. Drag to move, Ctrl-drag takes half, Shift-click moves it over, right click uses or wears it. G drops, 1 to 8 puts it on the hotbar."); return; }
@@ -131,7 +141,7 @@ static void details(sim *s, rect r) {
     stack_stats(c, st, &v);
     if (ui_button((rect){ r.x, y, w, 32 }, d->kind == ITEM_WEARABLE ? "Wear" : d->kind == ITEM_BLUEPRINT ? "Study" : "Use", useful)) app_cmd(CMD_USE_ITEM, selected, 0, 0);
     if (ui_button((rect){ r.x + w + 8, y, w, 32 }, "Repair", v.v[STAT_durability] > 0 && st->durability < v.v[STAT_durability])) app_cmd(CMD_REPAIR, selected, 0, 0);
-    if (ui_button((rect){ r.x + 2 * (w + 8), y, w, 32 }, "Dismantle", d->salvage[0].count > 0)) app_cmd(CMD_DISMANTLE, selected, 0, 0);
+    if (ui_button((rect){ r.x + 2 * (w + 8), y, w, 32 }, "Dismantle", can_dismantle(st))) app_cmd(CMD_DISMANTLE, selected, 0, 0);
     y += 44;
     int modular = 0;
     for (int i = 0; i < PART_SLOT_COUNT; i++) modular |= d->slots[i];

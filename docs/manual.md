@@ -72,7 +72,7 @@ C shows what your hands can make. For the rest, build a station and open it with
 
 **Repair** is a button in the inventory. It costs 1 to 3 pieces of the item's material and a little quality each time. A tool that reaches zero is gone, so repair early. Worn clothes stay, but stop protecting.
 
-**Dismantle** is next to it. You get part of the ingredients back, and insight the first time you take apart a kind of item. The button stays grey for raw materials, food and other things without parts to return. At present that includes Old books and Lab notes, although their texts promise insight.
+**Dismantle** is next to it. You get part of the ingredients back, and insight the first time you take apart a kind of item. Old books and Lab notes give insight too (20 and 35), once each. The button stays grey when there is nothing to gain.
 
 | Station | Built from | For |
 |---|---|---|
@@ -104,7 +104,7 @@ Stone research works anywhere. For each later era open the right bench with E, t
 
 **Tools open ores.** A stone pickaxe breaks rock, copper and coal. Iron, quartz and lithium need a Metal pickaxe. You can cast its head from copper or bronze in the kiln, so you do not need iron to get iron. Titanium and uranium need a Rock drill or a good steel pickaxe. Clay, sand and salt need a shovel, scrap heaps and wrecks a hammer.
 
-The Resource scanner has no function yet. Do not spend your sensors on it.
+The Resource scanner marks ore and wrecks within 80 m on the compass while you hold it.
 
 ## Building
 

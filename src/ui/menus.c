@@ -83,7 +83,7 @@ void loading_draw(float progress, const char *what) {
     static const char *const tips[] = {
         "Wet clothes pull the warmth out of you. Find a roof before the rain does.",
         "Materials change what you make. A hard metal edge lasts, a soft one bends.",
-        "Smoke, noise and light are seen from far away. So is a big base.",
+        "Smoke and noise carry far. A big base draws raiders, a torch gives you away at night.",
         "Dismantling finds teaches you things no workbench will.",
         "Every wall rests on something. Take away the wrong one and the roof follows.",
         "Dust storms ruin lungs and machines. Seal the room, run the filter.",
@@ -244,7 +244,7 @@ void dead_draw(sim *s) {
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(30, 4, 2, 150), 0);
     ui_head(ui.w * 0.5f, ui.h * 0.3f, 130, 0.06f, C_TEXT, CENTER, "YOU DIED");
     ui_textf(ui.w * 0.5f, ui.h * 0.3f + 158, 20, C_DIM, CENTER, "Day %d. Your things stay where you fell.", day_index(s->time) + 1);
-    if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, me()->bed_piece != NONE32 ? "Wake up in bed" : "Start over at the shore", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
+    if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, me()->bed_piece != NONE32 ? "Wake up in bed" : "Start over at the old camp", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f + 62, 280, 50 }, "Leave", 1)) game_leave();
     ui_modal(0);
 }
