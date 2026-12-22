@@ -2,7 +2,7 @@
 %include "abi.inc"
 %include "engine.inc"
 
-; int abi_check(void *fn, a, b, c, u64 *result). 0 = registers and stack intact.
+; int abi_check(void *fn, a, b, c, d, u64 *result). 0 = registers and stack intact.
 global abi_check:function
 abi_check:
   push rbp
@@ -12,11 +12,12 @@ abi_check:
   push r14
   push r15
   sub rsp, 24
-  mov [rsp], r8
+  mov [rsp], r9
   mov rax, rdi
   mov rdi, rsi
   mov rsi, rdx
   mov rdx, rcx
+  mov rcx, r8
   mov rbx, 0x1111111111111111
   mov r12, 0x2222222222222222
   mov r13, 0x3333333333333333
@@ -88,6 +89,9 @@ asm_layout:
   dd eng_input_size, eng_input.keys_down, eng_input.keys_pressed, eng_input.mouse_x, eng_input.mouse_y
   dd eng_input.mouse_dx, eng_input.mouse_dy, eng_input.wheel, eng_input.buttons, eng_input.focused
   dd eng_arena_size, eng_arena.base, eng_arena.cap, eng_arena.used
+  dd eng_transforms_size, eng_transforms.px, eng_transforms.qx, eng_transforms.qw, eng_transforms.scale
+  dd eng_spheres_size, eng_spheres.x, eng_spheres.r
+  dd eng_camera_size, eng_camera.pos, eng_camera.yaw, eng_camera.pitch, eng_camera.fov_y, eng_camera.near
   dd ENG_VALIDATION, ENG_VSYNC
 global asm_layout_count
 asm_layout_count: dd ($ - asm_layout) / 4

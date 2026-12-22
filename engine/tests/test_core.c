@@ -1,17 +1,14 @@
-#include "engine.h"
+#include "check.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
-extern int abi_check(void *fn, uint64_t a, uint64_t b, uint64_t c, uint64_t *result);
 extern uint64_t align_probe_0(void), align_probe_1(void), align_probe_2(void), align_probe_5(void);
 extern const uint32_t asm_layout[], asm_layout_count;
 extern int cpu_init(void);
 
-static int checks, failures;
-#define CHECK(c) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
-#define CALL(fn, a, b, c) ({ uint64_t r_; CHECK(abi_check((void *)(fn), (uint64_t)(a), (uint64_t)(b), (uint64_t)(c), &r_) == 0); r_; })
-
+extern void test_math(void), test_jobs(void);
+int checks, failures;
 #define O(t, f) offsetof(t, f)
 static const uint32_t c_layout[] = {
     sizeof(eng_desc), O(eng_desc, title), O(eng_desc, width), O(eng_desc, height), O(eng_desc, flags),
@@ -20,10 +17,13 @@ static const uint32_t c_layout[] = {
     sizeof(eng_input), O(eng_input, keys_down), O(eng_input, keys_pressed), O(eng_input, mouse_x), O(eng_input, mouse_y),
     O(eng_input, mouse_dx), O(eng_input, mouse_dy), O(eng_input, wheel), O(eng_input, buttons), O(eng_input, focused),
     sizeof(eng_arena), O(eng_arena, base), O(eng_arena, cap), O(eng_arena, used),
+    sizeof(eng_transforms), O(eng_transforms, px), O(eng_transforms, qx), O(eng_transforms, qw), O(eng_transforms, scale),
+    sizeof(eng_spheres), O(eng_spheres, x), O(eng_spheres, r),
+    sizeof(eng_camera), O(eng_camera, pos), O(eng_camera, yaw), O(eng_camera, pitch), O(eng_camera, fov_y), O(eng_camera, near),
     ENG_VALIDATION, ENG_VSYNC,
 };
 
-int main(void) {
+static void test_core(void) {
     CHECK(asm_layout_count == sizeof c_layout / sizeof *c_layout);
     for (uint32_t i = 0; i < sizeof c_layout / sizeof *c_layout; i++) {
         CHECK(asm_layout[i] == c_layout[i]);
@@ -66,6 +66,16 @@ int main(void) {
     CHECK(t1 >= t0 && t1 - t0 < 1000000000u);
     CALL(eng_log, "engine: log smoke test", 0, 0);
 
-    printf("%d checks, %d failures\n", checks, failures);
-    return failures != 0;
+}
+
+/* Suites are independent, so make runs one process per suite in parallel */
+int main(int argc, char **argv) {
+    const struct { const char *name; void (*run)(void); } suites[] = {
+        { "core", test_core }, { "math", test_math }, { "jobs", test_jobs },
+    };
+    for (int i = 0; i < 3; i++) {
+        if (argc < 2 || strcmp(argv[1], suites[i].name) == 0) suites[i].run();
+    }
+    printf("%s: %d checks, %d failures\n", argc < 2 ? "all" : argv[1], checks, failures);
+    return failures != 0 || checks == 0;
 }

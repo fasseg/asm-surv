@@ -29,6 +29,8 @@ proc eng_run, 8, rbx, r12, r13, r14
   call window_init
   mov edi, [rbx + eng_desc.flags]
   call gfx_init
+  xor edi, edi
+  call eng_jobs_init
   mov rax, [rbx + eng_desc.init]
   test rax, rax
   jz .start
@@ -87,6 +89,7 @@ proc eng_run, 8, rbx, r12, r13, r14
   mov rdi, [rbx + eng_desc.user]
   call rax
 .report:
+  call eng_jobs_shutdown
   log "engine: "
   mov rdi, r14
   call log_u64

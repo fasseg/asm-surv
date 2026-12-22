@@ -46,6 +46,32 @@ struc eng_arena
   .used   resq 1
 endstruc
 
+struc eng_transforms        ; SoA, one float per object in each array
+  .px      resq 1
+  .py      resq 1
+  .pz      resq 1
+  .qx      resq 1
+  .qy      resq 1
+  .qz      resq 1
+  .qw      resq 1
+  .scale   resq 1
+endstruc
+
+struc eng_spheres           ; SoA
+  .x       resq 1
+  .y       resq 1
+  .z       resq 1
+  .r       resq 1
+endstruc
+
+struc eng_camera
+  .pos     resd 3
+  .yaw     resd 1           ; radians, 0 looks down -z
+  .pitch   resd 1           ; positive looks up
+  .fov_y   resd 1
+  .near    resd 1
+endstruc
+
 %define KEY_ESC 1
 %define KEY_W 17
 %define KEY_A 30
@@ -57,6 +83,9 @@ endstruc
 %ifndef ENGINE_IMPL
 extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
 extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
+extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
+extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
+extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes
 extern eng_arena_init, eng_arena_alloc, eng_arena_reset, eng_arena_free
 %endif
 %endif

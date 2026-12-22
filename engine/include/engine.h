@@ -44,6 +44,24 @@ typedef struct eng_arena {
     uint64_t cap, used;
 } eng_arena;
 
+typedef struct eng_transforms { /* SoA, one float per object in each array */
+    const float *px, *py, *pz;
+    const float *qx, *qy, *qz, *qw; /* unit quaternions */
+    const float *scale;
+} eng_transforms;
+
+typedef struct eng_spheres { /* SoA */
+    const float *x, *y, *z, *r;
+} eng_spheres;
+
+typedef struct eng_camera {
+    float pos[3];
+    float yaw;   /* radians, 0 looks down -z */
+    float pitch; /* positive looks up */
+    float fov_y;
+    float near;
+} eng_camera;
+
 /* Call once per process. 0 = ok, 3 = validation errors. Fatal setup errors exit(1). */
 int eng_run(const eng_desc *desc);
 void eng_quit(void);
@@ -56,6 +74,25 @@ void eng_log(const char *line);
 _Noreturn void eng_panic(const char *msg);
 int eng_streq(const char *a, const char *b);
 uint64_t eng_parse_u64(const char *s);
+
+/* Jobs. eng_run starts and stops them itself. Workers: performance + efficiency cores. */
+typedef void (*eng_job_fn)(void *ctx, uint64_t begin, uint64_t end, uint32_t worker);
+uint32_t eng_jobs_init(uint32_t max_workers); /* 0 = automatic, returns the count */
+void eng_jobs_shutdown(void);
+/* Main thread only. worker 0 is the caller. Nested calls run inline. */
+void eng_parallel_for(eng_job_fn fn, void *ctx, uint64_t count, uint64_t grain);
+
+/* Matrices are column-major. World is right-handed, y up. Clip is Vulkan, reverse-Z. */
+/* Object i becomes a row-major 3x4 matrix at out + 12 * i. */
+void eng_transforms_build(const eng_transforms *t, float *out, uint64_t begin, uint64_t end);
+/* Same with non-temporal stores, for mapped GPU memory. out + 12 * begin must be 32-byte aligned. */
+void eng_transforms_stream(const eng_transforms *t, float *out, uint64_t begin, uint64_t end);
+/* Writes visible indices, returns how many. out needs room for (end - begin) rounded up to 8. */
+uint64_t eng_cull_spheres(const eng_spheres *s, const float planes[24], uint64_t begin, uint64_t end, uint32_t *out);
+void eng_sincos(const float *angles, float *sin, float *cos, uint64_t n); /* |angle| < 8192 */
+void eng_mat4_mul(float out[16], const float a[16], const float b[16]);
+void eng_camera_matrix(const eng_camera *c, float aspect, float out[16]); /* world to clip */
+void eng_frustum_planes(const float world_to_clip[16], float planes[24]);
 
 int eng_arena_init(eng_arena *a, uint64_t cap); /* 0 or -errno */
 void *eng_arena_alloc(eng_arena *a, uint64_t size, uint64_t align); /* align: power of two <= 4096 */
