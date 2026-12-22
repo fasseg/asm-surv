@@ -5,6 +5,7 @@ set -u
 out=$1; shift
 mkdir -p "$out"
 export VK_LAYER_VALIDATE_SYNC=1
+export VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1  # off by default, and shader hazards go unseen
 names=() pids=()
 check() {
   local name=$1; shift
