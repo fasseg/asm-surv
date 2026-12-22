@@ -134,7 +134,7 @@ struct Builder {
 
 impl Builder {
     fn geometry(&mut self, name: &str, primitive: Primitive) -> usize {
-        self.scene.geometries.push(Geometry { name: name.into(), primitive, bake: None });
+        self.scene.geometries.push(Geometry { name: name.into(), primitive, bake: None, lods: Vec::new(), sphere: None });
         self.scene.geometries.len() - 1
     }
 

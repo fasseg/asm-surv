@@ -2,7 +2,7 @@
 
 use meshopt::SimplifyOptions;
 
-use crate::error::{Context, Result};
+use crate::error::{Context, Result, ensure};
 use crate::geometry::{self, Corner};
 use crate::math::{Bounds, Vec3, add, scale};
 use crate::pak::{Lod, MAX_LODS, Vertex, encode_octahedral};
@@ -43,6 +43,9 @@ pub fn cook(source: &Geometry) -> Result<Option<CookedGeometry>> {
     let vertices: Vec<_> =
         corners.iter().map(|c| SkinnedVertex { vertex: quantize(c), skin: c.skin }).collect();
     let (vertices, indices) = geometry::weld(&vertices, &indices);
+    if !source.lods.is_empty() {
+        return with_lods(source, vertices, indices).map(Some);
+    }
     if indices.is_empty() {
         return Ok(None);
     }
@@ -54,8 +57,38 @@ pub fn cook(source: &Geometry) -> Result<Option<CookedGeometry>> {
     let skinned = source.primitive.skin.is_some();
     let skin = if skinned { vertices.iter().map(|v| v.skin).collect() } else { Vec::new() };
     let vertices: Vec<Vertex> = vertices.iter().map(|v| v.vertex).collect();
-    let sphere = bounding_sphere(&vertices);
+    let sphere = source.sphere.unwrap_or_else(|| bounding_sphere(&vertices));
     Ok(Some(CookedGeometry { vertices, skin, indices, lods, sphere }))
+}
+
+/// Every level brings its own vertices.
+fn with_lods(source: &Geometry, first: Vec<SkinnedVertex>, full: Vec<u32>) -> Result<CookedGeometry> {
+    ensure!(source.lods.len() < MAX_LODS, "{}: too many levels", source.name);
+    ensure!(source.primitive.skin.is_none(), "{}: own levels can't be skinned", source.name);
+    let (mut vertices, mut indices, mut lods) = (Vec::new(), Vec::new(), Vec::new());
+    let mut add = |level: Vec<SkinnedVertex>, order: Vec<u32>, error: f32| {
+        let level: Vec<Vertex> = level.iter().map(|v| v.vertex).collect();
+        let positions: Vec<Vec3> = level.iter().map(|v| v.position).collect();
+        let (base, first_index) = (vertices.len() as u32, indices.len() as u32);
+        if !order.is_empty() {
+            let mut order = optimize_order(&order, &positions);
+            vertices.extend(meshopt::optimize_vertex_fetch(&mut order, &level));
+            indices.extend(order.iter().map(|i| i + base));
+        }
+        lods.push(Lod { first_index, index_count: indices.len() as u32 - first_index, error });
+    };
+    add(first, full, 0.0);
+    for (primitive, error) in &source.lods {
+        let level = Geometry { primitive: primitive.clone(), bake: None, lods: Vec::new(), ..source.clone() };
+        let (corners, order) = geometry::build(&level).context(&source.name)?;
+        let corners: Vec<_> =
+            corners.iter().map(|c| SkinnedVertex { vertex: quantize(c), skin: c.skin }).collect();
+        let (corners, order) = geometry::weld(&corners, &order);
+        add(corners, order, *error);
+    }
+    ensure!(!vertices.is_empty(), "{}: every level is empty", source.name);
+    let sphere = source.sphere.unwrap_or_else(|| bounding_sphere(&vertices));
+    Ok(CookedGeometry { vertices, skin: Vec::new(), indices, lods, sphere })
 }
 
 fn quantize(corner: &Corner) -> Vertex {

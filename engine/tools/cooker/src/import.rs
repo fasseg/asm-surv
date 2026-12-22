@@ -112,7 +112,7 @@ impl Importer<'_> {
             return Ok(None);
         };
         let material = self.material(&source.material())?;
-        self.scene.geometries.push(Geometry { name, primitive, bake });
+        self.scene.geometries.push(Geometry { name, primitive, bake, lods: Vec::new(), sphere: None });
         self.scene.meshes.push(Mesh { geometry: self.scene.geometries.len() - 1, material });
         Ok(Some(self.scene.meshes.len() - 1))
     }
@@ -156,6 +156,7 @@ impl Importer<'_> {
                 AlphaMode::Blend => 0.5,
             },
             double_sided: source.double_sided(),
+            plant: 0,
             base_color_texture: self.texture(base_color, Role::Color),
             metallic_roughness_texture: self.texture(metallic_roughness, Role::MetallicRoughness),
             normal_texture: self.texture(normal.map(|n| n.texture()), Role::Normal),

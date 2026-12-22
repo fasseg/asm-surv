@@ -212,7 +212,7 @@ mod tests {
                 indices: vec![0, 1, 2, 0, 2, 3],
                 ..Primitive::default()
             },
-            bake: None,
+            bake: None, lods: Vec::new(), sphere: None,
         }
     }
 

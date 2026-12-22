@@ -29,6 +29,11 @@ pub struct Geometry {
     pub primitive: Primitive,
     /// Transform applied to the vertices, for placements an instance can't express.
     pub bake: Option<Affine>,
+    /// Coarser levels made by hand with their errors, instead of generated ones. May be empty
+    /// primitives, which draw nothing. `bake` does not apply to them.
+    pub lods: Vec<(Primitive, f32)>,
+    /// Bounding sphere shared by meshes that must change level at the same distance.
+    pub sphere: Option<[f32; 4]>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -47,6 +52,8 @@ pub struct Material {
     /// 0 means opaque.
     pub alpha_cutoff: f32,
     pub double_sided: bool,
+    /// How ENG_FX moves and lights plants, `pak::FLAG_*` from FLAG_PLANT on.
+    pub plant: u32,
     pub base_color_texture: Option<u32>,
     pub metallic_roughness_texture: Option<u32>,
     pub normal_texture: Option<u32>,
@@ -64,6 +71,7 @@ impl Default for Material {
             normal_scale: 1.0,
             alpha_cutoff: 0.0,
             double_sided: false,
+            plant: 0,
             base_color_texture: None,
             metallic_roughness_texture: None,
             normal_texture: None,

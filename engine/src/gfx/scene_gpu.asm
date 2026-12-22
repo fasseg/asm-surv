@@ -436,7 +436,7 @@ proc assign_bins, 8, rbx, r12, r13
   jae .corrupt
   shl rax, 6
   xor r10d, r10d
-  cmp dword [r8 + rax + PAK_MATERIAL_FLAGS], 0
+  test dword [r8 + rax + PAK_MATERIAL_FLAGS], 3
   setne r10b
   cmp r10d, r9d
   jne .next

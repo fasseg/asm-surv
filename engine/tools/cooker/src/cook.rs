@@ -146,7 +146,7 @@ mod tests {
         }
         p.skin = Some(skin);
         Scene {
-            geometries: vec![Geometry { name: "grid".into(), primitive: p, bake: None }],
+            geometries: vec![Geometry { name: "grid".into(), primitive: p, bake: None, lods: Vec::new(), sphere: None }],
             meshes: vec![Mesh { geometry: 0, material: 0 }],
             materials: vec![Material::default()],
             ..Scene::default()

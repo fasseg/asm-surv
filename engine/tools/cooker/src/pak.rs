@@ -21,6 +21,13 @@ pub const MAX_LODS: usize = 4;
 pub const NO_TEXTURE: u32 = u32::MAX;
 pub const FLAG_DOUBLE_SIDED: u32 = 1;
 pub const FLAG_ALPHA_MASKED: u32 = 2;
+/// Sways with the wind as a whole.
+pub const FLAG_PLANT: u32 = 4;
+/// Leaf cards: the whole part of u is the shade inside the crown in eighths, that of v the wind phase.
+pub const FLAG_CARD: u32 = 8;
+/// Upright quads for eight directions, of which the one facing the viewer is drawn.
+pub const FLAG_IMPOSTOR: u32 = 16;
+pub const FLAGS_PLANT: u32 = FLAG_PLANT | FLAG_CARD | FLAG_IMPOSTOR;
 pub const BLOCK_BYTES: usize = 16;
 
 /// 32 bytes without padding, so it can be welded bytewise.
@@ -251,7 +258,7 @@ fn write_mesh(w: &mut Writer, mesh: &Mesh) {
 }
 
 fn write_material(w: &mut Writer, m: &Material) {
-    let mut flags = 0;
+    let mut flags = m.plant;
     if m.double_sided {
         flags |= FLAG_DOUBLE_SIDED;
     }

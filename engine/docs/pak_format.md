@@ -52,7 +52,7 @@ u32 triangle list, counter-clockwise front faces. Relative to the mesh's `vertex
 | 20 | u32 | material |
 | 24 | u32 | lod_count, 1..4 |
 | 28 | u32 | zero |
-| 32 | 4 x { u32 first_index, u32 index_count, f32 error, u32 zero } | LOD 0 is full detail with error 0. Error is the absolute geometric error in mesh units, increasing. Unused entries repeat the last valid LOD. |
+| 32 | 4 x { u32 first_index, u32 index_count, f32 error, u32 zero } | LOD 0 is full detail with error 0. Error is the absolute geometric error in mesh units, increasing. Unused entries repeat the last valid LOD. A LOD without indices draws nothing, so meshes can take turns with distance. |
 
 ## Material, 64 bytes
 | off | type | field |
@@ -63,7 +63,7 @@ u32 triangle list, counter-clockwise front faces. Relative to the mesh's `vertex
 | 32 | f32 | roughness factor |
 | 36 | f32 | normal scale |
 | 40 | f32 | alpha cutoff, 0 = opaque |
-| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked |
+| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked. Plants, ENG_FX only: bit 2 sways in the wind as a whole; bit 3 leaf cards, the whole part of u is the shade inside the crown in eighths, that of v the wind phase; bit 4 upright quads for eight directions, only the one towards the viewer is drawn |
 | 48 | u32 | base colour texture, 0xffffffff = none |
 | 52 | u32 | metallic-roughness texture (g = roughness, b = metallic) |
 | 56 | u32 | normal texture (rg only, z is reconstructed) |
