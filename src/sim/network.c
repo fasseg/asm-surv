@@ -123,12 +123,24 @@ static int is_fuel(const sim *s, const device *d, u16 item) {
     const float f = s->c->items[item].fuel;
     return f > 0 && (f >= REACTOR_FUEL) == (d->kind == DEVICE_REACTOR);
 }
-/* The poorest fuel goes first, so a kiln burns wood before the charcoal it made. */
+static int makes(const sim *s, const device *d, u16 item) {
+    if (d->kind != DEVICE_STATION) return 0;
+    for (int i = 0; i < s->c->recipe_count; i++) {
+        const recipe_def *r = &s->c->recipes[i];
+        for (int k = 0; k < r->output_count; k++) if (r->outputs[k].item == item && r->station == def_of(s, d)->station) return 1;
+    }
+    return 0;
+}
+/* The poorest fuel goes first, and what the station makes itself last: a kiln keeps its charcoal, a campfire its rubber. */
 static item_stack *find_fuel(sim *s, const device *d) {
     container *c = &s->containers[d->container];
     item_stack *best = 0;
-    for (int i = 0; i < c->slots; i++)
-        if (!stack_empty(&c->slot[i]) && is_fuel(s, d, c->slot[i].item) && (!best || s->c->items[c->slot[i].item].fuel < s->c->items[best->item].fuel)) best = &c->slot[i];
+    float least = 0;
+    for (int i = 0; i < c->slots; i++) {
+        if (stack_empty(&c->slot[i]) || !is_fuel(s, d, c->slot[i].item)) continue;
+        const float value = s->c->items[c->slot[i].item].fuel + (makes(s, d, c->slot[i].item) ? REACTOR_FUEL : 0);
+        if (!best || value < least) { best = &c->slot[i]; least = value; }
+    }
     return best;
 }
 static int can_burn(sim *s, const device *d, const piece_def *p) { return !burns_fuel(d, p) || d->fuel > 0 || find_fuel(s, d); }
@@ -167,6 +179,7 @@ static float demand_of(const sim *s, const device *d, const piece_def *p) {
     if (!is_on(s, d)) return 0;
     switch (d->kind) {
     case DEVICE_STATION:
+        if (p->station == STATION_RESEARCH) return (u32)(d - s->devices) == s->open_device ? draw : 0;     /* only while someone uses it */
         if (!d->queue[0].count) return 0;
         if (d->queue[0].recipe < s->c->recipe_count) draw += s->c->recipes[d->queue[0].recipe].power;
         return draw;

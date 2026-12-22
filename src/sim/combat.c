@@ -688,6 +688,9 @@ static void melee_strike(sim *s, item_stack *st, item_stats *w, damage_type type
             h = (strike){ BODY_CREATURE, i, d, at, v3_mul(dir, -1) };
         }
     }
+    float at_plant;
+    const int plant = h.kind == BODY_CREATURE ? -1 : node_soft_hit(s, eye, dir, h.t, &at_plant);
+    if (plant >= 0) h = (strike){ BODY_NODE, (u32)plant, at_plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1) };
     if (h.kind == BODY_NONE) return;
     const u16 held = st->item;
     apply_strike(s, &h, &b);
@@ -725,7 +728,6 @@ static void weapon_tick(sim *s, const sim_input *in) {
         w.v[STAT_reach] = maxf(w.v[STAT_reach], attack == ATTACK_MELEE ? HAND_REACH : 0);
         w.v[STAT_damage] = maxf(w.v[STAT_damage], 2);
     } else {
-        if (def && def->kind == ITEM_CONSUMABLE) { p->draw = p->reload = 0; return; }
         w.v[STAT_damage] = 5; w.v[STAT_rate] = HAND_RATE; w.v[STAT_reach] = HAND_REACH;
         w.v[STAT_chop] = w.v[STAT_mine] = 0.3f; w.v[STAT_cut] = w.v[STAT_dig] = 0.5f;
     }

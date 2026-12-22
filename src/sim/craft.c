@@ -244,6 +244,8 @@ static void make_outputs(const content *c, const recipe_def *r, const item_stack
         item_stats st;
         stack_stats(c, &out[k], &st);
         out[k].durability = (u16)st.v[STAT_durability];
+        /* A new energy weapon comes with its cell full */
+        if (d->ammo == NONE16 && st.v[STAT_energy_use] > 0) out[k].charge = (u16)minf(st.v[STAT_magazine], 65535);
     }
 }
 

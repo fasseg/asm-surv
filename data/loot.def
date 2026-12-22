@@ -274,6 +274,7 @@ loot creature_scavenger_heavy {
   drop grenade 1 1 2
   drop bp_smg 1 1 1
   drop bp_launcher 1 1 0.8
+  drop bp_exosuit 1 1 0.8
   drop leather 1 3 4
 }
 loot creature_drone_scout {
@@ -297,4 +298,5 @@ loot creature_drone_assault {
   drop drone_brain 1 1 3
   drop laser_diode 1 1 1
   drop bp_tesla 1 1 0.8
+  drop bp_railgun 1 1 0.8
 }

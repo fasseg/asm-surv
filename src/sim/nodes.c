@@ -15,7 +15,27 @@ void node_add_body(sim *s, u32 node) {
     n->body = PHYS_NONE;
     if (model >= s->c->model_count) return;
     const model_def *const m = &s->c->models[model];
-    if (m->box_count) n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, &s->c->boxes[m->box_first], m->box_count);
+    n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, &s->c->boxes[m->box_first], m->box_count);
+}
+
+/* Plants and pebbles are bodies without boxes: they block nothing, but can be looked at and hit. The first one on the ray or -1 */
+int node_soft_hit(const sim *s, vec3 origin, vec3 dir, float max_t, float *t) {
+    const float radius = 0.4f, height = 0.25f;
+    u32 bodies[64];
+    const int n = phys_sphere(s->phys, v3_mad(origin, dir, max_t * 0.5f), max_t * 0.5f + radius + height, BODY_BIT(BODY_NODE), bodies, COUNT(bodies));
+    int best = -1;
+    for (int i = 0; i < n; i++) {
+        const phys_body *const b = phys_get(s->phys, bodies[i]);
+        if (!b || b->box_count) continue;
+        const vec3 m = v3_sub(v3_add(b->pos, v3(0, height, 0)), origin);
+        const float along = v3_dot(m, dir), off2 = v3_dot(m, m) - along * along;
+        if (along < 0 || off2 > radius * radius) continue;
+        const float at = maxf(along - sqrtf(radius * radius - off2), 0);
+        if (at > max_t || (at == max_t && best >= 0)) continue;
+        max_t = *t = at;
+        best = (int)b->owner;
+    }
+    return best;
 }
 
 static void deplete(sim *s, u32 node) {

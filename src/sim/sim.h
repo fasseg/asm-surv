@@ -231,6 +231,7 @@ u32 sim_key(sim *s);                                                         /* 
 /* --- nodes.c --- */
 void nodes_tick(sim *s);
 void node_add_body(sim *s, u32 node);                                        /* tree or stump, for sim_rebuild */
+int node_soft_hit(const sim *s, vec3 origin, vec3 dir, float max_t, float *t); /* plants, which have no boxes. -1 when none */
 int node_pick(sim *s, u32 node);                                             /* pickup nodes by hand. 1 when taken */
 void node_hit(sim *s, u32 node, const item_stats *tool, vec3 at);            /* yields to the bag */
 

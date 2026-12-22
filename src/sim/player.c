@@ -145,6 +145,9 @@ static void find_target(sim *s) {
             if (at >= 0 && at < t.distance) t = (sim_target){ BODY_CREATURE, i, v3_mad(eye, dir, at), v3_mul(dir, -1), at };
         }
     }
+    float at_plant;
+    const int plant = node_soft_hit(s, eye, dir, t.distance, &at_plant);
+    if (plant >= 0) t = (sim_target){ BODY_NODE, (u32)plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1), at_plant };
     /* Drops are small and lie on things, so they win over what is just behind them */
     float best = t.distance + 0.15f;
     for (u32 i = 0; i < MAX_DROPS; i++) {

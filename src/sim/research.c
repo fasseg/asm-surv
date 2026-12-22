@@ -7,7 +7,9 @@ static int station_reaches(const sim *s, int wanted) {
     const u32 at = s->devices[s->open_device].piece;
     if (at >= MAX_PIECES || !s->pieces[at].used || s->pieces[at].def >= s->c->piece_count) return 0;
     const piece_def *const d = &s->c->pieces[s->pieces[at].def];
-    return d->station != STATION_RESEARCH ? 0 : maxi(d->station_tier, 1) >= wanted ? 2 : 1;
+    if (d->station != STATION_RESEARCH) return 0;
+    if (maxi(d->station_tier, 1) < wanted) return 1;
+    return d->power < 0 && s->devices[s->open_device].satisfied < 0.5f ? 3 : 2;
 }
 
 int research_can(const sim *s, int research, const char **why) {
@@ -22,6 +24,7 @@ int research_can(const sim *s, int research, const char **why) {
             for (int i = 0; i < d->prereq_count && i < 4; i++)
                 if (d->prereqs[i] < s->c->research_count && s->known[d->prereqs[i]] != 1) reason = "Something else has to be researched first";
             if (!reason && !station) reason = "Needs a research station";
+            if (!reason && station == 3) reason = "The research station has no power";
             if (!reason && station == 1) reason = "Needs a better research station";
             if (!reason && s->known[research] != 2 && s->insight < d->cost) reason = "Not enough insight";
         }
