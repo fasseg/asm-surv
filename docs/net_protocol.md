@@ -221,7 +221,10 @@ SSH). Showing the fingerprint to the player and what to do when it changes is th
 - Before the server has spent anything: **REFUSE**, 12 bytes: type 3 | hello id (8) | reason (1) | server's protocol
   version (2). Only four reasons are accepted by the client from it: `NET_VERSION`, `NET_CONTENT` (other application
   hash), `NET_FULL`, `NET_BUSY`. It is not signed. Somebody who can read the hello (it holds the hello id) can forge
-  it and end that attempt; the same somebody could drop the packets instead. `NET_BUSY` is retried by `host` for 20 s.
+  it and end that attempt; the same somebody could drop the packets instead. It does not even have to forge: a copy
+  of the hello with one changed byte of the application hash, sent from the client's address, makes the real server
+  send the refusal (the fuzzing does this: 2 of 342 joins in 100 s ended with "the server has other game data").
+  `NET_BUSY` is retried by `host` for 20 s; the other three end the attempt and the player has to try again.
 - After the client has proved its key: wrong password, banned, proof of work wanted, full after all. These arrive as an
   ordinary **protected** DATA packet with a close frame (7.2), so they cannot be forged, and each has a readable text
   (`net_reason_text`). The server keeps such a refusal for 5 s to answer resent FINISH packets with the same bytes.

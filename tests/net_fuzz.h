@@ -259,7 +259,7 @@ static struct {
     sec_identity ids[FZ_CLIENTS + 1];
     host_conn conn[FZ_CLIENTS];
     net_addr server_addr;
-    u32 sent[FZ_CLIENTS], got[FZ_CLIENTS], back[FZ_CLIENTS], wrong, connects, drops, mute, injecting;
+    u32 sent[FZ_CLIENTS], got[FZ_CLIENTS], back[FZ_CLIENTS], wrong, connects, drops, mute, injecting, why[NET_REASONS];
     struct { net_addr from, to; int len; u8 data[NET_MAX_PACKET]; } kept[FZ_KEPT];
     u32 kept_count;
     u64 rounds, injected, too_big;
@@ -290,7 +290,7 @@ static void fz_host_events(void) {
     }
     for (u32 i = 0; i < FZ_CLIENTS; i++) while (host_next(fz_h.client[i], &e)) {
         if (e.type == HOST_CONNECTED) fz_h.connects++;
-        if (e.type == HOST_DISCONNECTED) { fz_h.drops++; fz_h.conn[i] = 0; }
+        if (e.type == HOST_DISCONNECTED) { fz_h.drops++; fz_h.conn[i] = 0; fz_h.why[e.reason < NET_REASONS ? e.reason : 0]++; }
         if (e.type != HOST_MESSAGE || e.stream != 1 || e.len < 8) continue;
         memcpy(&number, e.data, 4);
         if (e.data[4] != i || number != fz_h.back[i]) fz_h.wrong++; else fz_h.back[i]++;
@@ -399,4 +399,5 @@ static void fuzz_net_report(const char *who) {
     printf("%s: %llu bit layouts, %llu handshakes (%llu completed, %llu stopped by a changed last message), %llu channel packets (%u messages out of them, %u put together from fragments, %d closes), %llu host rounds (%llu bent packets, %u joins, %u drops)\n",
            who, (unsigned long long)fz_done[0], (unsigned long long)fz_done[1], (unsigned long long)fz_hs.joined, (unsigned long long)fz_hs.refused_change,
            (unsigned long long)fz_done[2], fz_ch.messages, fz_ch.whole, fz_ch.closed, (unsigned long long)fz_done[3], (unsigned long long)fz_h.injected, fz_h.connects, fz_h.drops);
+    for (int i = 0; i < NET_REASONS; i++) if (fz_h.why[i]) printf("%s: %u clients dropped with \"%s\"\n", who, fz_h.why[i], net_reason_text(i));
 }
