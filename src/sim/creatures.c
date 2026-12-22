@@ -1435,11 +1435,13 @@ void creatures_tick(sim *s) {
     const float sun = sun_height(s->time);
     tick_ctx t = { .light = clampf(0.25f + sun * 3, 0.1f, 1), .water = SEA_LEVEL + s->weather.flood,
                    .haze = 1 - 0.6f * clampf(maxf(s->weather.dust, s->weather.snow), 0, 1) - 0.15f * clampf(s->weather.rain, 0, 1),
-                   .paths = s->tick % 3 == 0, .picks = 1 };
+                   .paths = 1, .picks = 1 };
     t.light = maxf(t.light * (1 - 0.3f * clampf(s->weather.cloud, 0, 1)), 0.1f);
     for (u32 k = 0; k < (u32)s->player_top; k++)
         if (player_active(s, k)) { t.who[t.count] = (u16)k; t.at[t.count++] = s->players[k].body.pos; }
-    /* A different one goes first each tick, so the path budget reaches everybody */
+    /* A different one goes first each tick, so the path budget reaches everybody. The budget is per tick: creature i
+     * thinks when tick + i is a multiple of THINK_TICKS, so a budget handed out on every third tick only ever reached
+     * every third creature, and the others stood still in front of any obstacle. */
     const u32 first = (u32)(s->tick * 7 % MAX_CREATURES);
     for (u32 k = 0; k < MAX_CREATURES; k++) {
         const u32 i = (first + k) % MAX_CREATURES;

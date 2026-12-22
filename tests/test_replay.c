@@ -996,8 +996,12 @@ static void play(run *r, u64 seed) {
     S = 0;
 }
 
-/* A save written by the first version of the format has to load and play on exactly like the game it was taken from. */
+/* A save written by the first version of the format has to load as what it held and play on as recorded. The file is
+ * from the first recording, before creatures of every number found their way around obstacles: what it holds never
+ * changes (OLD_SAVE_DIGEST), how it plays on is recorded anew with the rules (replay_old_save_later). */
 #define OLD_SAVE "tests/replay_v1.sav"
+#define OLD_SAVE_TICK 26000u
+#define OLD_SAVE_DIGEST 0xd7817364a1c79cd5ull
 /* What a version 1 file could not know is filled in: its one player is number 0 and built everything, the dice
  * roll from the seed. Such a game can be opened to others and saved as it is then. */
 static void old_save_shared(void) {
@@ -1025,7 +1029,7 @@ static void old_save_shared(void) {
     for (int i = 0; i <= 3; i++) { char path[540]; snprintf(path, sizeof path, i ? "%s.%d" : "%s", save_path, i); unlink(path); }
 }
 
-static void old_save(const run *recorded) {
+static u64 old_save(void) {
     static run after;
     memset(&after, 0, sizeof after);
     R = &after;
@@ -1038,15 +1042,15 @@ static void old_save(const run *recorded) {
     if (file) { if (fread(start, 1, sizeof start, file) != sizeof start) start[4] = 0; fclose(file); }
     CHECK(start[4] == 1 && !start[5] && !start[6] && !start[7], "%s has to stay a version 1 file", OLD_SAVE);
     CHECK(sim_load(S, OLD_SAVE, error, sizeof error) == 0, "%s: %s", OLD_SAVE, error);
-    const point *saved = &recorded->points[recorded->count - 2], *later = &recorded->points[recorded->count - 1];
-    CHECK(S->tick == saved->tick && digest(S) == saved->digest, "the old save loads as another game (tick %llu)", (unsigned long long)S->tick);
+    CHECK(S->tick == OLD_SAVE_TICK && digest(S) == OLD_SAVE_DIGEST, "the old save loads as another game (tick %llu)", (unsigned long long)S->tick);
     still();
     IN.yaw = ME(S)->yaw; IN.pitch = ME(S)->pitch;           /* looking where the saved one looked */
     wait(EVERY);
-    CHECK(S->tick == later->tick && digest(S) == later->digest, "the old save plays on differently");
+    const u64 later = digest(S);
     old_save_shared();
     sim_destroy(S);
     S = 0;
+    return later;
 }
 
 static int same(const run *a, const run *b) {
@@ -1067,7 +1071,7 @@ int main(void) {
     play(&second, 4242);
     for (int i = 0; i <= 3; i++) { char path[540]; snprintf(path, sizeof path, i ? "%s.%d" : "%s", save_path, i); unlink(path); }
     CHECK(same(&first, &second), "two runs in one process differ");
-    if (!recording && !getenv("REPLAY_SAVE")) old_save(&first);
+    const u64 old_later = getenv("REPLAY_SAVE") ? 0 : old_save();
     if (getenv("REPLAY_LOG")) { for (int i = 0; i < EV_COUNT; i++) fprintf(stderr, "%d:%d ", i, first.counts[i]); fprintf(stderr, "\nplaced %d opened %d refused %d\n", first.placed, first.opened, first.refused); }
 
     /* The script must really have done what it is there for */
@@ -1089,7 +1093,7 @@ int main(void) {
         printf("};\n/* sim_hash follows the layout of the state: these change whenever a field is added. The digests above must not. */\n");
         printf("static const unsigned long long replay_hash[] = {\n");
         for (int i = 0; i < first.count; i++) printf("    0x%016llxull,\n", (unsigned long long)first.points[i].hash);
-        printf("};\n");
+        printf("};\n/* The digest %d ticks after loading " OLD_SAVE " */\nstatic const unsigned long long replay_old_save_later = 0x%016llxull;\n", EVERY, (unsigned long long)old_later);
         return failures != 0;
     }
     const int expected = (int)COUNT(replay_digest);
@@ -1101,6 +1105,7 @@ int main(void) {
     }
     CHECK(digest_off < 0, "the game differs from the recording from checkpoint %d on (tick %u, recorded tick %u)", digest_off, first.points[maxi(digest_off, 0)].tick, replay_digest[maxi(digest_off, 0)].tick);
     CHECK(hash_off < 0, "sim_hash differs from the recording from checkpoint %d on", hash_off);
+    CHECK(getenv("REPLAY_SAVE") || old_later == replay_old_save_later, "the old save plays on differently");
     printf("replay: %d checkpoints over %u ticks, last digest %016llx, %s\n", first.count, first.points[first.count - 1].tick,
            (unsigned long long)first.points[first.count - 1].digest, failures ? "FAILED" : "ok");
     return failures != 0;

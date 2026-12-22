@@ -150,13 +150,16 @@ static float gap(int i) { return v3_dist(S->creatures[i].body.pos, S->players[0]
 
 static void test_around_walls(void) {
     static const int kinds[] = { WOLF, BOAR, THUG };
-    for (size_t k = 0; k < COUNT(kinds); k++) {
+    /* Whatever its number: the path budget has to reach every creature, not every third */
+    for (int slot = 0; slot < 3; slot++) for (size_t k = 0; k < COUNT(kinds); k++) {
         stage();
         S->players[0].cheats.god = 1;
         /* A pocket open to the far side: straight on is a dead end */
         for (int i = -2; i <= 2; i++) place(P_WALL, 3 * (float)i, -6, 0);
         for (int i = 0; i < 3; i++) { place(P_WALL, -7.5f, -7.5f - 3 * (float)i, PI_F / 2); place(P_WALL, 7.5f, -7.5f - 3 * (float)i, PI_F / 2); }
+        for (int i = 0; i < slot; i++) creature_spawn(S, kinds[k], v3(600 + 30 * (float)i, GROUND_Y, 600), 0);   /* far away, in the open */
         const int c = creature_spawn(S, kinds[k], v3(0, GROUND_Y, -9), 0);
+        CHECK(c == slot, "slot %d", c);
         float best = 1e9f;
         int t = 0;
         for (; t < 60 * 40 && best > 2.2f; t++) {
@@ -166,8 +169,8 @@ static void test_around_walls(void) {
             step();
             best = minf(best, gap(c));
         }
-        CHECK(best <= 2.2f, "%s came no closer than %g", C->creatures[kinds[k]].id, (double)best);
-        printf("  %s got around the walls in %.1f s\n", C->creatures[kinds[k]].id, t / 60.0);
+        CHECK(best <= 2.2f, "%s number %d came no closer than %g", C->creatures[kinds[k]].id, c, (double)best);
+        printf("  %s number %d got around the walls in %.1f s\n", C->creatures[kinds[k]].id, c, t / 60.0);
         CHECK(fabsf(S->creatures[c].body.pos.y - GROUND_Y) < 0.5f, "on the ground");
     }
 }
