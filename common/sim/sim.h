@@ -517,6 +517,9 @@ void raid_start(sim *s, u32 who, float strength);                            /* 
 projectile *projectile_launch(sim *s, const projectile *p);                   /* 0 when all are in flight */
 float shield_absorb(sim *s, vec3 pos, float amount);                         /* hostile damage at pos, returns what gets through */
 void noise_at(sim *s, vec3 pos, float loudness);                             /* metres it carries */
+/* The same from somebody known: a player, BY_PERSON | person, or NOBODY for the place itself. A base gets known for the
+ * noise of its own people and machines only: nobody calls raiders onto another's roof with a drum or a grenade */
+void noise_by(sim *s, vec3 pos, float loudness, u32 by);
 
 /* --- save.c --- */
 int sim_save(const sim *s, const char *path);                                /* temp file, fsync, rename. 0 ok */

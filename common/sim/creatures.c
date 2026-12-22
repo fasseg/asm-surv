@@ -521,13 +521,17 @@ static void call_group(sim *s, u32 i, float radius) {
     }
 }
 
-void noise_at(sim *s, vec3 pos, float loudness) {
+void noise_at(sim *s, vec3 pos, float loudness) { noise_by(s, pos, loudness, NOBODY); }
+
+void noise_by(sim *s, vec3 pos, float loudness, u32 by) {
     if (loudness <= 0) return;
     if (loudness >= 30) {                         /* a loud base gets known */
         u32 b = base_at(s, pos);
-        /* Nobody draws raiders to another's base by making a racket in front of it: who is loud here? */
-        const u32 loud = b < MAX_BASES && s->rules.online ? player_nearest(s, pos, 12, 0) : NONE32;
-        if (loud < MAX_PLAYERS && !base_member(s, b, loud)) b = NONE32;
+        if (b < MAX_BASES && s->rules.online) {  /* by its own noise: who is loud here? Unknown: whoever stands nearest */
+            const u32 holder = base_holder(s, b), near = by == NOBODY ? player_nearest(s, pos, 12, 0) : NONE32;
+            const u32 maker = by < MAX_PLAYERS ? person_of(s, by) : (by & ~0xffffu) == BY_PERSON ? by & 0xffffu : near < MAX_PLAYERS ? person_of(s, near) : holder;
+            if (maker != holder && !friends(s, maker, holder)) b = NONE32;
+        }
         if (b < MAX_BASES && !s->bases[b].raid) s->bases[b].heat = minf(s->bases[b].heat + loudness * 0.0008f, RAID_HEAT_FULL * 1.5f);
     }
     for (int i = 0; i < s->creature_top; i++) {

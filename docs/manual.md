@@ -215,6 +215,18 @@ The blue marker on the compass and the map leads to it. The core takes five part
 
 You can bring the first in the Stone era. The station is guarded by drones, so prepare for cold and a fight. After the fifth part you may keep playing.
 
+## With others on a server
+
+- **Yours.** What you build is yours. Others cannot take it apart, upgrade or wire it, and find your doors, crates and machines locked. Anybody may repair.
+- **Crews.** Up to 16 people. A crew shares doors, crates, machines and the right to build and take apart; its turrets and traps spare its members. Beds stay private. The founder invites, removes and can hand the crew over.
+- **Locks.** Each door, crate, machine and bed is *private* (you), *crew* (the usual) or *everybody*.
+- **Ground.** About 16 to 32 m around a base is its founder's ground: strangers cannot build there. Nothing is built where newcomers arrive or at the climate station. One person holds at most 8 bases and 3000 pieces.
+- **Leaving a crew.** What you built in somebody else's base stays theirs, and your bed there is lost. For a minute you still get out through their doors. If you are ever stuck, ask to be freed: stand still for 15 seconds and you are at the shore with all you carry (not during a fight, once in 30 minutes).
+- **Stations.** While your work is in a station, only you fetch it or add to it, until you close it empty, or for 5 minutes after it finished.
+- **Fighting** other players and damaging their bases are server settings, both off unless the host says otherwise.
+- **Logging out.** Your body stays for 30 seconds, after a fight with another player for up to 5 minutes. Then it vanishes with all you carry and comes back with you.
+- **The climate station** is everybody's work. Who brought which part is remembered.
+
 ## Saving
 
 The game saves every 5 minutes (Settings, Game) and when you leave. F5 saves at once, F9 loads the newest save. You cannot save while dead.

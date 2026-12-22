@@ -406,11 +406,11 @@ void sim_copy_state(const sim *s, sim *into) {
     const size_t containers = offsetof(sim, containers) + sizeof(container) * (size_t)s->container_top, after_containers = offsetof(sim, containers) + sizeof s->containers;
     const char *from = (const char *)s;
     char *to = (char *)into;
-    const int people = maxi(s->people_top, into->people_top);       /* none of the copy's own may stay behind */
     memcpy(to, from, devices);
     memcpy(to + after_devices, from + after_devices, containers - after_devices);
-    /* ... and the records of everybody who was ever here are the last thing in it */
-    memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)people - after_containers);
+    /* ... and the records of everybody who was ever here are the last thing in it. Nothing is asked of `into`: what
+     * lies above people_top there is read by nobody either */
+    memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)s->people_top - after_containers);
     into->phys = 0; into->ground = 0; into->base_cells = 0;
     into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stamps = 0;
 }

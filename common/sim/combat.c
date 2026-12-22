@@ -139,7 +139,7 @@ void explosion(sim *s, vec3 pos, float radius, float damage, u32 by) {
     const int by_player = by < MAX_PLAYERS;
     if (radius <= 0) return;
     sim_emit(s, EV_EXPLOSION, pos, NONE32, 0, radius);
-    noise_at(s, pos, 60 + radius * 12);
+    noise_by(s, pos, 60 + radius * 12, by);
     const vec3 from = v3_add(pos, v3(0, 0.25f, 0));      /* so small bumps in the ground give no cover */
     for (u32 i = 0; i < (u32)s->creature_top; i++) {
         const creature *c = &s->creatures[i];
@@ -249,7 +249,7 @@ static void fire_patch(sim *s, const projectile *p, vec3 pos) {
                      .blast = p->blast, .life = 8, .item = p->item, .thrown = EMPTY_STACK };
     projectile_launch(s, &f);
     sim_emit(s, EV_EXPLOSION, pos, NONE32, p->item, p->blast * 0.5f);
-    noise_at(s, pos, 30);
+    noise_by(s, pos, 30, shooter(s, p));
 }
 
 static void fire_burn(sim *s, projectile *p) {
@@ -430,7 +430,7 @@ static void turret_tick(sim *s, u32 index) {
         const blow b = { .damage = 14 + 7.0f * def->tier, .penetration = 0.3f, .type = DMG_ENERGY, .by = 2, .who = BY_PERSON | p->owner, .from = head };
         sim_emit(s, EV_BEAM, muzzle, d->piece, p->def, b.damage)->pos2 = h.pos;
         apply_strike(s, &h, &b);
-        noise_at(s, head, def->noise);
+        noise_by(s, head, def->noise, at_player ? d->target - TURRET_AT_PLAYER : NOBODY);    /* whoever draws its fire made the noise */
         return;
     }
     if (d->container >= MAX_CONTAINERS || !s->containers[d->container].used) return;
@@ -448,7 +448,7 @@ static void turret_tick(sim *s, u32 index) {
                                   .blast = ammo->stats.v[STAT_blast], .life = range * 1.3f / velocity, .item = (u16)item, .thrown = EMPTY_STACK };
         projectile_launch(s, &shot);
         sim_emit(s, EV_SHOT, muzzle, d->piece, (u16)item, def->noise)->pos2 = aim;
-        noise_at(s, head, def->noise);
+        noise_by(s, head, def->noise, at_player ? d->target - TURRET_AT_PLAYER : NOBODY);
         return;
     }
     d->timer = 1;
@@ -592,7 +592,7 @@ static void after_shot(sim *s, u32 who, item_stack *st, const item_stats *w, con
     p->recoil_yaw = clampf(p->recoil_yaw + kick * rng_range(&s->rng, -0.4f, 0.4f), -0.2f, 0.2f);
     p->swing = 1 / maxf(w->v[STAT_rate], 0.2f);
     sim_emit_by(s, who, EV_SHOT, player_eye(s, who), NONE32, st->item, w->v[STAT_noise])->pos2 = v3_mad(player_eye(s, who), dir, 2);
-    noise_at(s, p->body.pos, w->v[STAT_noise]);
+    noise_by(s, p->body.pos, w->v[STAT_noise], who);
     skill_gain(s, who, SKILL_COMBAT, 0.02f);
     weapon_wear(s, who, st, 1);
 }
@@ -763,7 +763,7 @@ static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_
     if (h.kind == BODY_NONE) return;
     const u16 held = st->item;
     apply_strike(s, &h, &b);
-    noise_at(s, p->body.pos, maxf(h.kind == BODY_CREATURE ? 8 : 14, w->v[STAT_noise]));
+    noise_by(s, p->body.pos, maxf(h.kind == BODY_CREATURE ? 8 : 14, w->v[STAT_noise]), who);
     if (held == st->item)        /* harvesting with bare hands may just have filled the slot */
         weapon_wear(s, who, st, h.kind == BODY_PIECE || h.kind == BODY_TERRAIN || h.kind == BODY_PROP ? 2 : 1);
 }

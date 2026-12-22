@@ -199,24 +199,17 @@ static void sweep(sim *s) {
     people_recount(s);
 }
 
-/* What they built is the holder's where it stands in another's base, and nobody's elsewhere */
+/* A base they held goes to whoever of the others has built most of it, with what they built in it: left to nobody,
+ * the floor under the others' walls would be anybody's to take apart, and the next stranger to add a plank would hold
+ * the base. What they built in another's base is that holder's, and all else is nobody's: ruins. */
 static void ruin(sim *s, u32 p) {
-    for (int i = 0; i < s->piece_top; i++) {
-        piece *const q = &s->pieces[i];
-        if (!q->used || q->owner != p) continue;
-        const u32 h = base_holder(s, q->base);
-        q->owner = h < MAX_PEOPLE && h != p && s->people[h].used ? (u16)h : NOBODY;
-        if (h < MAX_PEOPLE && h != p && s->people[h].used) { s->people[h].pieces++; s->people[h].devices += q->device != NONE16; }
-    }
-    /* A base they held goes to whoever of the others has built most of it. Left to nobody, the next stranger to add a
-     * plank would hold it, and with it everything in it */
     for (int b = 0; b < s->base_top; b++) {
         if (!s->bases[b].used || s->bases[b].holder != p + 1) continue;
         struct { u16 who; u32 n; } heir[CREW_SIZE] = { 0 };
         int heirs = 0, best = -1;
         for (int i = 0; i < s->piece_top; i++) {
             const piece *const q = &s->pieces[i];
-            if (!q->used || q->base != b || q->owner >= MAX_PEOPLE || !s->people[q->owner].used) continue;
+            if (!q->used || q->base != b || q->owner == p || q->owner >= MAX_PEOPLE || !s->people[q->owner].used) continue;
             int k = 0;
             while (k < heirs && heir[k].who != q->owner) k++;
             if (k == heirs) { if (heirs == CREW_SIZE) continue; heir[heirs++].who = q->owner; }
@@ -225,7 +218,15 @@ static void ruin(sim *s, u32 p) {
         for (int k = 0; k < heirs; k++) if (best < 0 || heir[k].n > heir[best].n) best = k;
         s->bases[b].holder = best < 0 ? 0 : (u16)(heir[best].who + 1);
         s->bases[b].changed = (u32)s->tick;
-        s->rights_dirty |= best >= 0;              /* and what is in it is theirs by the usual rule */
+        s->rights_dirty |= best >= 0;              /* and what the others built in it is theirs by the usual rule */
+    }
+    for (int i = 0; i < s->piece_top; i++) {
+        piece *const q = &s->pieces[i];
+        if (!q->used || q->owner != p) continue;
+        const u32 h = base_holder(s, q->base);
+        const int theirs = h < MAX_PEOPLE && h != p && s->people[h].used;
+        q->owner = theirs ? (u16)h : NOBODY;
+        if (theirs) { s->people[h].pieces++; s->people[h].devices += q->device != NONE16; }
     }
     s->people[p].pieces = s->people[p].devices = 0;
 }
@@ -646,6 +647,6 @@ void people_tick(sim *s) {
         if (p->leaving && s->tick >= p->vanish_at) { sim_player_leave(s, who); continue; }
         if (p->unstuck_at && s->tick >= p->unstuck_at) unstuck_now(s, who);
     }
-    if (s->rights_dirty) sweep(s);
     if (s->rules.decay) decay(s);
+    if (s->rights_dirty) sweep(s);
 }

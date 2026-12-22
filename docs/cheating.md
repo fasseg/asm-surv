@@ -10,6 +10,8 @@ Only at game level: nothing scans, watches or runs on a player's machine. Four l
 | Fast clock | `guard_take_inputs`: one input tick per tick passed, a quarter second may arrive late |
 | Shooting into the past, faked delay | `guard_rewind_ms`: at most the delay the server measured itself, never above 250 ms |
 | Reaching through walls, foreign crates | Reach, line of sight and ownership checked for every command |
+| Opening, taking apart or wiring what is another's | `sim_may` in `check.c`: locks (private, crew, everybody), crews, base holders. `REFUSE_NOT_YOURS` is what no correct client sends; `REFUSE_LOCKED` is what a lock set a moment ago explains |
+| Griefing inside the rules (claims, floods, doorways, stations, traps, noise, holding somebody in the world) | See "Griefing" in `docs/design.md`: each has a rule in the simulation, tried in `tests/test_rules.c` |
 | Macro floods | `guard_take_command`: rates for actions, bags, building, chat |
 | Broken values, crashes | Inputs are cleaned at the entrance, decoding is bounds checked and fuzzed |
 | Predicting loot, crits and spread | The dice use a secret seed. The world seed is public, every client needs it for the map |
@@ -58,4 +60,7 @@ Not built yet, but the places are ready.
 - An aimbot that imitates a hand (smooth, with errors and human delays) stays below every threshold. It is then only about as good as a good player.
 - Cheats that only read the screen, and anything the client must know to draw the picture.
 - Keys are free, so a banned player can come back. Password, allow list or proof of work make that dearer.
+  New keys cannot push regulars out of the roster, but 4,096 keys that each build something fill it: limit new
+  identities per address, and turn `decay` on for a public server.
+- Griefing that stays outside every rule: walling a base in from beyond its claim, luring creatures to it.
 - The thresholds come from modelled players. **Run a server with `watch` only and look at real cases before trusting them.**

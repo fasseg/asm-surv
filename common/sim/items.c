@@ -434,7 +434,7 @@ static void spawn(sim *s, item_stack st, vec3 pos, vec3 vel, u32 from, float age
         drop *const d = &s->drops[close_n < 0 ? k : close[k]];
         if (!d->used || !can_merge(s->c, &d->stack, &st) || v3_dist(d->pos, pos) > 1.5f) continue;
         merge_into(s->c, &d->stack, &st, st.count);
-        d->age = minf(d->age, age);              /* litter does not get its hour back by being added to */
+        if (!(age > 0)) d->age = 0;              /* litter gets no hour by being added to, and takes none from a pile */
         if (stack_empty(&st)) return;
     }
     while (!stack_empty(&st)) {

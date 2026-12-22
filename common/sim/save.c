@@ -783,6 +783,27 @@ static void mend_people(sim *n, u32 version) {
         /* Before version 3 nobody held a base: whoever's piece comes first does */
         if (version < 3 && p->owner != NOBODY && p->base != NONE16 && !n->bases[p->base].holder) n->bases[p->base].holder = (u16)(p->owner + 1);
     }
+    /* Before version 3 everybody built where they liked. Who built in one base are a crew now: without one, what all
+     * but the first built there would pass to the first */
+    for (int i = 0; version < 3 && i < n->piece_top; i++) {
+        const piece *const p = &n->pieces[i];
+        if (!p->used || p->owner == NOBODY || p->base == NONE16 || !n->bases[p->base].holder) continue;
+        const u16 hi = (u16)(n->bases[p->base].holder - 1);
+        person *const h = &n->people[hi], *const o = &n->people[p->owner];
+        if (h == o || (h->crew && o->crew)) continue;
+        if (!h->crew) {
+            u32 k = 0;
+            while (k < MAX_CREWS && n->crews[k].used) k++;
+            if (k == MAX_CREWS) continue;
+            n->crews[k] = (crew){ .used = 1, .count = 1, .founder = hi, .member = { hi }, .changed = (u32)n->tick, .since = n->tick };
+            snprintf(n->crews[k].name, NAME_SIZE, "Crew %u", k + 1);
+            h->crew = (u16)(k + 1);
+        }
+        crew *const c = &n->crews[h->crew - 1];
+        if (c->count >= CREW_SIZE) continue;
+        c->member[c->count++] = p->owner;
+        o->crew = h->crew;
+    }
     for (int i = 0; i < n->device_top; i++) {
         device *const d = &n->devices[i];
         if (!d->used) continue;
@@ -811,6 +832,7 @@ static void mend_people(sim *n, u32 version) {
         sim_name_clean(name, n->climate_by[i].name, NAME_SIZE); memcpy(n->climate_by[i].name, name, NAME_SIZE);
         if (i >= s->climate_stage) n->climate_by[i] = (typeof(n->climate_by[i])){ 0 };
     }
+    n->rights_dirty = n->rules.online;           /* not saved: the first tick writes down again who owns what */
 }
 
 static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {

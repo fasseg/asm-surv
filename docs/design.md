@@ -16,17 +16,16 @@ Up to 128 (`MAX_PLAYERS`) in one simulation, `sim->players[]`. A slot is `used` 
   in `cmd.who`. Commands are carried out one after the other in the order given, so two hands on one stack never both get it.
 - **A game of one's own** (`rules.online == 0`) has exactly player 0, sleeping runs the clock 40 times faster, and everything
   ever built is base 0. It plays tick for tick as before there were other players: `make test-replay` holds a recording.
-- **Online** (`sim_go_online`, no way back): `sim_player_add` puts a newcomer at the shore, clear of the others,
-  `sim_player_leave` takes somebody out of the world at once (the delay before that is the server's business) and
-  `sim_player_return` puts them back where they left or next to what was built there. Time never runs faster.
+- **Online** (`sim_go_online`, no way back): people come and go by their key, see "People, crews and whose things
+  are whose" below. Time never runs faster.
 - Own: bag, worn things, skills, research, blueprints, insight, what was studied, bed, grave, hand queue, work queued
   at a station, statistics, the cheats of body and hands (`player_cheats`). Shared: the world, the climate station,
   `sim_cheats` (no_ai, no_weather).
 - Players do not collide with each other: nobody can be walled in by people. Building into anybody is refused, doors do
   not close on anybody.
 - Harm between players goes through two questions, `may_hurt` (asks `rules.pvp`) and `may_break` (asks `rules.raze`).
-  Both rules are off unless the host turns them on. A piece remembers who built it (`piece.owner`); only they can
-  take it down. A grave opens for its owner only (unless pvp), a bed holds one sleeper.
+  Both rules are off unless the host turns them on, and a crew is never harmed by its own. A piece remembers who
+  built it (`piece.owner`, a person). A grave opens for its owner only (unless pvp), a bed holds one sleeper.
 - Events say whom they are about (`who`) and who gets to know (`to`: one player, `TO_NEAR` within 160 m of `pos`,
   `TO_ALL`). `sim_event_for` decides; in a game of one's own everything is for player 0. Messages go to one player.
 - Creatures keep the player they are busy with (`creature.target`): the one they notice, the one who struck them, for
@@ -37,6 +36,78 @@ Up to 128 (`MAX_PLAYERS`) in one simulation, `sim->players[]`. A slot is `used` 
   can exist, since no two share a block of 2 x 2 cells; bases grow together, they never split). Heat, warning and raid belong to a base; raiders come for somebody who built there and
   is within 150 m, and the news of a raid reaches who is near.
 - The app shows one of them: `g.me` and `me()` in `client/linux-x86_64/app/app.h` are the only way app and UI name a player.
+
+## People, crews and whose things are whose
+`common/sim/people.c`, declared in `sim.h`. Alone none of this exists: person 0 is player 0, everything is theirs, and
+the recorded game (`make test-replay`) and its hash are what they were. All of it is tried in `tests/test_rules.c`.
+
+**People.** A person (`sim->people[]`, 4,096) is somebody who was ever here; a player slot (128) is somebody in the
+world or lately away. `player.person` and `person.slot` point at each other. Owners are persons: `piece.owner`,
+graves (`container.player`), work at stations (`queue[].who`), projectiles, drops (`drop.from`).
+- `sim_player_join(s, key, name)`: the server calls it once it has proven the 32 byte public key. Known and away: back
+  as they left. Known and their body still stands there: they take it over. New: a newcomer at the shore. -1: 128 are in
+  the world, or the roster has no room. A key of zeros is no key: such a visitor is new every time.
+- Away players keep their slot while there is room. When a slot is needed, whoever has been away longest moves into
+  their record (`person.saved`), whole, and comes back from it; somebody without a key is forgotten instead.
+- A full roster makes room by forgetting somebody who is away and **built nothing**: without a key first, then who
+  played least, then who was away longest. Whoever built something is never pushed out, so free keys cannot flood
+  regulars away. (4,096 people who each built something fill it for good: that is what `rules.decay` is for.)
+- `sim_player_logout(s, slot)`: they disconnected. The body stays 30 s, or until 5 minutes after their last fight,
+  deaf to commands, and can be hurt by what the rules let hurt it. When it goes is fixed at that moment
+  (`player.vanish_at`): blows afterwards keep nobody a tick longer. Killed meanwhile, the grave stays and they come
+  back dead. A **fight** (`player.fight_until`, 5 minutes) is harm one player did another or to what is another's;
+  with pvp and raze off there are none. `sim_player_leave` is at once: a kick.
+- `rules.decay` (days of server time, 0 = never, the default): a person nobody of whose crew came for that long is
+  `gone`: what they built is ruins (owner `NOBODY`), anybody's to take apart or build on, and falls apart within a
+  day. The record stays; they come back with all they carried.
+- Names (`sim_name_clean`): printable ASCII, single blanks, 23 letters. They are written by players, shown to others
+  and may be read by a language model: never parse them.
+
+**Crews** (`sim->crews[]`, 1,024, 16 members, `CMD_CREW` with a `crew_act`): found (a name of 3 to 23 letters, unique
+whatever the case), invite (founder; one open invitation a person, 2 minutes; after a no nobody asks again for 10 s),
+accept, decline, leave, remove, hand over. The founder leaving passes it to the member longest in it; a member takes a
+crew over whose founder has been away 14 days. `EV_CREW` tells the members.
+
+**Rights**, one question: `sim_may(s, who, piece, RIGHT_USE | RIGHT_CHANGE | RIGHT_LOCK)`.
+- `piece.lock`: `LOCK_CREW` (owner and crew, the default), `LOCK_PRIVATE` (owner; beds are built so), `LOCK_ALL`
+  (anybody may open, switch, sleep, work). `CMD_LOCK` is the owner's, or the base holder's.
+- Use follows the lock. Change (take apart, upgrade, wire, filter) is for owner and crew, never for strangers,
+  whatever the lock says. Repairing is for everybody. What is nobody's (the world's, a ruin) is everybody's.
+- A base has a **holder** (`base.holder`): whoever built first on free ground. What somebody builds in a base whose
+  holder is no friend (any more) is the holder's: so leaving a crew leaves what one built in its base behind, cables
+  between former friends are cut, a bed there is lost (one sweep at the end of the tick, `rights_dirty`). For 60 s
+  after parting both sides still open each other's doors, to get out. `CMD_UNSTUCK` gets anybody out of anything: not
+  in a fight, 15 s standing still and unharmed, then to the shore with what one carries, once in 30 minutes.
+- A holder who is forgotten or decays leaves the base to whoever built most of the rest of it.
+- **Refusals** have two more reasons. `REFUSE_LOCKED` (late): using what is locked, or changing something in the 5 s
+  after rights moved (`sim_rights_fresh`). `REFUSE_NOT_YOURS` (early): changing what is another's with nothing having
+  moved for seconds; a correct client asks `sim_may` and never offers it. `sim_cmd_changes(cmd)` tells the two kinds
+  of command apart.
+
+**Griefing** that needs no cheat, and what stands against it (`claim_problem` for the first five):
+| Somebody | is stopped by |
+|---|---|
+| builds into or around another's base | the 3 x 3 squares (16 m) around a base are its holder's ground; a base of 6 pieces and more keeps strangers one square further off; two people's bases never grow into one |
+| builds where newcomers arrive or at the climate station | nothing is built within 40 m of the start or at the station |
+| fills the world with pieces | 3,000 pieces, 400 machines, 8 bases a person; the last quarter of the tables only for who has under an eighth of that |
+| stands in a doorway | a stranger is moved a metre aside when the door closes; a crew mate still blocks it |
+| takes what another queued at a station | a station with somebody's work is theirs until they fetched it and closed it, or 5 minutes after the last unit; only they add to it or stop it. Its owner may always open it |
+| empties pockets over a base | 64 thrown things of one person lie about at a time; on a stranger's base they lie 90 s; adding to a pile gives it no new hour |
+| sets turrets, spikes, mines at people | they look at players only with pvp on, and never at the owner's crew |
+| burns or blasts a base | nothing breaks another's piece with raze off; with it, razing is a fight |
+| makes noise at a base to call raiders | heat is for the noise of the base's own people and machines (`noise_by`); a turret's shot at a player is that player's noise |
+| pokes somebody for ever so that they cannot leave | the body's last tick is fixed when they disconnect |
+| walls somebody in, or leaves them in a locked house | players pass through each other, doors open 60 s after parting, `CMD_UNSTUCK` |
+Not stopped: a ring of walls outside the claim (unstuck helps the one inside, the base stays reachable only through
+it), luring creatures to a base, a base owner taking a guest's work out of their own station.
+
+**The ending** is shared: `sim->climate_by[5]` keeps who brought each part (person, name as it was, tick).
+
+**What the server calls:** `sim_set_secret`, `sim_go_online`, set `players[0].id` to the host's key (a record without
+a key is never handed to one), then per connection `sim_player_join` / `sim_player_logout` (or `sim_player_leave` to
+kick); per tick `sim_tick` with `CMD_LOCK`, `CMD_CREW` (`cmd.text` is the crew's name), `CMD_UNSTUCK` among the
+commands; `sim_copy_state` + `sim_save`, `sim_load`. Clients need, to offer only what is allowed: owner and lock of
+pieces, holder of bases, their own person, crew and the crews' names, and `EV_LOCK`, `EV_CREW`, `EV_PLAYER_GONE`.
 
 ## A full server
 Built and measured for 128 players, 30,000 pieces and 500 creatures: `make bench-sim` (`tests/bench_sim.c`) builds that
@@ -89,17 +160,23 @@ A server takes inputs and commands from programs it does not know. `common/sim/c
 - At most 64 commands a tick for each player, 8 of them such that cost rays.
 - What is turned away changes nothing and is listed in `sim->refusals` (cleared each tick, 4 entries a player, the
   rest counted in `refusals_lost`) with a reason and a class: `late == 0` is what no correct client can send (not a
-  number, an index that cannot exist, a place 10 m beyond reach, a flood), `late == 1` is what delay explains (dead,
-  gone, too far, out of sight, not open). The sim only reports; judging players is `server/guard`.
+  number, an index that cannot exist, a place 10 m beyond reach, a flood, changing what has long been another's),
+  `late == 1` is what delay explains (dead, gone, too far, out of sight, not open, locked). The sim only reports;
+  judging players is `server/guard`.
 - Dice: the map comes from `seed`, which every client knows. Everything rolled while playing comes from `secret`
   (`sim_set_secret` right after `sim_create`, `sim_stir` for fresh randomness now and then); a game of one's own and old
   saves have secret = seed. The secret is in the save file and in nothing that is sent: not in events, not in refusals.
   The generator is PCG32, which is not made to withstand somebody who watches enough rolls: hence `sim_stir`.
 
 ## Save
-Chunks with tag, size and checksum. Version 2 has one `PLR2` chunk per used player, a `BASE` chunk, owners and bases of
-pieces, who queued what at a station, whose grave a container is. Version 1 files still load: their player becomes
-number 0 and owns everything built, the secret is the seed. The file holds the secret: it is not for clients.
+Chunks with tag, size and checksum. Version 3 has one `PERS` chunk per person (the record, and the player in their slot
+or put away), a `CREW` chunk, holders of bases, locks of pieces, whose work a station holds, who threw a drop, who
+brought the climate parts. What is counted or follows from the rest is not saved; every load ends with the sweep of
+who owns what. Version 2 (one `PLR2` chunk per slot) still loads: everybody is the person of their slot, whoever's
+piece comes first holds a base, people who built in one base become a crew ("Crew 1"), beds are private, decay is off.
+Version 1 still loads: its player is person 0 and owns everything built, the secret is the seed. Whatever a file
+says is checked and mended (`mend_people`); `tests/test_rules.c` and `tests/test_save.c` damage files of all three
+versions, with the sums made right, and play what is let in. The file holds the secret: it is not for clients.
 
 ## World
 Right-handed, y up, metres. The region spans -2048..2048 on x and z, sea level is y = 0. Yaw 0 looks down -z and grows to the left.
