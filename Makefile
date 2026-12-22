@@ -25,7 +25,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net clean
+.PHONY: all engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim clean
 all: $(BUILD)/asm-surv
 
 engine:
@@ -85,6 +85,13 @@ $(BUILD)/plain/test_%: $(BUILD)/tests/test_%.o $(call OBJ,$(CORE_SRC)) $(call AS
 	@mkdir -p $(@D)
 	$(CC) -o $@ $^ -lm
 test-replay-plain: $(BUILD)/plain/test_replay
+	$<
+# What a tick costs with 128 players, 30,000 pieces and 500 creatures, and in the worst moments: about 4 minutes on one
+# core. One scene alone: build/plain/bench_sim town|busy|fight|collapse|power|raid|load|join|full
+$(BUILD)/plain/bench_sim: $(BUILD)/tests/bench_sim.o $(call OBJ,$(CORE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ -lm
+bench-sim: $(BUILD)/plain/bench_sim
 	$<
 
 # Content checks alone: ids, cycles, unreachable things

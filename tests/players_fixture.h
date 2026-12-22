@@ -62,7 +62,7 @@ static int piece_of(const char *id) { const int i = content_find_piece(&C, id); 
 [[maybe_unused]] static int creature_of(const char *id) { const int i = content_find_creature(&C, id); if (i < 0) { printf("no creature %s\n", id); exit(1); } return i; }
 
 /* --- one tick for everybody --- */
-typedef struct driver { rng r; sim_input in[MAX_PLAYERS]; sim_cmd cmd[MAX_PLAYERS * 2]; int n; u64 kinds; } driver;
+typedef struct driver { rng r; sim_input in[MAX_PLAYERS]; sim_cmd cmd[MAX_PLAYERS * 2]; int n; u64 kinds; u32 every; } driver;   /* every: ticks per order of one player, 0 = 5 */
 #define ALL_KINDS (~0ull)
 #define KIND(k) (1ull << (k))
 #define NO_SLOTS { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 }
@@ -148,7 +148,7 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
         if (rng_below(r, 30) == 0)
             *in = (sim_input){ (float)((int)rng_below(r, 3) - 1), rng_below(r, 4) ? -1.0f : 1.0f, remainderf(p->yaw + rng_range(r, -0.8f, 0.8f), 2 * PI_F), rng_range(r, -0.9f, 0.4f),
                                rng_below(r, 8) == 0, rng_below(r, 3) == 0, rng_below(r, 12) == 0, rng_below(r, 3) == 0, rng_below(r, 8) == 0 };
-        if (rng_below(r, 5) || d->n >= (int)COUNT(d->cmd)) continue;
+        if (rng_below(r, d->every ? d->every : 5) || d->n >= (int)COUNT(d->cmd)) continue;
         sim_cmd c = { .kind = often[rng_below(r, COUNT(often))], .slots = NO_SLOTS };
         if (rng_below(r, 400) == 0) c.kind = CMD_SLEEP;
         if (p->life.dead) c.kind = CMD_RESPAWN;
