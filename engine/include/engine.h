@@ -192,7 +192,11 @@ typedef struct eng_gfx {             /* quality settings, may change at any time
     float lod_scale, sharpen, motion_blur; /* lod_scale 1 = one pixel of error, less is coarser */
     uint32_t vsync, anisotropy;      /* anisotropy 0..3: 1x 4x 8x 16x */
     float mip_bias, brightness;
-    uint32_t debug_view;             /* 0 none 1 ao 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings */
+    uint32_t debug_view;             /* 0 none 1 ao 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings 8 indoor light */
+    /* Indoor light: within 24 m of the camera (10 m above, 6 m below) rooms get the sky's light only through their
+     * openings, and that of lamps and sun patches off their walls. Whatever is drawn counts as a wall, but for skinned
+     * meshes, plants and what is smaller than 0.75 m. 0 none, 1 followed at half the pace and without sun patches, 2 all */
+    uint32_t indoor, spare;
 } eng_gfx;
 
 typedef struct eng_ground { uint32_t base, normal, mr; float tile; } eng_ground;

@@ -87,6 +87,10 @@ $(BUILD)/bin/test_fx: tests/test_fx.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
+$(BUILD)/bin/test_indoor: tests/test_indoor.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
 $(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -mfma -ffp-contract=off -o $@ $(filter-out %.h,$^) $(LIBS) -lm
@@ -111,9 +115,10 @@ test-render: $(BUILD)/bin/test_render $(PAK)
 	$< $(PAK) $(BUILD)/shots
 
 # The ENG_FX renderer: every pass and preset under the validation layer
-test-fx: $(BUILD)/bin/test_fx $(PAK)
+test-fx: $(BUILD)/bin/test_fx $(BUILD)/bin/test_indoor $(PAK)
 	@mkdir -p $(BUILD)/shots
 	$< $(PAK) $(BUILD)/shots --validate
+	$(BUILD)/bin/test_indoor $(PAK) $(BUILD)/shots --validate
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window

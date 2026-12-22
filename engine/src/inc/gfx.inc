@@ -49,7 +49,8 @@ endstruc
 %define MEM_KINDS        5
 
 %define CASCADES         3
-%define PHASES           (2 + CASCADES)   ; early, late, one per cascade
+%define PHASES           (3 + CASCADES)   ; early, late, one per cascade, the cells of the indoor light
+%define CELL_PHASE       (2 + CASCADES)
 %define SHADOW_SIZE      2048
 %define HDR_FORMAT       VK_FORMAT_B10G11R11_UFLOAT_PACK32
 %define MAX_LIGHTS       256
@@ -60,7 +61,7 @@ endstruc
 
 struc globals            ; matches Globals in shaders/common.glsl
   .matrices        resd 16 * (1 + CASCADES)
-  .planes          resd 24 * (1 + CASCADES)
+  .planes          resd 24 * (2 + CASCADES) ; the last six bound the indoor light's cells
   .cam_pos         resd 3
   .time            resd 1
   .sun_dir         resd 3
@@ -85,7 +86,7 @@ struc globals            ; matches Globals in shaders/common.glsl
   .cascade_texel   resd 4
   .text            resq 1
   .overlay         resd 1
-  .pad             resd 1
+  .static_meshes   resd 1                  ; meshes from here on are skinned copies
 endstruc
 %define FX_LINK 1016              ; fx_params address, behind the globals
 %if globals_size > FX_LINK

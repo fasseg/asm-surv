@@ -135,6 +135,8 @@ struc eng_gfx
   .mip_bias        resd 1
   .brightness      resd 1
   .debug_view      resd 1
+  .indoor          resd 1
+  .spare           resd 1
 endstruc
 struc eng_gpu_memory
   .textures  resq 1

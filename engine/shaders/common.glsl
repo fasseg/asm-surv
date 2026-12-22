@@ -40,8 +40,8 @@ const uint DEBUG_NO_SHADOWS = 8u;
 struct Light { vec3 pos; float radius; vec3 color; float pad; };
 layout(buffer_reference, scalar) readonly buffer Lights { Light v[]; };
 
-// Phases: 0 visible last frame, 1 newly visible, 2.. one per shadow cascade
-const uint CASCADES = 3;
+// Phases: 0 visible last frame, 1 newly visible, 2.. one per shadow cascade, then the cells of the indoor light
+const uint CASCADES = 3, CELL_PHASE = 2 + CASCADES;
 const float SHADOW_SIZE = 2048.0;
 
 // Light clusters: screen tiles by logarithmic depth slices, each a count plus indices
@@ -52,7 +52,7 @@ const float CLUSTER_FAR = 200.0;
 
 layout(buffer_reference, scalar) readonly buffer Globals {
     mat4 matrices[1 + CASCADES];          // world to clip: camera, then cascades
-    vec4 planes[(1 + CASCADES) * 6];
+    vec4 planes[(2 + CASCADES) * 6];      // five each, the last six bound the indoor light's cells
     vec3 camPos;
     float time;
     vec3 sunDir;
@@ -77,7 +77,7 @@ layout(buffer_reference, scalar) readonly buffer Globals {
     vec4 cascadeTexel;      // world size of a shadow texel per cascade
     Uints text;             // overlay glyphs, TEXT_COLS * TEXT_ROWS
     uint overlay;
-    uint pad;
+    uint staticMeshes;      // meshes from here on are skinned copies
 };
 
 layout(push_constant, scalar) uniform Push {

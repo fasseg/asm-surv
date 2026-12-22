@@ -95,7 +95,7 @@ asm_layout:
   dd eng_camera_size, eng_camera.pos, eng_camera.yaw, eng_camera.pitch, eng_camera.fov_y, eng_camera.near
   dd eng_scene_size, eng_scene.mesh, eng_scene.count, eng_scene.capacity, eng_scene.mesh_count, eng_scene.bounds_min, eng_scene.bounds_max, eng_scene.tint
   dd eng_env_size, eng_env.fog, eng_env.wind, eng_env.water_level, eng_env.rest, eng_env.tint, eng_env.sky_sun
-  dd eng_gfx_size, eng_gfx.shadow_size, eng_gfx.ao, eng_gfx.grass_density, eng_gfx.lod_scale, eng_gfx.vsync, eng_gfx.debug_view
+  dd eng_gfx_size, eng_gfx.shadow_size, eng_gfx.ao, eng_gfx.grass_density, eng_gfx.lod_scale, eng_gfx.vsync, eng_gfx.debug_view, eng_gfx.indoor
   dd eng_ground_size, eng_sprite_size, eng_line_size, eng_quad_size
   dd eng_light_size, eng_light.pos, eng_light.radius, eng_light.color
   dd eng_gpu_memory_size, eng_gpu_memory.targets, eng_gpu_memory.buffers, eng_gpu_memory.budget, eng_gpu_memory.usage

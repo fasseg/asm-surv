@@ -27,10 +27,10 @@ g_pyramid_levels:  resd 1
 
 section .rodata
 align 4
-binding_flags:     times 11 dd VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
-pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4 + FX_IMAGES + 2
+binding_flags:     times 16 dd VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT
+pool_sizes:        dd VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 4 + FX_IMAGES + 2 + 2
                    dd VK_DESCRIPTOR_TYPE_SAMPLER, 1 + FX_SAMPLERS
-                   dd VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_LEVELS + FX_IMAGES + 2
+                   dd VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MAX_LEVELS + FX_IMAGES + 2 + 3
 fx_anisotropy:     dd 0.0, 0.0, 4.0, 8.0, 16.0
 
 section .data
@@ -107,6 +107,19 @@ vkstruct binding_fog_img, VkDescriptorSetLayoutBinding
   vkf descriptorCount, 2
   vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT
 endvk
+%macro gi_binding 3                      ; binding, type, stages
+vkstruct binding_gi_%1, VkDescriptorSetLayoutBinding
+  vkf binding, %1
+  vkf descriptorType, %2
+  vkf descriptorCount, 1
+  vkf stageFlags, %3
+endvk
+%endmacro
+gi_binding 11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; indoor light
+gi_binding 12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; its cells' closed sides
+gi_binding 13, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT
+gi_binding 14, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; fx_cells.glsl draws into it
+gi_binding 15, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT                                  ; where the sun gets
 vkstruct fx_sampler_ci, VkSamplerCreateInfo, VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO
   vkf magFilter, VK_FILTER_LINEAR
   vkf minFilter, VK_FILTER_LINEAR
@@ -129,12 +142,12 @@ vkstruct shadow_view_ci, VkImageViewCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CRE
 shadow_layer:  dd 0, 1
 endvk
 vkstruct flags_ci, VkDescriptorSetLayoutBindingFlagsCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO
-  vkf bindingCount, 11
+  vkf bindingCount, 16
   vkf pBindingFlags, binding_flags
 endvk
 vkstruct layout_ci, VkDescriptorSetLayoutCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO
   vkf pNext, flags_ci
-  vkf bindingCount, 11
+  vkf bindingCount, 16
   vkf pBindings, bindings
 endvk
 vkstruct pool_ci, VkDescriptorPoolCreateInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO

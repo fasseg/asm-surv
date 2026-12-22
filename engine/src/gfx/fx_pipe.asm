@@ -19,6 +19,7 @@ spv v_tuft_depth, "fx_tuft_depth.vert.spv"
 spv v_sprite, "fx_sprite.vert.spv"
 spv v_ui, "fx_ui.vert.spv"
 spv v_full, "fullscreen.vert.spv"
+spv v_cells, "fx_cells.vert.spv"
 spv f_masked, "fx_masked.frag.spv"
 spv f_mesh, "fx_mesh.frag.spv"
 spv f_terrain, "fx_terrain.frag.spv"
@@ -28,6 +29,7 @@ spv f_tuft, "fx_tuft.frag.spv"
 spv f_sprite, "fx_sprite.frag.spv"
 spv f_ui, "fx_ui.frag.spv"
 spv f_final, "fx_final.frag.spv"
+spv f_cells, "fx_cells.frag.spv"
 spv c_terrain, "fx_terrain_cull.comp.spv"
 spv c_grass, "fx_grass.comp.spv"
 spv c_skin, "fx_skin.comp.spv"
@@ -38,6 +40,7 @@ spv c_fog, "fx_fog.comp.spv"
 spv c_compose, "fx_compose.comp.spv"
 spv c_taa, "fx_taa.comp.spv"
 spv c_bloom, "fx_bloom.comp.spv"
+spv c_gi, "fx_gi.comp.spv"
 s_main:          db "main", 0
 align 4
 dynamic_states:  dd VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR
@@ -50,6 +53,7 @@ scene_format:    dd VK_FORMAT_R16G16B16A16_SFLOAT
 %define P_BLEND   3                    ; scene colour, depth tested
 %define P_SCREEN  4                    ; swapchain
 %define P_UI      5                    ; swapchain, blended
+%define P_CELLS   6                    ; no target at all: the shader writes the indoor light's cells
 
 section .data
 align 8
@@ -80,6 +84,8 @@ gfx_row g_fxp_tuft, v_tuft, f_tuft, VK_CULL_MODE_NONE, P_COLOR
 gfx_row g_fxp_sprite, v_sprite, f_sprite, VK_CULL_MODE_NONE, P_BLEND
 gfx_row g_fxp_final, v_full, f_final, VK_CULL_MODE_NONE, P_SCREEN
 gfx_row g_fxp_ui, v_ui, f_ui, VK_CULL_MODE_NONE, P_UI
+gfx_row g_fxp_cells, v_cells, f_cells, VK_CULL_MODE_NONE, P_CELLS
+gfx_row g_fxp_cells + 8, v_cells, f_cells, VK_CULL_MODE_NONE, P_CELLS
 GRAPHICS_ROWS equ ($ - graphics_table) / ROW_SIZE
 
 %macro compute_row 2
@@ -96,6 +102,7 @@ compute_row g_fxp_fog, c_fog
 compute_row g_fxp_compose, c_compose
 compute_row g_fxp_taa, c_taa
 compute_row g_fxp_bloom, c_bloom
+compute_row g_fxp_gi, c_gi
 COMPUTE_ROWS equ ($ - compute_table) / 24
 
 vkstruct module_ci, VkShaderModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
@@ -193,6 +200,7 @@ slot g_fxp_tuft
 slot g_fxp_sprite
 slot g_fxp_final
 slot g_fxp_ui
+slot g_fxp_cells, 2
 slot g_fxp_terrain_cull
 slot g_fxp_grass_cull
 slot g_fxp_skin
@@ -203,6 +211,7 @@ slot g_fxp_fog
 slot g_fxp_compose
 slot g_fxp_taa
 slot g_fxp_bloom
+slot g_fxp_gi
 PIPELINES equ ($ - pipelines) / 8
 
 section .text
@@ -286,6 +295,9 @@ proc fx_pipelines_init, 0, rbx, r12, r13, r14
   cmp ecx, P_BLEND
   je .targets
   lea rdx, [rel g_sc_format]
+  cmp ecx, P_CELLS
+  jne .targets
+  xor eax, eax
 .targets:
   mov [rel rendering_ci + VkPipelineRenderingCreateInfo.colorAttachmentCount], eax
   mov [rel rendering_ci + VkPipelineRenderingCreateInfo.pColorAttachmentFormats], rdx

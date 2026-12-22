@@ -11,11 +11,12 @@ extern swapchain_vsync, g_dyn_bin, g_dyn_bin_end
 section .bss
 alignb 32
 global g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_fx_fresh, g_fx_cut, g_terrain_n
-global g_skin_job_count, g_skin_jobs, g_grass_cells, g_rw, g_rh
+global g_skin_job_count, g_skin_jobs, g_grass_cells, g_rw, g_rh, g_gi_images
 g_fx:             resb fx_params_size    ; CPU copy, uploaded every frame
 alignb 8
 g_fx_images:      resb FX_IMAGES * gpu_image_size
 g_fog_images:     resb 2 * gpu_image_size
+g_gi_images:      resb 3 * gpu_image_size ; indoor light, closed sides of its cells, where the sun gets
 g_fx_frame:       resb FRAMES_IN_FLIGHT * gpu_buffer_size
 g_fx_gpu:         resb gpu_buffer_size
 terrain_buffer:   resb gpu_buffer_size
@@ -31,6 +32,7 @@ g_terrain_n:      resd 1
 g_grass_cells:    resd 1                 ; per side, a multiple of 8
 frame_counter:    resd 1
 bone_count:       resd 1
+gi_live:          resd 1                 ; the cells hold light
 g_skin_job_count: resd 1
 alignb 32
 g_env:            resb eng_env_size
@@ -64,6 +66,8 @@ image_table:
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 3, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 32, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 33, U_COMP
+gi_table:
+  dd VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R8_UNORM
 one:              dd 1.0
 two:              dd 2.0
 half:             dd 0.5
@@ -72,6 +76,11 @@ split_near:       dd 0.07                ; cascade ends as shares of the shadow 
 split_mid:        dd 0.27
 sphere_slack:     dd 1.6                 ; poses reach beyond the bind pose
 halton_third:     dd 0.33333334
+align 16
+gi_half:          dd 0.5, 0.5, 0.5, 0.5
+gi_extent:        dd 48.0, 16.0, 48.0, 0.0        ; the window in metres: GI_W, GI_H cells of half a metre
+align 16
+gi_low:           dd GI_W / 2, 12, GI_W / 2, 0   ; cells from the window's corner to the camera's block of four
 
 section .data
 align 32
@@ -85,6 +94,7 @@ g_gfx:                                   ; medium settings until the game says o
   dd 0, 2
   dd 0.0, 1.0
   dd 0
+  dd 2, 0
 draw_templates:                          ; indexCount, instances, firstIndex, vertexOffset, firstInstance
   times 4 dd BLOCK_QUADS * BLOCK_QUADS * 6, 0, 0, 0, 0
   dd 15, 0, 0, 0, 0                      ; blades: vertexCount, instances, firstVertex, firstInstance
@@ -293,6 +303,42 @@ proc fx_targets_create, 0, rbx, r12, r13, r14
   inc ebx
   cmp ebx, 2
   jb .fog
+  ; Indoor light
+  mov dword [rel g_image_depth], GI_W
+  lea r12, [rel gi_table]
+  lea r13, [rel g_gi_images]
+  xor ebx, ebx
+.gi:
+  mov rdi, r13
+  mov esi, [r12]
+  mov edx, U_COMP
+  mov ecx, GI_W
+  mov r8d, GI_H
+  mov r9d, 1
+  call image_create
+  mov rdi, [r13 + gpu_image.view]
+  mov esi, VK_IMAGE_LAYOUT_GENERAL
+  mov edx, 13
+  add edx, ebx
+  xor ecx, ecx
+  mov r8d, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+  call write_descriptor
+  cmp ebx, 2
+  je .gi_next
+  mov rdi, [r13 + gpu_image.view]
+  mov esi, VK_IMAGE_LAYOUT_GENERAL
+  mov edx, 11
+  add edx, ebx
+  xor ecx, ecx
+  mov r8d, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+  call write_descriptor
+.gi_next:
+  add r12, 4
+  add r13, gpu_image_size
+  inc ebx
+  cmp ebx, 3
+  jb .gi
+  mov dword [rel gi_live], 0
   mov dword [rel g_image_depth], 1
   mov dword [rel g_fx_fresh], 1
   mov dword [rel g_fx + fx_params.reset], 1
@@ -300,8 +346,8 @@ proc fx_targets_create, 0, rbx, r12, r13, r14
 endproc
 
 proc fx_targets_destroy, 0, rbx, r12
-  lea rbx, [rel g_fx_images]             ; the fog images follow
-  mov r12d, FX_IMAGES + 2
+  lea rbx, [rel g_fx_images]             ; the fog and indoor images follow
+  mov r12d, FX_IMAGES + 5
 .image:
   mov rdi, rbx
   call image_destroy
@@ -479,6 +525,7 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   mov [r13 + fx_params.bones], rcx
   add rcx, FXF_ROOF - FXF_BONES
   mov [r13 + fx_params.roof], rcx
+  call gi_window
   mov ecx, [rel g_skin_job_count]
   mov [r13 + fx_params.skin_count], ecx
 
@@ -528,6 +575,72 @@ proc fx_prepare, 16, rbx, r12, r13, r14
 endproc
 
 ; --- public API ---
+
+; gi_window: where the indoor light's cells lie this frame and whether they have to be laid out again:
+; when the window has moved, and a few times a second for what was built, opened or moved meanwhile.
+; r13 = g_fx. The window moves in steps of four cells, or it would be laid out at every step.
+gi_window:
+  vmovups xmm0, [rel g_globals + globals.cam_pos]
+  vmulps xmm0, xmm0, [rel gi_half]       ; a block of four cells is 2 m
+  vroundps xmm0, xmm0, 1
+  vcvtps2dq xmm0, xmm0
+  vpslld xmm0, xmm0, 2
+  vpsubd xmm0, xmm0, [rel gi_low]
+  vmovdqu xmm1, [r13 + fx_params.gi_origin]
+  vmovdqu [r13 + fx_params.gi_before], xmm1  ; the fourth lanes are set below
+  vmovdqu [r13 + fx_params.gi_origin], xmm0
+  vpcmpeqd xmm1, xmm1, xmm0
+  vmovmskps edx, xmm1
+  and edx, 7
+  xor ecx, ecx
+  cmp edx, 7
+  setne cl                               ; moved
+  ; Its box as six planes, for the culling of what is drawn into the cells
+  vcvtdq2ps xmm1, xmm0
+  vmulps xmm1, xmm1, [rel gi_half]       ; a cell is half a metre
+  vaddps xmm2, xmm1, [rel gi_extent]
+  lea rdx, [rel g_globals + globals.planes + 96 * (1 + CASCADES)]
+  %assign axis 0
+  %rep 3
+    mov dword [rdx + axis * 36], 0x3f800000
+    vextractps eax, xmm1, axis
+    btc eax, 31
+    mov [rdx + axis * 32 + 12], eax
+    mov dword [rdx + axis * 36 + 16], 0xbf800000
+    vextractps dword [rdx + axis * 32 + 28], xmm2, axis
+    %assign axis axis + 1
+  %endrep
+  mov eax, [rel g_dyn_mesh_end]
+  sub eax, DYN_MESHES
+  mov [rel g_globals + globals.static_meshes], eax
+  mov eax, GI_EVERY - 1
+  cmp dword [rel g_gfx + eng_gfx.indoor], 1
+  jne .often
+  mov eax, GI_EVERY * 2 - 1              ; the cheap way looks half as often
+.often:
+  and eax, [r13 + fx_params.frame]
+  jnz .same
+  mov ecx, 1
+.same:
+  mov eax, [rel gi_live]
+  cmp dword [r13 + fx_params.reset], 0
+  je .kept
+  xor eax, eax
+.kept:
+  cmp dword [rel g_gfx + eng_gfx.indoor], 0
+  jne .on
+  mov dword [rel gi_live], 0             ; nothing is kept up while it is off
+  xor ecx, ecx
+  jmp .store
+.on:
+  mov dword [rel gi_live], 1
+  test eax, eax
+  jnz .store
+  mov ecx, 3
+.store:
+  mov [r13 + fx_params.gi_flags], ecx
+  mov dword [r13 + fx_params.gi_pad], 0
+  ret
 
 ; float *eng_roof_get(void)
 proc eng_roof_get

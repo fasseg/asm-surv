@@ -1,0 +1,187 @@
+#version 460
+// Indoor light. In a window of cells around the camera the sky's light spreads through whatever the ground
+// and the things drawn into the cells (fx_cells.vert) leave open, and with it the light of lamps and of the
+// patches the sun makes.
+// param & 15: 0 the ground and new cells, 1 open sky, 2 where the sun gets (every eighth slice, which one in
+// the bits above), 3 one sweep over the cells of a colour (bit 4), 4 lamps (bit 5: only into cells of the
+// colour in bit 4).
+#include "fx.glsl"
+#include "fx_clouds.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 13, rgba16f) uniform image3D giLight;
+layout(set = 1, binding = 14, r32ui) uniform uimage3D giCells;
+layout(set = 1, binding = 15, r8) uniform image3D giSun;
+
+// Walls give back REFLECT of the light, more than real ones: rooms would be caves by day otherwise.
+// The gains turn a lamp's intensity and the sun on a cell's side into sources that fill a room as the
+// bounces off walls of albedo a = 0.6 would: 16 a (1 - REFLECT) / (1 - a) and a / pi (1 - REFLECT) / (1 - a).
+const float REFLECT = 0.9, RELAX = 1.7, LAMP_GAIN = 2.4, SUN_GAIN = 0.0477;
+
+bool inWindow(Fx fx, ivec3 cell) { return all(greaterThanEqual(cell, fx.giOrigin)) && all(lessThan(cell, fx.giOrigin + GI_SIZE)); }
+
+void ground(Fx fx, ivec2 at) {
+    if (at.x >= GI_SIZE.x || at.y >= GI_SIZE.z) return;
+    const float c = GI_CELL;
+    const ivec2 column = fx.giOrigin.xz + at;
+    const vec2 xz = (vec2(column) + 0.5) * c;
+    const float h = terrainHeight(fx, xz);
+    const vec4 beside = vec4(terrainHeight(fx, xz + vec2(c, 0)), terrainHeight(fx, xz - vec2(c, 0)), terrainHeight(fx, xz + vec2(0, c)), terrainHeight(fx, xz - vec2(0, c)));
+    const bool none = (fx.giFlags & 2u) != 0;
+    for (int i = 0; i < GI_SIZE.y; i++) {
+        const ivec3 cell = ivec3(column.x, fx.giOrigin.y + i, column.y), to = giWrap(cell);
+        const float y = (float(cell.y) + 0.5) * c;
+        const bool under = y < h;
+        // Where the ground runs between this centre and the next: its height is taken as even in between
+        uint bits = under ? GI_SOLID : 0u;
+        #define GROUND(side, there) if (under != (y < (there))) bits |= giSideBit((y - h) / ((there) - h)) << side * 5
+        GROUND(0, beside.x); GROUND(1, beside.y); GROUND(4, beside.z); GROUND(5, beside.w);
+        if (under != (y + c < h)) bits |= giSideBit((h - y) / c) << 10;
+        if (under != (y - c < h)) bits |= giSideBit((y - h) / c) << 15;
+        imageStore(giCells, to, uvec4(bits));
+        if (none || any(lessThan(cell, fx.giBefore)) || any(greaterThanEqual(cell, fx.giBefore + GI_SIZE))) {
+            imageStore(giLight, to, vec4(0.0, 0.0, 0.0, 0.25));
+            imageStore(giSun, to, vec4(0.0));
+        }
+    }
+}
+
+// The lowest cell of a column with nothing at all above it
+int skyDepth(Fx fx, ivec2 column) {
+    if (any(lessThan(column, fx.giOrigin.xz)) || any(greaterThanEqual(column, fx.giOrigin.xz + GI_SIZE.xz))) return 0;
+    int i = GI_SIZE.y;
+    for (; i > 0; i--) if ((imageLoad(giCells, giWrap(ivec3(column.x, fx.giOrigin.y + i - 1, column.y))).r & (GI_SOLID | 31u << 10)) != 0) break;
+    return i;
+}
+// Cells under the open sky have its light as it is. The columns next to it must be open as well: through a
+// hole in a roof the light comes in at the roof, not all the way down.
+void openSky(Fx fx, ivec2 at) {
+    if (at.x >= GI_SIZE.x || at.y >= GI_SIZE.z) return;
+    const ivec2 column = fx.giOrigin.xz + at;
+    int depth = 0;
+    for (int k = 0; k < 9; k++) depth = max(depth, skyDepth(fx, column + ivec2(k % 3, k / 3) - 1));
+    for (int i = depth; i < GI_SIZE.y; i++) imageAtomicOr(giCells, giWrap(ivec3(column.x, fx.giOrigin.y + i, column.y)), GI_SKY);
+}
+
+// Sides of a cell that the sun's light would hit from inside it
+uvec3 farSides(vec3 sun) { return uvec3(0, 2, 4) + uvec3(greaterThan(sun, vec3(0.0))); }
+
+void sunlit(Globals g, Fx fx, ivec3 at) {
+    const ivec3 cell = fx.giOrigin + at, to = giWrap(cell);
+    const uint bits = imageLoad(giCells, to).r;
+    float lit = 0.0;
+    const vec3 d = g.sunDir;
+    const uvec3 far = farSides(d);
+    if ((bits & (GI_SOLID | GI_SKY)) == 0 && !(giOpen(bits, far.x) && giOpen(bits, far.y) && giOpen(bits, far.z))) {
+        // Walk towards the sun from the centre until a closed side or the window's end
+        const ivec3 way = ivec3(sign(d));
+        const vec3 pace = 1.0 / max(abs(d), vec3(1e-5));
+        vec3 next = 0.5 * pace;
+        ivec3 c = cell;
+        lit = 1.0;
+        for (int i = 0; i < 224; i++) {
+            const uint a = next.x < next.y ? (next.x < next.z ? 0 : 2) : (next.y < next.z ? 1 : 2);
+            if (!giOpen(imageLoad(giCells, giWrap(c)).r, a * 2 + uint(way[a] < 0))) { lit = 0.0; break; }
+            c[a] += way[a];
+            next[a] += pace[a];
+            if (!inWindow(fx, c)) break;
+        }
+        if (lit > 0.0) lit = cloudShade(fx, (vec3(cell) + 0.5) * GI_CELL, d, g.time);
+    }
+    imageStore(giSun, to, vec4(lit));
+}
+
+void sweep(Globals g, Fx fx, ivec3 at, uint colour) {
+    const ivec3 o = fx.giOrigin;
+    at.x = at.x * 2 + ((o.x + o.y + o.z + at.y + at.z + int(colour)) & 1);
+    if (at.x >= GI_SIZE.x || at.y >= GI_SIZE.y) return;
+    const ivec3 cell = o + at, to = giWrap(cell);
+    const uint bits = imageLoad(giCells, to).r;
+    if ((bits & (GI_SOLID | GI_SKY)) != 0) {
+        imageStore(giLight, to, vec4(0.0, 0.0, 0.0, (bits & GI_SOLID) != 0 ? 0.0 : 1.0));
+        return;
+    }
+    const vec4 own = imageLoad(giLight, to);
+    vec4 sum = vec4(0.0);
+    float closed = 0.0;
+    for (uint f = 0; f < 6; f++) {
+        if (!giOpen(bits, f)) { closed += 1.0; continue; }
+        ivec3 n = cell;
+        n[f >> 1] += (f & 1u) == 0 ? 1 : -1;
+        sum += inWindow(fx, n) ? imageLoad(giLight, giWrap(n)) : own;   // beyond the window it goes on as it is here
+    }
+    if (fx.gfx.indoor > 1 && closed > 0.0) {
+        const vec3 d = g.sunDir;
+        const uvec3 far = farSides(d);
+        const float facing = dot(abs(d), vec3(!giOpen(bits, far.x), !giOpen(bits, far.y), !giOpen(bits, far.z)));
+        if (facing > 0.0) sum.rgb += fx.env.sunColor * (facing * imageLoad(giSun, to).r * SUN_GAIN);
+    }
+    vec4 next = sum / (6.0 - REFLECT * closed);
+    next = own + (next - own) * RELAX;
+    imageStore(giLight, to, clamp(next, vec4(0.0), vec4(vec3(4000.0), 1.0)));
+}
+
+// Each lamp feeds the open cell nearest to it and the cells around that one which it can reach: a single
+// cell would stand out as a bright block
+void lamps(Globals g, Fx fx) {
+    for (uint i = 0; i < g.lightCount; i++) {
+        const Light l = g.lights.v[i];
+        const vec3 p = l.pos / GI_CELL - 0.5, f = fract(p);
+        float best = 0.0;
+        ivec3 cell = ivec3(0);
+        for (uint k = 0; k < 8; k++) {
+            const ivec3 o = ivec3(k & 1u, k >> 1 & 1u, k >> 2), c = ivec3(floor(p)) + o;
+            if (!inWindow(fx, c)) continue;
+            const uint bits = imageLoad(giCells, giWrap(c)).r;
+            const vec3 w = mix(1.0 - f, f, vec3(o));
+            if ((bits & (GI_SKY | GI_SOLID)) != 0 || giClosed(bits) == 6.0 || w.x * w.y * w.z <= best) continue;
+            best = w.x * w.y * w.z;
+            cell = c;
+        }
+        if (best == 0.0) continue;
+        // The block of 27 around it. A cell is reached through an open side from one that is a step nearer
+        uint sides[27], reached = 1u << 13;
+        float total = 0.0;
+        for (int k = 0; k < 27; k++) {
+            const ivec3 c = cell + ivec3(k % 3, k / 3 % 3, k / 9) - 1;
+            sides[k] = inWindow(fx, c) ? imageLoad(giCells, giWrap(c)).r : GI_SIDES;
+        }
+        for (int steps = 1; steps <= 3; steps++) for (int k = 0; k < 27; k++) {
+            const ivec3 o = ivec3(k % 3, k / 3 % 3, k / 9) - 1;
+            if (abs(o.x) + abs(o.y) + abs(o.z) != steps || (sides[k] & GI_SKY) != 0) continue;
+            for (int a = 0; a < 3; a++) {
+                if (o[a] == 0) continue;
+                ivec3 from = o;
+                from[a] = 0;
+                const int j = from.x + 1 + (from.y + 1) * 3 + (from.z + 1) * 9;
+                // open towards o[a] as seen from there
+                if ((reached >> j & 1u) != 0 && giOpen(sides[j], uint(a) * 2 + uint(o[a] < 0))) reached |= 1u << k;
+            }
+        }
+        for (int k = 0; k < 27; k++) if ((reached >> k & 1u) != 0) {
+            const ivec3 o = ivec3(k % 3, k / 3 % 3, k / 9) - 1;
+            total += exp2(-float(abs(o.x) + abs(o.y) + abs(o.z)));
+        }
+        for (int k = 0; k < 27; k++) if ((reached >> k & 1u) != 0) {
+            const ivec3 o = ivec3(k % 3, k / 3 % 3, k / 9) - 1, c = cell + o;
+            if ((pc.param & 32u) != 0 && ((c.x + c.y + c.z) & 1) != int(pc.param >> 4 & 1u)) continue;
+            const ivec3 to = giWrap(c);
+            vec4 v = imageLoad(giLight, to);
+            const float share = exp2(-float(abs(o.x) + abs(o.y) + abs(o.z))) / total;
+            v.rgb += l.color * (share * LAMP_GAIN * RELAX / (6.0 - REFLECT * giClosed(sides[k])));
+            imageStore(giLight, to, v);
+        }
+    }
+}
+
+void main() {
+    Globals g = pc.g;
+    Fx fx = fxParams();
+    const uvec3 id = gl_GlobalInvocationID;
+    switch (pc.param & 15u) {
+    case 0: ground(fx, ivec2(id.xy)); break;
+    case 1: openSky(fx, ivec2(id.xy)); break;
+    case 2: sunlit(g, fx, ivec3(id.x, id.y, id.z * 8 + (pc.param >> 4))); break;
+    case 3: sweep(g, fx, ivec3(id), pc.param >> 4 & 1u); break;
+    default: if (id == uvec3(0)) lamps(g, fx);
+    }
+}

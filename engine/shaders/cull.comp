@@ -3,6 +3,7 @@
 #include "common.glsl"
 layout(local_size_x = 64) in;
 layout(set = 1, binding = 1) uniform texture2D pyramid;
+const float CELL_SMALLEST = 0.75, CELL_ERROR = 0.1;   // metres: radius of what counts for the indoor light, detail it is drawn with
 
 // Screen bounds of a sphere (Mara and McGuire 2013). c.z is the distance along the view axis.
 vec4 projectSphere(vec3 c, float r, vec2 proj) {
@@ -46,11 +47,15 @@ void main() {
     const float scale = length(t.row[0].xyz);
     const float radius = mesh.sphere.w * scale;
 
+    // What moves or is small leaves the indoor light alone
+    const bool cells = pc.phase == CELL_PHASE;
+    if (cells && (g.meshIds.v[id] >= g.staticMeshes || radius < CELL_SMALLEST)) return;
+
     bool visible = true;
-    if ((g.debug & DEBUG_NO_CULLING) == 0) {
+    if ((g.debug & DEBUG_NO_CULLING) == 0 || cells) {
         const uint set = pc.phase < 2 ? 0 : (pc.phase - 1) * 6;
-        for (uint i = 0; i < 5; i++) visible = visible && dot(g.planes[set + i], vec4(center, 1.0)) >= -radius;
-        if (pc.phase > 2 && visible) {
+        for (uint i = 0; i < (cells ? 6 : 5); i++) visible = visible && dot(g.planes[set + i], vec4(center, 1.0)) >= -radius;
+        if (pc.phase > 2 && !cells && visible) {
             // Shadows of casters well inside the previous cascade are only ever read from there
             const float margin = 4.0 * (g.cascadeTexel[pc.phase - 2] + g.cascadeTexel[pc.phase - 3]);
             bool inner = true;
@@ -68,11 +73,13 @@ void main() {
 
     // Shadows may also drop detail below a shadow texel, and whole casters that small
     float allowed = 0.0;
-    if (pc.phase >= 2) {
+    if (cells) allowed = CELL_ERROR;
+    else if (pc.phase >= 2) {
         allowed = g.cascadeTexel[pc.phase - 2];
         if (radius < allowed) return;
     }
-    const float dist = max(distance(center, g.camPos) - radius, g.near);
+    // The cells get the same detail wherever the camera is, or the light would change as it moves
+    const float dist = cells ? 0.0 : max(distance(center, g.camPos) - radius, g.near);
     uint lod = 0;
     if ((g.debug & DEBUG_NO_LOD) == 0) {
         const float error = max(dist / g.lodScale, allowed) / scale;

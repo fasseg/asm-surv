@@ -32,6 +32,10 @@
 %define MAX_QUADS       16384
 %define MAX_BONES       8192
 %define MAX_SKIN_JOBS   1024
+%define GI_W            96               ; cells of the indoor light, GI_SIZE in shaders/fx.glsl
+%define GI_H            32
+%define GI_BURST        48               ; sweeps after a cut
+%define GI_EVERY        16              ; frames between two looks at what stands in the cells
 %define WEATHER_PARTICLES 12000
 
 struc fx_params                        ; matches Fx in shaders/fx.glsl
@@ -74,8 +78,13 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .grass_normal    resd 1
   .noise_tex       resd 2                ; and padding
   .roof            resq 1
+  .gi_spare        resd 2                ; keeps the vectors off the 16 byte marks
+  .gi_origin       resd 3
+  .gi_pad          resd 1
+  .gi_before       resd 3
+  .gi_flags        resd 1                ; 1 the cells are laid out again, 2 none holds light yet
 endstruc
-%if fx_params_size != 736
+%if fx_params_size != 784
   %error fx_params does not match the shader
 %endif
 
@@ -108,6 +117,7 @@ endstruc
 %define FXG_SIZE      (FXG_BLADES + MAX_BLADES * 16)
 %define FX_DRAW_COUNT 6                ; terrain for camera and cascades, blades, tufts
 
+extern g_gi_images, g_fxp_gi, g_fxp_cells
 extern g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_gfx, g_fx_fresh, g_fx_cut, g_terrain_n
 extern g_skin_job_count, g_skin_jobs, g_grass_cells
 extern g_fxp_depth, g_fxp_shadow, g_fxp_color

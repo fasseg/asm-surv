@@ -11,7 +11,7 @@
 %define GENERAL        VK_IMAGE_LAYOUT_GENERAL
 
 extern viewport, scissor, begin_backbuffer, timers_begin, timer_mark
-extern push_constants, bind_sets, cull, draw_phase, set_view, push_data, copies
+extern push_constants, bind_sets, cull, draw_phase, set_view, push_data, copies, g_draw_param
 extern bar_reset, bar_copied, bar_pyramid, bar_depth_new, bar_depth_read, bar_depth_more, bar_depth_done
 extern bar_shadow_new, bar_shadow_read, bar_level
 extern bar_depth_new_b, bar_depth_read_b, bar_depth_more_b, bar_depth_done_b, bar_pyramid_b, bar_shadow_new_b, bar_shadow_read_b
@@ -62,6 +62,20 @@ vkstruct fx_viewport, VkViewport
   vkf maxDepth, 1.0
 endvk
 vkstruct fx_scissor, VkRect2D
+endvk
+vkstruct cells_pass, VkRenderingInfo, VK_STRUCTURE_TYPE_RENDERING_INFO   ; no targets: fx_cells.glsl writes an image
+  vkf_at renderArea
+  dd 0, 0, GI_W, GI_W
+  vkf layerCount, 1
+endvk
+vkstruct cells_viewport, VkViewport
+  vkf width, __float32__(96.0)
+  vkf height, __float32__(96.0)
+  vkf maxDepth, 1.0
+endvk
+vkstruct cells_scissor, VkRect2D
+  vkf_at extent
+  dd GI_W, GI_W
 endvk
 vkstruct draw_copy, VkBufferCopy
   vkf srcOffset, FXF_DRAWS
@@ -257,7 +271,7 @@ proc render_fx, 8, rbx, r12, r13, r14
   je .images_ready
   mov dword [rel g_fx_fresh], 0
   lea r13, [rel g_fx_images]
-  mov r14d, FX_IMAGES + 2
+  mov r14d, FX_IMAGES + 5
 .fresh:
   mov rax, [r13 + gpu_image.image]
   mov [rel bar_fresh_b + IMG], rax
@@ -446,6 +460,78 @@ proc render_fx, 8, rbx, r12, r13, r14
 
   run_pass g_pipe_clusters, 0, CLUSTER_COUNT / 64, 1, 1
   barrier rbx, bar_all
+
+  ; Indoor light: lay the cells out when they moved or the blockers changed, then let the light spread
+  cmp dword [rel g_gfx + eng_gfx.indoor], 0
+  je .no_gi
+  test dword [rel g_fx + fx_params.gi_flags], 1
+  jz .gi_laid
+  ; The cells anew: the ground, then what stands on it drawn along each axis, then where the sky is open
+  run_pass g_fxp_gi, 0, GI_W / 8, GI_W / 8, 1
+  mov rdi, rbx
+  mov esi, CELL_PHASE
+  call cull
+  mov rdi, rbx
+  lea rsi, [rel cells_viewport]
+  lea rdx, [rel cells_scissor]
+  call set_view
+  mov rdi, rbx
+  lea rsi, [rel cells_pass]
+  vkcall vkCmdBeginRendering
+  xor r13d, r13d
+.gi_axis:
+  mov [rel g_draw_param], r13d
+  meshes g_fxp_cells, CELL_PHASE
+  inc r13d
+  cmp r13d, 3
+  jb .gi_axis
+  mov dword [rel g_draw_param], 0
+  end_rendering
+  barrier rbx, bar_all
+  run_pass g_fxp_gi, 1, GI_W / 8, GI_W / 8, 1
+.gi_laid:
+  mov r14d, 1                            ; sweeps
+  test dword [rel g_fx + fx_params.gi_flags], 2
+  jz .gi_sun
+  mov r14d, GI_BURST
+.gi_sun:
+  cmp dword [rel g_gfx + eng_gfx.indoor], 2
+  jb .gi_sweep
+  mov r13d, [rel g_fx + fx_params.frame]
+  and r13d, 7
+  shl r13d, 4
+  or r13d, 2
+  cmp r14d, 1
+  je .gi_slice
+  mov r13d, 2                            ; all eight slices
+.gi_slice:
+  run_pass g_fxp_gi, r13d, GI_W / 8, GI_H / 8, GI_W / 8
+  add r13d, 16
+  cmp r14d, 1
+  je .gi_sweep
+  cmp r13d, 8 * 16
+  jb .gi_slice
+.gi_sweep:
+  mov r13d, [rel g_fx + fx_params.frame]
+  and r13d, 1
+  shl r13d, 4                            ; the cheap way: one colour a frame
+  cmp r14d, 1
+  jne .gi_both
+  cmp dword [rel g_gfx + eng_gfx.indoor], 1
+  je .gi_one
+.gi_both:
+  run_pass g_fxp_gi, 3, GI_W / 16, GI_H / 8, GI_W
+  run_pass g_fxp_gi, 3 + 16, GI_W / 16, GI_H / 8, GI_W
+  run_pass g_fxp_gi, 4, 1, 1, 1
+  dec r14d
+  jnz .gi_both
+  jmp .no_gi
+.gi_one:
+  or r13d, 3
+  run_pass g_fxp_gi, r13d, GI_W / 16, GI_H / 8, GI_W
+  xor r13d, 3 ^ (4 + 32)
+  run_pass g_fxp_gi, r13d, 1, 1, 1
+.no_gi:
   mark 5
 
   run_pass g_fxp_sky, 0, 32, 16, 1

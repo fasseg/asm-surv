@@ -51,6 +51,41 @@ uint clusterAt(vec2 uv, float viewZ) {
     return (tile.x + CLUSTERS.x * (tile.y + CLUSTERS.y * slice)) * CLUSTER_STRIDE;
 }
 
+// Indoor light at a surface: rgb from lamps and sun patches, a the share of the sky's light that gets there.
+// Read half a cell out along the normal. A point beyond something that lies between it and its cell's centre
+// belongs to the next cell: the foot of a wall is above the floor even where the cell's centre is below.
+vec4 indoorLight(Fx fx, vec3 pos, vec3 n) {
+    if (fx.gfx.indoor == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+    const vec3 size = vec3(GI_SIZE), p = pos / GI_CELL + n * (0.5 / max(max(abs(n.x), abs(n.y)), max(abs(n.z), 1e-4)));
+    vec3 cell = floor(p);
+    const vec3 edge = min(cell - vec3(fx.giOrigin), vec3(fx.giOrigin) + size - 1.0 - cell);
+    const float inside = (min(edge.x, min(edge.y, edge.z)) - 1.0) / 3.0;
+    if (inside <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    #define GI_CELL_AT(c) texelFetch(giCellTex, ivec3((c) - size * floor((c) / size)), 0).r
+    uint bits = GI_CELL_AT(cell);
+    vec3 off = p - cell - 0.5;
+    const uvec3 near = uvec3(bits) >> (uvec3(0, 10, 20) + 5u * uvec3(lessThan(off, vec3(0.0)))) & 15u;
+    const vec3 beyond = vec3(greaterThan(abs(off) * 8.0, vec3(findLSB(near)) + 0.5)) * vec3(notEqual(near, uvec3(0)));
+    if (beyond != vec3(0.0)) {
+        cell += beyond * sign(off);
+        bits = GI_CELL_AT(cell);
+        off = p - cell - 0.5;
+    }
+    if ((bits & GI_SOLID) != 0) return vec4(0.0, 0.0, 0.0, 1.0);   // ground too steep for the cells
+    // Blend with the cells around, but not through a closed side
+    const vec3 open = vec3(equal(uvec3(bits) >> (uvec3(0, 10, 20) + 5u * uvec3(lessThan(off, vec3(0.0)))) & 31u, uvec3(0)));
+    const vec4 v = textureLod(sampler3D(giTex, samplers[1]), (cell + 0.5 + off * open) / size, 0.0);
+    return mix(vec4(0.0, 0.0, 0.0, 1.0), v, min(inside, 1.0));
+}
+// The same in the air, for fog and smoke
+vec4 indoorAir(Fx fx, vec3 pos) {
+    if (fx.gfx.indoor == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+    const vec3 p = pos / GI_CELL, edge = min(p - vec3(fx.giOrigin), vec3(fx.giOrigin + GI_SIZE) - p);
+    const float inside = (min(edge.x, min(edge.y, edge.z)) - 1.5) / 3.0;
+    if (inside <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    return mix(vec4(0.0, 0.0, 0.0, 1.0), textureLod(sampler3D(giTex, samplers[1]), p / vec3(GI_SIZE), 0.0), min(inside, 1.0));
+}
+
 vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const float nv = max(dot(s.n, s.v), 1e-3);
     const vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
@@ -60,12 +95,18 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const vec4 r = s.roughness * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
     const float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     const vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
-    const vec3 up = ambientCube(fx, s.n);
+    // Indoors the sky's light comes through openings, from no side in particular
+    const vec4 indoor = indoorLight(fx, s.pos, s.geoN);
+    const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
+    const vec3 up = mix(around, ambientCube(fx, s.n), indoor.a) * indoor.a + indoor.rgb;
+    if (fx.gfx.debugView == 8) return vec3(indoor.a) * 0.5 + indoor.rgb;
     const vec3 rd = reflect(-s.v, s.n);
     // Reflections see the sky, the clouds and the lit ground, blurred as the surface is rough
-    const vec3 mirror = envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0);
+    const vec3 mirror = (envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0)) * indoor.a + indoor.rgb;
     const float specAo = clamp(pow(nv + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
-    vec3 color = s.emissive + (diffuse * up * s.ao + mirror * (f0 * ab.x + ab.y) * specAo) * fx.env.ambient;
+    // Baked occlusion is from the sky: light that is already inside loses less to it
+    const float ao = max(s.ao, 0.3 - 0.3 * indoor.a);
+    vec3 color = s.emissive + (diffuse * up * ao + mirror * (f0 * ab.x + ab.y) * specAo) * fx.env.ambient;
 
     const float nl = dot(s.n, g.sunDir);
     if (nl > 0.0 || s.translucent > 0.0) {

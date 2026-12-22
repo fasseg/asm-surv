@@ -82,6 +82,7 @@ vkstruct features10, VkPhysicalDeviceFeatures
   vkf depthClamp, 1
   vkf samplerAnisotropy, 1
   vkf textureCompressionBC, 1
+  vkf fragmentStoresAndAtomics, 1      ; the indoor light's cells are drawn into
   vkf shaderStorageImageWriteWithoutFormat, 1
   vkf shaderSampledImageArrayDynamicIndexing, 1
   vkf shaderStorageImageArrayDynamicIndexing, 1

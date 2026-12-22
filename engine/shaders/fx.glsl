@@ -19,6 +19,7 @@ struct Gfx {
     uint clouds, water; float grassDensity, grassDistance;
     float lodBias, sharpen, motionBlur; uint vsync;
     uint anisotropy; float mipBias, brightness; uint debugView;
+    uint indoor, spare;
 };
 struct Ground { uint base, normal, mr; float tile; };
 struct Sprite { vec3 pos; float size; vec3 vel; float rot; uint color; float glow; uint kind; float stretch; };
@@ -71,6 +72,11 @@ layout(buffer_reference, scalar) readonly buffer Fx {
     uint grassTex, grassNormalTex;   // tufts, NO_TEXTURE for blades alone
     uint noiseTex, unused;           // tiling noise, NO_TEXTURE for no weathering
     Floats roof;   // 32x32 wrapping cells of 0.75 m: height below which it stays dry, then 256x256 bits: no grass
+    uint giSpare[2];
+    ivec3 giOrigin;      // lowest cell of the indoor light's window
+    uint giPad;
+    ivec3 giBefore;      // the same a frame ago
+    uint giFlags;        // 1 the cells are laid out again, 2 none of them holds light yet
 };
 
 // The fx address sits right behind the engine's own globals
@@ -97,6 +103,22 @@ const uint ST_CLOUD_LIGHT = 36;                // the light the map in work is d
 const uint TERRAIN_LEVELS = 6, TERRAIN_BLOCKS = 256;
 const float BLOCK_QUADS = 32.0;
 const uint FOG_W = 128, FOG_H = 72, FOG_D = 64;
+const uint ST_AMBIENT_MEAN = 114;              // the ambient cube's light from all sides at once
+// Indoor light, see fx_gi.comp. The cells wrap: cell (x, y, z) of the world sits at its coordinates modulo the size.
+const ivec3 GI_SIZE = ivec3(96, 32, 96);
+const float GI_CELL = 0.5;
+// A cell's sides: 2 * axis towards plus, the next towards minus, five bits each. A side is closed by what lies
+// between the cell's centre and the next one's, and the bits say where: 0..3 in which eighth of the way, 4 in
+// the further half.
+const uint GI_SIDES = 0x3fffffffu, GI_SOLID = 1u << 30, GI_SKY = 1u << 31;
+uint giSideBit(float t) { return t < 0.5 ? 1u << uint(max(t, 0.0) * 8.0) : 16u; }   // t: 0 at this centre, 1 at the next
+bool giOpen(uint bits, uint side) { return (bits >> (side * 5) & 31u) == 0; }
+uvec3 giPlus(uint bits) { return uvec3(bits, bits >> 10, bits >> 20) & 31u; }
+uvec3 giMinus(uint bits) { return uvec3(bits >> 5, bits >> 15, bits >> 25) & 31u; }
+float giClosed(uint bits) { return dot(vec3(notEqual(giPlus(bits), uvec3(0))) + vec3(notEqual(giMinus(bits), uvec3(0))), vec3(1.0)); }
+layout(set = 1, binding = 11) uniform texture3D giTex;   // rgb light from lamps and sun patches, a the share of the sky's
+layout(set = 1, binding = 12) uniform utexture3D giCellTex;
+ivec3 giWrap(ivec3 cell) { return cell - GI_SIZE * ivec3(floor(vec3(cell) / vec3(GI_SIZE))); }
 const float PI = 3.14159265;
 const float FOG_NEAR = 0.5, FOG_FAR = 160.0;
 

@@ -27,7 +27,7 @@
 
 extern viewport, scissor, begin_backbuffer, timers_begin, timer_mark
 
-global push_data, copies, shadow_att, shadow_pass, shadow_viewport, shadow_scissor
+global g_draw_param, push_data, copies, shadow_att, shadow_pass, shadow_viewport, shadow_scissor
 global bar_reset, bar_copied, bar_pyramid, bar_depth_new, bar_depth_read, bar_depth_more, bar_depth_done
 global bar_shadow_new, bar_shadow_read, bar_level
 global bar_depth_new_b, bar_depth_read_b, bar_depth_more_b, bar_depth_done_b, bar_pyramid_b, bar_shadow_new_b, bar_shadow_read_b
@@ -39,6 +39,7 @@ copies:      resb PHASES * VkBufferCopy_sizeof   ; blank commands for every phas
 
 section .data
 align 8
+g_draw_param: dq 0
 vkstruct depth_att, VkRenderingAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
   vkf imageLayout, L_DEPTH
   vkf storeOp, VK_ATTACHMENT_STORE_OP_STORE
@@ -152,13 +153,13 @@ proc cull, 0, rbx
   return
 endproc
 
-; draw_phase(cmd, const VkPipeline[2], phase)
+; draw_phase(cmd, const VkPipeline[2], phase). The shaders get g_draw_param as pc.param.
 proc draw_phase, 0, rbx, r12, r13, r14
   mov rbx, rdi
   mov r12, rsi
   mov r13d, edx
   mov esi, edx
-  xor edx, edx
+  mov edx, [rel g_draw_param]
   call push_constants
   mov r14d, [rel g_bin_count]
   imul r14, r13

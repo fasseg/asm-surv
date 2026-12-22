@@ -20,7 +20,7 @@ void main() {
     const vec2 uv = gl_FragCoord.xy / fx.outputSize, t = 1.0 / fx.outputSize;
     const uint src = FX_HISTORY + fx.historyIndex;
     #define AT(o) textureLod(sampler2D(fxTex[src], samplers[0]), uv + (o), 0.0).rgb
-    if (fx.gfx.debugView != 0 && fx.gfx.debugView != 7) {
+    if (fx.gfx.debugView != 0 && fx.gfx.debugView < 7) {
         vec3 d = vec3(0.0);
         if (fx.gfx.debugView == 1) d = vec3(textureLod(sampler2D(fxTex[FX_AO], samplers[0]), uv, 0.0).r);
         if (fx.gfx.debugView == 2) d = octDecode2(textureLod(sampler2D(fxTex[FX_NORMAL], samplers[0]), uv, 0.0).xy * 2.0 - 1.0) * 0.5 + 0.5;
