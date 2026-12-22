@@ -871,3 +871,8 @@ model deco_fire_barrel {
 model deco_power_pole {
   box 0 4.2 0 0.16 4.2 0.16
 }
+
+# other looks of the same creatures, picked by the renderer
+model char_scavenger_b {}
+model char_scavenger_c {}
+model char_scavenger_heavy_b {}

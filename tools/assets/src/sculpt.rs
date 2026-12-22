@@ -28,10 +28,17 @@ pub struct Shape {
     pub pair: bool,
     /// Shapes of different groups meet in a crease.
     pub group: usize,
+    /// Half size of a box with corners of radius `ra` around `a`, instead of a capsule
+    pub block: Option<Vec3>,
 }
 
 pub fn s(bone: &str, a: [f32; 3], b: [f32; 3], ra: f32, rb: f32) -> Shape {
-    Shape { bone: bone.into(), a: a.into(), b: b.into(), ra, rb, scale: Vec3::ONE, k: 0.04, cut: false, pair: false, group: 0 }
+    Shape { bone: bone.into(), a: a.into(), b: b.into(), ra, rb, scale: Vec3::ONE, k: 0.04, cut: false, pair: false, group: 0, block: None }
+}
+
+/// A box with rounded edges.
+pub fn block(bone: &str, c: [f32; 3], half: [f32; 3], r: f32) -> Shape {
+    Shape { block: Some(half.into()), ..s(bone, c, c, r, r) }
 }
 
 impl Shape {
@@ -68,10 +75,15 @@ struct Solid {
     cut: bool,
     group: usize,
     flow: Vec3,
+    block: Option<Vec3>,
 }
 
 impl Solid {
     fn distance(&self, p: Vec3) -> f32 {
+        if let Some(half) = self.block {
+            let q = (p - self.a).abs() - half + self.ra;
+            return q.max(Vec3::ZERO).length() + q.max_element().min(0.0) - self.ra;
+        }
         let p = (p - self.a) * self.inv;
         let f = (p.dot(self.ab) / self.ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
         let d = p - self.ab * f;
@@ -89,6 +101,8 @@ pub struct Sculpture {
     pub soft: Vec<f32>,
     /// Crease radius between groups
     pub crease: f32,
+    /// Added to the distance, for folds
+    pub ripple: fn(Vec3) -> f32,
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -120,11 +134,12 @@ impl Sculpture {
                     // Pairs of a group stay apart.
                     group: if s.group > 0 && s.pair { s.group * 2 + usize::from(side < 0.0) } else { s.group * 2 },
                     flow: ((s.b - s.a) * m).normalize_or(Vec3::Z),
+                    block: s.block,
                 });
             }
         }
         let groups = solids.iter().map(|s| s.group).max().unwrap_or(0) + 1;
-        Self { solids, groups, soft: vec![soft; bones], crease: 0.012 }
+        Self { solids, groups, soft: vec![soft; bones], crease: 0.012, ripple: |_| 0.0 }
     }
 
     pub fn field(&self, p: Vec3) -> f32 {
@@ -143,7 +158,7 @@ impl Sculpture {
             let g = &mut d[s.group];
             *g = if g.is_finite() { smin(*g, e, s.k) } else { e };
         }
-        d[1..self.groups].iter().filter(|g| g.is_finite()).fold(d[0], |a, &b| smin(a, b, self.crease))
+        d[1..self.groups].iter().filter(|g| g.is_finite()).fold(d[0], |a, &b| smin(a, b, self.crease)) + (self.ripple)(p)
     }
 
     pub fn normal(&self, p: Vec3, e: f32) -> Vec3 {
@@ -190,7 +205,7 @@ impl Sculpture {
 
     fn bounds(&self) -> (Vec3, Vec3) {
         self.solids.iter().filter(|s| !s.cut).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), s| {
-            let r = s.ra.max(s.rb) / s.inv + 0.02;
+            let r = s.block.unwrap_or(s.ra.max(s.rb) / s.inv) + 0.02;
             let b = s.a + s.ab / s.inv;
             (lo.min(s.a.min(b) - r), hi.max(s.a.max(b) + r))
         })
@@ -456,6 +471,7 @@ pub struct Texel {
     pub height: f32,
     /// Shape normal in model space
     pub normal: Vec3,
+    pub metal: f32,
 }
 
 pub struct Point {
@@ -541,7 +557,8 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
     };
     let mut base = vec![[0.0f32; 4]; n * n];
     let mut other = vec![[0.0f32; 4]; n * n];
-    base.par_iter_mut().zip(&mut other).enumerate().for_each(|(i, (b, o))| {
+    let mut metal = vec![0.0f32; n * n];
+    base.par_iter_mut().zip(&mut other).zip(&mut metal).enumerate().for_each(|(i, ((b, o), m))| {
         let Some((t, frame, pitch)) = &texels[i] else { return };
         let (x, y) = (i % n, i / n);
         let slope = vec2(
@@ -552,6 +569,7 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
         let q = (shape / shape.z - slope.clamp(Vec2::splat(-1.6), Vec2::splat(1.6)).extend(0.0)).normalize();
         *b = [t.color.x, t.color.y, t.color.z, 1.0];
         *o = [q.x, q.y, t.rough, 1.0];
+        *m = t.metal;
     });
     fill_gaps(&mut base, n);
     fill_gaps(&mut other, n);
@@ -561,7 +579,7 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
         height: size,
         pixels: (0..n * n).into_par_iter().flat_map_iter(f).collect(),
     };
-    let mr = image(&|i| [255, byte(other[i][2]), 0, 255]);
+    let mr = image(&|i| [255, byte(other[i][2]), byte(metal[i]), 255]);
     Painted {
         base: image(&|i| [byte(linear_to_srgb(base[i][0])), byte(linear_to_srgb(base[i][1])), byte(linear_to_srgb(base[i][2])), 255]),
         normal: image(&|i| {

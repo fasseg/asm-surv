@@ -6,7 +6,8 @@ use std::sync::LazyLock;
 use glam::{Vec3, vec3};
 
 use crate::biped::{Animator, Style};
-use crate::human::Human;
+use super::dress;
+use crate::human::{Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
 use crate::rig::Skeleton;
@@ -14,6 +15,8 @@ use crate::scan::simplify;
 
 pub struct Cast {
     pub survivor: Human,
+    /// The survivor's body with another face, on the same skeleton
+    pub raider: Human,
     pub heavy: Human,
     pub mutant: Human,
 }
@@ -30,21 +33,59 @@ const CALM: Style = Style { hunch: 0.0, crouch: 0.0, stance: 0.03, claws: false,
 pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
     let average = "universal-male-young-averagemuscle-averageweight";
     let ideal = "male-young-averagemuscle-averageweight-idealproportions";
+    let body = [("caucasian-male-young", 1.0), (average, 0.55), ("universal-male-young-averagemuscle-minweight", 0.45), (ideal, 0.5)];
+    let with = |face: &[(&'static str, f32)]| [&body, face].concat();
+    let survivor = with(&[
+        ("nose-hump-incr", 0.35), ("chin-width-incr", 0.25), ("l-cheek-bones-incr", 0.4), ("r-cheek-bones-incr", 0.35), ("eyebrows-trans-forward", 0.35),
+        ("eyebrows-left-down", 0.25), ("eyebrows-right-down", 0.3), ("l-cheek-volume-decr", 0.35), ("r-cheek-volume-decr", 0.4), ("head-age-incr", 0.3),
+    ]);
+    let raider = with(&[
+        ("nose-hump-incr", 0.8), ("nose-trans-out", 0.35), ("nose-scale-horiz-incr", 0.4), ("head-square", 0.5), ("chin-prominent-incr", 0.4), ("eyebrows-trans-forward", 0.8),
+        ("eyebrows-left-down", 0.7), ("eyebrows-right-down", 0.6), ("eye-left-slit", 0.25), ("eye-right-slit", 0.2), ("l-cheek-volume-decr", 0.8), ("r-cheek-volume-decr", 0.7), ("head-age-incr", 0.7),
+    ]);
     let mut c = Cast {
-        survivor: Human::new("biped", &[("caucasian-male-young", 1.0), (average, 0.55), ("universal-male-young-averagemuscle-minweight", 0.45), (ideal, 0.5)], 1.78),
-        heavy: Human::new("biped_heavy", &[("african-male-young", 1.0), ("universal-male-young-maxmuscle-maxweight", 0.6), ("universal-male-young-maxmuscle-averageweight", 0.4), (ideal, 0.3)], 1.92),
+        survivor: Human::new("biped", &survivor, 1.78),
+        raider: Human::new("biped", &raider, 1.78),
+        heavy: Human::new("biped_heavy", &[
+            ("african-male-young", 1.0), ("universal-male-young-maxmuscle-maxweight", 0.6), ("universal-male-young-maxmuscle-averageweight", 0.4), (ideal, 0.3),
+            ("eyebrows-trans-forward", 0.6), ("eyebrows-left-down", 0.5), ("eyebrows-right-down", 0.5), ("nose-volume-incr", 0.4), ("chin-width-incr", 0.5), ("neck-scale-horiz-incr", 0.6), ("head-age-incr", 0.4),
+        ], 1.92),
         mutant: Human::new(
             "mutant",
-            &[("caucasian-male-old", 1.0), ("universal-male-young-minmuscle-minweight", 0.75), ("universal-male-young-maxmuscle-averageweight", 0.4), ("male-young-minmuscle-minweight-uncommonproportions", 0.5), ("head-age-incr", 1.0), ("mouth-scale-horiz-incr", 0.7), ("forehead-trans-backward", 1.0)],
+            &[
+                ("caucasian-male-old", 1.0), ("universal-male-young-minmuscle-minweight", 0.75), ("universal-male-young-maxmuscle-averageweight", 0.4), ("male-young-minmuscle-minweight-uncommonproportions", 0.5),
+                ("head-age-incr", 1.0), ("mouth-scale-horiz-incr", 0.7), ("forehead-trans-backward", 1.0), ("mouth-open", 1.0), ("mouth-retraction", 0.7), ("nose-compression", 1.0),
+                ("l-cheek-volume-decr", 1.0), ("r-cheek-volume-decr", 1.0), ("eye-left-slit", 0.6), ("eyebrows-trans-forward", 1.0), ("head-triangular", 0.6),
+            ],
             2.0,
         ),
     };
+    let lumps = deformity(&c.mutant);
+    c.mutant.grow(lumps);
     c.survivor.skeleton.clips = Animator::new(&c.survivor, CALM).clips();
     c.heavy.skeleton.clips = Animator::new(&c.heavy, Style { hunch: 6.0, stance: 0.06, slow: 1.12, ..CALM }).clips();
     c.mutant.skeleton.clips =
         Animator::new(&c.mutant, Style { hunch: 34.0, crouch: 0.13, stance: 0.07, claws: true, slow: 1.05 }).clips();
     c
 });
+
+/// One arm overgrown, a swollen shoulder and skull, the belly fallen in.
+fn deformity(h: &Human) -> Vec<Lump> {
+    let world = h.skeleton.world(&h.skeleton.bind());
+    let at = |n: &str| Vec3::from(world[h.skeleton.find(n)].translation);
+    let (upper, lower, hand) = (at("upper_arm_l"), at("lower_arm_l"), at("hand_l"));
+    let (eye, chest, spine) = (h.eye(false), at("chest"), at("spine"));
+    vec![
+        Lump::Limb { a: upper, b: lower, r: 0.075, scale: 1.45 },
+        Lump::Limb { a: lower, b: hand, r: 0.065, scale: 1.7 },
+        Lump::Bump { at: upper + vec3(0.0, 0.05, 0.04), r: 0.17, push: vec3(-0.02, 0.05, 0.03) },
+        Lump::Bump { at: chest + vec3(-0.03, 0.2, 0.12), r: 0.24, push: vec3(-0.01, 0.045, 0.07) },
+        Lump::Bump { at: eye + vec3(-0.04, 0.08, 0.05), r: 0.085, push: vec3(-0.026, 0.02, 0.012) },
+        Lump::Bump { at: eye + vec3(-0.025, -0.03, 0.01), r: 0.04, push: vec3(-0.008, -0.01, -0.006) },
+        Lump::Bump { at: spine + vec3(0.0, 0.03, -0.12), r: 0.17, push: vec3(0.0, 0.0, 0.045) },
+        Lump::Bump { at: at("neck") + vec3(-0.06, 0.02, -0.01), r: 0.08, push: vec3(-0.028, 0.0, -0.008) },
+    ]
+}
 
 pub fn skeletons() -> Vec<Skeleton> {
     let mut arms = CAST.survivor.skeleton.clone();
@@ -89,15 +130,26 @@ impl Outfit<'_> {
         b.add_raw(simplify(&mesh, triangles));
     }
 
+    /// Wears a garment that has its own texture.
+    fn dress(&mut self, b: &mut B, item: &str, piece: &str, triangles: usize) {
+        let (mesh, hidden) = self.human.wear(&format!("{SYSTEM}/clothes/{item}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
+        self.hidden.extend(hidden);
+        b.mat_id(dress::material(piece));
+        b.add_raw(simplify(&mesh, triangles));
+    }
+
+    fn brows(&mut self, b: &mut B, n: u32, tint: [f32; 3]) {
+        let mat = file_mat(&format!("brow_{n}"), &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}.png"), "#s256", None, tint, 0.8, 0.25);
+        self.add(b, &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}"), mat, 400);
+        let mat = file_mat("lashes", "eyelashes/eyelashes01/eyelashes01.png", "#s256", None, [0.1; 3], 0.8, 0.25);
+        self.add(b, "eyelashes/eyelashes01/eyelashes01", mat, 400);
+    }
+
     fn skin(&self, b: &mut B, mat: MatId, triangles: usize) {
         let body = self.human.part("body", &self.hidden, &|_, _| true);
         b.mat_id(mat);
         b.add_raw(simplify(&body, triangles));
     }
-}
-
-fn skin_mat(name: &str, file: &str, ops: &str, tint: [f32; 3], rough: f32) -> MatId {
-    file_mat(name, &format!("skins/{file}"), ops, None, tint, rough, 0.0)
 }
 
 pub fn skin_light() -> MatId {
@@ -144,49 +196,95 @@ pub fn on_bone(b: &mut B, h: &Human, bone: &str, f: impl FnOnce(&mut B)) {
 }
 
 pub fn build(b: &mut B, name: &str) -> bool {
+    let mut outfit = |human: &'static Human, skeleton: usize| {
+        b.skeleton = Some(skeleton);
+        Outfit { human, hidden: BTreeSet::new() }
+    };
     match name {
         "char_survivor" => {
-            let h = &CAST.survivor;
-            b.skeleton = Some(BIPED);
-            let mut o = Outfit { human: h, hidden: BTreeSet::new() };
-            o.add(b, "clothes/male_casualsuit01/male_casualsuit01", shirt(), 5200);
-            boots(&mut o, b, 1, "#d30", [0.5, 0.45, 0.4]);
-            hair(&mut o, b, 2, [0.55, 0.45, 0.38]);
+            let mut o = outfit(&CAST.survivor, BIPED);
+            o.dress(b, "male_casualsuit01", "suit_shirt", 6500);
+            boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
+            hair(&mut o, b, 2, [0.4, 0.33, 0.28]);
             eyes(&mut o, b, "brown");
-            o.skin(b, skin_light(), 7000);
+            o.brows(b, 1, [0.5; 3]);
+            o.skin(b, dress::material("skin_survivor"), 8000);
         }
         "char_scavenger" => {
-            let h = &CAST.survivor;
-            b.skeleton = Some(BIPED);
-            let mut o = Outfit { human: h, hidden: BTreeSet::new() };
-            o.add(b, "clothes/male_casualsuit05/male_casualsuit05", suit(5, "suit_jacket", "#d45", [0.75, 0.68, 0.55]), 5200);
+            let h = &CAST.raider;
+            let mut o = outfit(h, BIPED);
+            o.dress(b, "male_casualsuit05", "suit_jacket", 4600);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "grey");
-            o.skin(b, skin_mat("skin_worn", "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", "#d15", [0.66, 0.58, 0.52], 0.6), 6500);
-            super::wear::scavenger_gear(b, h);
+            o.brows(b, 7, [0.45; 3]);
+            o.skin(b, dress::material("skin_raider"), 5500);
+            dress::put(b, "hood", 4200);
+            dress::put(b, "gloves", 1500);
+            dress::put(b, "bag", 2600);
+            dress::respirator(b, h);
+            dress::bag_straps(b, h, 0.032);
+            dress::belt(b, h, 0.045);
         }
-        "char_scavenger_heavy" => {
-            let h = &CAST.heavy;
-            b.skeleton = Some(HEAVY);
-            let mut o = Outfit { human: h, hidden: BTreeSet::new() };
-            o.add(b, "clothes/male_casualsuit05/male_casualsuit05", suit(5, "suit_jacket", "#d45", [0.75, 0.68, 0.55]), 5200);
+        "char_scavenger_b" => {
+            let h = &CAST.raider;
+            let mut o = outfit(h, BIPED);
+            o.dress(b, "male_casualsuit02", "suit_wool", 4200);
+            boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
+            eyes(&mut o, b, "brown");
+            o.brows(b, 7, [0.45; 3]);
+            o.skin(b, dress::material("skin_raider"), 6000);
+            dress::put(b, "beanie", 3800);
+            dress::put(b, "rig", 4200);
+            dress::put(b, "gloves", 1500);
+            dress::beard(b);
+            dress::goggles(b, h);
+            dress::belt(b, h, 0.022);
+        }
+        "char_scavenger_c" => {
+            let h = &CAST.raider;
+            let mut o = outfit(h, BIPED);
+            o.dress(b, "male_worksuit01", "suit_overall", 5000);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
-            o.skin(b, skin_mat("skin_dark", "middleage_african_male/middleage_darkskinned_male_diffuse.png", "", [0.85; 3], 0.55), 6000);
-            super::wear::heavy_gear(b, h);
+            eyes(&mut o, b, "ice");
+            o.brows(b, 7, [0.45; 3]);
+            o.skin(b, dress::material("skin_raider"), 5500);
+            dress::put(b, "knit_mask", 2600);
+            dress::put(b, "wraps", 3600);
+            dress::put(b, "bag", 2600);
+            dress::put(b, "gloves", 1500);
+            dress::bag_straps(b, h, 0.02);
+            dress::belt(b, h, 0.03);
+        }
+        "char_scavenger_heavy" | "char_scavenger_heavy_b" => {
+            let h = &CAST.heavy;
+            let mut o = outfit(h, HEAVY);
+            o.dress(b, "male_casualsuit05", "suit_jacket", 4200);
+            boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
+            eyes(&mut o, b, "brown");
+            o.skin(b, dress::material("skin_heavy"), 5500);
+            dress::put(b, "armor_heavy", 6200);
+            if name.ends_with("_b") {
+                o.brows(b, 1, [0.3; 3]);
+                dress::respirator(b, h);
+            } else {
+                dress::put(b, "helmet_heavy", 4200);
+            }
+            dress::hoses(b, h);
+            dress::rivets(b, h);
+            dress::belt(b, h, 0.045);
         }
         "char_mutant" => {
             let h = &CAST.mutant;
-            b.skeleton = Some(MUTANT);
-            let mut o = Outfit { human: h, hidden: BTreeSet::new() };
-            let trousers = suit(1, "suit_denim", "#d35", [0.85, 0.8, 0.72]);
+            let mut o = outfit(h, MUTANT);
             // Rags: only the trousers' upper part
             let (mesh, _) = h.wear(&format!("{SYSTEM}/clothes/male_casualsuit01/male_casualsuit01.mhclo")).expect("checked by the survivor");
             let waist = h.skeleton.world(&h.skeleton.bind())[0].translation.y;
-            b.mat_id(trousers);
+            b.mat_id(dress::material("suit_rags"));
             b.add_raw(simplify(&torn(&mesh, waist * 0.56, waist * 1.03), 2200));
             eyes(&mut o, b, "ice");
-            o.skin(b, skin_mat("skin_mutant", "old_caucasian_male/old_lightskinned_male_diffuse.png", "#d62", [0.3, 0.32, 0.25], 0.5), 10000);
-            growths(b, h);
+            o.skin(b, dress::material("skin_mutant"), 11000);
+            dress::put(b, "growths", 3600);
+            dress::fangs(b, h);
         }
         "arms_first_person" => arms(b),
         _ => return false,
@@ -206,45 +304,6 @@ fn torn(m: &MeshData, lo: f32, hi: f32) -> MeshData {
         }
     }
     out
-}
-
-/// Bone spurs and boils
-fn growths(b: &mut B, h: &Human) {
-    let s = &h.skeleton;
-    let world = s.world(&s.bind());
-    let body = h.part("body", &BTreeSet::new(), &|_, _| true);
-    let surface = |from: Vec3, dir: Vec3| {
-        (0..body.pos.len())
-            .filter(|&i| body.pos[i].distance(from) < 0.2)
-            .max_by(|&i, &j| {
-                let score = |i: usize| (body.pos[i] - from).dot(dir) - (body.pos[i] - from).reject_from(dir).length() * 2.5;
-                score(i).total_cmp(&score(j))
-            })
-            .map(|i| (body.pos[i], body.nrm[i]))
-            .expect("not empty")
-    };
-    let at = |bone: &str| Vec3::from(world[s.find(bone)].translation);
-    for (bone, along) in [
-        ("spine", 0.0), ("spine", 0.08), ("chest", 0.0), ("chest", 0.08), ("chest", 0.15), ("chest", 0.22), ("neck", 0.02),
-    ] {
-        let (p, n) = surface(at(bone) + Vec3::Y * along, Vec3::Z);
-        let l = b.rng.range(0.045, 0.085);
-        on_bone(b, h, bone, |b| {
-            b.mat("bone").cable(&[p - n * 0.01, p + n * l * 0.5 + Vec3::Y * 0.012, p + n * l - Vec3::Y * 0.01], 0.008, 6);
-            b.mat("bone").cyl(p - n * 0.012, p + n * l * 0.9, 0.015, 0.002, 7);
-        });
-    }
-    for (bone, dir, r) in [("upper_arm_l", vec3(-1.0, 0.5, 0.2), 0.03), ("shoulder_l", vec3(-0.3, 1.0, 0.3), 0.04), ("chest", vec3(0.7, 0.2, 0.9), 0.045), ("upper_leg_r", vec3(1.0, 0.0, -0.4), 0.035)] {
-        let dir = dir.normalize();
-        for k in 0..4 {
-            let j = b.rng.dir() * 0.05;
-            let (p, _) = surface(at(bone) + j - Vec3::Y * 0.05, dir);
-            let r = r * b.rng.range(0.4, 0.9) / (1.0 + k as f32 * 0.2);
-            on_bone(b, h, bone, |b| {
-                b.mat("boil").sphere(p, Vec3::splat(r), 10);
-            });
-        }
-    }
 }
 
 fn arms(b: &mut B) {

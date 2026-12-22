@@ -52,7 +52,7 @@ fn rig(name: &str, joints: &[Joint]) -> Rig {
     r
 }
 
-fn smooth(lo: f32, hi: f32, v: f32) -> f32 {
+pub fn smooth(lo: f32, hi: f32, v: f32) -> f32 {
     let f = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
     f * f * (3.0 - 2.0 * f)
 }
@@ -528,7 +528,7 @@ fn skin(i: usize) -> &'static Skin {
         unwrap(&mut mesh, TEXTURE, &|p| 1.0 + 0.7 * (1.0 - smooth(reach, reach * 2.6, vec3(p.x.abs(), p.y, p.z).distance(eye))));
         let flow = mesh.pos.par_iter().zip(&mesh.nrm).map(|(p, n)| b.body.flow(*p, *n)).collect();
         let mut rng = Rng::from_name(NAMES[i]);
-        let (cards, palette) = fur::cards(&mesh, &b.body, &mut rng, b.cards, &|p, n| tuft(b, p, n));
+        let (cards, palette) = fur::cards(&mesh, &|p, n| b.body.flow(p, n), &mut rng, b.cards, &|p, n| tuft(b, p, n));
         Skin { mesh, flow, cards, palette }
     })
 }
@@ -539,10 +539,16 @@ pub fn baked(key: &str) -> Result<Image> {
     let (name, map) = key.split_once(':').ok_or_else(bad)?;
     let index = |n: &str| NAMES.iter().position(|k| *k == n).ok_or_else(bad);
     if let Some(name) = name.strip_prefix("cards_") {
+        if let Some(image) = super::dress::beard_atlas(name) {
+            return Ok(image);
+        }
         return Ok(fur::card_atlas(&skin(index(name)?).palette, 5));
     }
     if let Some(kind) = name.strip_prefix("eye_") {
         return Ok(iris(kind));
+    }
+    if let Some(image) = super::dress::baked(name, map) {
+        return Ok(image);
     }
     let i = index(name)?;
     let p = PAINT[i].get_or_init(|| {
@@ -684,7 +690,7 @@ fn tuft(b: &Beast, p: Vec3, n: Vec3) -> Option<Tuft> {
 }
 
 /// Distance to a scratch from `a` to `b`.
-fn scratch(p: Vec3, a: Vec3, b: Vec3) -> f32 {
+pub fn scratch(p: Vec3, a: Vec3, b: Vec3) -> f32 {
     let ab = b - a;
     let f = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
     p.distance(a + ab * f) + noise(p * 90.0, 0, 6) * 0.002 + (f * 2.0 - 1.0).abs().powi(4) * 0.006
@@ -761,7 +767,7 @@ fn coat(b: &Beast, at: &Point) -> Texel {
     if let Some(e) = ear_depth(b, q, normal) {
         c = c.lerp(vec3(0.17, 0.095, 0.075) * (0.9 + 0.4 * fine), e * 0.8);
     }
-    Texel { color: c.max(Vec3::splat(0.004)), rough: rough.clamp(0.15, 1.0), height, normal }
+    Texel { color: c.max(Vec3::splat(0.004)), rough: rough.clamp(0.15, 1.0), height, normal, metal: 0.0 }
 }
 
 fn ear_depth(b: &Beast, q: Vec3, n: Vec3) -> Option<f32> {
@@ -818,7 +824,7 @@ fn chitin(b: &Beast, at: &Point, normal: Vec3) -> Texel {
     let mud = smooth(0.3, 0.6, fbm(p * 13.0, 4, 0, 58) + smooth(0.3, 0.0, p.y) * 0.4);
     c = c.lerp(vec3(0.06, 0.05, 0.034), mud * 0.55);
     rough += (0.75 - rough) * mud * 0.5;
-    Texel { color: c, rough, height, normal }
+    Texel { color: c, rough, height, normal, metal: 0.0 }
 }
 
 /// Iris seen from the front.
@@ -847,7 +853,7 @@ fn iris(kind: &str) -> Image {
     Image { width: n, height: n, pixels }
 }
 
-fn painted(name: &str, base: String, mr: Option<String>, nor: Option<String>, rough: f32, cutoff: f32) -> MatId {
+pub fn painted(name: &str, base: String, mr: Option<String>, nor: Option<String>, rough: f32, cutoff: f32) -> MatId {
     Mat::register(Mat { name: name.into(), base: Some(base), mr, normal: nor, metallic: 0.0, rough, cutoff, ..Mat::default() })
 }
 
@@ -920,12 +926,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
     true
 }
 
-fn taper(n: usize, a: f32, b: f32) -> Vec<f32> {
+pub fn taper(n: usize, a: f32, b: f32) -> Vec<f32> {
     (0..n).map(|i| a + (b - a) * (i as f32 / (n - 1) as f32).powf(1.3)).collect()
 }
 
 /// A sphere whose texture faces along `gaze`.
-fn eyeball(at: Vec3, gaze: Vec3, r: f32) -> MeshData {
+pub fn eyeball(at: Vec3, gaze: Vec3, r: f32) -> MeshData {
     let mut m = MeshData::default();
     let side = gaze.cross(Vec3::Y).normalize_or(Vec3::X);
     let up = side.cross(gaze);

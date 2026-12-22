@@ -51,6 +51,23 @@ pub fn role_of(key: &str) -> Role {
     }
 }
 
+/// Paints what is not in the cache yet. Outside the thread pool: a worker that waits for a
+/// painter could be the one the painter waits for.
+pub fn paint_ahead(keys: &[String]) {
+    let mut wanted: Vec<&str> = keys
+        .iter()
+        .filter(|k| k.starts_with("body:") && !is_painted(k))
+        .filter_map(|k| k.rsplit_once(':').map(|k| k.0))
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    std::thread::scope(|s| {
+        for name in wanted {
+            s.spawn(move || load(&format!("{name}:base")));
+        }
+    });
+}
+
 pub fn cook(key: &str) -> Result<Cooked> {
     let source = source_file(key);
     // Generated images are cheap, so their pixels are the cache key.
@@ -59,13 +76,14 @@ pub fn cook(key: &str) -> Result<Cooked> {
             let meta = fs::metadata(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
             (None, hash_bytes(format!("{key}:{}", meta.len()).as_bytes()))
         }
+        None if key.starts_with("body:") => (None, painted_stamp(key)),
         None => {
             let image = load(key)?;
             let stamp = hash_bytes(&image.pixels) ^ hash_bytes(key.as_bytes());
             (Some(image), stamp)
         }
     };
-    let cache = root().join("build/assets/cache").join(format!("{:016x}.tex", stamp ^ CACHE_VERSION));
+    let cache = cache_file(stamp);
     if let Some(cooked) = fs::read(&cache).ok().and_then(|b| from_cache(&b)) {
         return Ok(cooked);
     }
@@ -81,6 +99,29 @@ pub fn cook(key: &str) -> Result<Cooked> {
     fs::write(&part, to_cache(&cooked)).map_err(|e| Error::new(e.to_string()))?;
     fs::rename(&part, &cache).map_err(|e| Error::new(e.to_string()))?;
     Ok(cooked)
+}
+
+fn cache_file(stamp: u64) -> PathBuf {
+    root().join("build/assets/cache").join(format!("{:016x}.tex", stamp ^ CACHE_VERSION))
+}
+
+/// Painting takes seconds, so the painters themselves are the cache key.
+fn painted_stamp(key: &str) -> u64 {
+    hash_bytes(key.as_bytes()) ^ painters()
+}
+
+fn is_painted(key: &str) -> bool {
+    cache_file(painted_stamp(key)).exists()
+}
+
+/// Hash of everything that decides what a baked texture looks like.
+fn painters() -> u64 {
+    [
+        include_bytes!("models/animals.rs").as_slice(), include_bytes!("models/chars.rs"), include_bytes!("models/dress.rs"),
+        include_bytes!("sculpt.rs"), include_bytes!("fur.rs"), include_bytes!("human.rs"), include_bytes!("noise.rs"), include_bytes!("scan.rs"),
+    ]
+    .iter()
+    .fold(0, |h, b| h.rotate_left(7) ^ hash_bytes(b))
 }
 
 fn to_cache(c: &Cooked) -> Vec<u8> {

@@ -4,6 +4,7 @@ pub mod animals;
 mod buildings;
 pub mod chars;
 mod devices;
+mod dress;
 mod drones;
 mod furniture;
 mod items;
@@ -38,6 +39,9 @@ const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
+    if names.iter().any(|n| n.starts_with("char_")) {
+        dress::prepare();
+    }
     skeletons.extend(animals::skeletons());
     let defs = defs::load().unwrap_or_default();
     let (models, known): (Vec<Model>, Vec<bool>) = names

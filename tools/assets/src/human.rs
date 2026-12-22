@@ -38,6 +38,11 @@ const TARGETS: &[&str] = &[
     "male-young-averagemuscle-averageweight-idealproportions",
     "male-young-minmuscle-minweight-uncommonproportions",
     "head-age-incr", "mouth-scale-horiz-incr", "forehead-trans-backward",
+    "mouth-open", "mouth-retraction", "nose-compression", "eyebrows-left-down", "eyebrows-right-down",
+    "eye-left-slit", "eye-right-slit", "head-square", "head-triangular", "head-fat-incr", "head-scale-vert-incr",
+    "nose-hump-incr", "nose-scale-horiz-incr", "nose-volume-incr", "nose-trans-out", "nose-point-down",
+    "chin-width-incr", "chin-prominent-incr", "chin-bones-incr", "l-cheek-bones-incr", "r-cheek-bones-incr",
+    "l-cheek-volume-decr", "r-cheek-volume-decr", "l-cheek-volume-incr", "eyebrows-trans-forward", "neck-scale-horiz-incr",
 ];
 
 /// Parent-first bone list; `_l` is the character's left. (name, parent, joint)
@@ -232,8 +237,37 @@ pub struct Human {
     pub nrm: Vec<Vec3>,
     scale: f32,
     ground: f32,
+    lumps: Vec<Lump>,
     /// Bind pose without clips.
     pub skeleton: Skeleton,
+}
+
+/// A deformation of the body.
+#[derive(Clone, Copy, Debug)]
+pub enum Lump {
+    /// Moves what is closer than `r` to `at`.
+    Bump { at: Vec3, r: f32, push: Vec3 },
+    /// Thickens around the line from `a` to `b`, fading out at the ends.
+    Limb { a: Vec3, b: Vec3, r: f32, scale: f32 },
+}
+
+impl Lump {
+    fn push(&self, p: Vec3) -> Vec3 {
+        let fade = |f: f32| {
+            let f = f.clamp(0.0, 1.0);
+            f * f * (3.0 - 2.0 * f)
+        };
+        match *self {
+            Self::Bump { at, r, push } => p + push * fade(1.0 - p.distance(at) / r),
+            Self::Limb { a, b, r, scale } => {
+                let ab = b - a;
+                let f = (p - a).dot(ab) / ab.length_squared();
+                let on = a + ab * f;
+                let w = fade((f + 0.25) * 4.0) * fade((1.25 - f) * 4.0) * fade((1.6 - p.distance(on) / r) * 2.0);
+                p + (p - on) * (scale - 1.0) * w
+            }
+        }
+    }
 }
 
 /// What to keep of a mesh part.
@@ -259,6 +293,7 @@ impl Human {
             nrm: Vec::new(),
             scale,
             ground: lo,
+            lumps: Vec::new(),
             skeleton: Skeleton { name: name.into(), bones: Vec::new(), clips: Vec::new() },
         };
         h.pos = h.source.iter().map(|p| h.place(*p)).collect();
@@ -268,7 +303,15 @@ impl Human {
     }
 
     fn place(&self, p: Vec3) -> Vec3 {
-        vec3(-p.x, p.y - self.ground, -p.z) * self.scale
+        let p = vec3(-p.x, p.y - self.ground, -p.z) * self.scale;
+        self.lumps.iter().fold(p, |p, l| l.push(p))
+    }
+
+    /// Deforms the body and whatever it wears, the bones stay.
+    pub fn grow(&mut self, lumps: Vec<Lump>) {
+        self.lumps = lumps;
+        self.pos = self.source.iter().map(|p| self.place(*p)).collect();
+        self.nrm = normals(&self.pos, &base().obj);
     }
 
     fn joint(&self, name: &str) -> Vec3 {

@@ -7,8 +7,6 @@ use rayon::prelude::*;
 
 use crate::mb::MeshData;
 use crate::noise::{Rng, noise};
-use crate::rig::skin_from;
-use crate::sculpt::Sculpture;
 use crate::tex::linear_to_srgb;
 
 /// Strands along `flow` in -1..1. `width` is a hair's, `length` that of the visible stretch.
@@ -46,9 +44,9 @@ const CELL: (usize, usize) = (128, 256);
 
 /// Cards over a surface. Returns them and the colours of their atlas.
 pub fn cards(
-    m: &MeshData, body: &Sculpture, rng: &mut Rng, budget: usize, f: &dyn Fn(Vec3, Vec3) -> Option<Tuft>,
+    m: &MeshData, flow: &dyn Fn(Vec3, Vec3) -> Vec3, rng: &mut Rng, budget: usize, f: &dyn Fn(Vec3, Vec3) -> Option<Tuft>,
 ) -> (MeshData, Vec<Vec3>) {
-    let mut all: Vec<(Vec3, Vec3, Tuft)> = Vec::new();
+    let mut all: Vec<(Vec3, Vec3, Tuft, usize)> = Vec::new();
     for t in m.idx.as_chunks::<3>().0 {
         let v = t.map(|i| i as usize);
         let p = v.map(|i| m.pos[i]);
@@ -62,7 +60,7 @@ pub fn cards(
             let at = (0..3).map(|k| p[k] * w[k]).sum::<Vec3>();
             let n = (0..3).map(|k| m.nrm[v[k]] * w[k]).sum::<Vec3>().normalize_or(Vec3::Y);
             if let Some(tuft) = f(at, n) {
-                all.push((at, n, tuft));
+                all.push((at, n, tuft, v[(0..3).max_by(|&i, &j| w[i].total_cmp(&w[j])).unwrap_or(0)]));
             }
         }
     }
@@ -73,8 +71,8 @@ pub fn cards(
     }
     let palette = palette(&all.iter().map(|c| c.2.color).collect::<Vec<_>>());
     let mut out = MeshData::default();
-    for (p, n, tuft) in &all {
-        let flow = Quat::from_axis_angle(*n, rng.range(-0.3, 0.3)) * body.flow(*p, *n);
+    for (p, n, tuft, vertex) in &all {
+        let flow = Quat::from_axis_angle(*n, rng.range(-0.3, 0.3)) * flow(*p, *n);
         let side = flow.cross(*n).normalize_or(Vec3::X);
         let (l, w) = (tuft.length * rng.range(0.7, 1.25), tuft.width * rng.range(0.75, 1.2) * 0.5);
         let lift = (tuft.lift * rng.range(0.35, 1.0)).to_radians();
@@ -85,7 +83,7 @@ pub fn cards(
         let rows = [root, root + up * l * 0.5, root + up * l * 0.5 + bent * l * 0.5];
         let cell = vec2(nearest(&palette, tuft.color * rng.range(0.94, 1.06)) as f32 / COLORS as f32, rng.below(KINDS) as f32 / KINDS as f32);
         let size = vec2(1.0 / COLORS as f32, 1.0 / KINDS as f32);
-        let skin = skin_from(&body.weights(*p));
+        let skin = m.skin[*vertex];
         let base = out.pos.len() as u32;
         let flip = rng.f() < 0.5;
         for (i, q) in rows.iter().enumerate() {

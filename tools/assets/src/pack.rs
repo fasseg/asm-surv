@@ -119,6 +119,7 @@ fn scene(set: &Set, t: &mut Textures) -> Scene {
 }
 
 fn cook_keys(keys: &[String]) -> Result<Vec<tex::Cooked>> {
+    tex::paint_ahead(keys);
     keys.par_iter().map(|k| tex::cook(k)).collect()
 }
 
