@@ -571,10 +571,11 @@ static void test_corrections(void) {
 }
 
 /* --- hits count where the attacker saw the target --- */
-static int fight(int rewind, float delay_ms, int *swings) {
+static int fight(int rewind, float delay_ms, int rifle, int *swings) {
     start(delay_ms, 0, (server_config){ .rules = { .pvp = 1 }, .no_rewind = !rewind });
     const sim *const wa = O.world[A];
-    put_player(S, pa, 300, 300); put_player(S, pb, 300, 298.6f);
+    put_player(S, pa, 300, 300); put_player(S, pb, 300, rifle ? 285 : 298.6f);
+    if (rifle) { S->players[pa].bag[0] = stack_make(&C, item_of("rifle_bolt"), 1, 60); S->players[pa].hotbar = 0; }
     online_run(&O, SIM_HZ);
     int hits = 0;
     *swings = 0;
@@ -582,28 +583,36 @@ static int fight(int rewind, float delay_ms, int *swings) {
         /* Bob steps from side to side; Ada keeps her fist on where she sees him */
         O.in[B] = (sim_input){ .yaw = 0, .move_x = t / 14 % 2 ? 1 : -1 };
         sim_input in = look_at(wa, pa, v3_add(wa->players[pb].body.pos, v3(0, 1.2f, 0)));
-        in.attack = 1;
+        in.attack = rifle ? t % 90 < 4 : 1;
+        in.aim = (u8)rifle;
         O.in[A] = in;
         online_step(&O);
         S->players[pb].life.health = 100;                /* he is to stay on his feet */
+        if (rifle) S->players[pa].bag[0].charge = 5;
         for (int i = 0; i < S->event_count; i++) {
             hits += S->events[i].kind == EV_PLAYER_HURT && S->events[i].who == pb;
-            *swings += S->events[i].kind == EV_SWING && S->events[i].who == pa;
+            *swings += S->events[i].kind == (rifle ? EV_SHOT : EV_SWING) && S->events[i].who == pa;
         }
     }
     server_stats st;
     server_get_stats(O.sv, &st);
     CHECK(rewind ? st.rewinds > 0 && st.rewind_ms_max <= GUARD_REWIND_MS : st.rewinds == 0, "%llu times back, at most %.0f ms", (unsigned long long)st.rewinds, (double)st.rewind_ms_max);
-    CHECK(v3_dist(S->players[pb].body.pos, ground_at(S, 300, 298.6f)) < 3, "everybody stands where they stood before the blow");
+    CHECK(v3_dist(S->players[pb].body.pos, ground_at(S, 300, rifle ? 285 : 298.6f)) < 3, "everybody stands where they stood before the blow");
     stop();
     return hits;
 }
 static void test_rewind(void) {
     int swings_with, swings_without;
-    const int with = fight(1, 50, &swings_with), without = fight(0, 50, &swings_without);
+    const int with = fight(1, 50, 0, &swings_with), without = fight(0, 50, 0, &swings_without);
     printf("  fists on a dodging target at 100 ms round trip: %d of %d blows land with the look back, %d of %d without\n", with, swings_with, without, swings_without);
     CHECK(swings_with > 20 && with * 10 >= swings_with * 8, "%d of %d", with, swings_with);
     CHECK(without * 2 < with, "the test does not tell the two apart: %d against %d", without, with);
+    /* A bullet flies: it has to pass everybody where the shooter saw them, not only leave the muzzle back then */
+    int shots_with, shots_without;
+    const int hit = fight(1, 50, 1, &shots_with), missed = fight(0, 50, 1, &shots_without);
+    printf("  a rifle at 15 m: %d of %d bullets hit with the look back, %d of %d without\n", hit, shots_with, missed, shots_without);
+    CHECK(shots_with >= 15 && hit * 10 >= shots_with * 8, "%d of %d", hit, shots_with);
+    CHECK(missed * 2 < hit, "the test does not tell the two apart: %d against %d", missed, hit);
 }
 
 /* --- a decoy is a creature like any other --- */

@@ -219,9 +219,11 @@ projectile *projectile_launch(sim *s, const projectile *p) {
         s->projectiles[i] = *p;
         s->projectiles[i].used = 1;
         if (!p->from_player) s->projectiles[i].owner = NOBODY;      /* a creature's: no player to credit or to spare */
+        if (s->launched_count < COUNT(s->launched)) s->launched[s->launched_count++] = (u16)i;
         return &s->projectiles[i];
     }
     if (s->projectile_top >= MAX_PROJECTILES) return 0;
+    if (s->launched_count < COUNT(s->launched)) s->launched[s->launched_count++] = (u16)s->projectile_top;
     projectile *const q = &s->projectiles[s->projectile_top++];
     *q = *p;
     q->used = 1;
@@ -360,6 +362,16 @@ static void projectiles_tick(sim *s) {
         else if (p->kind == PROJ_MINE && v3_dot(p->vel, p->vel) == 0) mine_check(s, p);
         else projectile_move(s, p);
     }
+}
+
+int sim_shot_step(sim *s, u32 index) {
+    if (index >= MAX_PROJECTILES || !s->projectiles[index].used) return 0;
+    projectile *const p = &s->projectiles[index];
+    if (p->kind != PROJ_BULLET && p->kind != PROJ_PLASMA && p->kind != PROJ_FLAME && p->kind != PROJ_ARROW && p->kind != PROJ_SPEAR) return 0;
+    if (p->life <= SIM_DT) return 0;       /* its end is projectiles_tick's */
+    p->life -= SIM_DT;
+    projectile_move(s, p);
+    return p->used;
 }
 
 /* --- turrets --- */

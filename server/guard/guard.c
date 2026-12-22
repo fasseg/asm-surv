@@ -214,11 +214,12 @@ static void watch_snaps(guard *g, u32 slot, watch *w, const aim_view *v, float e
     const u32 now = w->at % HISTORY, last = (w->at - 1) % HISTORY, old = (w->at - 3) % HISTORY;
     const float moved = w->at ? turn_between(w->past[last].yaw, w->past[last].pitch, v->yaw, v->pitch) : 0;
     if (w->landed && (w->landed++ > 6 || v->target_id != w->past[last].id)) w->landed = 0;
-    if (w->at >= HISTORY && v->target_id && v->target_id == w->past[old].id && error < size * 0.35f) {
+    if (w->at >= HISTORY && v->target_id && error < size * 0.35f) {
         /* A hand slows down before the target and corrects after it. Software arrives in up to three ticks and stops. */
         const float jump = turn_between(w->past[old].yaw, w->past[old].pitch, w->past[last].yaw, w->past[last].pitch);
         const float far_ = maxf(5 * DEG_F, size * 3);
-        if (w->past[old].error > far_ && jump > far_ && moved < maxf(jump * 0.03f, 0.1f * DEG_F)) w->landed = 1;
+        /* whatever was near the crosshair before: the worst jump from far outside of what the server looks at */
+        if (error_to(v->eye, w->past[old].yaw, w->past[old].pitch, v->target) > far_ && jump > far_ && moved < maxf(jump * 0.03f, 0.1f * DEG_F)) w->landed = 1;
     }
     w->past[now].yaw = v->yaw; w->past[now].pitch = v->pitch; w->past[now].error = error; w->past[now].id = v->target_id;
     /* The shot may leave with the jump, a moment before the stop shows */

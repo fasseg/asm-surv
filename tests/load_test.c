@@ -13,10 +13,12 @@
 #include <unistd.h>
 #undef link
 
-enum { SEED = 7, PORT = 27997, HUNTERS = 6 };
+/* APART: ticks between two joining. All come from one address, of which the server takes 20 handshake packets a second; each needs 3 */
+enum { SEED = 7, PORT = 27997, HUNTERS = 6, APART = 12 };
 typedef enum trick { HONEST_WALKER, HONEST_HUNTER, FAST_CLOCK, SNAP_AIM, SEES_THROUGH_WALLS, BAD_ORDERS, FLOOD_OF_ORDERS, FLOOD_OF_CHAT, TRICKS } trick;
 static const char *const trick_names[TRICKS] = { "walker", "hunter", "fast clock", "snap aim", "sees through walls", "bad orders", "flood of orders", "flood of chat" };
-typedef struct bot { client *cl; sec_identity id; sim *s; trick kind; rng dice; sim_input in; float yaw, pitch, bent; int turn_left, clock; u64 rx0, tx0; int out, reason; i64 out_at; u32 strikes, shots, hits; u64 shot_at; char name[24]; } bot;
+typedef struct bot { client *cl; sec_identity id; sim *s; trick kind; rng dice; sim_input in; float yaw, pitch, bent; int turn_left, clock; u64 rx0, tx0; int out, reason; i64 out_at; u32 strikes, shots, hits; u64 shot_at; char name[24];
+    u32 prey; int bored; } bot;     /* whom the one who sees through walls follows, + 1 */
 static bot bots[MAX_PLAYERS];
 static int count = MAX_PLAYERS;
 
@@ -95,12 +97,31 @@ static void hunt(bot *b, int tick, int i) {
     b->in = (sim_input){ .yaw = b->yaw, .pitch = b->pitch, .move_z = dist > 12 ? -1 : 0, .aim = dist < 30, .attack = on && (tick + i * 3) % 100 < 10 };
     b->strikes += b->in.attack && (tick + i * 3) % 100 == 0;
 }
-/* Walks about, and his eyes stay on whoever is behind the next wall */
+/* Walks about, and his eyes stay on somebody behind something, until they are gone or a second in the open */
 static void stare(bot *b, int tick) {
-    vec3 at;
-    float yaw, pitch, dist;
+    const sim *const s = b->s;
+    const u32 me = client_me(b->cl);
+    const vec3 eye = player_eye(s, me);
+    float yaw, pitch, dist, best = 100;
+    vec3 at = eye;
+    ray_hit hit;
     walk(b, tick);
-    if (!nearest(b, 120, 1, 1, &at)) return;
+    if (b->prey) {
+        const u32 who = b->prey - 1;
+        at = v3_add(s->players[who].body.pos, v3(0, 1.1f, 0));
+        const float d = v3_dist(at, eye);
+        b->bored = phys_raycast(s->phys, eye, v3_norm(v3_sub(at, eye)), maxf(d - 0.3f, 0.1f), BODY_SOLID, PHYS_NONE, &hit) ? 0 : b->bored + 1;
+        if (!player_active(s, who) || s->players[who].life.dead || d < 2 || d > 120 || b->bored > SIM_HZ) b->prey = 0;
+    }
+    const int seek = !b->prey;
+    for (u32 k = 0; seek && k < (u32)s->player_top; k++) {
+        if (k == me || !player_active(s, k) || s->players[k].life.dead) continue;
+        const vec3 p = v3_add(s->players[k].body.pos, v3(0, 1.1f, 0));
+        const float d = v3_dist(p, eye);
+        if (d < 4 || d >= best || !phys_raycast(s->phys, eye, v3_norm(v3_sub(p, eye)), d - 0.3f, BODY_SOLID, PHYS_NONE, &hit)) continue;
+        best = d; at = p; b->bored = 0; b->prey = k + 1;
+    }
+    if (!b->prey) return;
     look_at(b, at, &yaw, &pitch, &dist);
     b->yaw = b->in.yaw = yaw; b->pitch = b->in.pitch = clampf(pitch, -1.4f, 1.4f);
 }
@@ -215,7 +236,7 @@ int main(int argc, char **argv) {
         int playing = 0;
         for (int i = 0; i < count; i++) {
             bot *const b = &bots[i];
-            if (tick == i * 6) {
+            if (tick == i * APART) {
                 client_config cfg = { .c = &C, .address = "127.0.0.1", .port = PORT, .name = b->name };
                 host_defaults(&cfg.host, 0);
                 cfg.host.identity = &b->id;
@@ -244,7 +265,7 @@ int main(int argc, char **argv) {
             }
         }
         const i64 at = clock_us();
-        if (!settled && tick > count * 6 + 20 * SIM_HZ) {
+        if (!settled && tick > count * APART + 15 * SIM_HZ) {
             settled = report = at; cpu0 = proc_cpu(pid); rss0 = proc_number(pid, "VmRSS:");
             for (int i = 0; i < count; i++) if (bots[i].cl) { host_stats hs; if (!host_get_stats(client_host(bots[i].cl), client_conn(bots[i].cl), &hs)) { bots[i].rx0 = hs.chan.rx_bytes; bots[i].tx0 = hs.chan.tx_bytes; } }
         }

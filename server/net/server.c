@@ -582,6 +582,13 @@ static void network_in(server *sv) {
 
 /* --- inputs: every body moves by its owner's clock, as far as the guard lets it --- */
 
+/* How many ticks ago the others stood where this player sees them now, as far as the guard believes it */
+static int view_age(const server *sv, const session *x, float *ms) {
+    const u32 now = (u32)sv->s->tick;
+    const float claimed = (i32)(now - x->view) > 0 ? (float)(now - x->view) * 1000 / SIM_HZ : 0;
+    *ms = guard_rewind_ms(claimed, x->rtt_ms, x->jitter_ms, 100);
+    return clampi((int)lroundf(*ms * SIM_HZ / 1000), 0, SV_HISTORY - 1);
+}
 /* For the length of one attack the others stand where this player saw them: hits are worked out against the places
  * of players and creatures (combat.c: trace), so it is those that move, and nothing in the physics.
  * back < 0: look back as far as the guard allows, returns the ticks. back == 0: put everybody where they are now. */
@@ -589,9 +596,8 @@ static int look_back(server *sv, session *x, int back) {
     sim *const s = sv->s;
     const u32 now = (u32)s->tick;
     if (back < 0) {
-        const float claimed = (i32)(now - x->view) > 0 ? (float)(now - x->view) * 1000 / SIM_HZ : 0;
-        const float ms = guard_rewind_ms(claimed, x->rtt_ms, x->jitter_ms, 100);
-        back = clampi((int)lroundf(ms * SIM_HZ / 1000), 0, SV_HISTORY - 1);
+        float ms;
+        back = view_age(sv, x, &ms);
         if (!back || sv->cfg.no_rewind) return 0;
         sv->n.rewinds++;
         sv->n.rewind_ms_max = maxf(sv->n.rewind_ms_max, ms);
@@ -615,6 +621,26 @@ static int look_back(server *sv, session *x, int back) {
     return back;
 }
 
+/* Everybody whom look_back moved stands where they were `back` ticks ago */
+static void look_at_tick(server *sv, const session *x, int back) {
+    sim *const s = sv->s;
+    const u32 at = ((u32)s->tick - (u32)back) % SV_HISTORY;
+    for (u32 i = 0; i < (u32)s->player_top; i++) if (i != x->slot && player_active(s, i) && v3_dist(sv->past_player[at][i], sv->kept_player[i]) < 20) s->players[i].body.pos = sv->past_player[at][i];
+    for (u32 i = 0; i < sv->ctop; i++) if (sv->moved[i] && s->creatures[i].used) s->creatures[i].body.pos = sv->past_creature[at][i];
+}
+/* What was just shot is as old as what its shooter saw. It flies through the ticks since then at once, past everybody
+ * where they were in each of them, and from there on with the world. Else only the muzzle would be in the past, and a
+ * bullet would miss whoever walks. */
+static void shots_catch_up(server *sv, const session *x, int back) {
+    sim *const s = sv->s;
+    int flying = s->launched_count;
+    for (int ago = back; ago > 0 && flying; ago--) {
+        look_at_tick(sv, x, ago);
+        flying = 0;
+        for (int i = 0; i < s->launched_count; i++) flying += sim_shot_step(s, s->launched[i]);
+    }
+}
+
 static void step(server *sv, session *x, sim_input in) {
     sim *const s = sv->s;
     const player *const p = &s->players[x->slot];
@@ -625,8 +651,9 @@ static void step(server *sv, session *x, sim_input in) {
     player_tick(s, x->slot, &in);
     /* a blow lands some ticks after the button, an arrow leaves when it is let go */
     const int back = (in.attack || x->last_in.attack || p->swing > 0 || p->draw != 0) && !p->life.dead ? look_back(sv, x, -1) : 0;
+    s->launched_count = 0;
     weapon_tick(s, x->slot, &in);
-    if (back) look_back(sv, x, 0);
+    if (back) { shots_catch_up(sv, x, back); look_back(sv, x, 0); }
     x->last_in = in;
     x->aim = in.aim;
 }
@@ -690,14 +717,18 @@ static void watch(server *sv) {
             }
         }
         if (!x->silent && !p->life.dead) {
-            /* The body nearest to the crosshair, be it in sight or not */
+            /* The body nearest to the crosshair, be it in sight or not, where this player sees it: held against where it
+             * stands by now, perfect aim at somebody walking looks like a miss */
+            float ms;
+            const int back = sv->cfg.no_rewind ? 0 : view_age(sv, x, &ms);
+            const vec3 *const players = sv->past_player[(now - (u32)back) % SV_HISTORY], *const creatures = sv->past_creature[(now - (u32)back) % SV_HISTORY];
             const vec3 dir = v3(-sinf(p->yaw) * cosf(p->pitch), sinf(p->pitch), -cosf(p->yaw) * cosf(p->pitch));
             aim_view v = { .yaw = p->yaw, .pitch = p->pitch, .eye = eye };
             float best = 0.35f;
             for (u32 k = 0; k < (u32)s->player_top; k++) {
                 const player *o = &s->players[k];
                 if (k == x->slot || !player_active(s, k) || o->life.dead) continue;
-                const vec3 to = v3_sub(v3_add(o->body.pos, v3(0, 1.1f, 0)), eye);
+                const vec3 stood = back && v3_dist(players[k], o->body.pos) < 20 ? players[k] : o->body.pos, to = v3_sub(v3_add(stood, v3(0, 1.1f, 0)), eye);
                 const float d = v3_len(to), off = d > 1 && d < 150 ? acosf(clampf(v3_dot(to, dir) / d, -1, 1)) : 9;
                 if (off < best) { best = off; v.target = v3_add(eye, to); v.target_id = 1 + k; v.radius = 0.4f; }
             }
@@ -705,7 +736,7 @@ static void watch(server *sv) {
                 const creature *c = &s->creatures[k];
                 if (!c->used || c->mode == CM_DEAD) continue;
                 const float h = s->c->creatures[c->def].height;
-                const vec3 to = v3_sub(v3_add(c->body.pos, v3(0, h * 0.5f, 0)), eye);
+                const vec3 stood = back && k < sv->ctop && v3_dist(creatures[k], c->body.pos) < 20 ? creatures[k] : c->body.pos, to = v3_sub(v3_add(stood, v3(0, h * 0.5f, 0)), eye);
                 const float d = v3_len(to), off = d > 1 && d < 150 ? acosf(clampf(v3_dot(to, dir) / d, -1, 1)) : 9;
                 if (off < best) { best = off; v.target = v3_add(eye, to); v.target_id = 1000 + k; v.radius = maxf(s->c->creatures[c->def].radius, 0.2f); }
             }

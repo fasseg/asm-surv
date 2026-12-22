@@ -66,7 +66,9 @@ static void play(guard *g, u32 slot, person who, float hours, u64 seed) {
         const float error = acosf(clampf(v3_dot(look_dir(yaw, pitch), d), -1, 1));
         const int fire = visible && cool-- <= 0 && error < size * 1.6f, hit = fire && error < size;
         if (fire) cool = 14;
-        guard_aim(g, slot, &(aim_view){ .yaw = yaw, .pitch = pitch, .eye = eye, .target = at, .radius = 0.35f, .target_id = id, .visible = (u8)visible, .fired = (u8)fire, .hit = (u8)hit });
+        /* the server tells of nobody who is further than this from the crosshair */
+        const int near = error < 0.35f;
+        guard_aim(g, slot, &(aim_view){ .yaw = yaw, .pitch = pitch, .eye = eye, .target = near ? at : v3(0, 0, 0), .radius = near ? 0.35f : 0, .target_id = near ? id : 0, .visible = (u8)(near && visible), .fired = (u8)fire, .hit = (u8)hit });
     }
 }
 
@@ -88,6 +90,29 @@ static void test_people(void) {
         CHECK(r->verdict >= all[k].least && r->verdict <= all[k].most, "%s, run %d: verdict %d, score %.1f", all[k].name, s, r->verdict, (double)guard_score(r));
         if (all[k].who.way == FAIR) CHECK(guard_score(r) < 1, "%s, run %d: score %.1f", all[k].name, s, (double)guard_score(r));
         if (!s) printf("  %-10s snap %u, reaction %u, hidden %u, score %.1f\n", all[k].name, r->count[EVI_SNAP], r->count[EVI_REACTION], r->count[EVI_WALL_TRACK], (double)guard_score(r));
+        guard_destroy(g);
+    }
+}
+
+/* Always looks 30 degrees away, jumps onto the next opponent, hits, looks away: he comes from further off than the server
+ * tells the guard of anybody. And the same for whoever throws the view over in a sixth of a second, as hands do. */
+static void test_far_snaps(void) {
+    for (int by_hand = 0; by_hand < 2; by_hand++) {
+        guard *g = fresh(77);
+        const vec3 eye = v3(0, 1.7f, 0);
+        for (int i = 0; i < 60 * GUARD_HZ * 5; i++) {
+            guard_tick(g);
+            const int beat = i % 90;
+            const u32 id = 1 + (u32)(i / 90);
+            const float side = (float)(id % 7) * 0.8f + (float)i * 0.003f, away = 0.52f;
+            const vec3 at = v3(-sinf(side) * 15, 1.1f, -cosf(side) * 15);
+            const float left = beat < 40 || beat >= 60 ? 1 : by_hand ? 1 - ease((float)(beat - 40) / 10) : 0, yaw = side + away * left, pitch = asinf(v3_norm(v3_sub(at, eye)).y) * (1 - left);
+            const float error = acosf(clampf(v3_dot(look_dir(yaw, pitch), v3_norm(v3_sub(at, eye))), -1, 1));
+            const int near = error < 0.35f, fire = beat == (by_hand ? 52 : 40);
+            guard_aim(g, 0, &(aim_view){ .yaw = yaw, .pitch = pitch, .eye = eye, .target = near ? at : v3(0, 0, 0), .radius = near ? 0.4f : 0, .target_id = near ? id : 0, .visible = (u8)near, .fired = (u8)fire, .hit = (u8)fire });
+        }
+        const u32 n = rec(g)->count[EVI_SNAP];
+        if (by_hand) CHECK(!n, "a hand, %u", n); else CHECK(n >= 3, "software, %u", n);
         guard_destroy(g);
     }
 }
@@ -182,7 +207,7 @@ static void test_garbage(void) {
 }
 
 int main(void) {
-    test_clock(); test_limits(); test_verdicts(); test_decoys(); test_garbage(); test_people();
+    test_clock(); test_limits(); test_verdicts(); test_decoys(); test_garbage(); test_far_snaps(); test_people();
     printf("test_guard: %d failures\n", g_failed);
     return g_failed != 0;
 }

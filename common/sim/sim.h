@@ -271,6 +271,7 @@ typedef struct sim {
                                               a slot by hand (tests) raises them or calls sim_tops */
     u8 hold[MAX_PLAYERS];                  /* a server sets this for bodies it moves itself, input by input as they arrive: sim_tick leaves
                                               their player_tick and weapon_tick out. All zero in a game of one's own */
+    u16 launched[32]; u8 launched_count;   /* what flew off since a server last set the count to 0: it lets shots catch up (sim_shot_step) */
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
     u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */
     /* Saved */
@@ -514,6 +515,7 @@ void explosion(sim *s, vec3 pos, float radius, float damage, u32 by);
 void creatures_tick(sim *s);                                                 /* spawning, AI, raids */
 int creature_spawn(sim *s, int def, vec3 pos, int raid);                     /* index or -1 */
 void raid_start(sim *s, u32 who, float strength);                            /* on the base that player built or stands at */
+int sim_shot_step(sim *s, u32 index);                                       /* one tick of flight more for what is shot, not thrown or launched. 0: over, or no such thing */
 projectile *projectile_launch(sim *s, const projectile *p);                   /* 0 when all are in flight */
 float shield_absorb(sim *s, vec3 pos, float amount);                         /* hostile damage at pos, returns what gets through */
 void noise_at(sim *s, vec3 pos, float loudness);                             /* metres it carries */
