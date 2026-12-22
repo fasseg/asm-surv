@@ -440,6 +440,37 @@ static void test_wildlife(void) {
     CHECK(apart >= together && apart >= 3 * alone / 2 && served >= 10, "people far apart have to have wildlife each: %d in all, %d of 16 served", apart, served);
 }
 
+/* A server has room for 880 creatures alive and 128 bodies: the full town of the plan, and no more */
+static void test_room_for_creatures(void) {
+    sim *s = world_flat(11);
+    crowd(s, 64);
+    for (u32 w = 0; w < 64; w++) put_player(s, w, -1575 + (float)(w % 8) * 450, -1575 + (float)(w / 8) * 450);
+    int made = 0, refused = 0;
+    for (int k = 0; k < 1100; k++) {
+        const vec3 by = s->players[k % 64].body.pos;
+        const int c = creature_spawn(s, creature_of(k % 3 ? "deer" : "boar"), ground_at(s, by.x + 20 + (float)(k / 64 % 6) * 4, by.z + 20 + (float)(k / 64 / 6) * 4), 0);
+        made += c >= 0; refused += c < 0;
+    }
+    CHECK(made == 880 && refused == 220 && s->creature_top == 880, "%d made, %d refused, top %d", made, refused, s->creature_top);
+    /* 300 die: the newest 128 bodies lie there, and there is room for the living again */
+    for (u32 i = 0; i < 300; i++) creature_damage(s, i, 1e6f, DMG_BLUNT, s->creatures[i].body.pos, NOBODY);
+    int alive = 0, dead = 0;
+    for (int i = 0; i < s->creature_top; i++) { alive += s->creatures[i].used && s->creatures[i].mode != CM_DEAD; dead += s->creatures[i].used && s->creatures[i].mode == CM_DEAD; }
+    CHECK(alive == 580 && dead == 300, "%d alive, %d dead", alive, dead);
+    for (int k = 0; k < 400; k++) made += creature_spawn(s, creature_of("deer"), ground_at(s, s->players[k % 64].body.pos.x - 25, s->players[k % 64].body.pos.z - 25 - (float)(k / 64) * 3), 0) >= 0;
+    alive = dead = 0;
+    for (int i = 0; i < s->creature_top; i++) { alive += s->creatures[i].used && s->creatures[i].mode != CM_DEAD; dead += s->creatures[i].used && s->creatures[i].mode == CM_DEAD; }
+    CHECK(alive == 880 && dead <= 128 && alive + dead <= MAX_CREATURES && s->creature_top <= MAX_CREATURES, "%d alive, %d dead, top %d", alive, dead, s->creature_top);
+    /* And it runs: a second of it */
+    static driver d;
+    d = (driver){ .r = rng_seed(2), .kinds = 0 };
+    for (int i = 0; i < 60; i++) tick(s, &d);
+    alive = 0;
+    for (int i = 0; i < s->creature_top; i++) alive += s->creatures[i].used && s->creatures[i].mode != CM_DEAD;
+    CHECK(alive <= 880 && alive > 700, "%d alive a second later", alive);
+    sim_destroy(s);
+}
+
 /* --- coming and going --- */
 
 static void test_join_leave(void) {
@@ -673,6 +704,7 @@ int main(void) {
     test_own_knowledge();
     test_creatures_choose();
     test_wildlife();
+    test_room_for_creatures();
     test_join_leave();
     test_nights_and_graves();
     test_bases();

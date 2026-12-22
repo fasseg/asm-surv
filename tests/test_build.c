@@ -394,6 +394,196 @@ static void test_real_content(void) {
     free_sim(s);
 }
 
+/* --- a server: every base for itself, and over several ticks --- */
+
+/* A hall of n x n modules with pillars inside, so that its floors hold however wide it is */
+static void hall(sim *s, vec3 at, int n, int storeys, const char *tier) {
+    char foundation[40], wall[40], floor[40], pillar[40];
+    snprintf(foundation, 40, "foundation_%s", tier); snprintf(wall, 40, "wall_%s", tier); snprintf(floor, 40, "floor_%s", tier); snprintf(pillar, 40, "pillar_%s", tier);
+    int failed = 0;
+    for (int l = 0; l <= storeys; l++) {
+        const float y = 3 * (float)l, far = 3 * (float)n - 1.5f;
+        for (int z = 0; z < n; z++) for (int x = 0; x < n; x++) failed += put(s, l ? floor : foundation, v3_add(at, v3(3 * (float)x, y, 3 * (float)z)), 0) < 0;
+        if (l == storeys) break;
+        for (int k = 0; k < n; k++) {
+            failed += put(s, wall, v3_add(at, v3(3 * (float)k, y, -1.5f)), 0) < 0;
+            failed += put(s, wall, v3_add(at, v3(3 * (float)k, y, far)), 0) < 0;
+            failed += put(s, wall, v3_add(at, v3(-1.5f, y, 3 * (float)k)), Q) < 0;
+            failed += put(s, wall, v3_add(at, v3(far, y, 3 * (float)k)), Q) < 0;
+        }
+        for (int z = 0; z < n - 1; z += 2) for (int x = 0; x < n - 1; x += 2) failed += put(s, pillar, v3_add(at, v3(3 * (float)x + 1.5f, y, 3 * (float)z + 1.5f)), 0) < 0;
+    }
+    CHECK(!failed, "%d pieces of a hall not built: %s", failed, last_message(s));
+}
+static int settle(sim *s) {
+    int ticks = 0;
+    for (; ticks < 5000 && (s->structure_dirty || s->rooms_dirty); ticks++) tick(s);
+    CHECK(!s->structure_dirty && !s->rooms_dirty, "not settled in %d ticks", ticks);
+    return ticks;
+}
+static int rooms_used(const sim *s) { int n = 0; for (int i = 0; i < s->room_count; i++) n += s->rooms[i].used; return n; }
+/* The same pieces stand in both, as firmly, with the same sides indoors, and the rooms are the same wherever one asks */
+static void same_world(const sim *a, const sim *b, const char *when) {
+    int pieces = 0, firm = 0, sides = 0, rooms = 0;
+    CHECK(a->piece_top == b->piece_top, "%s: tops %d %d", when, a->piece_top, b->piece_top);
+    for (int i = 0; i < mini(a->piece_top, b->piece_top); i++) {
+        const piece *x = &a->pieces[i], *y = &b->pieces[i];
+        pieces += x->used != y->used;
+        if (!x->used || !y->used) continue;
+        firm += x->stability != y->stability;
+        sides += x->room_sides != y->room_sides;
+        for (int k = 0; k < 2; k++) {
+            const vec3 at = v3_add(x->pos, v3(k ? 0.8f : -0.8f, 1, k ? -0.8f : 0.8f));
+            const room *r = room_at(a, at), *q = room_at(b, at);
+            rooms += !r != !q || (r && (r->cells != q->cells || r->airtight != q->airtight));
+        }
+    }
+    CHECK(!pieces && !firm && !sides && !rooms && rooms_used(a) == rooms_used(b), "%s: %d pieces differ, %d stabilities, %d sides, %d rooms; %d and %d rooms",
+          when, pieces, firm, sides, rooms, rooms_used(a), rooms_used(b));
+}
+
+static void test_groups(void) {
+    sim *alone = make_sim(flat), *server = make_sim(flat);
+    sim_go_online(server);
+    int door = -1, far_door = -1;
+    for (int k = 0; k < 2; k++) {
+        sim *s = k ? server : alone;
+        hall(s, v3(0, Y, 0), 14, 6, "concrete");
+        door = house(s, v3(300, Y, 80), 0.6f, 3, 3, 2, "wood");
+        far_door = house(s, v3(-200, Y, -140), 0, 4, 2, 1, "scrap");
+    }
+    CHECK(alive_count(server) > 1800 && alive_count(server) == alive_count(alone), "%d", alive_count(server));
+    const u16 big = server->pieces[0].base, small = server->pieces[door].base, other = server->pieces[far_door].base;
+    CHECK(big != small && small != other && big != other && server->bases[big].pieces > 1500 && alone->pieces[door].base == 0, "three bases on a server, one alone");
+
+    /* The hall takes more than a tick to solve; the houses do not wait for it for ever */
+    tick(server);
+    CHECK(!build_settled(server, big), "1,800 pieces are not solved in a tick");
+    const int ticks = settle(server);
+    CHECK(ticks >= 2 && ticks < 40, "%d ticks", ticks);
+    settle(alone);
+    same_world(alone, server, "built");
+    printf("a server: %d pieces in 3 bases, the largest (%u) solved in %d ticks, %d rooms\n", alive_count(server), server->bases[big].pieces, ticks + 1, rooms_used(server));
+    CHECK(rooms_used(server) >= 6 + 2 + 1, "%d rooms", rooms_used(server));
+
+    /* A door in one base is that base's business: the rooms of the others keep their slots and their air */
+    const vec3 in_hall = v3(3, Y + 1, 3), in_other = v3_add(server->pieces[far_door].pos, v3(1.5f, 1, 2));
+    room *hall_room = (room *)room_at(server, in_hall), *other_room = (room *)room_at(server, in_other);
+    CHECK(hall_room && other_room && room_at(server, v3_add(server->pieces[door].pos, yaw_rotate(v3(1.5f, 1, 2), 0.6f))));
+    if (hall_room && other_room) {
+        hall_room->temperature = 33; other_room->temperature = 27;
+        for (int k = 0; k < 2; k++) {
+            sim *s = k ? server : alone;
+            stand(s, s->pieces[door].pos.x + 1, Y, s->pieces[door].pos.z + 1);
+            build_command(s, 0, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+            CHECK(s->pieces[door].open);
+        }
+        tick(server);
+        CHECK(!server->rooms_dirty, "a small base is mapped at once");
+        CHECK(room_at(server, in_hall) == hall_room && room_at(server, in_other) == other_room && hall_room->temperature > 32.9f && other_room->temperature > 26.9f, "untouched");
+        settle(alone);
+        same_world(alone, server, "a door opened");
+    }
+
+    /* Pieces go while the hall is being solved: what is solved is the hall as it then is */
+    for (int k = 0; k < 2; k++) {
+        sim *s = k ? server : alone;
+        for (int i = 0; i < 196; i++) if (i % 14 < 9) piece_destroy(s, (u32)i, NOBODY);          /* most of the foundations, in one go */
+    }
+    tick(server); tick(alone);
+    CHECK(!build_settled(server, big));
+    for (int k = 0; k < 2; k++) {
+        sim *s = k ? server : alone;
+        for (int i = 0; i < 196; i++) if (i % 14 >= 9 && i % 14 < 12 && s->pieces[i].used) piece_destroy(s, (u32)i, NOBODY);
+    }
+    settle(server); settle(alone);
+    CHECK(alive_count(server) < 1500, "%d left", alive_count(server));
+    printf("  after losing most of its foundations %d pieces are left, the same ones as alone\n", alive_count(server));
+    same_world(alone, server, "after the fall");
+    free_sim(alone); free_sim(server);
+}
+
+/* A base of 16,000 pieces and more is mapped over several ticks from a copy of its pieces. The rooms are the ones a
+ * mapping in one go finds, also when the base changes while it is under way. */
+static void test_big_base(void) {
+    sim *alone = make_sim(flat), *server = make_sim(flat);
+    sim_go_online(server);
+    int door = -1;
+    for (int k = 0; k < 2; k++) {
+        sim *s = k ? server : alone;
+        hall(s, v3(0, Y, 0), 36, 11, "concrete");
+        door = house(s, v3(0, Y, -30), 0, 2, 2, 1, "wood");                                  /* near enough to be the same base */
+    }
+    const u16 base = server->pieces[0].base;
+    CHECK(server->bases[base].pieces >= 16000 && server->pieces[door].base == base, "%u pieces", server->bases[base].pieces);
+    settle(server); settle(alone);
+    same_world(alone, server, "a big base");
+    CHECK(rooms_used(server) == 12, "%d rooms", rooms_used(server));
+
+    /* A door opens: the old rooms stand until the new ones are there, some ticks later */
+    const vec3 inside = v3(3, Y + 1, 3);
+    const room *before = room_at(server, inside);
+    for (int k = 0; k < 2; k++) {
+        sim *s = k ? server : alone;
+        stand(s, s->pieces[door].pos.x + 1, Y, s->pieces[door].pos.z + 1);
+        build_command(s, 0, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+    }
+    tick(server);
+    CHECK(server->rooms_dirty && room_at(server, inside) == before && before && before->used, "under way, the old rooms answer");
+    /* and a wall goes meanwhile */
+    int wall = -1;
+    for (int i = 0; i < server->piece_top && wall < 0; i++) if (server->pieces[i].used && C.pieces[server->pieces[i].def].shape == SHAPE_WALL && server->pieces[i].pos.y > Y + 20) wall = i;
+    piece_destroy(server, (u32)wall, NOBODY); piece_destroy(alone, (u32)wall, NOBODY);
+    const int ticks = settle(server);
+    CHECK(ticks >= 3 && ticks < 60, "%d ticks", ticks);
+    settle(alone);
+    same_world(alone, server, "a big base that changed while it was mapped");
+    printf("a base of %u pieces: its %d rooms mapped again within %d ticks of a door opening\n", server->bases[base].pieces, rooms_used(server), ticks + 1);
+    free_sim(alone); free_sim(server);
+}
+
+/* Slots are searched from a hint: it is still the lowest free one that is taken */
+static void test_slots(void) {
+    sim *s = make_sim(flat);
+    int at[8];
+    for (int i = 0; i < 8; i++) CHECK((at[i] = put(s, i % 2 ? "chest" : "foundation_wood", v3(9 * (float)i, Y, 0), 0)) == i);
+    const u16 chest = s->pieces[at[3]].device, bin = s->devices[chest].container;
+    piece_destroy(s, (u32)at[5], NOBODY); piece_destroy(s, (u32)at[3], NOBODY); piece_destroy(s, (u32)at[6], NOBODY);
+    tick(s);
+    const int again = put(s, "chest", v3(100, Y, 0), 0);
+    CHECK(again == 3 && s->pieces[again].device == chest && s->devices[chest].container == bin, "piece %d, device %d, container %d", again, s->pieces[again].device, s->devices[s->pieces[again].device].container);
+    CHECK(put(s, "foundation_wood", v3(120, Y, 0), 0) == 5 && put(s, "foundation_wood", v3(140, Y, 0), 0) == 6 && put(s, "foundation_wood", v3(160, Y, 0), 0) == 8);
+    /* Drops too, and the lists by place find what a search through all of them finds */
+    rng r = rng_seed(4);
+    for (int i = 0; i < 600; i++) drop_spawn(s, stack_make(&C, I_STEEL, 1 + (int)rng_below(&r, 3), (int)rng_below(&r, 90)), v3(rng_range(&r, -60, 60), Y + rng_range(&r, 0, 30), rng_range(&r, -60, 60)), v3(0, 0, 0));
+    int used = 0;
+    for (int i = 0; i < s->drop_top; i++) used += s->drops[i].used;
+    CHECK(used > 300 && used <= 600 && s->drop_top <= 600, "%d drops below %d", used, s->drop_top);
+    s->drops[7] = s->drops[90] = (drop){ .stack = EMPTY_STACK };
+    s->drop_free = 0;
+    drop_spawn(s, stack_make(&C, I_WOOD, 1, 50), v3(500, Y, 500), v3(0, 0, 0));
+    CHECK(s->drops[7].used && s->drops[7].stack.item == I_WOOD && !s->drops[90].used);
+    int missed = 0, wrong = 0;
+    for (int k = 0; k < 300; k++) {
+        const vec3 at_point = v3(rng_range(&r, -70, 70), Y + rng_range(&r, 0, 30), rng_range(&r, -70, 70));
+        const float reach = rng_range(&r, 0.5f, 16);
+        u16 list[1024];
+        const int n = near_drops(s, at_point, reach, list, COUNT(list));
+        if (n < 0) { wrong++; continue; }
+        for (int i = 1; i < n; i++) wrong += list[i] <= list[i - 1];
+        for (int i = 0; i < s->drop_top; i++) {
+            if (!s->drops[i].used || v3_dist(s->drops[i].pos, at_point) > reach) continue;
+            int found = 0;
+            for (int j = 0; j < n; j++) found |= list[j] == i;
+            missed += !found;
+        }
+    }
+    CHECK(!missed && !wrong, "%d missed, %d wrong", missed, wrong);
+    u16 few[4];
+    CHECK(near_drops(s, v3(0, Y, 0), 16, few, 4) < 0 && near_drops(s, v3(0, Y, 0), 40, few, 4) < 0, "too many or too far: look at all");
+    free_sim(s);
+}
+
 int main(void) {
     make_content();
     test_snap();
@@ -402,6 +592,9 @@ int main(void) {
     test_house_and_collapse();
     test_spans();
     test_rooms();
+    test_groups();
+    test_big_base();
+    test_slots();
     test_weather();
     test_speed();
     CHECK(play(0) == play(0) && play(0) == play(1));
