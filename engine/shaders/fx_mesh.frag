@@ -58,7 +58,13 @@ void main() {
         s.translucent = shade;
     }
     const float exposed = float(tint >> 31);
-    if (exposed > 0.0) weatherSurface(fx, s, exposed, 1.0 - s.metallic);
+    if (exposed > 0.0) {
+        // Far pictures are upright quads: snow lies on them by the normal in the picture
+        const vec3 face = s.geoN;
+        if ((m.flags & 16u) != 0) s.geoN = normalize(s.n + vec3(0.0, 1.0, 0.0));
+        weatherSurface(fx, s, exposed, 1.0 - s.metallic);
+        s.geoN = face;
+    }
     // Highlights: bits 24..30 add a glow in the tint colour
     s.emissive += unpackUnorm4x8(tint).rgb * (float(tint >> 24 & 127u) / 127.0) * 2.0;
 
