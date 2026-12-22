@@ -9,7 +9,8 @@
  * does not depend on how sim is laid out, so it stays comparable when the struct changes.
  *
  * REPLAY_RECORD=1  print a new replay_expected.h (only when a rule change is intended, and say so in the commit)
- * REPLAY_LOG=1     say what the script does      REPLAY_TIME=1  time the ticks of the first run */
+ * REPLAY_LOG=1     say what the script does      REPLAY_TIME=1  time the ticks of the first run
+ * REPLAY_PARTS=1   which part of a tick takes how much of it */
 #include "sim/sim.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -1065,8 +1066,19 @@ int main(void) {
     snprintf(save_path, sizeof save_path, "build/tests/replay-%d.sav", (int)getpid());
     make_content();
     static run first, second;
+    static u64 parts[PART_COUNT];
+    if (getenv("REPLAY_PARTS")) sim_lap = parts;
     play(&first, 4242);
-    if (getenv("REPLAY_TIME")) printf("replay: %u ticks, %.4f ms per tick\n", first.points[first.count - 1].tick, first.ms / (double)first.points[first.count - 1].tick);
+    sim_lap = 0;
+    if (getenv("REPLAY_TIME")) printf("replay: %u ticks, %.5f ms per tick\n", first.points[first.count - 1].tick, first.ms / (double)first.points[first.count - 1].tick);
+    if (getenv("REPLAY_PARTS")) {
+        static const char *const names[PART_COUNT] = { "orders", "players", "survival", "craft", "network", "build", "rooms", "nodes", "creatures", "combat", "items", "stamps" };
+        u64 all = 0;
+        for (int k = 0; k < PART_COUNT; k++) all += parts[k];
+        printf("replay, where a tick goes:");
+        for (int k = 0; k < PART_COUNT; k++) if (parts[k]) printf(" %s %.1f%%", names[k], 100.0 * (double)parts[k] / (double)all);
+        printf("\n");
+    }
     logging = 0;
     play(&second, 4242);
     for (int i = 0; i <= 3; i++) { char path[540]; snprintf(path, sizeof path, i ? "%s.%d" : "%s", save_path, i); unlink(path); }

@@ -1453,7 +1453,7 @@ void creatures_tick(sim *s) {
     t.haze = 1 - 0.6f * clampf(maxf(s->weather.dust, s->weather.snow), 0, 1) - 0.15f * clampf(s->weather.rain, 0, 1);
     t.count = t.areas = 0;
     t.light = maxf(t.light * (1 - 0.3f * clampf(s->weather.cloud, 0, 1)), 0.1f);
-    memset(t.near, 0xff, sizeof t.near);
+    memset(t.near, 0xff, sizeof t.near);         /* all of it: a creature born in this tick is asked about too */
     for (u32 k = 0; k < (u32)s->player_top; k++)
         if (player_active(s, k)) { t.who[t.count] = (u16)k; t.at[t.count++] = s->players[k].body.pos; }
     /* A different one goes first each tick, so the path budget reaches everybody. The budget is per tick: creature i
@@ -1465,6 +1465,7 @@ void creatures_tick(sim *s) {
     for (u32 block = 0; block < top; block += TURN) for (u32 k = 0; k < TURN; k++) {
         if (!k) t.paths = t.picks = 1;
         const u32 i = block + (first + k) % TURN;
+        if (i >= (u32)s->creature_top) continue; /* nothing up there, not even looked at. Asked anew: one of them may just have been born */
         const creature *c = &s->creatures[i];
         if (!c->used) continue;
         if (c->mode == CM_DEAD) { corpse_tick(s, i); continue; }
