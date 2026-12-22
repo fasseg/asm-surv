@@ -4,6 +4,8 @@
 ;   --stress N              N extra spinning instances
 ;   --lights N              moving point lights, 64 by default, 256 at most
 ;   --fullscreen
+;   --headless              no window, for tests and benchmarks
+;   --size W H              window or headless size
 ;   --path                  turn the camera a full circle every 600 frames, for benchmarks
 ;   --overlay               start with the timing overlay on
 ;   --shot FILE             save frame 30 and quit, at a fixed 60 steps per second
@@ -167,10 +169,24 @@ proc parse_args, 0, rbx, r12, r13, r14
 .full:
   option "--fullscreen", .path
   mov dword [rel fullscreen], 1
+  or dword [rel desc + eng_desc.flags], ENG_FULLSCREEN
   jmp .next
 .path:
-  option "--path", .pos
+  option "--path", .headless
   mov dword [rel path], 1
+  jmp .next
+.headless:
+  option "--headless", .size
+  or dword [rel desc + eng_desc.flags], ENG_HEADLESS
+  jmp .next
+.size:
+  option "--size", .pos
+  value
+  call eng_parse_u64
+  mov [rel desc + eng_desc.width], eax
+  value
+  call eng_parse_u64
+  mov [rel desc + eng_desc.height], eax
   jmp .next
 .pos:
   option "--pos", .bad
@@ -190,7 +206,7 @@ proc parse_args, 0, rbx, r12, r13, r14
   jnz .number
   jmp .next
 .bad:
-  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--lights N] [--overlay] [--fullscreen] [--path] [--shot FILE] [--validate] [--vsync] [--frames N]"
+  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--lights N] [--overlay] [--fullscreen] [--headless] [--size W H] [--path] [--shot FILE] [--validate] [--vsync] [--frames N]"
 .done:
   return
 endproc
@@ -226,11 +242,6 @@ proc init, 0, rbx
   call place_lights
   mov eax, [rel camera + eng_camera.yaw]
   mov [rel start_yaw], eax
-  mov edi, [rel fullscreen]
-  test edi, edi
-  jz .windowed
-  call eng_fullscreen
-.windowed:
   mov edi, [rel overlay]
   call eng_overlay
   lea rdi, [rel camera]

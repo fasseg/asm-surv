@@ -8284,6 +8284,13 @@
 %define VkDebugUtilsObjectTagInfoEXT.tagSize.sz 8
 %define VkDebugUtilsObjectTagInfoEXT.pTag 48
 %define VkDebugUtilsObjectTagInfoEXT.pTag.sz 8
+%define VkHeadlessSurfaceCreateInfoEXT_sizeof 24
+%define VkHeadlessSurfaceCreateInfoEXT.sType 0
+%define VkHeadlessSurfaceCreateInfoEXT.sType.sz 4
+%define VkHeadlessSurfaceCreateInfoEXT.pNext 8
+%define VkHeadlessSurfaceCreateInfoEXT.pNext.sz 8
+%define VkHeadlessSurfaceCreateInfoEXT.flags 16
+%define VkHeadlessSurfaceCreateInfoEXT.flags.sz 4
 %define VkPhysicalDeviceMeshShaderFeaturesEXT_sizeof 40
 %define VkPhysicalDeviceMeshShaderFeaturesEXT.sType 0
 %define VkPhysicalDeviceMeshShaderFeaturesEXT.sType.sz 4

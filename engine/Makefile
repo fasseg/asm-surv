@@ -14,8 +14,8 @@ SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
 SUITES  := core math jobs
-.PHONY: all assets test test-window test-render $(SUITES:%=test-%) bench shaders run run-debug vk clean
-all: $(BUILD)/bin/demo
+.PHONY: all assets test test-window test-render test-demos $(SUITES:%=test-%) bench shaders run run-debug vk clean
+all: $(BUILD)/bin/demo $(BUILD)/bin/demo_c
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
 vk:
@@ -79,11 +79,19 @@ $(BUILD)/bin/test_render: tests/test_render.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
-# Culled and unculled frames must be identical. Opens a window.
+$(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -mfma -ffp-contract=off -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
+# The assembly and C demos must render identical frames.
+test-demos: $(BUILD)/bin/demo $(BUILD)/bin/demo_c $(BUILD)/assets/demo.pak
+	tests/same_frames.sh $(BUILD)/shots
+
+# Culled and unculled frames must be identical.
 PAK ?= $(BUILD)/assets/demo.pak
 test-render: $(BUILD)/bin/test_render $(PAK)
 	@mkdir -p $(BUILD)/shots
-	tests/on_display.sh $< $(PAK) $(BUILD)/shots
+	$< $(PAK) $(BUILD)/shots
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window

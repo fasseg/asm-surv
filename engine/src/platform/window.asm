@@ -389,11 +389,18 @@ proc hide_cursor, 32
   return
 endproc
 
-; window_init(const char *title, u32 w, u32 h)
-proc window_init, 16, rbx
+; window_init(const char *title, u32 w, u32 h, u32 flags)
+proc window_init, 16, rbx, r12
+  mov r12d, ecx
   mov rbx, rdi
   mov [rel pending_w], esi
   mov [rel pending_h], edx
+  test r12d, ENG_HEADLESS
+  jz .connect
+  mov [rel g_win_w], esi
+  mov [rel g_win_h], edx
+  return
+.connect:
   xor edi, edi
   ccall wl_display_connect
   test rax, rax
@@ -451,6 +458,11 @@ proc window_init, 16, rbx
   wlreq [rel toplevel], 2, 0, 1
   lstr r9, "engine-asm"
   wlreq [rel toplevel], 3, 0, 1
+  test r12d, ENG_FULLSCREEN
+  jz .windowed
+  mov edi, 1
+  call eng_fullscreen
+.windowed:
   wlreq [rel g_wl_surface], 6, 0, 1  ; commit, asks for the first configure
 .wait:
   mov rdi, [rel g_wl_display]
@@ -474,6 +486,8 @@ proc window_poll, 16, rbx
   mov [rel input + eng_input.mouse_dx], rax
   mov [rel input + eng_input.wheel], eax
 .prepare:
+  test rbx, rbx
+  jz .done                             ; headless
   mov rdi, rbx
   ccall wl_display_prepare_read
   test eax, eax
@@ -506,6 +520,7 @@ proc window_poll, 16, rbx
   ccall wl_display_dispatch_pending
   test eax, eax
   js .lost
+.done:
   return
 .lost:
   logln "engine: lost the Wayland connection"
@@ -514,6 +529,8 @@ proc window_poll, 16, rbx
 endproc
 
 proc window_shutdown
+  cmp qword [rel g_wl_display], 0
+  je .done
   wldestroy locked, 0
   wldestroy rel_pointer, 0
   wldestroy toplevel, 0
@@ -522,6 +539,7 @@ proc window_shutdown
   mov rdi, [rel g_wl_display]
   ccall wl_display_disconnect
   mov qword [rel g_wl_display], 0
+.done:
   return
 endproc
 
@@ -539,6 +557,8 @@ endproc
 
 ; void eng_fullscreen(int on)
 proc eng_fullscreen
+  cmp qword [rel toplevel], 0
+  je .done
   xor r9d, r9d                       ; compositor picks the output
   test edi, edi
   jz .off
@@ -546,6 +566,7 @@ proc eng_fullscreen
   return
 .off:
   wlreq [rel toplevel], 12, 0, 1
+.done:
   return
 endproc
 

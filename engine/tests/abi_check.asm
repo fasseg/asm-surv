@@ -94,6 +94,6 @@ asm_layout:
   dd eng_camera_size, eng_camera.pos, eng_camera.yaw, eng_camera.pitch, eng_camera.fov_y, eng_camera.near
   dd eng_scene_size, eng_scene.mesh, eng_scene.count, eng_scene.capacity, eng_scene.mesh_count, eng_scene.bounds_min, eng_scene.bounds_max
   dd eng_light_size, eng_light.pos, eng_light.radius, eng_light.color
-  dd ENG_VALIDATION, ENG_VSYNC
+  dd ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS
 global asm_layout_count
 asm_layout_count: dd ($ - asm_layout) / 4

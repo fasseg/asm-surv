@@ -27,6 +27,7 @@ proc eng_run, 8, rbx, r12, r13, r14
   mov rdi, [rbx + eng_desc.title]
   mov esi, [rbx + eng_desc.width]
   mov edx, [rbx + eng_desc.height]
+  mov ecx, [rbx + eng_desc.flags]
   call window_init
   mov edi, [rbx + eng_desc.flags]
   call gfx_init
@@ -97,7 +98,13 @@ proc eng_run, 8, rbx, r12, r13, r14
   log "engine: "
   mov rdi, r14
   call log_u64
-  log " frames, average us "
+  log " frames, last "
+  mov edi, [rel g_win_w]
+  call log_u64
+  log "x"
+  mov edi, [rel g_win_h]
+  call log_u64
+  log ", average us "
   mov rax, r13
   sub rax, r12
   xor edx, edx

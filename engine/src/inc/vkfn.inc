@@ -11,13 +11,19 @@
   %1 vkGetPhysicalDeviceSurfaceCapabilitiesKHR
   %1 vkGetPhysicalDeviceSurfaceFormatsKHR
   %1 vkGetPhysicalDeviceSurfacePresentModesKHR
-  %1 vkCreateWaylandSurfaceKHR
   %1 vkDestroySurfaceKHR
   %1 vkGetPhysicalDeviceMemoryProperties
   %1 vkCreateDevice
   %1 vkGetDeviceProcAddr
 %endmacro
 
+; One of these, depending on the kind of surface
+%macro VK_WAYLAND_FNS 1
+  %1 vkCreateWaylandSurfaceKHR
+%endmacro
+%macro VK_HEADLESS_FNS 1
+  %1 vkCreateHeadlessSurfaceEXT
+%endmacro
 %macro VK_DEBUG_FNS 1
   %1 vkCreateDebugUtilsMessengerEXT
   %1 vkDestroyDebugUtilsMessengerEXT
@@ -97,6 +103,8 @@
   extern p_%1
 %endmacro
 VK_INSTANCE_FNS VKFN_EXTERN
+VK_WAYLAND_FNS VKFN_EXTERN
+VK_HEADLESS_FNS VKFN_EXTERN
 VK_DEBUG_FNS VKFN_EXTERN
 VK_DEVICE_FNS VKFN_EXTERN
 %endif

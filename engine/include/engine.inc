@@ -17,6 +17,8 @@ endstruc
 
 %define ENG_VALIDATION 1   ; Vulkan validation layer, eng_run returns 3 on any error
 %define ENG_VSYNC      2
+%define ENG_FULLSCREEN 4
+%define ENG_HEADLESS   8         ; no window or input, renders at the requested size
 
 %define ENG_DEBUG_NO_OCCLUSION 1
 %define ENG_DEBUG_NO_CULLING   2

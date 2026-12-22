@@ -32,6 +32,7 @@ s_engine:         db "engine-asm", 0
 s_validation:     db "VK_LAYER_KHRONOS_validation", 0
 s_ext_surface:    db "VK_KHR_surface", 0
 s_ext_wayland:    db "VK_KHR_wayland_surface", 0
+s_ext_headless:   db "VK_EXT_headless_surface", 0
 s_ext_debug:      db "VK_EXT_debug_utils", 0
 s_ext_swapchain:  db "VK_KHR_swapchain", 0
 align 4
@@ -61,6 +62,8 @@ vkstruct messenger_ci, VkDebugUtilsMessengerCreateInfoEXT, VK_STRUCTURE_TYPE_DEB
   vkf pfnUserCallback, on_vk_message
 endvk
 
+vkstruct headless_ci, VkHeadlessSurfaceCreateInfoEXT, VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT
+endvk
 vkstruct surface_ci, VkWaylandSurfaceCreateInfoKHR, VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
 endvk
 
@@ -126,7 +129,7 @@ proc on_vk_message, 0, rbx
   return
 endproc
 
-; vk_init(u32 flags). Needs a live window.
+; vk_init(u32 flags). Needs a live window unless headless.
 proc vk_init, 0, rbx, r12
   mov [rel g_flags], edi
   test edi, ENG_VALIDATION
@@ -136,6 +139,11 @@ proc vk_init, 0, rbx, r12
   lea rax, [rel messenger_ci]
   mov [rel instance_ci + VkInstanceCreateInfo.pNext], rax
 .create_instance:
+  test dword [rel g_flags], ENG_HEADLESS
+  jz .create
+  lea rax, [rel s_ext_headless]
+  mov [rel instance_exts + 8], rax
+.create:
   lea rdi, [rel instance_ci]
   xor esi, esi
   lea rdx, [rel g_instance]
@@ -148,7 +156,6 @@ proc vk_init, 0, rbx, r12
 
   mov rdi, [rel g_instance]
   mov esi, [rel g_flags]
-  and esi, ENG_VALIDATION
   call vk_load_instance
   test dword [rel g_flags], ENG_VALIDATION
   jz .surface
@@ -159,17 +166,26 @@ proc vk_init, 0, rbx, r12
   vkcall vkCreateDebugUtilsMessengerEXT
   vkcheck "vkCreateDebugUtilsMessengerEXT"
 
+%macro create_surface 2                ; function, create info
+  mov rdi, [rel g_instance]
+  lea rsi, [rel %2]
+  xor edx, edx
+  lea rcx, [rel g_surface]
+  vkcall %1
+  vkcheck %str(%1)
+%endmacro
 .surface:
+  test dword [rel g_flags], ENG_HEADLESS
+  jz .wayland
+  create_surface vkCreateHeadlessSurfaceEXT, headless_ci
+  jmp .device
+.wayland:
   mov rax, [rel g_wl_display]
   mov [rel surface_ci + VkWaylandSurfaceCreateInfoKHR.display], rax
   mov rax, [rel g_wl_surface]
   mov [rel surface_ci + VkWaylandSurfaceCreateInfoKHR.surface], rax
-  mov rdi, [rel g_instance]
-  lea rsi, [rel surface_ci]
-  xor edx, edx
-  lea rcx, [rel g_surface]
-  vkcall vkCreateWaylandSurfaceKHR
-  vkcheck "vkCreateWaylandSurfaceKHR"
+  create_surface vkCreateWaylandSurfaceKHR, surface_ci
+.device:
 
   call pick_device
 

@@ -1,6 +1,7 @@
 ; Function pointer slots and loaders. Device calls bypass the loader trampoline.
 %include "abi.inc"
 %include "vkutil.inc"
+%include "engine.inc"
 
 %macro SLOT 1
   global p_%1
@@ -16,6 +17,8 @@
 section .bss
 alignb 8
 VK_INSTANCE_FNS SLOT
+VK_WAYLAND_FNS SLOT
+VK_HEADLESS_FNS SLOT
 VK_DEBUG_FNS SLOT
 VK_DEVICE_FNS SLOT
 
@@ -23,6 +26,12 @@ section .data
 align 8
 instance_table:
 VK_INSTANCE_FNS ENTRY
+  dq 0
+wayland_table:
+VK_WAYLAND_FNS ENTRY
+  dq 0
+headless_table:
+VK_HEADLESS_FNS ENTRY
   dq 0
 debug_table:
 VK_DEBUG_FNS ENTRY
@@ -58,7 +67,7 @@ proc load_table, 0, rbx, r12, r13, r14
   return
 endproc
 
-; vk_load_instance(VkInstance, int with_debug)
+; vk_load_instance(VkInstance, u32 engine flags)
 proc vk_load_instance, 0, rbx, r12
   mov rbx, rdi
   mov r12d, esi
@@ -66,7 +75,14 @@ proc vk_load_instance, 0, rbx, r12
   mov rsi, rbx
   cdata rdx, vkGetInstanceProcAddr
   call load_table
-  test r12d, r12d
+  lea rdi, [rel wayland_table]
+  lea rax, [rel headless_table]
+  test r12d, ENG_HEADLESS
+  cmovnz rdi, rax
+  mov rsi, rbx
+  cdata rdx, vkGetInstanceProcAddr
+  call load_table
+  test r12d, ENG_VALIDATION
   jz .done
   lea rdi, [rel debug_table]
   mov rsi, rbx

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { EXTRA = 20000, WARMUP = 20, SETTLE = 4, REFS = 8, MAX_TIES = 16 };
+enum { EXTRA = 20000, WARMUP = 2, SETTLE = 4, REFS = 8, MAX_TIES = 16 };
 static const char *pak, *dir;
 static int failures;
 
@@ -74,7 +74,7 @@ static void on_update(void *user, const eng_frame *f) {
     (void)user; (void)f;
     static int frame = -WARMUP, pose;
     static char path[512];
-    if (frame < 0) { frame++; return; } /* let the compositor settle on a window size */
+    if (frame < 0) { frame++; return; }
     snprintf(path, sizeof path, "%s/shot.ppm", dir);
     if (frame == 1) load(&first, path);
     if (frame == SETTLE + 1) load(&settled, path);
@@ -96,7 +96,7 @@ int main(int argc, char **argv) {
     dir = argv[2];
     const eng_desc desc = {
         .title = "engine-asm render test", .width = 1280, .height = 720,
-        .flags = argc > 3 && !strcmp(argv[3], "--validate") ? ENG_VALIDATION : 0,
+        .flags = argc > 3 && !strcmp(argv[3], "--validate") ? ENG_VALIDATION | ENG_HEADLESS : ENG_HEADLESS,
         .init = on_init, .update = on_update,
     };
     const int rc = eng_run(&desc);

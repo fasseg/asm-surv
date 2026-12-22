@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 
-enum { ENG_VALIDATION = 1, ENG_VSYNC = 2 };
+enum { ENG_VALIDATION = 1, ENG_VSYNC = 2, ENG_FULLSCREEN = 4,
+       ENG_HEADLESS = 8 /* no window or input, renders at the requested size */ };
 
 typedef struct eng_frame {
     uint64_t index;
