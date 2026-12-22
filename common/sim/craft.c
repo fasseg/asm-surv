@@ -178,6 +178,9 @@ static const char *blocked(const sim *s, u32 who, int recipe, u32 dev) {
     if (r->temperature > 0 && d->max_temperature < r->temperature) return "This station does not get hot enough";
     if (v3_dist(p->pos, me->body.pos) > STATION_REACH) return "Too far from the station";
     if (s->devices[dev].queue[QUEUE_LEN - 1].count) return "The queue is full";
+    /* One at a time: what it makes is theirs to fetch. And only who may use it sets it going */
+    if (!sim_may_open(s, who, dev)) return "Somebody else's work is in it";
+    if (!sim_may(s, who, s->devices[dev].piece, RIGHT_USE)) return "Locked";
     return 0;
 }
 
@@ -368,7 +371,7 @@ static void start(sim *s, u32 who, const sim_cmd *cmd) {
         if (i == 0) d->progress = 0;
         d->queue[i].recipe = (u16)recipe;
         d->queue[i].count = (u16)batch;
-        d->queue[i].who = (u16)who;
+        d->queue[i].who = (u16)person_of(s, who);
         memcpy(d->queue[i].inputs, inputs, sizeof inputs);
         s->pieces[d->piece].on = 1; /* light the fire */
         s->network_dirty = 1;
@@ -391,7 +394,7 @@ void craft_command(sim *s, u32 who, const sim_cmd *cmd) {
         const piece *const at = device_piece(s, cmd->b);
         /* The inputs go to whoever cancels: so it has to be the one who put them in, standing at the station */
         const u32 owner = d->queue[i].who;
-        if (owner != who && owner < MAX_PLAYERS && s->players[owner].used) { sim_message(s, who, "Somebody else's work"); return; }
+        if (owner != person_of(s, who) && owner < MAX_PEOPLE && s->people[owner].used) { sim_message(s, who, "Somebody else's work"); return; }
         if (!at || v3_dist(at->pos, me->body.pos) > STATION_REACH) { sim_message(s, who, "Too far from the station"); return; }
         refund(s, who, d->queue[i].inputs);
         device_pop(d, i);
@@ -417,7 +420,8 @@ void craft_tick(sim *s) {
         const piece *const at = device_piece(s, (u32)i);
         if (!at || d->queue[0].recipe >= s->c->recipe_count) continue;
         const recipe_def *const r = &s->c->recipes[d->queue[0].recipe];
-        const u32 who = d->queue[0].who;
+        /* Whoever set it going lends their skill for as long as they have a slot, in the world or not */
+        const u32 worker = d->queue[0].who, who = worker < MAX_PEOPLE && s->people[worker].used ? s->people[worker].slot : NOBODY;
         const int free_work = who < MAX_PLAYERS && s->players[who].cheats.craft_free;
         if (r->temperature > 0 && d->temperature < r->temperature * 0.98f && !free_work) continue;
         if (d->starved && s->c->pieces[at->def].water < 0) continue;
@@ -427,6 +431,7 @@ void craft_tick(sim *s) {
         if (d->progress < r->seconds && !free_work) continue;
         d->progress = 0;
         finish_unit(s, who, r, d->queue[0].inputs, (u32)i);
+        if (s->rules.online && worker < MAX_PEOPLE) { d->user = (u16)(worker + 1); d->held = (u32)s->tick + STATION_HOLD; }
         if (!--d->queue[0].count) device_pop(d, 0);
     }
 }

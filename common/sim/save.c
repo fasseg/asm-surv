@@ -1,8 +1,10 @@
 /* Save files: a header, then chunks of { tag, size, crc, payload }, little endian.
  * Indices into content are saved as they are, next to a table of the ids they stood for, and translated by id when loading.
  * One xfer_* function per struct both writes and reads, so the two can't drift apart.
- * Version 2 has one chunk per player, the bases, and who owns what. Version 1 knew one player: it loads as player 0 of
- * a single-player game. The file holds sim.secret and the state of the dice: it is the host's, never a client's. */
+ * Version 3 has one chunk per person: everybody who was ever here, in the world or away, with what is theirs; and the
+ * crews, the locks, who holds which base. Version 2 had one chunk per player slot and no more people than slots: there
+ * the slot is the person. Version 1 knew one player: it loads as player 0 of a single-player game.
+ * The file holds sim.secret and the state of the dice: it is the host's, never a client's. */
 #include "sim/sim.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -12,13 +14,17 @@
 #include <unistd.h>
 #undef link
 
-enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 2, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
+enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 3, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
 #define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
-/* CH_PLAYER and CH_KNOWN are version 1 only. CH_PLAYERS stands for the player chunks of version 2, of which there is one per player */
-enum chunk { CH_HEAD, CH_IDS, CH_WORLD, CH_PLAYER, CH_KNOWN, CH_PLAYERS, CH_BASES, CH_PIECES, CH_DEVICES, CH_LINKS, CH_CONTAINERS, CH_NODES, CH_CREATURES, CH_DROPS, CH_PROJECTILES, CH_ROOMS, CH_END, CH_COUNT };
-static const u32 chunk_tags[CH_COUNT] = { TAG('H','E','A','D'), TAG('I','D','S',' '), TAG('W','R','L','D'), TAG('P','L','Y','R'), TAG('K','N','O','W'), TAG('P','L','R','2'), TAG('B','A','S','E'),
+/* CH_PLAYER and CH_KNOWN are version 1 only. CH_PLAYERS stands for the player chunks of version 2, CH_PEOPLE for those of
+ * version 3: one per player or person */
+enum chunk { CH_HEAD, CH_IDS, CH_WORLD, CH_PLAYER, CH_KNOWN, CH_PLAYERS, CH_PEOPLE, CH_CREWS, CH_BASES, CH_PIECES, CH_DEVICES, CH_LINKS, CH_CONTAINERS, CH_NODES, CH_CREATURES, CH_DROPS, CH_PROJECTILES, CH_ROOMS, CH_END, CH_COUNT };
+static const u32 chunk_tags[CH_COUNT] = { TAG('H','E','A','D'), TAG('I','D','S',' '), TAG('W','R','L','D'), TAG('P','L','Y','R'), TAG('K','N','O','W'), TAG('P','L','R','2'), TAG('P','E','R','S'), TAG('C','R','E','W'), TAG('B','A','S','E'),
     TAG('P','I','E','C'), TAG('D','E','V','I'), TAG('L','I','N','K'), TAG('C','O','N','T'), TAG('N','O','D','E'), TAG('C','R','E','A'), TAG('D','R','O','P'), TAG('P','R','O','J'), TAG('R','O','O','M'), TAG('E','N','D',' ') };
-static int chunk_in(enum chunk c, u32 version) { return c == CH_PLAYER || c == CH_KNOWN ? version == 1 : c == CH_PLAYERS || c == CH_BASES ? version >= 2 : 1; }
+static int chunk_in(enum chunk c, u32 version) {
+    return c == CH_PLAYER || c == CH_KNOWN ? version == 1 : c == CH_PLAYERS ? version == 2 : c == CH_PEOPLE || c == CH_CREWS ? version >= 3 : c == CH_BASES ? version >= 2 : 1;
+}
+static int many(enum chunk c) { return c == CH_PLAYERS || c == CH_PEOPLE; }
 
 typedef enum table { T_ITEM, T_MATERIAL, T_RECIPE, T_RESEARCH, T_PIECE, T_CREATURE, T_NODE, T_COUNT } table;
 static const char *const table_names[T_COUNT] = { "item", "material", "recipe", "research", "piece", "creature", "node" };
@@ -67,6 +73,13 @@ static void position(io *f, vec3 *v) {
 /* A value that must stay below limit. Unlike a missing id this can only mean a damaged file */
 static void below(io *f, u32 v, u32 limit) { if (!f->writing && v >= limit) f->bad = 1; }
 static void index_or_none(io *f, u32 *v, u32 limit) { X(*v); if (*v != NONE32) below(f, *v, limit); }
+/* Who owns what is a player slot up to version 2 and a person since */
+static u32 owners(const io *f) { return f->version >= 3 ? MAX_PEOPLE : MAX_PLAYERS; }
+/* A person + 1, or 0 for nobody: version 3 */
+static void person_ref(io *f, u16 *v) {
+    if (f->version < 3) { if (!f->writing) *v = 0; return; }
+    X(*v); below(f, *v, MAX_PEOPLE + 1);
+}
 /* A 16-bit index that version 1 did not have yet: there it gets `old` */
 static void added16(io *f, u16 *v, u32 limit, u16 old) {
     if (f->version < 2) { if (!f->writing) *v = old; return; }
@@ -161,12 +174,8 @@ static void xfer_player(io *f, player *p) {
     F(p->carry_weight); F(p->carry_max); F(p->fall_speed);
 }
 
-/* One player of a version 2 file: the slot, who it is, and everything that is theirs alone. */
-static void xfer_player2(io *f, sim *s, u32 *slot) {
-    X(*slot); below(f, *slot, MAX_PLAYERS);
-    if (f->bad) return;
-    player *const p = &s->players[*slot];
-    if (!f->writing) player_blank(p);
+/* Who it is, and everything that is theirs alone */
+static void xfer_whole_player(io *f, player *p) {
     X(p->online); below(f, p->online, 2); raw(f, p->id, sizeof p->id);
     xfer_player(f, p);
     index_or_none(f, &p->open_container, MAX_CONTAINERS); index_or_none(f, &p->open_device, MAX_DEVICES);
@@ -174,6 +183,44 @@ static void xfer_player2(io *f, sim *s, u32 *slot) {
     X(p->cheats.god); X(p->cheats.noclip); X(p->cheats.build_free); X(p->cheats.craft_free);
     xfer_stats(f, &p->stats);
     xfer_marks(f, T_RESEARCH, p->known, MAX_RESEARCH); xfer_marks(f, T_ITEM, p->studied, MAX_ITEMS);
+}
+
+/* One player of a version 2 file: the slot and what is in it. */
+static void xfer_player2(io *f, sim *s, u32 *slot) {
+    X(*slot); below(f, *slot, MAX_PLAYERS);
+    if (f->bad) return;
+    player *const p = &s->players[*slot];
+    if (!f->writing) player_blank(p);
+    xfer_whole_player(f, p);
+}
+
+/* One person of a version 3 file: the record, and what is theirs in their slot or, for whoever has none, in the record. */
+static void xfer_person(io *f, sim *s, u32 *index) {
+    X(*index); below(f, *index, MAX_PEOPLE);
+    if (f->bad) return;
+    person *const q = &s->people[*index];
+    if (!f->writing) { memset(q, 0, sizeof *q); q->used = 1; }
+    X(q->gone); below(f, q->gone, 2); X(q->slot); if (q->slot != NOBODY) below(f, q->slot, MAX_PLAYERS);
+    raw(f, q->name, sizeof q->name);
+    X(q->crew); below(f, q->crew, MAX_CREWS + 1); X(q->invite); below(f, q->invite, MAX_CREWS + 1);
+    X(q->grace_crew); below(f, q->grace_crew, MAX_CREWS + 1); X(q->grace_person); below(f, q->grace_person, MAX_PEOPLE + 1);
+    X(q->rights); X(q->seen); X(q->played); X(q->joined); X(q->invited); X(q->grace_until); X(q->unstuck);
+    if (f->bad) return;
+    player *const p = q->slot < MAX_PLAYERS ? &s->players[q->slot] : &q->saved;
+    if (!f->writing) {
+        if (q->slot < MAX_PLAYERS && p->used) { f->bad = 1; return; }       /* two people in one slot */
+        player_blank(p);
+        p->person = (u16)*index;
+    }
+    xfer_whole_player(f, p);
+    X(p->leaving); below(f, p->leaving, 2); X(p->vanish_at); X(p->fight_until); X(p->since); X(p->unstuck_at); position(f, &p->unstuck_pos); F(p->unstuck_health);
+}
+
+static void xfer_crew(io *f, crew *c) {
+    X(c->count); below(f, c->count, CREW_SIZE + 1); X(c->founder); below(f, c->founder, MAX_PEOPLE);
+    for (int i = 0; i < CREW_SIZE; i++) { X(c->member[i]); below(f, c->member[i], MAX_PEOPLE); }
+    raw(f, c->name, sizeof c->name); X(c->changed); X(c->since);
+    c->used = 1;
 }
 
 static void xfer_weather(io *f, weather *w) {
@@ -203,14 +250,17 @@ static void xfer_world(io *f, sim *s) {
     X(s->rng.state); X(s->secret);
     xfer_weather(f, &s->weather);
     X(s->climate_stage); below(f, s->climate_stage, 6);
-    X(s->rules.online); X(s->rules.pvp); X(s->rules.raze); X(s->rules.pad);
+    X(s->rules.online); X(s->rules.pvp); X(s->rules.raze); X(s->rules.decay);       /* decay: a spare byte before version 3 */
     below(f, s->rules.online, 2); below(f, s->rules.pvp, 2); below(f, s->rules.raze, 2);
+    if (f->version < 3) s->rules.decay = 0;
     X(s->cheats.no_ai); X(s->cheats.no_weather); X(s->cheats.pad);
+    for (int i = 0; i < 5 && f->version >= 3; i++) { person_ref(f, &s->climate_by[i].person); raw(f, s->climate_by[i].name, sizeof s->climate_by[i].name); X(s->climate_by[i].tick); }
 }
 
 static void xfer_base(io *f, base_state *b) {
     X(b->raid); X(b->who); if (b->who != NOBODY) below(f, b->who, MAX_PLAYERS);
     F(b->heat); F(b->timer); position(f, &b->pos);
+    person_ref(f, &b->holder); if (f->version >= 3) X(b->changed);
     b->used = 1;                                 /* how many pieces it has is counted again from the pieces */
 }
 
@@ -218,7 +268,8 @@ static void xfer_piece(io *f, piece *p) {
     content_id(f, T_PIECE, &p->def); X(p->open); X(p->on); X(p->room_sides);
     X(p->device); if (p->device != NONE16) below(f, p->device, MAX_DEVICES);
     position(f, &p->pos); F(p->yaw); F(p->hp); F(p->stability);
-    added16(f, &p->owner, MAX_PLAYERS, 0); added16(f, &p->base, MAX_BASES, NONE16);
+    added16(f, &p->owner, owners(f), 0); added16(f, &p->base, MAX_BASES, NONE16);
+    if (f->version >= 3) { X(p->lock); below(f, p->lock, LOCK_KINDS); }
     p->used = p->def != NONE16;
 }
 
@@ -233,15 +284,18 @@ static void xfer_device(io *f, device *d) {
     if (d->water_net != NONE16) below(f, d->water_net, MAX_DEVICES);
     if (filters_items(d->kind)) content_id(f, T_ITEM, &d->filter); else X(d->filter);
     F(d->stored); F(d->water_stored); F(d->temperature); F(d->fuel); F(d->satisfied);
-    XFER_QUEUE(d->queue, added16(f, &e_.who, MAX_PLAYERS, 0););
-    F(d->progress); F(d->timer); F(d->aim_yaw); F(d->aim_pitch); index_or_none(f, &d->target, MAX_CREATURES);
+    XFER_QUEUE(d->queue, added16(f, &e_.who, owners(f), 0););
+    F(d->progress); F(d->timer); F(d->aim_yaw); F(d->aim_pitch);
+    X(d->target);                                /* a creature, or since version 3 a player a turret is turned on */
+    if (d->target != NONE32) below(f, d->target - (f->version >= 3 && d->target >= TURRET_AT_PLAYER ? TURRET_AT_PLAYER : 0), d->target >= TURRET_AT_PLAYER ? MAX_PLAYERS : MAX_CREATURES);
+    person_ref(f, &d->user); if (f->version >= 3) X(d->held);
     d->used = 1;
 }
 
 static void xfer_container(io *f, container *c) {
     X(c->slots); below(f, c->slots, CONTAINER_SLOTS + 1); X(c->looted); X(c->kind); below(f, c->kind, 3);
     X(c->owner); if (c->kind != 1) { if (c->owner != NONE32) below(f, c->owner, c->kind ? MAX_CREATURES : MAX_PIECES); }
-    if (c->kind == 2) { position(f, &c->pos); added16(f, &c->player, MAX_PLAYERS, 0); }
+    if (c->kind == 2) { position(f, &c->pos); added16(f, &c->player, owners(f), 0); }
     u8 count = 0;
     if (f->bad) return;
     for (int i = 0; i < c->slots; i++) count += !stack_empty(&c->slot[i]);
@@ -269,6 +323,7 @@ static void xfer_creature(io *f, creature *c) {
 
 static void xfer_drop(io *f, drop *d) {
     xfer_stack(f, &d->stack); position(f, &d->pos); vector(f, &d->vel); F(d->age);
+    person_ref(f, &d->from);
     d->used = 1;
 }
 
@@ -278,7 +333,7 @@ static void xfer_projectile(io *f, projectile *p) {
     content_id(f, T_ITEM, &p->item);
     X(p->owner);                                 /* version 1 had padding here */
     if (f->version < 2) p->owner = p->from_player ? 0 : NOBODY;
-    else if (p->owner != NOBODY) below(f, p->owner, MAX_PLAYERS);
+    else if (p->owner != NOBODY) below(f, p->owner, owners(f));
     xfer_stack(f, &p->thrown);
     p->used = 1;
 }
@@ -442,6 +497,7 @@ static void xfer_chunk(io *f, sim *s, enum chunk c, head *h, u32 *loot) {
     case CH_WORLD: xfer_world(f, s); break;
     case CH_PLAYER: xfer_player(f, &s->players[0]); break;
     case CH_KNOWN: xfer_marks(f, T_RESEARCH, s->players[0].known, MAX_RESEARCH); xfer_marks(f, T_ITEM, s->players[0].studied, MAX_ITEMS); break;
+    case CH_CREWS: XFER_SLOTS(s->crews, MAX_CREWS, xfer_crew); break;
     case CH_BASES: XFER_SLOTS(s->bases, MAX_BASES, xfer_base); break;
     case CH_PIECES: XFER_SLOTS(s->pieces, s->piece_top, xfer_piece); break;
     case CH_DEVICES: XFER_SLOTS(s->devices, s->device_top, xfer_device); break;
@@ -492,13 +548,13 @@ int sim_save(const sim *s, const char *path) {
     X(magic); X(version);
     for (enum chunk c = 0; c < CH_COUNT; c++) {
         if (!chunk_in(c, SAVE_VERSION)) continue;
-        /* One chunk each, but for the players: one per player, so that one of them can be read or dropped alone */
-        for (u32 who = 0; who < (c == CH_PLAYERS ? (u32)s->player_top : 1) && !f->bad; who++) {
-            if (c == CH_PLAYERS && !s->players[who].used) continue;
-            u32 tag = chunk_tags[c], zero = 0, slot = who;
+        /* One chunk each, but for the people: one per person, so that one of them can be read or dropped alone */
+        for (u32 who = 0; who < (c == CH_PEOPLE ? (u32)s->people_top : 1) && !f->bad; who++) {
+            if (c == CH_PEOPLE && !s->people[who].used) continue;
+            u32 tag = chunk_tags[c], zero = 0, index = who;
             f->chunk = f->at;
             X(tag); X(zero); X(zero);
-            if (c == CH_PLAYERS) xfer_player2(f, (sim *)s, &slot);
+            if (c == CH_PEOPLE) xfer_person(f, (sim *)s, &index);
             else xfer_chunk(f, (sim *)s, c, &h, &loot); /* writing leaves the state alone */
             if (f->bad) break;
             const u32 size = (u32)(f->at - f->chunk - CHUNK_HEAD), crc = crc32(f->data + f->chunk + CHUNK_HEAD, size) ^ tag;
@@ -560,8 +616,8 @@ static const char *find_chunks(u8 *data, size_t size, io found[CH_COUNT], io *pe
         if (length > size - at) return "the file is cut off";
         if ((crc32(data + at, length) ^ tag) != crc) return "the file is damaged";
         for (int c = 0; c < CH_COUNT; c++) if (chunk_tags[c] == tag && chunk_in(c, *version)) {
-            if (c == CH_PLAYERS) {
-                if (*people_count >= MAX_PLAYERS) return "the file is damaged";
+            if (many(c)) {
+                if (*people_count >= (c == CH_PLAYERS ? MAX_PLAYERS : MAX_PEOPLE)) return "the file is damaged";
                 people[(*people_count)++] = (io){ .data = data + at, .size = length, .version = *version };
                 continue;
             }
@@ -570,7 +626,7 @@ static const char *find_chunks(u8 *data, size_t size, io found[CH_COUNT], io *pe
         }
         at += length;
     }
-    for (int c = 0; c < CH_COUNT; c++) if (c != CH_PLAYERS && chunk_in(c, *version) && !found[c].data) return "the file is cut off";
+    for (int c = 0; c < CH_COUNT; c++) if (!many(c) && chunk_in(c, *version) && !found[c].data) return "the file is cut off";
     return 0;
 }
 
@@ -673,8 +729,92 @@ static void mend(sim *n) {
     if (!n->rules.online) n->bases[0].used = n->players[0].online = 1;
 }
 
+/* The same for everything about people: every reference left is to somebody who is there, every crew is made of its
+ * members, every bed has the one sleeper who names it. A file is never refused for any of this. */
+static void mend_people(sim *n, u32 version) {
+    const sim *const s = n;
+    char name[NAME_SIZE];
+    n->people_top = 0;
+    for (u32 i = 0; i < MAX_PEOPLE; i++) {
+        person *const q = &n->people[i];
+        if (!q->used) continue;
+        n->people_top = (int)i + 1;
+        sim_name_clean(name, q->name, NAME_SIZE); memcpy(q->name, name, NAME_SIZE);
+        player *const p = q->slot < MAX_PLAYERS ? &n->players[q->slot] : &q->saved;
+        p->used = 1; p->person = (u16)i;
+        if (q->slot >= MAX_PLAYERS) { q->slot = NOBODY; p->online = 0; }
+        if (!p->online) { p->leaving = 0; p->open_device = p->open_container = NONE32; }
+        if (p->bed_piece != NONE32 && !n->pieces[p->bed_piece].used) p->bed_piece = NONE32;
+        if (q->invite && !n->crews[q->invite - 1].used) q->invite = 0;
+        if (q->grace_person && !n->people[q->grace_person - 1].used) q->grace_person = 0;
+    }
+    for (u32 i = 0; i < MAX_CREWS; i++) {
+        crew *const c = &n->crews[i];
+        if (!c->used) continue;
+        int kept = 0, founder = 0;
+        for (int k = 0; k < c->count; k++) {
+            const u16 m = c->member[k];
+            int twice = 0;
+            for (int j = 0; j < kept; j++) twice |= c->member[j] == m;
+            if (twice || !n->people[m].used || n->people[m].crew != i + 1) continue;
+            founder |= m == c->founder;
+            c->member[kept++] = m;
+        }
+        if (!kept) { memset(c, 0, sizeof *c); continue; }
+        for (int k = kept; k < CREW_SIZE; k++) c->member[k] = 0;
+        c->count = (u8)kept;
+        if (!founder) c->founder = c->member[0];
+        if (sim_name_clean(name, c->name, NAME_SIZE) < 3) snprintf(name, sizeof name, "Crew %u", i + 1);
+        memcpy(c->name, name, NAME_SIZE);
+    }
+    for (int i = 0; i < n->people_top; i++) {                 /* in a crew means: on its list */
+        person *const q = &n->people[i];
+        const crew *const c = q->used && q->crew ? &n->crews[q->crew - 1] : 0;
+        int listed = 0;
+        for (int k = 0; c && c->used && k < c->count; k++) listed |= c->member[k] == i;
+        if (q->used && !listed) q->crew = 0;
+    }
+    for (int i = 0; i < MAX_BASES; i++) if (n->bases[i].holder && !n->people[n->bases[i].holder - 1].used) n->bases[i].holder = 0;
+    for (int i = 0; i < n->piece_top; i++) {
+        piece *const p = &n->pieces[i];
+        if (!p->used) continue;
+        if (p->owner != NOBODY && !(p->owner < MAX_PEOPLE && n->people[p->owner].used)) p->owner = NOBODY;
+        if (version < 3 && n->c->pieces[p->def].device == DEVICE_BED) p->lock = LOCK_PRIVATE;
+        /* Before version 3 nobody held a base: whoever's piece comes first does */
+        if (version < 3 && p->owner != NOBODY && p->base != NONE16 && !n->bases[p->base].holder) n->bases[p->base].holder = (u16)(p->owner + 1);
+    }
+    for (int i = 0; i < n->device_top; i++) {
+        device *const d = &n->devices[i];
+        if (!d->used) continue;
+        if (d->kind == DEVICE_BED || (d->user && !n->people[d->user - 1].used)) d->user = 0;
+        if (d->target != NONE32 && d->target >= TURRET_AT_PLAYER && !n->players[d->target - TURRET_AT_PLAYER].used) d->target = NONE32;
+        for (int k = 0; k < QUEUE_LEN && d->queue[k].count; k++) if (d->queue[k].who >= MAX_PEOPLE || !n->people[d->queue[k].who].used) d->queue[k].who = NOBODY;
+    }
+    for (u32 i = 0; i < (u32)n->people_top; i++) {             /* a bed is its sleeper's by their word, the first one's if two say so */
+        player *const p = person_state(n, i);
+        if (!p || p->bed_piece == NONE32) continue;
+        const u16 dev = n->pieces[p->bed_piece].device;
+        if (dev == NONE16 || n->devices[dev].kind != DEVICE_BED || n->devices[dev].user) { p->bed_piece = NONE32; continue; }
+        n->devices[dev].user = (u16)(i + 1);
+    }
+    for (int i = n->layout->loot_count; i < n->container_top; i++) {
+        container *const c = &n->containers[i];
+        if (c->used && c->kind == 2 && c->player != NOBODY && !(c->player < MAX_PEOPLE && n->people[c->player].used)) c->player = NOBODY;
+    }
+    for (int i = 0; i < MAX_DROPS; i++) if (n->drops[i].from && !n->people[n->drops[i].from - 1].used) n->drops[i].from = 0;
+    for (int i = 0; i < MAX_PROJECTILES; i++) {
+        projectile *const p = &n->projectiles[i];
+        if (p->used && p->from_player && !(p->owner < MAX_PEOPLE && n->people[p->owner].used)) { p->used = 0; p->thrown = EMPTY_STACK; }
+    }
+    for (int i = 0; i < 5; i++) {
+        if (n->climate_by[i].person && (i >= s->climate_stage || !n->people[n->climate_by[i].person - 1].used)) n->climate_by[i].person = 0;
+        sim_name_clean(name, n->climate_by[i].name, NAME_SIZE); memcpy(n->climate_by[i].name, name, NAME_SIZE);
+        if (i >= s->climate_stage) n->climate_by[i] = (typeof(n->climate_by[i])){ 0 };
+    }
+}
+
 static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {
-    io found[CH_COUNT] = { 0 }, *const people = calloc(MAX_PLAYERS, sizeof *people);
+    io found[CH_COUNT] = { 0 }, *const people = calloc(MAX_PEOPLE, sizeof *people);
     head h = { 0 };
     u32 loot = 0, version = 0;
     int people_count = 0;
@@ -683,14 +823,15 @@ static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {
     if (!why && version == 1) { player_blank(&n->players[0]); n->players[0].online = 1; }
     for (enum chunk c = 0; c < CH_COUNT && !why; c++) {
         if (!chunk_in(c, version)) continue;
-        for (int k = 0; k < (c == CH_PLAYERS ? people_count : 1) && !why; k++) {
-            io *const f = c == CH_PLAYERS ? &people[k] : &found[c];
+        for (int k = 0; k < (many(c) ? people_count : 1) && !why; k++) {
+            io *const f = many(c) ? &people[k] : &found[c];
             u32 slot = 0;
             f->maps = maps;
-            if (c == CH_PLAYERS) {
-                const u32 at = f->size >= 4 ? word_at(f->data) : NONE32;     /* the same player twice: not a file this game wrote */
-                if (at < MAX_PLAYERS && n->players[at].used) why = "the file is damaged";
-                else xfer_player2(f, n, &slot);
+            if (many(c)) {
+                const u32 at = f->size >= 4 ? word_at(f->data) : NONE32;     /* the same one twice: not a file this game wrote */
+                if (c == CH_PLAYERS ? at < MAX_PLAYERS && n->players[at].used : at < MAX_PEOPLE && n->people[at].used) why = "the file is damaged";
+                else if (c == CH_PLAYERS) xfer_player2(f, n, &slot);
+                else xfer_person(f, n, &slot);
             } else xfer_chunk(f, n, c, &h, &loot);
             if (!why && (f->bad || f->at != f->size)) why = "the file is damaged";
             if (!why && c == CH_HEAD && h.seed != n->seed) why = "the save belongs to another world";
@@ -701,8 +842,16 @@ static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {
     if (!n->rules.online && (!n->players[0].used || people_count > 1)) return "the file is damaged";   /* alone means: exactly player 0 */
     n->tick = h.tick;
     n->time = h.time;
+    /* Before version 3 the slot was the person */
+    for (u32 i = 0; i < MAX_PLAYERS && version < 3; i++) {
+        if (!n->players[i].used) continue;
+        n->people[i] = (person){ .used = 1, .slot = (u16)i, .rights = (u32)n->tick - 3600u, .seen = n->tick };
+        n->players[i].person = (u16)i;
+    }
+    if (!n->rules.online && !(n->people[0].used && n->people[0].slot == 0)) return "the file is damaged";
     move_containers(n, loot);
     mend(n);
+    mend_people(n, version);
     if (version == 1) {                          /* what the file could not know: everything built is the one base */
         for (int i = 0; i < n->piece_top; i++) if (n->pieces[i].used && n->pieces[i].owner != NONE16) { n->pieces[i].base = 0; n->bases[0].pieces++; }
     }
@@ -723,8 +872,10 @@ int sim_load(sim *s, const char *path, char *error, size_t error_size) {
         why = read_state(n, data, size, maps);
     }
     if (!why) {
-        const size_t first = offsetof(sim, seed);
-        memcpy((u8 *)s + first, (const u8 *)n + first, sizeof *s - first);
+        /* The records of people are most of the state and nearly all of them empty: only as far as either reaches */
+        const size_t first = offsetof(sim, seed), end = offsetof(sim, people) + sizeof(person) * (size_t)maxi(s->people_top, n->people_top);
+        static_assert(offsetof(sim, people) + sizeof s->people == sizeof *s, "people are the last of the state");
+        memcpy((u8 *)s + first, (const u8 *)n + first, end - first);
         s->derived_key = 0; /* other modules' caches belong to the old state */
         sim_rebuild(s);
     }

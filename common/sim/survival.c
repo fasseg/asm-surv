@@ -45,7 +45,7 @@ static int corpse_new(sim *s, u32 who, vec3 pos) {
     static const box corpse_box = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } };
     for (int i = container_slot(s); i >= 0;) {
         container *const c = &s->containers[i];
-        *c = (container){ .used = 1, .slots = CONTAINER_SLOTS, .looted = 1, .kind = 2, .owner = NONE32, .pos = pos, .player = (u16)who };
+        *c = (container){ .used = 1, .slots = CONTAINER_SLOTS, .looted = 1, .kind = 2, .owner = NONE32, .pos = pos, .player = (u16)person_of(s, who) };
         for (int k = 0; k < CONTAINER_SLOTS; k++) c->slot[k] = EMPTY_STACK;
         c->body = phys_add(s->phys, BODY_LOOT, (u32)i, pos, 0, 1, &corpse_box, 1);
         s->container_top = maxi(s->container_top, i + 1);
@@ -117,6 +117,7 @@ void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u
         if (!stack_empty(st) && s->c->items[st->item].stats.v[STAT_armor] > 0) wear_down(s, who, st, 1 + (int)(points * 0.1f));
     }
     skill_gain(s, who, SKILL_COMBAT, 0.05f);
+    if (by < MAX_PLAYERS || (by & ~0xffffu) == BY_PERSON) fight_mark(s, by, who);
     player_hurt(s, who, through, from);
 }
 

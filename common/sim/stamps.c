@@ -28,12 +28,12 @@ static u64 two(float a, float b) { u32 x, y; memcpy(&x, &a, 4); memcpy(&y, &b, 4
 static u64 turn(float a) { return (u8)(i32)floorf(a * (128 / PI_F)); }           /* an angle in 256 steps */
 
 /* Everything of a piece but its physics body */
-static_assert(offsetof(piece, body) == 36 && sizeof(piece) == 40, "of_piece reads the piece as words up to its body");
+static_assert(offsetof(piece, lock) == 36 && offsetof(piece, body) == 40 && sizeof(piece) == 44, "of_piece reads the piece as words up to its lock");
 static u64 of_piece(const piece *p) {
     if (!p->used) return 0;
     u64 w[4]; u32 last;
     memcpy(w, p, 32); memcpy(&last, (const char *)p + 32, 4);
-    return mark(w[0], w[1], w[2], w[3], last);
+    return mark(w[0], w[1], w[2], w[3], (u64)last | (u64)p->lock << 32);
 }
 /* What a device looks like from outside: whether it runs, how brightly, whether it burns or works, where a turret points.
  * What its panel shows (stores, queue, progress) is for whoever has it open: that is compared by who sends it. */

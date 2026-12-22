@@ -88,6 +88,24 @@ static void order(driver *d, u32 who, sim_cmd c) { c.who = (u8)who; d->cmd[d->n+
     return 0;
 }
 
+/* One crew of the players named, the first its founder, made the way players make one: found, invite, accept */
+[[maybe_unused]] static void crew_up(sim *s, driver *d, const char *name, const u32 *who, int n) {
+    sim_cmd found = { .kind = CMD_CREW, .a = CREW_CREATE, .slots = NO_SLOTS };
+    snprintf(found.text, sizeof found.text, "%s", name);
+    order(d, who[0], found);
+    tick(s, d);
+    for (int i = 1; i < n; i++) {
+        order(d, who[0], (sim_cmd){ .kind = CMD_CREW, .a = CREW_INVITE, .b = person_of(s, who[i]), .slots = NO_SLOTS });
+        tick(s, d);
+        order(d, who[i], (sim_cmd){ .kind = CMD_CREW, .a = CREW_ACCEPT, .slots = NO_SLOTS });
+        tick(s, d);
+    }
+    for (int i = 0; i < n; i++) {
+        const u32 first = person_of(s, who[0]), me = person_of(s, who[i]);
+        CHECK(first < MAX_PEOPLE && me < MAX_PEOPLE && s->people[me].crew && s->people[me].crew == s->people[first].crew, "crew %s: player %u is not in it: %s", name, who[i], told(s, who[i]));
+    }
+}
+
 /* Looks at a point and builds what an honest client would: where its ghost snaps to. Returns the piece or NONE32. */
 [[maybe_unused]] static u32 build_looking(sim *s, driver *d, u32 who, const char *id, vec3 at) {
     const vec3 eye = player_eye(s, who), to = v3_sub(at, eye);
@@ -128,7 +146,8 @@ static void count_stack(const item_stack *st, long *n) {
 /* --- people who press buttons at random --- */
 static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng_below(r, BAG_SLOTS) : k < 7 ? 100 + rng_below(r, WEAR_COUNT) : 200 + rng_below(r, 20); }
 
-/* What a client that plays by the rules might send, without sense or purpose. Only kinds in d->kinds. */
+/* What a client that plays by the rules might send, without sense or purpose. Only kinds in d->kinds.
+ * It offers what the game's own screen would: nothing that changes what is another's (sim_may, as check.c asks it). */
 [[maybe_unused]] static void drive(driver *d, const sim *s) {
     static const u8 often[] = { CMD_MOVE_STACK, CMD_MOVE_STACK, CMD_MOVE_STACK, CMD_MOVE_STACK, CMD_DROP_STACK, CMD_DROP_STACK, CMD_USE_ITEM, CMD_USE_ITEM, CMD_SELECT_HOTBAR, CMD_SELECT_HOTBAR,
         CMD_QUICK_MOVE, CMD_QUICK_MOVE, CMD_QUICK_MOVE, CMD_SORT_BAG, CMD_CRAFT, CMD_CRAFT, CMD_CRAFT, CMD_CRAFT_CANCEL, CMD_ATTACH_PART, CMD_DETACH_PART, CMD_REPAIR, CMD_DISMANTLE, CMD_RESEARCH,
@@ -151,6 +170,10 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
         if (rng_below(r, d->every ? d->every : 5) || d->n >= (int)COUNT(d->cmd)) continue;
         sim_cmd c = { .kind = often[rng_below(r, COUNT(often))], .slots = NO_SLOTS };
         if (rng_below(r, 400) == 0) c.kind = CMD_SLEEP;
+        if (s->rules.online) {                   /* buttons a game alone does not have; it draws no number for them either */
+            const u32 k = rng_below(r, 900);
+            if (k < 60) c.kind = k < 20 ? CMD_LOCK : CMD_CREW; else if (k == 60) c.kind = CMD_UNSTUCK;
+        }
         if (p->life.dead) c.kind = CMD_RESPAWN;
         if (!(d->kinds & KIND(c.kind))) continue;
         const u32 aimed = p->target.kind == BODY_PIECE && rng_below(r, 4) ? p->target.index : rng_below(r, pieces);
@@ -183,8 +206,22 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
         case CMD_TOGGLE_DEVICE: case CMD_UNLINK: c.a = dev; break;
         case CMD_SET_FILTER: c.a = dev; c.b = rng_below(r, 2) ? NONE16 : rng_below(r, (u32)C.item_count); break;
         case CMD_LINK: c.a = dev; c.b = rng_below(r, devices); c.n = rng_below(r, 3); break;
+        case CMD_LOCK: c.a = aimed; c.b = rng_below(r, LOCK_KINDS); break;
+        case CMD_CREW: {                         /* mostly founding, asking and saying yes; now and then somebody goes */
+            static const u8 acts[] = { CREW_CREATE, CREW_INVITE, CREW_INVITE, CREW_INVITE, CREW_ACCEPT, CREW_ACCEPT, CREW_ACCEPT, CREW_ACCEPT, CREW_DECLINE, CREW_LEAVE, CREW_REMOVE, CREW_HAND_OVER };
+            c.a = rng_below(r, 40) ? acts[rng_below(r, COUNT(acts))] : CREW_LEAVE;
+            if (c.a >= CREW_LEAVE && rng_below(r, 6)) c.a = CREW_ACCEPT;
+            c.b = person_of(s, rng_below(r, (u32)s->player_top));
+            if (c.b >= MAX_PEOPLE) c.b = p->person;
+            snprintf(c.text, sizeof c.text, "Crew of %u", w);
+            break;
+        }
         default: break;
         }
+        /* The screen offers no such thing for what is another's */
+        const u32 thing = c.kind == CMD_UPGRADE_PIECE || c.kind == CMD_REMOVE_PIECE || c.kind == CMD_LOCK ? c.a : c.kind == CMD_UNLINK || c.kind == CMD_SET_FILTER || c.kind == CMD_LINK ? s->devices[c.a].piece : NONE32;
+        if (thing < (u32)s->piece_top && s->pieces[thing].used && !sim_may(s, w, thing, c.kind == CMD_LOCK ? RIGHT_LOCK : RIGHT_CHANGE)) continue;
+        if (c.kind == CMD_LINK && s->devices[c.b].used && s->devices[c.b].piece < (u32)s->piece_top && !sim_may(s, w, s->devices[c.b].piece, RIGHT_CHANGE)) continue;
         order(d, w, c);
     }
 }

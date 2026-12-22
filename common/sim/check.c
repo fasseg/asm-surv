@@ -94,6 +94,23 @@ static refusal_reason piece_check(const sim *s, u32 who, u32 index) {
     return body_seen(s, who, s->pieces[index].body) ? REFUSE_NONE : REFUSE_SIGHT;
 }
 
+/* Somebody else's. Trying a handle is what honest people do: a door, a crate, a station with another's work in it are
+ * "locked" and never held against anybody. Taking apart, rewiring or locking what is another's is different: a correct
+ * client offers no such choice (it asks sim_may as this does), unless the rights moved in the last seconds. */
+static refusal_reason use_check(const sim *s, u32 who, u32 index) {
+    const piece *const q = &s->pieces[index];
+    if (!s->rules.online || s->c->pieces[q->def].shape == SHAPE_DOORWAY) return REFUSE_NONE;     /* the frame stands for its door: build.c asks that */
+    return (q->device < MAX_DEVICES ? sim_may_open(s, who, q->device) : sim_may(s, who, index, RIGHT_USE)) ? REFUSE_NONE : REFUSE_LOCKED;
+}
+static refusal_reason right_check(const sim *s, u32 who, u32 index, right_kind what) {
+    if (sim_may(s, who, index, what)) return REFUSE_NONE;
+    return sim_rights_fresh(s, who, index) ? REFUSE_LOCKED : REFUSE_NOT_YOURS;
+}
+static refusal_reason piece_right(const sim *s, u32 who, u32 index, right_kind what) {
+    const refusal_reason why = piece_check(s, who, index);
+    return why ? why : what == RIGHT_USE ? use_check(s, who, index) : right_check(s, who, index, what);
+}
+
 /* A device is at hand when its player has it open (it was reached for that, and closes by itself when they walk off),
  * or when they could touch it now. */
 static refusal_reason device_check(const sim *s, u32 who, u32 dev) {
@@ -103,8 +120,18 @@ static refusal_reason device_check(const sim *s, u32 who, u32 dev) {
     return piece_check(s, who, s->devices[dev].piece);
 }
 
-/* The station of a crafting order: none (by hand), or a device at hand. */
-static refusal_reason station_check(const sim *s, u32 who, u32 dev) { return dev == NONE32 ? REFUSE_NONE : device_check(s, who, dev); }
+static refusal_reason device_right(const sim *s, u32 who, u32 dev, right_kind what) {
+    const refusal_reason why = device_check(s, who, dev);
+    return why ? why : what == RIGHT_USE ? use_check(s, who, s->devices[dev].piece) : right_check(s, who, s->devices[dev].piece, what);
+}
+
+/* The station of a crafting order: none (by hand), or a device at hand that they may use. To queue more takes the
+ * right itself: whoever lost it fetches what is theirs and no more. */
+static refusal_reason station_check(const sim *s, u32 who, u32 dev, int more) {
+    if (dev == NONE32) return REFUSE_NONE;
+    const refusal_reason why = device_right(s, who, dev, RIGHT_USE);
+    return why || !more || sim_may(s, who, s->devices[dev].piece, RIGHT_USE) ? why : REFUSE_LOCKED;
+}
 
 /* 0..: bag, 100..: worn, 200..: the container this player has open. The server may have shut it a moment ago. */
 static refusal_reason slot_check(const sim *s, u32 who, u32 slot) {
@@ -112,6 +139,9 @@ static refusal_reason slot_check(const sim *s, u32 who, u32 slot) {
     if (slot < BAG_SLOTS || (slot >= 100 && slot < 100 + WEAR_COUNT)) return REFUSE_NONE;
     if (slot < 200 || slot >= 200 + CONTAINER_SLOTS) return REFUSE_INDEX;
     if (p->open_container >= MAX_CONTAINERS || !s->containers[p->open_container].used) return REFUSE_NOT_OPEN;
+    /* Locked in this very tick, before the panel shut in front of them */
+    const u32 dev = p->open_device;
+    if (s->rules.online && dev < MAX_DEVICES && s->devices[dev].used && s->devices[dev].container == p->open_container && !sim_may_open(s, who, dev)) return REFUSE_LOCKED;
     return slot - 200 < s->containers[p->open_container].slots ? REFUSE_NONE : REFUSE_NOT_OPEN;
 }
 
@@ -120,7 +150,7 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
     const u32 who = cmd->who;
     const player *const p = &s->players[who];
     refusal_reason why = REFUSE_NONE;
-    if (cmd->kind == CMD_NONE || cmd->kind > CMD_SLEEP) return REFUSE_VALUE;
+    if (cmd->kind == CMD_NONE || cmd->kind >= CMD_COUNT) return REFUSE_VALUE;
     if (!isfinite(cmd->pos.x) || !isfinite(cmd->pos.y) || !isfinite(cmd->pos.z) || !isfinite(cmd->yaw)) return REFUSE_VALUE;
     if (p->life.dead) return cmd->kind == CMD_RESPAWN ? REFUSE_NONE : REFUSE_DEAD;
     switch ((cmd_kind)cmd->kind) {
@@ -141,8 +171,8 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
         if (cmd->a >= (u32)s->c->recipe_count) return REFUSE_INDEX;
         if (cmd->n < 1 || cmd->n > MAX_BATCH) return REFUSE_VALUE;
         for (int i = 0; i < 6; i++) if (cmd->slots[i] != NONE16 && cmd->slots[i] >= BAG_SLOTS) return REFUSE_INDEX;
-        return station_check(s, who, cmd->b);
-    case CMD_CRAFT_CANCEL: return cmd->a < QUEUE_LEN ? station_check(s, who, cmd->b) : REFUSE_INDEX;
+        return station_check(s, who, cmd->b, 1);
+    case CMD_CRAFT_CANCEL: return cmd->a < QUEUE_LEN ? station_check(s, who, cmd->b, 0) : REFUSE_INDEX;
     case CMD_RESEARCH: return cmd->a < (u32)s->c->research_count ? REFUSE_NONE : REFUSE_INDEX;
     case CMD_BUILD: {
         if (cmd->a >= (u32)s->c->piece_count) return REFUSE_INDEX;
@@ -151,29 +181,52 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
         if (far > BUILD_REACH) return far > BUILD_REACH + FAR_SLACK ? REFUSE_REACH_FAR : REFUSE_REACH;
         return place_seen(s, who, (int)cmd->a, cmd->pos) ? REFUSE_NONE : REFUSE_SIGHT;
     }
-    case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: case CMD_USE_PIECE: return piece_check(s, who, cmd->a);
-    case CMD_TOGGLE_DEVICE: case CMD_UNLINK: return device_check(s, who, cmd->a);
+    case CMD_REPAIR_PIECE: return piece_check(s, who, cmd->a);                  /* mending is for everybody */
+    case CMD_USE_PIECE: return piece_right(s, who, cmd->a, RIGHT_USE);
+    case CMD_UPGRADE_PIECE: case CMD_REMOVE_PIECE: return piece_right(s, who, cmd->a, RIGHT_CHANGE);
+    case CMD_LOCK:
+        if (!s->rules.online) return REFUSE_VALUE;
+        return cmd->b < LOCK_KINDS ? piece_right(s, who, cmd->a, RIGHT_LOCK) : REFUSE_INDEX;
+    case CMD_TOGGLE_DEVICE: return device_right(s, who, cmd->a, RIGHT_USE);
+    case CMD_UNLINK: return device_right(s, who, cmd->a, RIGHT_CHANGE);
     case CMD_SET_FILTER:
         if (cmd->b != NONE16 && cmd->b >= (u32)s->c->item_count) return REFUSE_INDEX;
-        return device_check(s, who, cmd->a);
+        return device_right(s, who, cmd->a, RIGHT_CHANGE);
     case CMD_LINK: {                             /* the first was picked a while ago, the second is under the crosshair now */
         if (cmd->n > LINK_ITEM) return REFUSE_INDEX;
         const refusal_reason first = device_check(s, who, cmd->a), second = device_check(s, who, cmd->b);
         if (first == REFUSE_INDEX || second == REFUSE_INDEX) return REFUSE_INDEX;
         if (first == REFUSE_GONE || second == REFUSE_GONE) return REFUSE_GONE;
-        return first && second ? second : REFUSE_NONE;
+        if (first && second) return second;
+        /* Both ends: nobody runs a cable from their generator into a stranger's machine or the other way */
+        const refusal_reason a = right_check(s, who, s->devices[cmd->a].piece, RIGHT_CHANGE), b = right_check(s, who, s->devices[cmd->b].piece, RIGHT_CHANGE);
+        return a == REFUSE_NOT_YOURS || b == REFUSE_NOT_YOURS ? REFUSE_NOT_YOURS : a ? a : b;
     }
-    case CMD_SORT_BAG: case CMD_CLOSE: case CMD_INTERACT: case CMD_RELOAD: case CMD_RESPAWN: case CMD_SLEEP: return REFUSE_NONE;
-    case CMD_NONE: break;
+    case CMD_INTERACT:                           /* whatever the server found under their crosshair */
+        return p->target.kind == BODY_PIECE && p->target.index < (u32)s->piece_top && s->pieces[p->target.index].used ? use_check(s, who, p->target.index) : REFUSE_NONE;
+    case CMD_CREW:                               /* who may do what in a crew is crew business (people.c): nothing there is evidence */
+        if (!s->rules.online) return REFUSE_VALUE;
+        if (cmd->a >= CREW_ACTS) return REFUSE_INDEX;
+        if (cmd->a != CREW_INVITE && cmd->a != CREW_REMOVE && cmd->a != CREW_HAND_OVER) return REFUSE_NONE;
+        return cmd->b >= MAX_PEOPLE ? REFUSE_INDEX : s->people[cmd->b].used ? REFUSE_NONE : REFUSE_GONE;
+    case CMD_UNSTUCK: return s->rules.online ? REFUSE_NONE : REFUSE_VALUE;
+    case CMD_SORT_BAG: case CMD_CLOSE: case CMD_RELOAD: case CMD_RESPAWN: case CMD_SLEEP: return REFUSE_NONE;
+    case CMD_NONE: case CMD_COUNT: break;
     }
     return REFUSE_VALUE;
+}
+
+/* Commands that change what belongs to somebody: taking apart, upgrading, wiring, locking. A client offers them only
+ * where sim_may(RIGHT_CHANGE, for a lock RIGHT_LOCK) says so. */
+int sim_cmd_changes(const sim_cmd *cmd) {
+    return cmd->kind == CMD_UPGRADE_PIECE || cmd->kind == CMD_REMOVE_PIECE || cmd->kind == CMD_LINK || cmd->kind == CMD_UNLINK || cmd->kind == CMD_SET_FILTER || cmd->kind == CMD_LOCK;
 }
 
 /* Commands that may cost rays to check. More than MAX_SIGHT_TICK of them in one tick is no player's doing. */
 int sim_cmd_looks(const sim_cmd *cmd) {
     switch (cmd->kind) {
     case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: case CMD_USE_PIECE: case CMD_TOGGLE_DEVICE:
-    case CMD_UNLINK: case CMD_SET_FILTER: case CMD_LINK: return 1;
+    case CMD_UNLINK: case CMD_SET_FILTER: case CMD_LINK: case CMD_LOCK: return 1;
     case CMD_CRAFT: case CMD_CRAFT_CANCEL: return cmd->b != NONE32;
     default: return 0;
     }

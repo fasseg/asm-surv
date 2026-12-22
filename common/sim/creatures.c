@@ -524,7 +524,10 @@ static void call_group(sim *s, u32 i, float radius) {
 void noise_at(sim *s, vec3 pos, float loudness) {
     if (loudness <= 0) return;
     if (loudness >= 30) {                         /* a loud base gets known */
-        const u32 b = base_at(s, pos);
+        u32 b = base_at(s, pos);
+        /* Nobody draws raiders to another's base by making a racket in front of it: who is loud here? */
+        const u32 loud = b < MAX_BASES && s->rules.online ? player_nearest(s, pos, 12, 0) : NONE32;
+        if (loud < MAX_PLAYERS && !base_member(s, b, loud)) b = NONE32;
         if (b < MAX_BASES && !s->bases[b].raid) s->bases[b].heat = minf(s->bases[b].heat + loudness * 0.0008f, RAID_HEAT_FULL * 1.5f);
     }
     for (int i = 0; i < s->creature_top; i++) {
@@ -1290,8 +1293,8 @@ static void raid_heat(sim *s, const u8 *busy) {
         if (b >= MAX_BASES) continue;
         const piece_def *d = &s->c->pieces[p->def];
         value[b] += 1 + 2.0f * d->tier + (d->device != DEVICE_NONE ? 6 : 0);
-        if (online && around[b] == NOBODY && player_active(s, p->owner) && !s->players[p->owner].life.dead && flat_dist(p->pos, s->players[p->owner].body.pos) < RAID_NEAR)
-            around[b] = p->owner;
+        const u32 there = online && around[b] == NOBODY ? person_slot(s, p->owner) : NOBODY;
+        if (there < MAX_PLAYERS && !s->players[there].life.dead && flat_dist(p->pos, s->players[there].body.pos) < RAID_NEAR) around[b] = (u16)there;
     }
     for (int i = 0; i < s->device_top; i++) {
         const device *d = &s->devices[i];

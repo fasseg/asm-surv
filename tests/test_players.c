@@ -31,6 +31,22 @@ static sim *busy_world(int count, int real) {
     sim *s = real ? world_real() : world_flat(5);
     if (count > 1) crowd(s, count);
     if (real && count > 8) scatter(s);
+    else if (count > 1) {                        /* nothing is built where people arrive: a walk away from it */
+        vec3 spot[1];
+        const vec3 start = s->layout->pois[0].pos, at = real && land(s, spot, 1) ? spot[0] : clearing(s, start.x + 90, start.z, 10);
+        for (int w = 0; w < count; w++) put_player(s, (u32)w, at.x + 2.5f * cosf((float)w * 0.785f), at.z + 2.5f * sinf((float)w * 0.785f));
+    }
+    /* Neighbours who build side by side are a crew: the groups of eight, or all of a handful */
+    static driver setup;
+    setup = (driver){ 0 };
+    for (int first = count > 8 ? count / 4 : 0; count > 1 && first < count; first += 8) {
+        u32 who[8];
+        char name[NAME_SIZE];
+        const int n = mini(8, count - first);
+        for (int k = 0; k < n; k++) who[k] = (u32)(first + k);
+        snprintf(name, sizeof name, "Camp %d", first / 8);
+        crew_up(s, &setup, name, who, n);
+    }
     for (int w = 0; w < count; w++) kit(s, (u32)w, 3);
     return s;
 }
@@ -97,7 +113,7 @@ static void test_same_game(int count, int ticks, int real) {
     for (int i = 0; i < MAX_CREATURES; i++) live += a->creatures[i].used && a->creatures[i].mode != CM_DEAD;
     CHECK(built > 0 && crafted > 0, "nothing happened: %d built, %d crafted", built, crafted);
     printf("  %3d players, %d ticks on %s ground: same twice and after loading. %d built, %d crafted, %d deaths, %d pieces, %d creatures; refused %d (%d of them never honest); %.3f ms per tick\n",
-           count, ticks, real ? "real" : "flat", built, crafted, deaths, a->piece_top, live, refusals[1] + refusals[2] + refusals[3] + refusals[4] + refusals[5] + refusals[6] + refusals[7] + refusals[8] + refusals[9], refusals_early, ms);
+           count, ticks, real ? "real" : "flat", built, crafted, deaths, a->piece_top, live, refusals[1] + refusals[2] + refusals[3] + refusals[4] + refusals[5] + refusals[6] + refusals[7] + refusals[8] + refusals[9] + refusals[10] + refusals[11], refusals_early, ms);
     /* The driver sends what a client could send: values and indexes are always in range. What it gets refused is
      * being dead, things that are gone, too far, out of sight or not open. */
     CHECK(refusals_early == 0, "an honest client was told it cheats: value %d, index %d, far %d, flood %d", refusals[REFUSE_VALUE], refusals[REFUSE_INDEX], refusals[REFUSE_REACH_FAR], refusals[REFUSE_FLOOD]);
@@ -128,6 +144,7 @@ static void test_nothing_doubled(void) {
     memset(s->players[0].known, 1, (size_t)C.research_count);
     s->players[0].cheats.build_free = 1;
     tick(s, &d);
+    { u32 all[PEOPLE]; for (u32 w = 0; w < PEOPLE; w++) all[w] = w; crew_up(s, &d, "Eight at a chest", all, PEOPLE); }      /* strangers would find it locked */
     const u32 floor = build_looking(s, &d, 0, "foundation_wood", site);
     CHECK(floor != NONE32);
     const vec3 top = floor != NONE32 ? s->pieces[floor].pos : site;
@@ -196,7 +213,7 @@ static void test_nothing_doubled(void) {
     for (int i = 0; i < C.item_count; i++) total += now[i];
     for (int i = 0; i < MAX_CONTAINERS; i++) if (s->containers[i].used && s->containers[i].kind == 0) for (int k = 0; k < CONTAINER_SLOTS; k++) in_boxes += s->containers[i].slot[k].count * !stack_empty(&s->containers[i].slot[k]);
     for (int i = 0; i < MAX_DROPS; i++) on_ground += s->drops[i].used ? s->drops[i].stack.count : 0;
-    CHECK(in_boxes > 0 && on_ground > 0 && moves > 3000, "the test did not move much");
+    CHECK(in_boxes > 0 && on_ground > 0 && moves > 3000, "the test did not move much: %ld in boxes, %ld on the ground, %d orders", in_boxes, on_ground, moves);
     printf("  %d people, 2 chests, %d orders: all %ld items of %d kinds still there (%ld in the chests, %ld on the ground)\n", PEOPLE, moves, total, kinds, in_boxes, on_ground);
     sim_destroy(s);
 }
@@ -278,6 +295,7 @@ static void test_own_knowledge(void) {
     CHECK(heard % 10 >= 1 && heard / 10 % 10 == 0 && heard / 100 >= 1, "who heard of the skill: %d", heard);
 
     /* Research at one table: the one who pays learns, the other still cannot build it */
+    crew_up(s, &d, "One table", (const u32[]){ 0, 1 }, 2);
     memset(a->known, 1, (size_t)C.research_count);              /* to put a table there at all */
     a->cheats.build_free = 1;
     const u32 floor = build_looking(s, &d, 0, "foundation_wood", ground_at(s, site.x + 1, site.z - 3.5f));
@@ -632,6 +650,7 @@ static void test_bases(void) {
     const vec3 here = clearing(s, 150, 150, 14), there = clearing(s, 600, 600, 10);
     put_player(s, 0, here.x, here.z); put_player(s, 1, here.x + 6, here.z); put_player(s, 2, there.x, there.z); put_player(s, 3, -600, 300);
     tick(s, &d);
+    crew_up(s, &d, "Neighbours", (const u32[]){ 0, 1 }, 2);          /* a stranger may not build this close: test_rules.c */
     const u32 a = build_looking(s, &d, 0, "foundation_wood", ground_at(s, here.x, here.z - 4));
     const u32 b = build_looking(s, &d, 1, "foundation_wood", ground_at(s, here.x + 6, here.z - 4));          /* the neighbour builds on */
     const u32 c = build_looking(s, &d, 2, "foundation_wood", ground_at(s, there.x, there.z - 4));
@@ -697,7 +716,7 @@ int main(void) {
     if (getenv("PLAYERS_TIME")) { timing(); return 0; }
     test_same_game(1, 1200, 0);
     test_same_game(2, 2400, 0);
-    test_same_game(2, 1800, 1);
+    test_same_game(2, 2400, 1);
     test_same_game(MAX_PLAYERS, 600, 1);
     test_nothing_doubled();
     test_crowd_keeps_count();

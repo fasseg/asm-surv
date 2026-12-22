@@ -655,10 +655,17 @@ static void cmd_link(sim *s, u32 who, const sim_cmd *cmd) {
     sim_emit_by(s, who, EV_LINKED, pa, a, (u16)cmd->n, 1)->pos2 = pb;
 }
 
+/* Wiring and filters are for whoever may change the thing, a switch for whoever may use it */
+static int allowed(sim *s, u32 who, const sim_cmd *cmd, u32 dev, right_kind what) {
+    if (cmd->trusted || !used(s, dev) || sim_may(s, who, s->devices[dev].piece, what)) return 1;
+    sim_message(s, who, "This is not yours");
+    return 0;
+}
+
 /* Who may reach what is decided before this (sim_cmd_check); here are the rules of the network itself */
 void network_command(sim *s, u32 who, const sim_cmd *cmd) {
-    if (cmd->kind == CMD_LINK) { cmd_link(s, who, cmd); return; }
-    if (!used(s, cmd->a)) return;
+    if (cmd->kind == CMD_LINK) { if (allowed(s, who, cmd, cmd->a, RIGHT_CHANGE) && allowed(s, who, cmd, cmd->b, RIGHT_CHANGE)) cmd_link(s, who, cmd); return; }
+    if (!used(s, cmd->a) || !allowed(s, who, cmd, cmd->a, cmd->kind == CMD_TOGGLE_DEVICE ? RIGHT_USE : RIGHT_CHANGE)) return;
     device *d = &s->devices[cmd->a];
     piece *p = &s->pieces[d->piece];
     switch (cmd->kind) {

@@ -513,6 +513,7 @@ static void sockets_of(const sim *s, snapper *q, const part *a, int on_ground) {
 static void finish(const sim *s, u32 who, const piece_def *d, placement *out) {
     const part p = part_make(d, out->pos, out->yaw);
     out->why = placement_problem(s, who, &p, &out->stability);
+    if (!out->why) out->why = claim_problem(s, who, p.pos, (int)(d - s->c->pieces));
     out->ok = !out->why;
     if (!out->why) out->why = "";
 }
@@ -634,6 +635,7 @@ static void device_remove(sim *s, u32 di, vec3 pos) {
     for (int i = 0; i < QUEUE_LEN; i++) if (v->queue[i].count) for (int k = 0; k < 6; k++) drop_stack(s, &v->queue[i].inputs[k], pos);
     for (int i = 0; i < s->link_top; i++) if (s->links[i].used && (s->links[i].a == di || s->links[i].b == di)) s->links[i].used = 0;
     for (int i = 0; i < s->player_top; i++) if (s->players[i].open_device == di) s->players[i].open_device = NONE32;
+    if (v->kind == DEVICE_BED && v->user) person_bed(s, v->user - 1u, NONE32);      /* also somebody who is away */
     v->used = 0;
     s->device_free = mini(s->device_free, (int)di);
     s->network_dirty = 1;
@@ -649,6 +651,7 @@ int container_slot(sim *s) {
 /* Removes the piece and everything that hangs on it. The caller reports it and marks the structure. */
 static void piece_erase(sim *s, u32 i) {
     piece *p = &s->pieces[i];
+    if (p->owner < MAX_PEOPLE && s->people[p->owner].pieces) { s->people[p->owner].pieces--; s->people[p->owner].devices -= p->device != NONE16 && s->people[p->owner].devices; }
     if (p->device != NONE16) device_remove(s, p->device, p->pos);
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
     for (int k = 0; k < s->player_top; k++) if (s->players[k].bed_piece == i) s->players[k].bed_piece = NONE32;
@@ -706,6 +709,8 @@ static void base_merge(sim *s, u32 to, u32 from) {
         if (s->pieces[i].used && s->pieces[i].base == from) { s->pieces[i].base = (u16)to; g[cell_of(s->pieces[i].pos)].base = (u16)to; }
     for (int i = 0; i < s->creature_top; i++) if (s->creatures[i].used && s->creatures[i].base == from) s->creatures[i].base = (u16)to;
     a->pieces += b->pieces;
+    if (!a->holder) a->holder = b->holder;
+    a->changed = (u32)s->tick;
     /* One raid at most: the one that is further along goes on, with its strength */
     if (b->raid > a->raid) { a->raid = b->raid; a->who = b->who; a->heat = b->heat; a->timer = b->timer; a->pos = b->pos; }
     else if (!a->raid) a->heat = maxf(a->heat, b->heat);
@@ -735,6 +740,8 @@ void base_join(sim *s, u32 i) {
         s->base_top = maxi(s->base_top, (int)to + 1);
     }
     p->base = (u16)to;
+    if (!s->bases[to].holder && p->owner < MAX_PEOPLE) s->bases[to].holder = (u16)(p->owner + 1);    /* whoever builds first on free ground */
+    s->bases[to].changed = (u32)s->tick;         /* this piece's number may have been another's a moment ago */
     s->bases[to].pieces++;
     g[at].base = (u16)to;
     g[at].count++;
@@ -801,9 +808,33 @@ u32 base_at(const sim *s, vec3 pos) {
 }
 
 int base_member(const sim *s, u32 b, u32 who) {
-    if (b >= MAX_BASES || who >= MAX_PLAYERS || !s->bases[b].used) return 0;
-    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && s->pieces[i].base == b && s->pieces[i].owner == who) return 1;
+    const u32 me = person_of(s, who);
+    if (b >= MAX_BASES || me >= MAX_PEOPLE || !s->bases[b].used) return 0;
+    if (s->rules.online) return friends(s, me, base_holder(s, b));
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && s->pieces[i].base == b && s->pieces[i].owner == me) return 1;
     return 0;
+}
+
+int base_claims(const sim *s, vec3 pos, u32 me, u32 least, u32 *out, int max, int *crowded) {
+    *crowded = 0;
+    if (!s->rules.online) return 0;
+    const base_cell *g = cells((sim *)s);
+    const int at = cell_of(pos), cx = at % BASE_GRID, cz = at / BASE_GRID;
+    int n = 0;
+    for (int z = maxi(cz - 2, 0); z <= mini(cz + 2, BASE_GRID - 1); z++)
+        for (int x = maxi(cx - 2, 0); x <= mini(cx + 2, BASE_GRID - 1); x++) {
+            const u32 b = g[z * BASE_GRID + x].base;
+            if (b >= MAX_BASES) continue;
+            if (abs(z - cz) <= 1 && abs(x - cx) <= 1) {                 /* base_join would put the piece into this one */
+                int k = 0;
+                while (k < n && out[k] != b) k++;
+                if (k == n && n < max) out[n++] = b;
+                continue;
+            }
+            const u32 h = base_holder(s, b);
+            if (h != NOBODY && h != me && !friends(s, h, me) && s->bases[b].pieces >= least) *crowded = 1;
+        }
+    return n;
 }
 
 /* Part of the building cost: to that player's bag, or onto the ground. */
@@ -836,9 +867,12 @@ static void piece_hurt(sim *s, u32 i, float hurt) {
     if (s->pieces[i].hp <= 0) piece_destroy(s, i, NOBODY);
 }
 
+void piece_wear(sim *s, u32 i, float share) { if (alive(s, i) && share > 0) piece_hurt(s, i, share * s->c->pieces[s->pieces[i].def].hp); }
+
 void piece_damage(sim *s, u32 i, float hurt, damage_type type, u32 by) {
     if (!alive(s, i) || !(hurt > 0) || !may_break(s, by, i)) return;
     const float loss = hurt * (1 - clampf(s->c->pieces[s->pieces[i].def].resist[type], 0, 1));
+    if (loss > 0 && by < MAX_PLAYERS && s->pieces[i].owner < MAX_PEOPLE && s->pieces[i].owner != person_of(s, by)) fight_mark(s, by, NOBODY);   /* razing is fighting */
     if (loss > 0) piece_hurt(s, i, loss);
 }
 
@@ -888,6 +922,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     const part p = part_make(d, cmd->pos, cmd->yaw);
     float stability;
     const char *why = placement_problem(s, who, &p, &stability);
+    if (!why && !cmd->trusted) why = claim_problem(s, who, p.pos, (int)cmd->a);
     if (!why && build_reach(s, who, (int)cmd->a, p.pos) > BUILD_REACH) why = "Too far away";
     int i = s->piece_free;
     while (i < s->piece_top && s->pieces[i].used) i++;
@@ -897,7 +932,8 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     piece *q = &s->pieces[i];
     const int top = s->piece_top;
     memset(q, 0, sizeof *q);
-    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = (u16)who; q->base = NONE16;
+    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = (u16)person_of(s, who); q->base = NONE16;
+    q->lock = d->device == DEVICE_BED ? LOCK_PRIVATE : LOCK_CREW;
     q->pos = cmd->pos; q->yaw = remainderf(cmd->yaw, 2 * PI_F);
     q->hp = d->hp; q->stability = stability; q->body = PHYS_NONE;
     s->piece_top = maxi(s->piece_top, i + 1);
@@ -912,6 +948,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
         return;
     }
     if (dev >= 0) q->device = (u16)dev;
+    if (q->owner < MAX_PEOPLE) { s->people[q->owner].pieces++; s->people[q->owner].devices += dev >= 0; }
     body_sync(s, i);
     base_join(s, i);
     unsettle(s, group_of(s, (u32)i));
@@ -964,9 +1001,11 @@ static void cmd_repair(sim *s, u32 who, u32 i) {
     sim_emit_by(s, who, EV_PIECE_UPGRADED, p->pos, i, p->def, 1);
 }
 
-static int anyone_at(const sim *s, const part *leaf, const box *b, int n) {
+/* A door does not shut on its owner's people, nor on a creature. A stranger in the doorway does not hold it open:
+ * `owner` is the person whose door it is, NOBODY for a door that waits for everybody. */
+static int anyone_at(const sim *s, const part *leaf, const box *b, int n, u32 owner) {
     for (u32 k = 0; k < (u32)s->player_top; k++)
-        if (player_active(s, k) && hits_capsule(leaf, b, n, s->players[k].body.pos, 0.28f, 1.75f)) return 1;
+        if (player_active(s, k) && (owner >= MAX_PEOPLE || friends(s, person_of(s, k), owner)) && hits_capsule(leaf, b, n, s->players[k].body.pos, 0.28f, 1.75f)) return 1;
     for (int k = 0; k < s->creature_top; k++) {
         const creature *c = &s->creatures[k];
         if (c->used && c->mode != CM_DEAD && hits_capsule(leaf, b, n, c->body.pos, s->c->creatures[c->def].radius, s->c->creatures[c->def].height)) return 1;
@@ -985,8 +1024,22 @@ static void use_door(sim *s, u32 who, u32 i) {
         vec3 pos; float yaw;
         piece_pose(&shut, d, &pos, &yaw);
         const part leaf = part_make(d, pos, yaw);
-        if (anyone_at(s, &leaf, b, n)) { refuse(s, who, "The door is blocked"); return; }
+        const u32 owner = s->rules.online ? p->owner : NOBODY;
+        if (anyone_at(s, &leaf, b, n, owner)) { refuse(s, who, "The door is blocked"); return; }
         p->open = 0;
+        /* Whoever stood in it to keep it open is put on the side they were on */
+        for (u32 k = 0; k < (u32)s->player_top && owner < MAX_PEOPLE; k++) {
+            capsule_state *o = &s->players[k].body;
+            if (!player_active(s, k) || !hits_capsule(&leaf, b, n, o->pos, 0.28f, 1.75f)) continue;
+            const vec3 l = to_local(&frame, o->pos);
+            for (int side = 0; side < 2; side++) {
+                const vec3 out = to_world(&frame, v3(l.x, l.y, ((l.z >= 0) != side ? 1.0f : -1.0f)));
+                u32 body[1];
+                if (phys_sphere(s->phys, v3_add(out, v3(0, 1, 0)), 0.4f, BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP), body, 1)) continue;
+                o->pos = out; o->vel = v3(0, 0, 0);
+                break;
+            }
+        }
     } else p->open = to_local(&frame, s->players[who].body.pos).z > 0 ? 1 : 2; /* swings away from whoever opens it */
     body_sync(s, i);
     rooms_changed(s, p->base);
@@ -1008,32 +1061,48 @@ static void drink(sim *s, u32 who, u32 i, device *v) {
     sim_emit_by(s, who, EV_DRINK, s->pieces[i].pos, NONE32, NONE16, litres);
 }
 
-static void cmd_use(sim *s, u32 who, u32 i) {
+/* Locked: said to the player and written down as a refusal. Trying a handle is no offence */
+static int locked(sim *s, u32 who, const char *why) {
+    sim_refuse(s, who, CMD_USE_PIECE, REFUSE_LOCKED);
+    return refuse(s, who, why);
+}
+
+static void cmd_use(sim *s, u32 who, u32 i, int trusted) {
     if (!in_reach(s, who, i)) return;
     player *me = &s->players[who];
     const piece *p = &s->pieces[i];
     const piece_def *d = &s->c->pieces[p->def];
-    if (d->shape == SHAPE_DOOR) { use_door(s, who, i); return; }
     if (d->shape == SHAPE_DOORWAY) {                  /* the frame is easier to hit than the open leaf */
         u32 list[64];
         const int n = nearby_pieces(s, p->pos, 1, list, COUNT(list));
-        for (int k = 0; k < n; k++) if (s->c->pieces[s->pieces[list[k]].def].shape == SHAPE_DOOR && v3_dist(s->pieces[list[k]].pos, p->pos) < TOL) { use_door(s, who, list[k]); return; }
+        for (int k = 0; k < n; k++) if (s->c->pieces[s->pieces[list[k]].def].shape == SHAPE_DOOR && v3_dist(s->pieces[list[k]].pos, p->pos) < TOL) { cmd_use(s, who, list[k], trusted); return; }
         return;
     }
+    const u32 mine = person_of(s, who);
+    if (!trusted && !(p->device == NONE16 ? sim_may(s, who, i, RIGHT_USE) : sim_may_open(s, who, p->device))) { locked(s, who, "Locked"); return; }
+    if (d->shape == SHAPE_DOOR) { use_door(s, who, i); return; }
     if (p->device == NONE16) return;
     device *v = &s->devices[p->device];
     const sim_cmd toggle = { .kind = CMD_TOGGLE_DEVICE, .a = p->device };
     if (v->container == NONE16) switch (v->kind) {
     case DEVICE_SWITCH: case DEVICE_LIGHT: case DEVICE_HEATER: case DEVICE_COOLER: case DEVICE_AIR_FILTER: case DEVICE_ALARM: case DEVICE_SHIELD: network_command(s, who, &toggle); return;
     case DEVICE_TANK: case DEVICE_RAIN_COLLECTOR: case DEVICE_PURIFIER: drink(s, who, i, v); return;
-    case DEVICE_BED:
-        /* A bed is one player's: it is where they come back to life */
+    case DEVICE_BED: {
+        /* A bed is one player's: it is where they come back to life. Its owner gets it back from whoever was let into it */
+        const u32 sleeper = v->user ? v->user - 1u : NOBODY;
+        if (sleeper != mine && sleeper < MAX_PEOPLE && s->people[sleeper].used) {
+            if (p->owner != mine) { refuse(s, who, "Somebody else sleeps here"); return; }
+            player *other = person_state(s, sleeper);
+            person_bed(s, sleeper, NONE32);
+            other->spawn = player_shore(s, NOBODY);
+        }
         for (u32 k = 0; k < (u32)s->player_top; k++)
             if (k != who && s->players[k].used && s->players[k].bed_piece == i) { refuse(s, who, "Somebody else sleeps here"); return; }
         if (me->bed_piece != i) sim_message(s, who, "You will wake up here");
-        me->bed_piece = i;
+        person_bed(s, mine, i);
         me->spawn = v3_add(p->pos, v3(0, 0.6f, 0));
         return;
+    }
     case DEVICE_CLIMATE_CORE: return;                 /* player.c repairs it */
     default: break;
     }
@@ -1044,15 +1113,18 @@ static void cmd_use(sim *s, u32 who, u32 i) {
 void build_command(sim *s, u32 who, const sim_cmd *cmd) {
     switch (cmd->kind) {
     case CMD_BUILD: cmd_build(s, who, cmd); break;
-    case CMD_UPGRADE_PIECE: cmd_upgrade(s, who, cmd->a); break;
-    case CMD_REPAIR_PIECE: cmd_repair(s, who, cmd->a); break;
+    case CMD_UPGRADE_PIECE:
+        if (!cmd->trusted && alive(s, cmd->a) && !sim_may(s, who, cmd->a, RIGHT_CHANGE)) refuse(s, who, "This is not yours");
+        else cmd_upgrade(s, who, cmd->a);
+        break;
+    case CMD_REPAIR_PIECE: cmd_repair(s, who, cmd->a); break;         /* a gift, whoever's wall it is */
     case CMD_REMOVE_PIECE:
         if (!in_reach(s, who, cmd->a)) break;
         if (s->c->pieces[s->pieces[cmd->a].def].device == DEVICE_CLIMATE_CORE) refuse(s, who, "This has to stay");
-        else if (!may_break(s, who, cmd->a)) refuse(s, who, "This is not yours");
+        else if (!cmd->trusted && !sim_may(s, who, cmd->a, RIGHT_CHANGE)) refuse(s, who, "This is not yours");
         else piece_destroy(s, cmd->a, who);
         break;
-    case CMD_USE_PIECE: cmd_use(s, who, cmd->a); break;
+    case CMD_USE_PIECE: cmd_use(s, who, cmd->a, cmd->trusted); break;
     case CMD_CLOSE: s->players[who].open_device = s->players[who].open_container = NONE32; break;
     default: network_command(s, who, cmd); break;
     }

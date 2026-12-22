@@ -106,7 +106,7 @@ static void clear_site(sim *s, const site *at) {
 static u32 put(sim *s, u32 who, const char *id, vec3 pos, float yaw) {
     s->players[who].body.pos = v3_add(pos, v3(0.4f, 0, 0.4f));
     s->event_count = 0;
-    build_command(s, who, &(sim_cmd){ .kind = CMD_BUILD, .who = (u8)who, .a = (u32)piece_of(id), .pos = pos, .yaw = yaw, .slots = NO_SLOTS });
+    build_command(s, who, &(sim_cmd){ .kind = CMD_BUILD, .who = (u8)who, .trusted = 1, .a = (u32)piece_of(id), .pos = pos, .yaw = yaw, .slots = NO_SLOTS });     /* scenery: no claims, no limits */
     for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_PIECE_PLACED) { placed++; return s->events[i].index; }
     char why[48];
     snprintf(why, sizeof why, "%.12s: %.30s", id, told(s, who));

@@ -187,6 +187,11 @@ static void repair_core(sim *s, u32 who, const piece *at) {
         sim_message(s, who, "The core needs: %s", part < 0 ? climate_parts[s->climate_stage] : s->c->items[part].name);
         return;
     }
+    /* Who brought it is kept with the name they had then: the record may be gone when the station runs */
+    const u32 by = person_of(s, who);
+    s->climate_by[s->climate_stage].person = by < MAX_PEOPLE ? (u16)(by + 1) : 0;
+    s->climate_by[s->climate_stage].tick = s->tick;
+    memcpy(s->climate_by[s->climate_stage].name, by < MAX_PEOPLE ? s->people[by].name : "", NAME_SIZE);
     s->climate_stage++;
     sim_emit_by(s, who, EV_OBJECTIVE, at->pos, s->climate_stage, (u16)part, (float)s->climate_stage)->to = TO_ALL;
     sim_message(s, who, "Climate station repaired: %d of 5", s->climate_stage);
@@ -212,11 +217,11 @@ static void go_to_sleep(sim *s, u32 who) {
 }
 
 /* Doors, water and devices belong to build.c. The core and sleeping are ours. */
-static void use_piece(sim *s, u32 who, u32 index) {
+static void use_piece(sim *s, u32 who, u32 index, int trusted) {
     if (index >= (u32)s->piece_top || !s->pieces[index].used || s->pieces[index].def >= s->c->piece_count || !near_player(s, who, s->pieces[index].pos)) return;
     const u8 kind = s->c->pieces[s->pieces[index].def].device;
     if (kind == DEVICE_CLIMATE_CORE) { repair_core(s, who, &s->pieces[index]); return; }
-    build_command(s, who, &(sim_cmd){ .kind = CMD_USE_PIECE, .who = (u8)who, .a = index });
+    build_command(s, who, &(sim_cmd){ .kind = CMD_USE_PIECE, .who = (u8)who, .trusted = (u8)trusted, .a = index });
     if (kind == DEVICE_BED && !is_day(s) && s->players[who].bed_piece == index) go_to_sleep(s, who);
 }
 
@@ -277,7 +282,7 @@ static void drink_raw(sim *s, u32 who) {
 /* What a dead player left behind is theirs to fetch, unless players may fight each other anyway. */
 static int may_open(sim *s, u32 who, u32 index) {
     const container *const c = &s->containers[index];
-    if (c->kind != 2 || c->owner != NONE32 || c->player >= MAX_PLAYERS || c->player == who || s->rules.pvp) return 1;
+    if (c->kind != 2 || c->owner != NONE32 || c->player >= MAX_PEOPLE || !s->people[c->player].used || c->player == person_of(s, who) || s->rules.pvp) return 1;
     sim_message(s, who, "This is not yours");
     return 0;
 }
@@ -288,7 +293,7 @@ static void interact(sim *s, u32 who) {
     switch (t.kind) {
     case BODY_DROP: take_drop(s, who, t.index); return;
     case BODY_NODE: node_pick(s, who, t.index); return;
-    case BODY_PIECE: use_piece(s, who, t.index); return;
+    case BODY_PIECE: use_piece(s, who, t.index, 0); return;
     case BODY_LOOT:
         if (t.index >= MAX_CONTAINERS || !s->containers[t.index].used || !may_open(s, who, t.index)) return;
         fill_loot(s, t.index);
@@ -321,8 +326,8 @@ static void interact(sim *s, u32 who) {
 void player_command(sim *s, u32 who, const sim_cmd *cmd) {
     switch (cmd->kind) {
     case CMD_INTERACT: interact(s, who); break;
-    case CMD_USE_PIECE: use_piece(s, who, cmd->a); break;
-    case CMD_CLOSE: s->players[who].open_container = s->players[who].open_device = NONE32; break;
+    case CMD_USE_PIECE: use_piece(s, who, cmd->a, cmd->trusted); break;
+    case CMD_CLOSE: station_left(s, who); s->players[who].open_container = s->players[who].open_device = NONE32; break;
     case CMD_SLEEP: go_to_sleep(s, who); break;
     default: break;
     }
@@ -333,7 +338,10 @@ static void check_open(sim *s, u32 who) {
     player *const p = &s->players[who];
     if (p->open_device != NONE32) {
         const device *const d = p->open_device < MAX_DEVICES ? &s->devices[p->open_device] : 0;
-        if (!d || !d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used || !near_player(s, who, s->pieces[d->piece].pos)) p->open_device = p->open_container = NONE32;
+        int shut = !d || !d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used || !near_player(s, who, s->pieces[d->piece].pos);
+        /* A lock was set, a crew parted, somebody else's work went in: the panel shuts in front of them */
+        if (!shut) shut = !sim_may_open(s, who, p->open_device);
+        if (shut) { station_left(s, who); p->open_device = p->open_container = NONE32; }
     }
     if (p->open_container == NONE32) return;
     const container *const c = p->open_container < MAX_CONTAINERS ? &s->containers[p->open_container] : 0;

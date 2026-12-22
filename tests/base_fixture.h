@@ -144,14 +144,15 @@ static void tick(sim *s) {
 }
 static void run(sim *s, float seconds) { for (int i = 0; i < (int)(seconds * SIM_HZ + 0.5f); i++) tick(s); }
 
-/* Places by command from next to the spot. Returns the piece index or -1. */
+/* Places by command from next to the spot, as the host: how much one player may build is not what these halls are
+ * about (test_rules.c). Returns the piece index or -1. */
 static int put(sim *s, const char *id, vec3 pos, float yaw) {
     const vec3 before = s->players[0].body.pos;
     const u8 ghost = s->players[0].cheats.noclip;
     s->players[0].cheats.noclip = 1;
     stand(s, pos.x + 1, pos.y, pos.z + 1);
     s->event_count = 0;
-    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P(id), .pos = pos, .yaw = yaw });
+    build_command(s, 0, &(sim_cmd){ .kind = CMD_BUILD, .trusted = 1, .a = (u32)P(id), .pos = pos, .yaw = yaw });
     s->players[0].body.pos = before;
     s->players[0].cheats.noclip = ghost;
     for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_PIECE_PLACED) return (int)s->events[i].index;

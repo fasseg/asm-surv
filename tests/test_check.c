@@ -193,6 +193,7 @@ static void set_stage(stage *g) {
     g->bench = put(g, "workbench", v3_add(at, v3(-0.9f, 0, 0.9f)));
     g->sorter = put(g, "sorter", v3_add(at, v3(1.0f, 0, -0.7f)));
     s->players[0].cheats.build_free = 0;
+    crew_up(s, &g->d, "Stage hands", (const u32[]){ 0, 1 }, 2);      /* what is tried here is the builder's and the tester's alike */
     s->time = 0.9 * DAY_SECONDS;
     put_player(s, 1, at.x, at.z + 0.5f); s->players[1].body.pos.y = at.y + 0.05f;
     for (int w = 0; w < 2; w++) { look_at(s, &g->d, (u32)w, v3_add(at, v3(0, 1.4f, -1.5f))); kit(s, (u32)w, 5); }
@@ -236,7 +237,7 @@ static void test_orders(void) {
 
     /* What no client sends */
     AWAY(1, cmd(CMD_NONE, 0, 0, 0), REFUSE_VALUE);
-    AWAY(1, cmd(CMD_SLEEP + 1, 0, 0, 0), REFUSE_VALUE);
+    AWAY(1, cmd(CMD_COUNT, 0, 0, 0), REFUSE_VALUE);
     AWAY(1, cmd(999, 0, 0, 0), REFUSE_VALUE);
     { sim_cmd c = cmd(CMD_SORT_BAG, 0, 0, 0); c.pos.y = nan; AWAY(1, c, REFUSE_VALUE); }
     { sim_cmd c = cmd(CMD_CLOSE, 0, 0, 0); c.yaw = bits(0x7f800000u); AWAY(1, c, REFUSE_VALUE); }
@@ -386,7 +387,7 @@ static void garbage(driver *d, const sim *s) {
             c.trusted = 0;                           /* the one thing a server sets itself */
             c.who = rng_below(r, 16) ? (u8)w : (u8)rng_u32(r);
             /* Mostly a kind there is, and numbers that could be something, or nothing would get past the first check */
-            if (rng_below(r, 8)) c.kind = (u16)rng_below(r, CMD_SLEEP + 2);
+            if (rng_below(r, 8)) c.kind = (u16)rng_below(r, CMD_COUNT + 1);
             if (rng_below(r, 2)) c.a = rng_below(r, 4) ? rng_below(r, 260) : rng_below(r, (u32)maxi(s->piece_top, 1));
             if (rng_below(r, 2)) c.b = rng_below(r, 4) ? rng_below(r, 260) : NONE32;
             if (rng_below(r, 2)) c.n = rng_below(r, 120);

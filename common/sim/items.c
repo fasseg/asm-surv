@@ -3,6 +3,8 @@
 
 enum { FRESH = 1000, SPOIL_PERIOD = 600, REPAIR_UNITS = 3 }; /* food keeps its freshness in `durability` */
 #define DROP_LIFE 3600.0f
+#define LITTER_LIFE 90.0f       /* what a stranger throws onto somebody's base lies this long */
+enum { DROPS_EACH = 64 };       /* online: so many things thrown down by one person lie about at a time */
 #define DROP_GRAVITY 12.0f
 
 /* --- stats --- */
@@ -422,7 +424,8 @@ static void dismantle(sim *s, u32 who, u32 slot) {
 
 /* --- drops --- */
 
-void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
+/* from: person + 1 for what somebody threw down by hand. age: what it starts with */
+static void spawn(sim *s, item_stack st, vec3 pos, vec3 vel, u32 from, float age) {
     if (stack_empty(&st)) return;
     /* Piles merge, so that a full table is rare */
     u16 close[64];
@@ -431,7 +434,7 @@ void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
         drop *const d = &s->drops[close_n < 0 ? k : close[k]];
         if (!d->used || !can_merge(s->c, &d->stack, &st) || v3_dist(d->pos, pos) > 1.5f) continue;
         merge_into(s->c, &d->stack, &st, st.count);
-        d->age = 0;
+        d->age = minf(d->age, age);              /* litter does not get its hour back by being added to */
         if (stack_empty(&st)) return;
     }
     while (!stack_empty(&st)) {
@@ -447,13 +450,32 @@ void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) {
         }
         drop *const d = &s->drops[slot];
         const int n = mini(st.count, stack_limit(s->c, &st));
-        *d = (drop){ .used = 1, .stack = st, .pos = pos, .vel = vel };
+        *d = (drop){ .used = 1, .stack = st, .from = (u16)from, .pos = pos, .vel = vel, .age = age };
         d->stack.count = (u16)n;
         /* A resting drop has no velocity at all, so give new ones a push */
         if (v3_dot(vel, vel) < 1e-4f) d->vel = v3(rng_range(&s->rng, -0.6f, 0.6f), 1, rng_range(&s->rng, -0.6f, 0.6f));
         near_drop(s, (u32)slot);
         st.count = (u16)(st.count - n);
     }
+}
+
+void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel) { spawn(s, st, pos, vel, 0, 0); }
+
+/* Thrown down by hand. Online nobody has more than DROPS_EACH lying about: the oldest of their own goes first, so that
+ * emptying one's pockets pushes nobody else's things out of the world. And what is thrown onto a stranger's base
+ * does not lie there for an hour. */
+static void drop_by_hand(sim *s, u32 who, item_stack st, vec3 pos, vec3 vel) {
+    const u32 me = person_of(s, who);
+    if (!s->rules.online || me >= MAX_PEOPLE) { drop_spawn(s, st, pos, vel); return; }
+    int mine = 0, oldest = -1;
+    for (int i = 0; i < s->drop_top; i++) {
+        if (!s->drops[i].used || s->drops[i].from != me + 1) continue;
+        mine++;
+        if (oldest < 0 || s->drops[i].age > s->drops[oldest].age) oldest = i;
+    }
+    if (mine >= DROPS_EACH) { s->drops[oldest] = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, oldest); }
+    const u32 base = base_at(s, pos), holder = base_holder(s, base);
+    spawn(s, st, pos, vel, me + 1, holder < MAX_PEOPLE && !friends(s, me, holder) ? DROP_LIFE - LITTER_LIFE : 0);
 }
 
 static void drop_move(sim *s, drop *d) {
@@ -571,7 +593,7 @@ void items_command(sim *s, u32 who, const sim_cmd *cmd) {
         st->count = (u16)(st->count - out.count);
         if (!st->count) *st = EMPTY_STACK;
         const vec3 dir = look_dir(p->yaw, p->pitch * 0.5f);
-        drop_spawn(s, out, v3_mad(v3_sub(player_eye(s, who), v3(0, 0.3f, 0)), dir, 0.3f), v3_add(v3_mul(dir, 3), v3(0, 1, 0)));
+        drop_by_hand(s, who, out, v3_mad(v3_sub(player_eye(s, who), v3(0, 0.3f, 0)), dir, 0.3f), v3_add(v3_mul(dir, 3), v3(0, 1, 0)));
         break;
     }
     case CMD_USE_ITEM: {

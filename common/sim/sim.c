@@ -56,7 +56,7 @@ void sim_refuse(sim *s, u32 who, cmd_kind cmd, refusal_reason why) {
     const u32 whose = who < MAX_PLAYERS ? who : MAX_PLAYERS;
     if (s->refusal_load[whose] >= REFUSALS_EACH || s->refusal_count >= MAX_REFUSALS) { s->refusals_lost++; return; }
     s->refusal_load[whose]++;
-    s->refusals[s->refusal_count++] = (sim_refusal){ .tick = s->tick, .who = who < MAX_PLAYERS ? (u16)who : NOBODY, .cmd = (u8)(cmd <= CMD_SLEEP ? cmd : 0xff), .reason = (u8)why, .late = why >= REFUSE_FIRST_LATE };
+    s->refusals[s->refusal_count++] = (sim_refusal){ .tick = s->tick, .who = who < MAX_PLAYERS ? (u16)who : NOBODY, .cmd = (u8)(cmd < CMD_COUNT ? cmd : 0xff), .reason = (u8)why, .late = why >= REFUSE_FIRST_LATE };
 }
 
 /* --- players --- */
@@ -79,14 +79,6 @@ int player_near(const sim *s, vec3 pos, float range) {
     for (u32 i = 0; i < (u32)s->player_top; i++)
         if (player_active(s, i) && v3_dist(s->players[i].body.pos, pos) < range) return 1;
     return 0;
-}
-
-int may_hurt(const sim *s, u32 by, u32 victim) { return by >= MAX_PLAYERS || by == victim || s->rules.pvp; }
-
-int may_break(const sim *s, u32 by, u32 piece_index) {
-    if (by >= MAX_PLAYERS || piece_index >= MAX_PIECES) return 1;               /* creatures, weather, the world */
-    const u32 owner = s->pieces[piece_index].owner;
-    return owner >= MAX_PLAYERS || owner == by || s->rules.raze;
 }
 
 /* The state of the dice is all an onlooker would need to know every roll ahead. Fresh bits from outside make
@@ -171,6 +163,7 @@ void sim_rebuild(sim *s) {
     rooms_forget(s);
     near_forget(s);
     stamps_all(s);
+    people_recount(s);
     s->event_count = s->refusal_count = 0;
 }
 
@@ -195,7 +188,7 @@ static void place_core(sim *s) {
 }
 
 /* A free spot near the middle of the start area, clear of everybody who is already there */
-static vec3 find_start(const sim *s, u32 who) {
+vec3 player_shore(const sim *s, u32 who) {
     vec3 at = s->layout->poi_count ? s->layout->pois[0].pos : v3(0, 0, 0);
     const vec3 middle = at;
     const int tries = s->player_top > 1 ? 1500 : 200;        /* a crowd needs more room */
@@ -215,12 +208,12 @@ static vec3 find_start(const sim *s, u32 who) {
 }
 
 /* A newcomer: empty-handed but for a light, knowing nothing */
-static void start_player(sim *s, u32 who) {
+void player_start(sim *s, u32 who) {
     player *const p = &s->players[who];
     memset(p, 0, sizeof *p);
     p->used = p->online = 1;
     s->player_top = maxi(s->player_top, (int)who + 1);
-    const vec3 at = find_start(s, who);
+    const vec3 at = player_shore(s, who);
     p->spawn = at;
     p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
     p->life = (survival){ .health = 100, .stamina = 100, .food = 80, .water = 80, .body_temp = 37 };
@@ -243,50 +236,9 @@ static void start_player(sim *s, u32 who) {
 void sim_go_online(sim *s) {
     if (s->rules.online) return;
     s->rules.online = 1;
-    for (int i = 0; i < s->player_top; i++) s->players[i].life.sleeping = 0;   /* no more skipping the night */
+    for (int i = 0; i < s->player_top; i++) { s->players[i].life.sleeping = 0; s->players[i].since = s->tick; }   /* no more skipping the night */
     bases_rebuild(s);
-}
-
-int sim_player_add(sim *s) {
-    u32 who = 0;
-    while (who < MAX_PLAYERS && s->players[who].used) who++;
-    if (who >= MAX_PLAYERS || (who > 0 && !s->rules.online)) return -1;
-    start_player(s, who);
-    return (int)who;
-}
-
-void sim_player_leave(sim *s, u32 who) {
-    if (!player_active(s, who)) return;
-    player *const p = &s->players[who];
-    p->online = 0;
-    p->open_container = p->open_device = NONE32;
-    p->life.sleeping = 0;
-    p->body.vel = v3(0, 0, 0);
-    p->swing = p->reload = p->draw = 0;
-    p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
-}
-
-/* The world went on without them: where they stood there may be a wall now. */
-int sim_player_return(sim *s, u32 who) {
-    if (who >= MAX_PLAYERS || !s->players[who].used) return 0;
-    player *const p = &s->players[who];
-    if (p->online) return 1;
-    const vec3 left = p->body.pos;
-    for (int i = 0; i < 400; i++) {
-        const float r = 0.5f * sqrtf((float)i), a = (float)i * 2.399963f;
-        vec3 at = v3(left.x + r * cosf(a), left.y, left.z + r * sinf(a));
-        at.y = maxf(at.y, terrain_height(s->ground, at.x, at.z));
-        u32 body[1];
-        if (phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 0.7f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1)) continue;
-        int taken = 0;
-        for (u32 k = 0; k < (u32)s->player_top && !taken; k++) taken = k != who && player_active(s, k) && v3_dist(s->players[k].body.pos, at) < 0.8f;
-        if (taken) continue;
-        p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
-        break;
-    }
-    p->online = 1;
-    p->fall_speed = 0;
-    return 1;
+    people_recount(s);
 }
 
 sim *sim_create_on(const content *c, u64 seed, terrain *t) {
@@ -319,7 +271,8 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     for (int i = 0; i < w->node_count; i++) s->nodes[i].hp = maxf(c->nodes[w->nodes[i].type].hp * w->nodes[i].scale, 0.1f);
     place_core(s);
     add_bodies(s);
-    start_player(s, 0);
+    player_start(s, 0);
+    people_first(s);
     return s;
 }
 
@@ -355,7 +308,7 @@ void sim_set_secret(sim *s, u64 secret) {
 static void command(sim *s, const sim_cmd *sent) {
     sim_cmd cmd = *sent;
     const u32 who = cmd.who;
-    if (!player_active(s, who)) { sim_refuse(s, who, cmd.kind, REFUSE_INDEX); return; }
+    if (!player_active(s, who) || s->players[who].leaving) { sim_refuse(s, who, cmd.kind, REFUSE_INDEX); return; }   /* nobody speaks for a body left behind */
     if (!cmd.trusted) {
         const int looks = sim_cmd_looks(&cmd);
         const refusal_reason why = s->cmd_load[who] >= MAX_CMDS_TICK || (looks && s->sight_load[who] >= MAX_SIGHT_TICK) ? REFUSE_FLOOD : sim_cmd_check(s, &cmd);
@@ -366,6 +319,8 @@ static void command(sim *s, const sim_cmd *sent) {
             /* An honest player gets these now and then and should know why nothing happened */
             if (why == REFUSE_REACH) sim_message(s, who, "Too far away");
             else if (why == REFUSE_SIGHT) sim_message(s, who, "You can't see that from here");
+            else if (why == REFUSE_NOT_YOURS || (why == REFUSE_LOCKED && sim_cmd_changes(&cmd))) sim_message(s, who, "This is not yours");
+            else if (why == REFUSE_LOCKED) sim_message(s, who, "Locked");
             return;
         }
     }
@@ -387,6 +342,7 @@ static void command(sim *s, const sim_cmd *sent) {
     case CMD_TOGGLE_DEVICE: case CMD_LINK: case CMD_UNLINK: case CMD_SET_FILTER: network_command(s, who, &cmd); break;
     case CMD_INTERACT: case CMD_USE_PIECE: case CMD_CLOSE: case CMD_SLEEP: player_command(s, who, &cmd); break;
     case CMD_RELOAD: combat_command(s, who, &cmd); break;
+    case CMD_LOCK: case CMD_CREW: case CMD_UNSTUCK: people_command(s, who, &cmd); break;
     default: break;
     }
 }
@@ -417,7 +373,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
         if (!player_active(s, who) || s->hold[who]) continue;
         /* Nothing sent: stands still and keeps looking where it looked */
         const sim_input idle = { .yaw = s->players[who].yaw, .pitch = s->players[who].pitch };
-        held[who] = (int)who < input_count && inputs ? inputs[who] : idle;
+        held[who] = (int)who < input_count && inputs && !s->players[who].leaving ? inputs[who] : idle;
         int bad = 0;                             /* a look that is no number leaves the head where it was */
         if (!isfinite(held[who].yaw)) { held[who].yaw = idle.yaw; bad = 1; }
         if (!isfinite(held[who].pitch)) { held[who].pitch = idle.pitch; bad = 1; }
@@ -435,7 +391,8 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     combat_tick(s);
     for (u32 who = 0; who < top; who++) if (player_active(s, who) && !s->hold[who]) weapon_tick(s, who, &held[who]);
     LAP(PART_COMBAT);
-    items_tick(s); LAP(PART_ITEMS);
+    items_tick(s);
+    people_tick(s); LAP(PART_ITEMS);
     s->time += (double)dt;
     s->tick++;
     stamps_tick(s); LAP(PART_STAMPS);
@@ -449,9 +406,11 @@ void sim_copy_state(const sim *s, sim *into) {
     const size_t containers = offsetof(sim, containers) + sizeof(container) * (size_t)s->container_top, after_containers = offsetof(sim, containers) + sizeof s->containers;
     const char *from = (const char *)s;
     char *to = (char *)into;
+    const int people = maxi(s->people_top, into->people_top);       /* none of the copy's own may stay behind */
     memcpy(to, from, devices);
     memcpy(to + after_devices, from + after_devices, containers - after_devices);
-    memcpy(to + after_containers, from + after_containers, sizeof *s - after_containers);
+    /* ... and the records of everybody who was ever here are the last thing in it */
+    memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)people - after_containers);
     into->phys = 0; into->ground = 0; into->base_cells = 0;
     into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stamps = 0;
 }
@@ -500,6 +459,34 @@ static u64 hash_device(const device *d, u64 h) {
     for (int i = 0; i < QUEUE_LEN && d->queue[i].count; i++) {
         MIX(d->queue[i].recipe); MIX(d->queue[i].count); MIX(d->queue[i].who);
         h = hash_stacks(d->queue[i].inputs, 6, h);
+    }
+    return h;
+}
+
+/* What came with the crews. A game alone has none of it, and its hash is what it always was. */
+static u64 hash_people(const sim *s, u64 h) {
+    MIX(s->rules.decay);
+    for (int i = 0; i < s->player_top; i++) {
+        const player *const p = &s->players[i];
+        if (p->used) { MIX(p->person); MIX(p->leaving); MIX(p->vanish_at); MIX(p->fight_until); MIX(p->since); MIX(p->unstuck_at); MIX(p->unstuck_pos); MIX(p->unstuck_health); }
+    }
+    for (int i = 0; i < s->base_top; i++) if (s->bases[i].used) { MIX(s->bases[i].holder); MIX(s->bases[i].changed); }
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used) MIX(s->pieces[i].lock);
+    for (int i = 0; i < s->device_top; i++) if (s->devices[i].used) { MIX(s->devices[i].user); MIX(s->devices[i].held); }
+    for (int i = 0; i < s->drop_top; i++) if (s->drops[i].used) MIX(s->drops[i].from);
+    for (int i = 0; i < 5; i++) { MIX(s->climate_by[i].person); MIX(s->climate_by[i].name); MIX(s->climate_by[i].tick); }
+    for (int i = 0; i < MAX_CREWS; i++) {
+        const crew *const c = &s->crews[i];
+        if (!c->used) continue;
+        MIX(i); MIX(c->count); MIX(c->founder); MIX(c->name); MIX(c->changed); MIX(c->since);
+        h = hash_bytes(c->member, sizeof c->member[0] * c->count, h);
+    }
+    for (int i = 0; i < s->people_top; i++) {
+        const person *const q = &s->people[i];
+        if (!q->used) continue;
+        MIX(i); MIX(q->gone); MIX(q->slot); MIX(q->name); MIX(q->crew); MIX(q->invite); MIX(q->grace_crew); MIX(q->grace_person); MIX(q->rights);
+        MIX(q->seen); MIX(q->played); MIX(q->joined); MIX(q->invited); MIX(q->grace_until); MIX(q->unstuck);
+        if (q->slot >= MAX_PLAYERS) h = hash_player(&q->saved, h);
     }
     return h;
 }
@@ -557,5 +544,5 @@ u64 sim_hash(const sim *s) {
         MIX(p->blast); MIX(p->life); MIX(p->gravity); MIX(p->item);
         h = hash_stack(&p->thrown, h);
     }
-    return h;
+    return s->rules.online ? hash_people(s, h) : h;
 }
