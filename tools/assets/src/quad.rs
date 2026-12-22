@@ -362,6 +362,7 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
         v.extend(back);
         v
     };
+    // The game lands the blow after 0.3 seconds.
     let attack = match m.attack {
         Attack::Bite => {
             let mut lunge = shifted(-0.24, 0.01, 5.0, with_ears(vec![("neck", euler(-10.0, 0.0, 0.0)), ("head", euler(16.0, 0.0, 0.0)), ("jaw", euler(-36.0, 0.0, 0.0)), ("tail", euler(24.0, 0.0, 0.0))]));
@@ -374,8 +375,8 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
             lunge.feet[0].at.y = 0.07;
             b.keyed("attack", &[
                 (0.0, rest.clone()),
-                (0.2, shifted(0.14, -0.1, 4.0, with_ears(vec![("neck", euler(16.0, 0.0, 0.0)), ("head", euler(-12.0, 0.0, 0.0)), ("jaw", euler(-12.0, 0.0, 0.0)), ("tail", euler(-8.0, 0.0, 0.0))]))),
-                (0.34, lunge), (0.42, shut), (0.56, tear), (0.9, rest.clone()),
+                (0.14, shifted(0.14, -0.1, 4.0, with_ears(vec![("neck", euler(16.0, 0.0, 0.0)), ("head", euler(-12.0, 0.0, 0.0)), ("jaw", euler(-12.0, 0.0, 0.0)), ("tail", euler(-8.0, 0.0, 0.0))]))),
+                (0.25, lunge), (0.31, shut), (0.47, tear), (0.85, rest.clone()),
             ])
         }
         Attack::Gore => {
@@ -387,8 +388,8 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
             }
             b.keyed("attack", &[
                 (0.0, rest.clone()),
-                (0.25, shifted(0.14, -0.06, -4.0, with_ears(vec![("neck", euler(-28.0, 0.0, 0.0)), ("head", euler(-20.0, 0.0, 0.0))]))),
-                (0.42, drive), (0.55, hook), (1.0, rest.clone()),
+                (0.15, shifted(0.14, -0.06, -4.0, with_ears(vec![("neck", euler(-28.0, 0.0, 0.0)), ("head", euler(-20.0, 0.0, 0.0))]))),
+                (0.28, drive), (0.39, hook), (1.0, rest.clone()),
             ])
         }
         Attack::Maul => {
@@ -401,8 +402,8 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
                 p
             };
             b.keyed("attack", &[
-                (0.0, rest.clone()), (0.14, shifted(0.1, -0.07, -3.0, vec![("neck", euler(-8.0, 0.0, 0.0))])), (0.36, paws(0.15, 1.1, 1.0, 36.0)), (0.52, paws(0.8, 0.62, 1.0, 26.0)),
-                (0.74, paws(0.45, 0.35, -1.0, 14.0)), (1.2, rest.clone()),
+                (0.0, rest.clone()), (0.08, shifted(0.1, -0.07, -3.0, vec![("neck", euler(-8.0, 0.0, 0.0))])), (0.21, paws(0.15, 1.1, 1.0, 36.0)), (0.32, paws(0.8, 0.62, 1.0, 26.0)),
+                (0.54, paws(0.45, 0.35, -1.0, 14.0)), (1.2, rest.clone()),
             ])
         }
     };

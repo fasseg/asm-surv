@@ -566,7 +566,7 @@ impl<'a> Animator<'a> {
             };
             p
         };
-        self.keyed("attack", &[(0.0, start), (0.2, strike(1, 1.0)), (0.36, strike(1, 0.0)), (0.55, strike(0, 1.0)), (0.7, strike(0, 0.0)), (1.0, start)])
+        self.keyed("attack", &[(0.0, start), (0.16, strike(1, 1.0)), (0.3, strike(1, 0.0)), (0.48, strike(0, 1.0)), (0.62, strike(0, 0.0)), (1.0, start)])
     }
 
     fn shot(&self, name: &str, tail: f32) -> Clip {

@@ -454,10 +454,10 @@ fn crawler_clips(b: &mut Rig) {
     }
     let attack = b.keyed("attack", &[
         (0.0, rest.clone()),
-        (0.22, pose(vec3(0.0, -0.12, 0.16), 6.0, vec![("neck", euler(8.0, 0.0, 0.0)), ("head", euler(10.0, 0.0, 0.0)), ("jaw", euler(-34.0, 0.0, 0.0)), ("tail", euler(30.0, 0.0, 0.0)), ("tail_tip", euler(30.0, 0.0, 0.0))])),
-        (0.36, leap),
-        (0.46, pose(vec3(0.0, -0.02, -0.3), -6.0, vec![("head", euler(-12.0, 12.0, 14.0)), ("jaw", euler(2.0, 0.0, 0.0))])),
-        (0.6, pose(vec3(0.02, -0.03, -0.2), -3.0, vec![("neck", euler(0.0, -12.0, 0.0)), ("head", euler(-4.0, -14.0, -18.0))])),
+        (0.16, pose(vec3(0.0, -0.12, 0.16), 6.0, vec![("neck", euler(8.0, 0.0, 0.0)), ("head", euler(10.0, 0.0, 0.0)), ("jaw", euler(-34.0, 0.0, 0.0)), ("tail", euler(30.0, 0.0, 0.0)), ("tail_tip", euler(30.0, 0.0, 0.0))])),
+        (0.28, leap),
+        (0.36, pose(vec3(0.0, -0.02, -0.3), -6.0, vec![("head", euler(-12.0, 12.0, 14.0)), ("jaw", euler(2.0, 0.0, 0.0))])),
+        (0.5, pose(vec3(0.02, -0.03, -0.2), -3.0, vec![("neck", euler(0.0, -12.0, 0.0)), ("head", euler(-4.0, -14.0, -18.0))])),
         (0.9, rest.clone()),
     ]);
     let hit = b.keyed("hit", &[

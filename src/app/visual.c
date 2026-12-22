@@ -179,11 +179,11 @@ void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, flo
     const float pace = minf(sqrtf(vel.x * vel.x + vel.z * vel.z), m->run * 1.3f);
     /* Legs go where the body goes, backwards past the shoulder */
     float side = pace > 0.3f ? atan2f(-right, forward) : 0, way = 1;
-    if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
+    if (!m->flying && fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
     e->spin = lerpf(e->spin, clampf(remainderf(yaw - e->yaw, 2 * PI_F) / dt, -7, 7), ease);
     e->yaw = yaw;
     /* Turning on the spot takes steps too */
-    e->speed = lerpf(e->speed, way * (m->flying ? pace : maxf(pace, fabsf(e->spin) * 0.3f)), ease);
+    e->speed = lerpf(e->speed, way * (m->flying ? clampf(forward, 0, pace) : maxf(pace, fabsf(e->spin) * 0.3f)), ease);
     m->speed = e->speed;
     m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), slow);
     m->bend = clampf(e->spin * 0.07f, -0.3f, 0.3f);
@@ -270,6 +270,11 @@ static int rig_turns(const rig *r, int skeleton, quat *turns) {
     const int neck = skeleton_bone(skeleton, "neck"), head = skeleton_bone(skeleton, "head"), gun = skeleton_bone(skeleton, "gun");
     if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading); }
     if (chest >= 0) turns[chest] = quat_euler(m->flinch.x + m->aim, m->bend + m->flinch.y, m->flinch.z);
+    if (m->arms != 0 || m->off_arm != 0) {
+        const int left = skeleton_bone(skeleton, "upper_arm_l"), right = skeleton_bone(skeleton, "upper_arm_r");
+        if (left >= 0) turns[left] = quat_euler(m->arms + m->off_arm, 0, 0);
+        if (right >= 0) turns[right] = quat_euler(m->arms, 0, 0);
+    }
     /* What the chest adds, the head takes back */
     if (neck >= 0) turns[neck] = quat_euler((m->look_pitch - m->flinch.x) * 0.45f, (m->look_yaw - m->bend) * 0.45f, 0);
     if (head >= 0) turns[head] = quat_euler(m->look_pitch * 0.55f, (m->look_yaw - m->bend) * 0.55f, 0);

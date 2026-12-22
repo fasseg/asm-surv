@@ -8,7 +8,7 @@
 
 typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
 typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw;
-    gait_ease ease; float side, up; vec3 slope; } creature_vis;    /* eased, for the animation */
+    gait_ease ease; float side, up, drift, lunge; vec3 slope; } creature_vis;    /* eased, for the animation */
 typedef struct faller { vis v; vec3 pos; float yaw, scale, t, dir; } faller;
 
 static piece_vis pieces[MAX_PIECES];
@@ -443,11 +443,28 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
     if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f)
         up = terrain_normal(s->ground, pos.x, pos.z);
     v->slope = v3_norm(v3_lerp(v->slope.y > 0 ? v->slope : up, up, ease));
-    const float lean = d->flying || dead ? 0 : clampf(v->ease.spin * fabsf(m->speed) * 0.035f, -0.24f, 0.24f);
+    /* Runners lean into the curve, drones towards where they drift */
+    const vec3 ahead = look_dir(yaw, 0);
+    const float drift = step.z * ahead.x - step.x * ahead.z;
+    v->drift = lerpf(v->drift, drift, slow);
+    const float lean = dead ? 0 : d->flying ? clampf(v->drift * -0.05f, -0.35f, 0.35f) : clampf(v->ease.spin * fabsf(m->speed) * 0.035f, -0.24f, 0.24f);
     const vec3 axis = v3(v->slope.z, 0, -v->slope.x);
     const float tilt = sqrtf(axis.x * axis.x + axis.z * axis.z);
     const quat stand = quat_mul(quat_yaw(yaw), quat_axis(v3(0, 0, 1), lean));
     return tilt > 1e-4f ? quat_mul(quat_axis(v3_mul(axis, 1 / tilt), asinf(minf(tilt, 0.7f))), stand) : stand;
+}
+
+/* Teeth and claws start their blow a little out of reach, so the body leaps the rest of the way and back.
+   Heads are longer than the bodies that collide, so whoever stands too close is drawn a step back. */
+static float creature_lunge(const creature *k, const creature_def *d, const rig *body, vec3 pos, float yaw, float scale, vec3 face) {
+    if (k->mode == CM_DEAD || d->flying || d->attack_range > 4) return 0;
+    const float x = face.x - pos.x, z = face.z - pos.z, dist = sqrtf(x * x + z * z);
+    if (dist > 6 || dist < 0.01f) return 0;
+    const vec3 ahead = look_dir(yaw, 0);
+    const float facing = smoothf(0.6f, 0.9f, (ahead.x * x + ahead.z * z) / dist);
+    const float blow = k->anim == 3 && k->target_piece == NONE32 ? smoothf(0.1f, 0.3f, k->anim_time) * smoothf(0.75f, 0.4f, k->anim_time) : 0;
+    const float gap = dist + g_assets.models[body->v.model].bounds_min[2] * scale - 0.2f;
+    return facing * (clampf(gap - 0.1f, 0, 0.9f) * blow + clampf(gap - 0.2f * blow, -0.6f, 0));
 }
 
 static void creatures_frame(const sim *s, float alpha, float dt) {
@@ -469,7 +486,7 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
             v->def = k->def;
             v->on = 1;
             v->ease = (gait_ease){ 0 };
-            v->side = v->up = 0;
+            v->side = v->up = v->drift = v->lunge = 0;
             v->slope = v3(0, 0, 0);
             v->body.time = (float)(i % 7) * 0.9f;               /* a herd does not breathe as one */
             v->body.phase = (float)(i % 5) * 0.2f;
@@ -478,9 +495,11 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
         const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
         const int every = dist < 40 ? 1 : dist < 90 ? 2 : 5;
         const quat q = creature_motion(s, k, d, v, pos, yaw, scale, face, dt);
-        rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, pos, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
+        v->lunge = lerpf(v->lunge, creature_lunge(k, d, &v->body, pos, yaw, scale, face), 1 - expf(-dt * (k->mode == CM_DEAD ? 2 : 25)));
+        const vec3 at = v3_mad(pos, look_dir(yaw, 0), v->lunge);
+        rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, at, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
         vec3 hp; quat hq;
-        if (v->weapon.count && !rig_bone(&v->body, "grip_r", pos, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
+        if (v->weapon.count && !rig_bone(&v->body, "grip_r", at, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
         if (k->burn > 0) fx_fire(v3_add(pos, v3(0, d->height * 0.4f, 0)), 0.8f, dt);
         if (d->mind == MIND_DRONE && k->mode != CM_DEAD) loop_want(LOOP_DRONE, pos);
     }
