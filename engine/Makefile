@@ -83,6 +83,10 @@ $(BUILD)/bin/test_textures: tests/test_textures.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
+$(BUILD)/bin/test_big_pak: tests/test_big_pak.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $<
+
 $(BUILD)/bin/test_fx: tests/test_fx.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
@@ -100,9 +104,9 @@ test-demos: $(BUILD)/bin/demo $(BUILD)/bin/demo_c $(BUILD)/assets/demo.pak
 	tests/same_frames.sh $(BUILD)/shots
 
 # Damaged scene files must be refused, large ones load in portions
-test-pak: $(BUILD)/bin/demo $(BUILD)/bin/test_textures $(BUILD)/assets/demo.pak
+test-pak: $(BUILD)/bin/demo $(BUILD)/bin/test_textures $(BUILD)/bin/test_big_pak $(BUILD)/assets/demo.pak
 	tests/bad_paks.sh $(BUILD)/assets/demo.pak $(BUILD)/bad_paks
-	tests/big_pak.sh $(BUILD)/assets/demo.pak $(BUILD)/big_pak
+	$(BUILD)/bin/test_big_pak $(BUILD)/assets/demo.pak $(BUILD)/big_pak
 
 # Must report no Vulkan errors. Needs vulkan-validation-layers.
 test-validate: all $(BUILD)/assets/demo.pak
