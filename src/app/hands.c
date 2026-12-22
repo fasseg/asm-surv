@@ -71,6 +71,7 @@ typedef struct thing {
     reload_kind reload; vec3 port;                          /* where the second hand puts the ammunition */
     float travel;                                           /* of the bolt or slide, metres */
     const char *right;                                      /* instead of the style's */
+    place rest;                                             /* added to the style's */
     vec3 tip, nock; float bend;                             /* the string's end and middle, how far the limbs go (radians) */
 } thing;
 #define FORE "grip_fore"
@@ -81,7 +82,7 @@ static const thing things[] = {
     { "tool_pickaxe_stone", HOLD_HEAVY, HAFT, { 0, 0, -0.2f } }, { "tool_pickaxe_metal", HOLD_HEAVY, HAFT, { 0, 0, -0.22f } },
     { "tool_shovel", HOLD_HEAVY, HAFT, { 0, 0, -0.34f } }, { "tool_shovel_wood", HOLD_HEAVY, HAFT, { 0, 0, -0.34f } },
     { "tool_torch", HOLD_TORCH }, { "tool_flashlight", HOLD_LAMP }, { "tool_scanner", HOLD_LAMP, .right = "grip_pistol" },
-    { "tool_drill", HOLD_POWER }, { "tool_chainsaw", HOLD_POWER, "grip_thick", { -0.02f, 0.09f, -0.18f }, { 0, 0, -80 } },
+    { "tool_drill", HOLD_POWER }, { "tool_chainsaw", HOLD_POWER, "grip_thick", { -0.094f, 0.03f, -0.2f }, { 90, 0, 0 }, .rest = { { 0.05f, -0.04f, -0.02f }, { 10, 5, 0 } } },
     { "wpn_club", HOLD_HAFT }, { "wpn_mace", HOLD_HAFT }, { "wpn_sword", HOLD_BLADE }, { "wpn_machete", HOLD_BLADE }, { "wpn_arc_blade", HOLD_BLADE },
     { "wpn_spear_stone", HOLD_SPEAR, HAFT, { 0, 0, -0.36f } }, { "wpn_spear_metal", HOLD_SPEAR, HAFT, { 0, 0, -0.36f } },
     { "wpn_sling", HOLD_THROW, .right = HAFT }, { "wpn_grenade", HOLD_THROW, .right = HAFT }, { "wpn_molotov", HOLD_THROW }, { "wpn_mine", HOLD_THROW },
@@ -100,10 +101,10 @@ static const thing things[] = {
     { "wpn_flamethrower", HOLD_HIP, FORE, { 0, 0.04f, -0.3f }, { 0, 0, 72 }, .kick = 0.08f, .port = { 0, -0.05f, -0.1f } },
     { "wpn_launcher", HOLD_HIP, FORE, { 0, 0.05f, -0.26f }, { 0, 0, 72 }, .sight = 0.16f, .kick = 2.4f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, -0.3f } },
     { "wpn_coilgun", HOLD_LONG, FORE, { 0, 0.04f, -0.32f }, { 0, 0, 72 }, .sight = 0.14f, .kick = 0.9f },
-    { "wpn_laser_rifle", HOLD_LONG, FORE, { 0, 0.04f, -0.32f }, { 0, 0, 72 }, .sight = 0.14f, .kick = 0.2f },
+    { "wpn_laser_rifle", HOLD_LONG, FORE, { 0, 0.04f, -0.32f }, { 0, 0, 72 }, .sight = 0.1380f, .kick = 0.2f },
     { "wpn_plasma_rifle", HOLD_LONG, FORE, { 0, 0.03f, -0.28f }, { 0, 0, 72 }, .sight = 0.15f, .kick = 0.7f },
     { "wpn_tesla", HOLD_HIP, FORE, { 0, 0.03f, -0.28f }, { 0, 0, 72 }, .kick = 0.12f },
-    { "wpn_railgun", HOLD_LONG, FORE, { 0, 0.03f, -0.34f }, { 0, 0, 72 }, .sight = 0.15f, .kick = 2.2f, .port = { 0, 0, 0.1f } },
+    { "wpn_railgun", HOLD_LONG, FORE, { 0, 0.03f, -0.34f }, { 0, 0, 72 }, .sight = 0.1600f, .kick = 2.2f, .port = { 0, 0, 0.1f } },
 };
 
 /* --- state --- */
@@ -365,7 +366,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     pull(&h.drop, v->dip + clampf(-p->body.vel.y * 0.006f, -0.035f, 0.05f) * (p->body.grounded ? 0.0f : 1.0f), 120, 13, dt);
 
     /* The item's place, piece by piece */
-    place now = styles[k->style].rest;
+    place now = add_place(styles[k->style].rest, k->rest, 1);
     now = add_place(now, styles[k->style].run, ease(h.run));
     place aimed = { { 0, k->sight > 0 ? -k->sight : -0.15f, k->style == HOLD_PISTOL ? -0.46f : -0.29f }, { 0, 0, 0 } };
     if (bow) aimed = (place){ { 0.012f, -0.075f, -0.58f }, { 0, 0, 10 } };

@@ -115,7 +115,8 @@ fn bipeds_share_one_layout() {
     let names = |i: usize| set().skeletons[i].bones.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
     let first = names(chars::BIPED);
     assert!(BONES.iter().all(|b| first.iter().any(|n| n == b)), "{first:?}");
-    for i in 1..chars::COUNT {
+    // The first person arms have finger joints of their own.
+    for i in (0..chars::COUNT).filter(|i| *i != chars::ARMS) {
         assert_eq!(first, names(i));
     }
 }

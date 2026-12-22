@@ -270,7 +270,7 @@ pub fn bake(model: &mut Model, o: Options) {
             mesh.idx.push(at);
         }
     }
-    model.parts.extend(parts.into_iter().map(|(bone, (mesh, _))| Part { mat, mesh, bone }));
+    model.parts.extend(parts.into_iter().map(|(bone, (mesh, _))| Part { mat, mesh, bone, levels: Vec::new(), sphere: None }));
 
     let version = o.paint.as_ref().map_or(0, |p| p.1);
     hash.extend([u64::from(o.size), u64::from(o.wear.to_bits()), VERSION, version, u64::from(o.near)].iter().flat_map(|v| v.to_le_bytes()));

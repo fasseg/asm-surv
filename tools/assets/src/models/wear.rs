@@ -5,6 +5,8 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
 use super::chars::{BIPED, CAST, on_bone};
+use crate::worn::{Paint, Touch};
+use crate::noise::{fbm, noise};
 use crate::human::Human;
 use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
@@ -68,6 +70,98 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Texture size and painting of what is sewn.
+pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
+    let h = &CAST.survivor;
+    let y = |bone: &str| joint(h, bone).y;
+    // Hems, where cloth ends or is doubled
+    let (size, hems, body) = match name {
+        "wear_coat" => (1024, vec![y("lower_leg_r") + 0.045, y("chest") + 0.17], true),
+        "wear_vest" => (1024, vec![y("spine") + 0.002], true),
+        "wear_hazmat" => (1024, vec![y("hips") + 0.08], true),
+        "wear_trousers" => (1024, vec![y("foot_r") + 0.05, y("hips") + 0.03], true),
+        "wear_plate_armor" | "wear_exosuit" => (1024, Vec::new(), false),
+        "wear_backpack_small" | "wear_backpack_large" | "wear_boots" | "wear_boots_sealed" | "wear_hood" => (512, Vec::new(), false),
+        _ => return None,
+    };
+    let c = Cut {
+        hems,
+        body,
+        shoulder: joint(h, "upper_arm_r"),
+        elbow: joint(h, "lower_arm_r"),
+        wrist: joint(h, "hand_r"),
+        knee: joint(h, "lower_leg_r"),
+        waist: joint(h, "spine").y,
+        mid: joint(h, "chest").z,
+    };
+    Some((size, std::sync::Arc::new(move |p, n| c.touch(p, n)), 2))
+}
+
+/// Where a garment is sewn together.
+struct Cut {
+    hems: Vec<f32>,
+    /// With seams down the sides, along the arms and around the shoulders.
+    body: bool,
+    shoulder: Vec3,
+    elbow: Vec3,
+    wrist: Vec3,
+    knee: Vec3,
+    waist: f32,
+    mid: f32,
+}
+
+impl Cut {
+    fn touch(&self, p: Vec3, n: Vec3) -> Touch {
+        let q = vec3(p.x.abs(), p.y, p.z);
+        let arm = q.x > self.shoulder.x + 0.03 && p.y > self.waist;
+        let bump = |d: f32, w: f32| (-(d / w).powi(2)).exp();
+        let mut t = Touch { height: fbm(p * 42.0, 4, 0, 91) * 0.0016, tint: Vec3::ONE, rough: 0.0 };
+        // Creases gather where the body bends.
+        let bend = bump(q.distance(self.elbow), 0.09) + bump(q.distance(self.knee), 0.11) + bump(p.y - self.waist, 0.07) * 0.7 + bump(q.distance(self.shoulder), 0.09) * 0.6;
+        if self.body {
+            let along = if arm { p.x } else { p.y };
+            let line = (noise(vec3(p.x * 9.0, p.y * 9.0, p.z * 14.0) + Vec3::splat(along * 19.0) + vec3(p.z, p.x, p.x) * 16.0, 0, 92)).abs();
+            let crease = (1.0 - line * 2.6).max(0.0).powf(1.4) * (0.06 + bend).min(1.1);
+            t.height -= crease * 0.0045;
+            t.tint *= 1.0 - 0.2 * crease;
+        }
+        let mut sewn = |d: f32, run: f32| {
+            let groove = bump(d, 0.0026);
+            let thread = (bump(d - 0.007, 0.0017) + bump(d + 0.007, 0.0017)) * smooth(-0.3, 0.3, (run * TAU / 0.011).sin());
+            t.height += thread * 0.0006 - groove * 0.0022;
+            t.tint *= (1.0 - 0.5 * groove) * (1.0 + 0.4 * thread);
+        };
+        if self.body {
+            if arm {
+                let f = ((q.x - self.shoulder.x) / (self.wrist.x - self.shoulder.x)).clamp(0.0, 1.0);
+                if n.y < 0.0 {
+                    sewn(p.z - self.shoulder.z - (self.wrist.z - self.shoulder.z) * f, q.x);
+                }
+                sewn(q.x - self.wrist.x + 0.055, p.z + p.y);
+            } else {
+                if n.x.abs() > 0.5 {
+                    sewn(p.z - self.mid, p.y);
+                }
+                if n.z > 0.3 {
+                    sewn(p.x, p.y);
+                }
+                if p.y > self.shoulder.y - 0.16 {
+                    sewn(q.x - self.shoulder.x + 0.005, p.y + p.z);
+                }
+            }
+        }
+        for y in &self.hems {
+            sewn(p.y - y, p.x + p.z);
+        }
+        // Mud from below, sweat and soot in patches
+        let low = smooth(0.75, 0.05, p.y) * 0.45;
+        let grime = (smooth(0.05, 0.55, fbm(p * 11.0, 5, 0, 93)) * 0.4 + low * smooth(-0.35, 0.3, fbm(p * 24.0, 4, 0, 94))).min(0.8);
+        t.tint *= Vec3::ONE.lerp(vec3(0.47, 0.39, 0.3), grime) * (1.0 + 0.12 * fbm(p * 150.0, 3, 0, 95));
+        t.rough += grime * 0.1;
+        t
+    }
 }
 
 fn joint(h: &Human, bone: &str) -> Vec3 {
@@ -161,6 +255,13 @@ fn head_band(h: &Human, y: f32, tilt: f32, out: f32, width: f32) -> MeshData {
     ribbon(&path, |p| vec3(c.x, p.y, c.z), width, 0.004)
 }
 
+/// How far the body goes from `c` in direction `d`, also where it curves inwards.
+fn reach(h: &Human, c: Vec3, d: Vec3, keep: &dyn Fn(Vec3) -> bool) -> f32 {
+    let p = h.support(d, &|p| keep(p) && (p - c).normalize_or_zero().dot(d) > 0.95);
+    let p = if p == Vec3::ZERO { h.support(d, keep) } else { p };
+    (p - c).dot(d)
+}
+
 /// Strap from the back over a shoulder to the front. Angles are measured from the front.
 fn shoulder_strap(h: &Human, x: f32, from: f32, to: f32, out: f32, width: f32) -> MeshData {
     let c = joint(h, "chest") + vec3(0.0, 0.06, 0.0);
@@ -171,8 +272,7 @@ fn shoulder_strap(h: &Human, x: f32, from: f32, to: f32, out: f32, width: f32) -
         .map(|i| {
             let a = (from + (to - from) * i as f32 / n as f32).to_radians();
             let d = vec3(0.0, a.sin(), -a.cos());
-            let p = h.support(d, &|p| (p.x - x).abs() < 0.02 && p.y > c.y - 0.35 && p.y < top);
-            let r = (p - c).dot(d) + out;
+            let r = reach(h, c, d, &|p| (p.x - x).abs() < 0.025 && p.y > c.y - 0.35 && p.y < top) + out;
             c + d * r
         })
         .collect();
@@ -192,10 +292,12 @@ fn waist_band(h: &Human, y: f32, out: f32, width: f32) -> MeshData {
         .map(|i| {
             let a = i as f32 / n as f32 * TAU;
             let d = vec3(a.cos(), 0.0, a.sin());
-            let p = h.support(d, &|p| (p.y - y).abs() < 0.02 && p.x.abs() < 0.23);
-            c + d * ((p - c).dot(d) + out)
+            c + d * (reach(h, c, d, &|p| (p.y - y).abs() < 0.025 && p.x.abs() < 0.23) + out)
         })
         .collect();
+    for _ in 0..2 {
+        path = (0..n).map(|i| (path[(i + n - 1) % n] + path[i] * 2.0 + path[(i + 1) % n]) * 0.25).collect();
+    }
     path.push(path[0]);
     ribbon(&path, |_| c, width, 0.006)
 }

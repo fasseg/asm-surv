@@ -15,8 +15,8 @@ use crate::{Error, Result};
 
 /// Every scan models may use. The order decides the atlas layout.
 const SCANS: &[&str] = &[
-    "stick_grenade", "propane_torch", "ammo_box", "cement_bag",
-    "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
+    "ammo_box",
+    "russian_food_cans_01", "long_life_food", "medical_tape",
     "binder_notebook", "rock_07", "rock_09",
     "namaqualand_boulder_05", "rock_moss_set_01", "stone_01", "tree_stump_01",
     "dead_tree_trunk_02", "dry_branches_medium_01", "stone_fire_pit", "Barrel_01",
@@ -43,10 +43,10 @@ const SCANS: &[&str] = &[
     "medical_box", "vintage_microwave", "classic_laptop", "retro_multimeter",
     "Lantern_01",
     "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin",
-    "plastic_jerrycan", "retro_multimeter", "lubricant_spray", "cleaner_tin_01", "crowbar_01",
+    "plastic_jerrycan", "cleaner_tin_01",
 ];
 
-/// Things held close to the eye: 2k textures of their own.
+/// Things held close to the eye: textures of their own.
 const HEROES: &[&str] = &[
     "service_pistol", "bolt_action_rifle_7_62", "wooden_axe_03", "machete", "picke_dirty_01", "rusted_spade_01", "cross_pein_hammer",
     "adjustable_wrench", "Drill_01", "baseball_bat", "wooden_handle_saber", "fish_knife", "small_plastic_torch",
@@ -54,9 +54,9 @@ const HEROES: &[&str] = &[
 
 /// Things lying around: half the resolution, atlases of their own.
 const SMALL: &[&str] = &[
-    "stick_grenade", "propane_torch", "ammo_box", "cement_bag", "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
+    "ammo_box", "cement_bag", "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
     "binder_notebook", "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin", "plastic_jerrycan",
-    "retro_multimeter", "lubricant_spray", "cleaner_tin_01", "crowbar_01",
+    "retro_multimeter", "cleaner_tin_01",
 ];
 
 /// Scans with alpha-masked leaves.
@@ -160,21 +160,21 @@ fn load_all() -> Result<Library> {
                 alpha: foliage,
             };
             if HEROES.contains(&raw.id) {
-                // The long ones fill the screen, the others only have 2k files because of that.
-                let large = ["service_pistol", "bolt_action_rifle_7_62", "wooden_axe_03", "machete", "wooden_handle_saber"].contains(&raw.id);
-                let key = |f: &str, ops: &str| Some(format!("file:{}/{}{ops}", cell.dir, f.replace("_1k.", "_2k.")));
-                let less = if large { "" } else { "#s1024" };
+                // Some were only fetched in 2k.
+                let large = ["baseball_bat", "fish_knife", "small_plastic_torch", "wooden_axe_03", "wooden_handle_saber"].contains(&raw.id);
+                let key = |f: &str, ops: &str| Some(format!("file:{}/{}{ops}", cell.dir, if large { f.replace("_1k.", "_2k.") } else { f.to_string() }));
                 // Shop colours that have seen better days
                 let faded = match raw.id {
                     "Drill_01" => "#d62",
                     "small_plastic_torch" => "#d55",
                     _ => "",
                 };
+                let size = if ["cross_pein_hammer", "adjustable_wrench", "Drill_01", "fish_knife", "small_plastic_torch"].contains(&raw.id) { "#s512" } else { "#s1024" };
                 let id = Mat::register(Mat {
                     name: format!("hero_{}_{}", raw.id, mats.len()),
-                    base: key(&cell.diff, &format!("{faded}{less}")),
-                    mr: key(&cell.arm, "#s512"),
-                    normal: key(&cell.normal, "#s1024"),
+                    base: key(&cell.diff, &format!("{faded}{size}")),
+                    mr: key(&cell.arm, "#s256"),
+                    normal: key(&cell.normal, "#s512"),
                     ..Mat::default()
                 });
                 mats.push((id, None));

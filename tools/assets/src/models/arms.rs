@@ -11,6 +11,7 @@ use crate::human::{Hand, Human};
 use crate::mats::Mat;
 use crate::mb::{B, MeshData, loft_mesh, spline};
 use crate::noise::{fbm, noise, worley};
+use crate::scan::simplify;
 use crate::rig::{Clip, Key, Skeleton, skin_from};
 
 /// Half the thickness of the palm and of the fingers' bones, metres.
@@ -483,7 +484,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 rough: 0.56,
                 ..Mat::default()
             });
-            b.mat_id(id).add_raw(CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045));
+            b.mat_id(id).add_raw(simplify(&CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045), 14000));
         }
         "arms_gloves" | "arms_gauntlets" => {
             b.skeleton = Some(ARMS);
@@ -498,7 +499,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
             let bind = m.pos.clone();
             m.uv = bind.iter().zip(&m.nrm).map(|(p, n)| crate::mb::planar_uv(*p, *n)).collect();
-            b.add_raw(m);
+            b.add_raw(simplify(&m, 13000));
             if heavy {
                 plates(b);
             }
@@ -587,9 +588,9 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
         let shoulder = Vec3::from(world[s.find(&format!("upper_arm{side}"))].translation);
-        let path = spline(&[m.elbow.lerp(shoulder, 0.55), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 30);
+        let path = spline(&[m.elbow.lerp(shoulder, 0.55), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 19);
         let total: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
-        let seg = 52;
+        let seg = 44;
         // Skin radius by station and angle
         let frame = |i: usize| {
             let dir = (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();

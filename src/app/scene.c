@@ -761,7 +761,7 @@ static void lights_frame(const sim *s) {
         if (!stack_empty(h)) { stack_stats(s->c, h, &st); shine = st.v[STAT_light]; }
         for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&s->player.worn[i])) { stack_stats(s->c, &s->player.worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
         if (shine > 0) {
-            vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 0.7f), v3(0, 0.15f, 0)), tip;
+            vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 1.5f), v3(0, 0.15f, 0)), tip;
             const int torch = !stack_empty(h) && strstr(s->c->items[h->item].id, "torch");
             /* Hands are drawn closer to the eye than they are, their light should not be */
             if (torch && hands_tip(&tip)) at = v3_add(v3_mad(g.eye, v3_sub(tip, g.eye), 1.7f), v3(0, 0.12f, 0));
