@@ -1,13 +1,14 @@
 /* What the simulation looks and sounds like: camera, instances, weather, lights, particles, sounds. */
 #include <stdio.h>
 #include "app/app.h"
+#include "app/human.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
 
 typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
 typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw;
-    float speed, spin, side, up, hp, shock; vec3 slope; } creature_vis;    /* eased, for the animation */
+    gait_ease ease; float side, up; vec3 slope; } creature_vis;    /* eased, for the animation */
 typedef struct faller { vis v; vec3 pos; float yaw, scale, t, dir; } faller;
 
 static piece_vis pieces[MAX_PIECES];
@@ -21,16 +22,7 @@ static vec3 shot_prev[MAX_PROJECTILES];
 static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
-static rig self, worn[WEAR_COUNT], arms; static vis held; static u16 worn_item[WEAR_COUNT], held_item = NONE16; static int self_shown;
-/* Wearables are modelled where they sit on the body. This is their middle, at part `up` of their height. */
-static vec3 worn_middle(const vis *v, float up) {
-    if (!v->count) return v3(0, 0, 0);
-    const pak_model *m = &g_assets.models[v->model];
-    return v3((m->bounds_min[0] + m->bounds_max[0]) * 0.5f, lerpf(m->bounds_min[1], m->bounds_max[1], up), (m->bounds_min[2] + m->bounds_max[2]) * 0.5f);
-}
-static vec3 in_hand(vec3 grip, quat q, const item_def *d, float scale) {
-    return d && d->kind == ITEM_WEARABLE ? v3_sub(grip, v3_mul(quat_rotate(q, worn_middle(&held, 0.5f)), scale)) : grip;
-}
+static human self; static rig arms; static vis held; static u16 held_item = NONE16;
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, kick, land_dip, sway_x, sway_y, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
@@ -145,18 +137,15 @@ void scene_init(void) {
 
 void scene_attach(sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
-    rig_free(&self); rig_free(&arms);
-    for (int i = 0; i < WEAR_COUNT; i++) { rig_free(&worn[i]); worn_item[i] = NONE16; }
+    human_free(&self); rig_free(&arms);
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
     held = ghost = (vis){ 0 };
     held_item = NONE16;
     ghost_model = -1;
-    self_shown = 0;
     for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
-    self.slot = arms.slot = -1;
-    for (int i = 0; i < WEAR_COUNT; i++) worn[i].slot = -1;
+    arms.slot = -1;
     fx_reset();
     danger = 0;
     attached = s;
@@ -429,29 +418,17 @@ static u32 creature_tint(const creature_def *d, int i) {
     return tint;
 }
 
-/* Fills in how a creature moves and returns how it stands */
-static quat creature_motion(const sim *s, const creature *k, const creature_def *d, creature_vis *v, vec3 pos, float yaw, float scale, float dt) {
+/* Fills in how a creature moves and returns how it stands. face: what it watches once it knows of it */
+static quat creature_motion(const sim *s, const creature *k, const creature_def *d, creature_vis *v, vec3 pos, float yaw, float scale, vec3 face, float dt) {
     rig_motion *m = &v->body.motion;
     const int dead = k->mode == CM_DEAD;
     const float ease = 1 - expf(-dt * 9), slow = 1 - expf(-dt * 5);
-    const vec3 step = v3_mul(v3_sub(k->body.pos, v->prev), 1 / SIM_DT), ahead = look_dir(yaw, 0);
-    const float forward = v3_dot(step, ahead), right = step.z * ahead.x - step.x * ahead.z, pace = minf(sqrtf(step.x * step.x + step.z * step.z), d->run_speed * 1.3f);
-    const float spin = clampf(remainderf(k->yaw - v->prev_yaw, 2 * PI_F) / SIM_DT, -7, 7);
-    /* Shooters step sideways: legs go where the body goes, backwards past the shoulder */
-    float side = pace > 0.3f ? atan2f(-right, forward) : 0, way = 1;
-    if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
-    /* Turning on the spot takes steps too */
-    const float steps = d->flying ? pace : maxf(pace, fabsf(spin) * d->radius * 0.8f);
-    v->speed = lerpf(v->speed, way * steps / scale, ease);
-    v->spin = lerpf(v->spin, dead ? 0 : spin, ease);
     m->walk = d->speed / scale;
     m->run = maxf(d->run_speed, d->speed + 0.5f) / scale;
-    m->speed = dead ? 0 : v->speed;
     m->flying = d->flying;
-    m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), slow);
-    m->bend = clampf(v->spin * 0.07f, -0.3f, 0.3f);
-    /* Eyes on the player once it knows of him */
-    const vec3 to = v3_sub(g.eye, v3_add(pos, v3(0, d->height * 0.85f, 0)));
+    const vec3 step = v3_mul(v3_sub(k->body.pos, v->prev), 1 / (SIM_DT * scale));
+    gait_follow(m, &v->ease, dead ? v3(0, 0, 0) : step, yaw, k->hp, dt);
+    const vec3 to = v3_sub(face, v3_add(pos, v3(0, d->height * 0.85f, 0)));
     const float away = remainderf(atan2f(-to.x, -to.z) - yaw, 2 * PI_F), flat = sqrtf(to.x * to.x + to.z * to.z);
     const int watching = !dead && k->mode >= CM_ALERT && k->mode <= CM_ATTACK && fabsf(away) < 2.2f && flat < 60;
     const float much = k->anim == 3 && !d->flying ? 0.4f : 1;
@@ -459,18 +436,12 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
     v->up = lerpf(v->up, watching ? clampf(atan2f(to.y, maxf(flat, 0.3f)), -0.6f, 0.5f) * much : 0, slow);
     m->look_yaw = v->side;
     m->look_pitch = v->up;
-    /* Every wound shows, also those that do not stagger */
-    if (k->hp < v->hp - 0.5f) v->shock = 1;
-    v->hp = k->hp;
-    v->shock *= expf(-dt * 7);
-    const float jolt = v->shock * sinf(v->shock * PI_F), odd = (int)(k->hp * 7) & 1 ? 1.0f : -1.0f;
-    m->flinch = v3(0.3f * jolt, 0.22f * jolt * odd, 0.16f * jolt * odd);
     /* Four legs and the dead lie along the slope, people stand upright. Not on floors. */
     vec3 up = v3(0, 1, 0);
     if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f)
         up = terrain_normal(s->ground, pos.x, pos.z);
     v->slope = v3_norm(v3_lerp(v->slope.y > 0 ? v->slope : up, up, ease));
-    const float lean = d->flying || dead ? 0 : clampf(v->spin * fabsf(v->speed) * 0.035f, -0.24f, 0.24f);
+    const float lean = d->flying || dead ? 0 : clampf(v->ease.spin * fabsf(m->speed) * 0.035f, -0.24f, 0.24f);
     const vec3 axis = v3(v->slope.z, 0, -v->slope.x);
     const float tilt = sqrtf(axis.x * axis.x + axis.z * axis.z);
     const quat stand = quat_mul(quat_yaw(yaw), quat_axis(v3(0, 0, 1), lean));
@@ -480,6 +451,7 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
 static void creatures_frame(const sim *s, float alpha, float dt) {
     static u32 frame;
     frame++;
+    const vec3 face = player_eye(s);
     for (int i = 0; i < MAX_CREATURES; i++) {
         const creature *k = &s->creatures[i];
         creature_vis *v = &creatures[i];
@@ -494,8 +466,8 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
             if (d->weapon_model != NONE16) v->weapon = vis_create_content(d->weapon_model, pos, 0, 1, TINT_DEFAULT);
             v->def = k->def;
             v->on = 1;
-            v->hp = k->hp;
-            v->speed = v->spin = v->side = v->up = v->shock = 0;
+            v->ease = (gait_ease){ 0 };
+            v->side = v->up = 0;
             v->slope = v3(0, 0, 0);
             v->body.time = (float)(i % 7) * 0.9f;               /* a herd does not breathe as one */
             v->body.phase = (float)(i % 5) * 0.2f;
@@ -503,7 +475,7 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
         static const u8 clips[] = { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE };
         const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
         const int every = dist < 40 ? 1 : dist < 90 ? 2 : 5;
-        const quat q = creature_motion(s, k, d, v, pos, yaw, scale, dt);
+        const quat q = creature_motion(s, k, d, v, pos, yaw, scale, face, dt);
         rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, pos, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
         vec3 hp; quat hq;
         if (v->weapon.count && !rig_bone(&v->body, "grip_r", pos, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
@@ -601,54 +573,42 @@ static void devices_frame(const sim *s, float dt) {
 }
 
 /* --- the player's own body and hands --- */
+static human_state human_of(const player *p, vec3 feet) {
+    const item_stack *h = &p->bag[p->hotbar];
+    human_state st = { .pos = feet, .vel = p->body.vel, .yaw = p->yaw, .pitch = p->pitch, .hp = p->life.health, .held = stack_empty(h) ? NONE16 : h->item,
+        .airborne = !p->body.grounded && fabsf(p->body.vel.y) > 1.5f, .crouching = p->crouching, .aiming = p->draw > 0, .dead = p->life.dead };
+    for (int i = 0; i < WEAR_COUNT; i++) st.worn[i] = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
+    return st;
+}
+
 static void self_frame(const sim *s, vec3 feet, float dt) {
     const player *p = &s->player;
     const int third = g.third_person || p->life.dead;
     const item_stack *h = &p->bag[p->hotbar];
     const int item = stack_empty(h) || (g.building && !third) ? NONE16 : h->item;     /* hands free while building */
+    swing_t = minf(1, swing_t + dt * 3);
+    kick = maxf(0, kick - dt * 7);
+    land_dip = maxf(0, land_dip - dt * 0.5f);
+    const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
+    if (third) {
+        if (arms.v.count) rig_free(&arms);
+        vis_free(&held);
+        held_item = NONE16;
+        human_state st = human_of(p, feet);
+        st.yaw = g.yaw;
+        st.pitch = g.pitch;
+        st.swinging = swing_t < 1;
+        st.shooting = kick > 0;
+        st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
+        human_show(&self, s->c, &st, dt, 1);
+        return;
+    }
+    if (self.shown) { human_free(&self); held_item = NONE16; }
     if (held_item != item) {
         vis_free(&held);
         held_item = (u16)item;
         if (item != NONE16) held = vis_create_content(s->c->items[item].model, feet, 0, 1, TINT_DEFAULT);
         swing_t = 1;
-    }
-    swing_t = minf(1, swing_t + dt * 3);
-    kick = maxf(0, kick - dt * 7);
-    land_dip = maxf(0, land_dip - dt * 0.5f);
-    const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
-    const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
-    if (third) {
-        if (!self_shown) { rig_create(&self, assets_model("char_survivor"), TINT_DEFAULT); self_shown = 1; vis_free(&arms.v); rig_free(&arms); }
-        const quat q = quat_yaw(g.yaw);
-        const int clip = p->life.dead ? CLIP_DIE : !p->body.grounded && fabsf(p->body.vel.y) > 1.5f ? CLIP_JUMP : swing_t < 1 && d && d->attack != ATTACK_GUN ? CLIP_SWING
-            : kick > 0 ? CLIP_SHOOT : p->draw > 0 ? CLIP_AIM : speed > 4.4f ? CLIP_RUN : speed > 0.4f ? CLIP_WALK : p->crouching ? CLIP_CROUCH : CLIP_IDLE;
-        /* The clips were made for these speeds */
-        const vec3 ahead = look_dir(g.yaw, 0);
-        float side = speed > 0.4f ? atan2f(p->body.vel.x * ahead.z - p->body.vel.z * ahead.x, p->body.vel.x * ahead.x + p->body.vel.z * ahead.z) : 0, way = 1;
-        if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
-        rig_motion *m = &self.motion;
-        m->walk = p->crouching ? 0 : 1.6f;
-        m->run = 5;
-        m->speed = lerpf(m->speed, p->life.dead ? 0 : way * speed, 1 - expf(-dt * 10));
-        m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), 1 - expf(-dt * 8));
-        rig_update(&self, clip, -1, dt * (p->crouching && speed > 0.4f ? clampf(speed / 1.6f, 0.4f, 1.6f) : 1), feet, q, 1, 1);
-        for (int i = 0; i < WEAR_COUNT; i++) {
-            const int w = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
-            if (w != worn_item[i]) {
-                rig_free(&worn[i]);
-                worn_item[i] = (u16)w;
-                if (w != NONE16 && g_assets.model_of[s->c->items[w].model] != NONE16) rig_create(&worn[i], g_assets.model_of[s->c->items[w].model], TINT_DEFAULT);
-            }
-            rig_follow(&worn[i], &self, feet, q, 1);
-        }
-        vec3 hp; quat hq;
-        if (held.count) { if (!rig_bone(&self, "grip_r", feet, q, 1, &hp, &hq)) vis_move(&held, in_hand(hp, hq, d, 1), hq, 1); else vis_move(&held, v3_add(feet, v3(0, 1, 0)), q, 1); }
-        return;
-    }
-    if (self_shown) {
-        rig_free(&self);
-        for (int i = 0; i < WEAR_COUNT; i++) { rig_free(&worn[i]); worn_item[i] = NONE16; }
-        self_shown = 0;
     }
     if (!arms.v.count) rig_create(&arms, assets_model("arms_first_person"), TINT_INDOOR);
     /* Hands live in camera space, shrunk towards the eye so they don't poke through walls */
@@ -670,7 +630,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
     /* Upright tools are modelled pointing to -z, melee ones look better raised */
     const int melee = d && (d->attack == ATTACK_MELEE || d->kind == ITEM_TOOL);
-    vis_move(&held, in_hand(grip, q, d, near), melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
+    vis_move(&held, in_hand(&held, grip, q, d, near), melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
     /* The arms model has its right grip at grip_r in the bind pose */
     rig_update(&arms, CLIP_IDLE, 0, dt, v3(0, 0, 0), quat_yaw(0), 1, 1);
     /* The fist closes around a gun a little lower, or the thumb goes through it */

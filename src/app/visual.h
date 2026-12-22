@@ -24,9 +24,16 @@ typedef struct rig_motion {
     float heading;                                          /* legs turn this far from where the chest points */
     float look_yaw, look_pitch;                             /* head and neck */
     float bend;                                             /* chest into the curve */
+    float aim;                                              /* chest and arms up or down */
+    float crouch;                                           /* 0..1, only for bodies with that clip */
     vec3 flinch;                                            /* jolt of the chest: pitch, yaw, roll */
     int flying;
 } rig_motion;
+
+/* Remembers what gait_follow eases */
+typedef struct gait_ease { float speed, spin, yaw, hp, shock; int known; } gait_ease;
+/* Derives speed, heading, bend and flinch from how a body moves. walk and run must be set. A falling hp makes it flinch. */
+void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, float dt);
 
 typedef struct rig {
     vis v;

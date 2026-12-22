@@ -170,6 +170,31 @@ static const pak_clip *find_clip(int skeleton, int clip) {
     return c ? c : skeleton_clip(skeleton, "idle");
 }
 
+void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, float dt) {
+    if (dt <= 0) return;
+    if (!e->known) { e->known = 1; e->yaw = yaw; e->hp = hp; }
+    const float ease = 1 - expf(-dt * 9), slow = 1 - expf(-dt * 6);
+    const vec3 ahead = look_dir(yaw, 0);
+    const float forward = v3_dot(vel, v3(ahead.x, 0, ahead.z)), right = vel.z * ahead.x - vel.x * ahead.z;
+    const float pace = minf(sqrtf(vel.x * vel.x + vel.z * vel.z), m->run * 1.3f);
+    /* Legs go where the body goes, backwards past the shoulder */
+    float side = pace > 0.3f ? atan2f(-right, forward) : 0, way = 1;
+    if (fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
+    e->spin = lerpf(e->spin, clampf(remainderf(yaw - e->yaw, 2 * PI_F) / dt, -7, 7), ease);
+    e->yaw = yaw;
+    /* Turning on the spot takes steps too */
+    e->speed = lerpf(e->speed, way * (m->flying ? pace : maxf(pace, fabsf(e->spin) * 0.3f)), ease);
+    m->speed = e->speed;
+    m->heading = lerpf(m->heading, clampf(side, -1.3f, 1.3f), slow);
+    m->bend = clampf(e->spin * 0.07f, -0.3f, 0.3f);
+    /* Every wound shows, also those that do not stagger */
+    if (hp < e->hp - 0.5f) e->shock = 1;
+    e->hp = hp;
+    e->shock *= expf(-dt * 7);
+    const float jolt = e->shock * sinf(e->shock * PI_F), odd = (int)(hp * 7) & 1 ? 1.0f : -1.0f;
+    m->flinch = v3(0.3f * jolt, 0.22f * jolt * odd, 0.16f * jolt * odd);
+}
+
 /* Shares of walk and run at a speed, the rest is standing */
 static void gait(const rig_motion *m, float *walk, float *run) {
     const float v = fabsf(m->speed);
@@ -212,6 +237,11 @@ static void rig_sample(const rig *r, int skeleton, int clip, float time, bone_po
         pose_sample(skeleton, idle, t, any ? other : local);
         if (any) pose_blend(local, other, bones, 1 - walk);
     }
+    if (r->motion.crouch > 0.01f) {
+        /* Low steps are half a step */
+        pose_sample(skeleton, find_clip(skeleton, CLIP_CROUCH), time, other);
+        pose_blend(local, other, bones, r->motion.crouch * (1 - 0.45f * walk));
+    }
 }
 
 /* People keep walking while their arms do something else */
@@ -239,7 +269,7 @@ static int rig_turns(const rig *r, int skeleton, quat *turns) {
     const int hips = skeleton_bone(skeleton, "hips"), spine = skeleton_bone(skeleton, "spine"), chest = skeleton_bone(skeleton, "chest");
     const int neck = skeleton_bone(skeleton, "neck"), head = skeleton_bone(skeleton, "head"), gun = skeleton_bone(skeleton, "gun");
     if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading); }
-    if (chest >= 0) turns[chest] = quat_euler(m->flinch.x, m->bend + m->flinch.y, m->flinch.z);
+    if (chest >= 0) turns[chest] = quat_euler(m->flinch.x + m->aim, m->bend + m->flinch.y, m->flinch.z);
     /* What the chest adds, the head takes back */
     if (neck >= 0) turns[neck] = quat_euler((m->look_pitch - m->flinch.x) * 0.45f, (m->look_yaw - m->bend) * 0.45f, 0);
     if (head >= 0) turns[head] = quat_euler(m->look_pitch * 0.55f, (m->look_yaw - m->bend) * 0.55f, 0);
