@@ -544,11 +544,56 @@ impl Human {
         let n = face_normals(&at);
         let inner: BTreeMap<usize, Vec3> =
             order.iter().map(|v| (*v, at[v] - n[v].normalize_or(Vec3::Y) * 0.004)).collect();
+        // Smoothing shrinks, never go below the skin.
+        let mut out: BTreeMap<usize, f32> = order
+            .iter()
+            .map(|v| (*v, offset(self.pos[*v]) + (self.pos[*v] - at[v]).dot(n[v].normalize_or(Vec3::Y)).max(0.0)))
+            .collect();
+        // No spikes and no holes between neighbours
+        for _ in 0..2 {
+            let next = order.iter().map(|v| {
+                let mean = around[v].iter().map(|n| out[n]).sum::<f32>() / around[v].len().max(1) as f32;
+                (*v, out[v].max(mean))
+            });
+            out = next.collect();
+        }
         for v in &order {
-            // Smoothing shrinks, never go below the skin.
-            let dir = n[v].normalize_or(Vec3::Y);
-            let lost = (self.pos[*v] - at[v]).dot(dir).max(0.0);
-            let p = at[v] + dir * (offset(self.pos[*v]) + lost);
+            *at.get_mut(v).expect("same keys") += n[v].normalize_or(Vec3::Y) * out[v];
+        }
+        // Loose cloth spans hollows instead of following them.
+        for _ in 0..if smooth > 2 { 12 } else { 0 } {
+            let n = face_normals(&at);
+            let next = order.iter().map(|v| {
+                let (p, dir) = (at[v], n[v].normalize_or(Vec3::Y));
+                let mean = around[v].iter().map(|n| at[n]).sum::<Vec3>() / around[v].len().max(1) as f32;
+                let deep = (mean - p).dot(dir) - 0.0015;
+                (*v, if rim.contains(v) || deep <= 0.0 { p } else { p + dir * deep })
+            });
+            at = next.collect();
+        }
+        // Nor does it follow the cleft between the legs.
+        let world = self.skeleton.world(&self.skeleton.bind());
+        let (hips, middle) = (world[self.skeleton.find("hips")].translation.y, world[self.skeleton.find("hips")].translation.z);
+        for _ in 0..if smooth > 2 { 30 } else { 0 } {
+            let next = order.iter().map(|v| {
+                let q = self.pos[*v];
+                let mean = around[v].iter().map(|n| at[n]).sum::<Vec3>() / around[v].len().max(1) as f32;
+                (*v, if q.x.abs() > 0.035 || q.y > hips || rim.contains(v) { at[v] } else { mean })
+            });
+            at = next.collect();
+        }
+        for v in &order {
+            let mut p = at[v];
+            // Still outside of what is below in front
+            let (q, dir) = (self.pos[*v], self.nrm[*v]);
+            if smooth > 2 && q.x.abs() < 0.035 && q.y < hips && q.z < middle && (dir.y < -0.5 || dir.z < -0.3) {
+                p += dir * (offset(q) - (p - q).dot(dir)).clamp(0.0, 0.028);
+            }
+            // The legs don't go through each other.
+            let x = self.pos[*v].x;
+            if p.x * x <= 0.0 {
+                p.x = if x.abs() < 0.001 { 0.0 } else { x.signum() * x.abs().min(0.002) };
+            }
             at.insert(*v, p);
         }
         let n = face_normals(&at);

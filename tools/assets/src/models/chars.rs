@@ -149,27 +149,6 @@ impl Outfit<'_> {
     }
 }
 
-pub fn skin_light() -> MatId {
-    // Full size, the hands are close to the camera
-    Mat::register(Mat {
-        name: "skin_light".into(),
-        base: Some(format!("file:{SYSTEM}/skins/young_caucasian_male/young_lightskinned_male_diffuse.png")),
-        tint: [0.8, 0.74, 0.7],
-        metallic: 0.0,
-        rough: 0.55,
-        ..Mat::default()
-    })
-}
-
-pub fn shirt() -> MatId {
-    suit(1, "suit_denim", "#d35", [0.85, 0.8, 0.72])
-}
-
-fn suit(n: u32, name: &str, ops: &str, tint: [f32; 3]) -> MatId {
-    let base = format!("clothes/male_casualsuit0{n}/male_casualsuit0{n}");
-    file_mat(name, &format!("{base}_diffuse.png"), ops, Some(&format!("{base}_normal.png")), tint, 0.92, 0.0)
-}
-
 fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
     let mat = file_mat(&format!("shoes_{n}"), &format!("clothes/shoes0{n}/shoes0{n}_diffuse.png"), ops, None, tint, 0.75, 0.0);
     o.add(b, &format!("clothes/shoes0{n}/shoes0{n}"), mat, 1400);

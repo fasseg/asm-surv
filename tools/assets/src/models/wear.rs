@@ -79,12 +79,12 @@ pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
     let y = |bone: &str| joint(h, bone).y;
     // Hems, where cloth ends or is doubled
     let (size, hems, body) = match name {
-        "wear_coat" => (1024, vec![y("lower_leg_r") + 0.045, y("chest") + 0.17], true),
+        "wear_coat" => (2048, vec![y("lower_leg_r") + 0.045, y("chest") + 0.17], true),
         "wear_vest" => (1024, vec![y("spine") + 0.002], true),
-        "wear_hazmat" => (1024, vec![y("hips") + 0.08], true),
+        "wear_hazmat" => (2048, vec![y("hips") + 0.08], true),
         "wear_trousers" => (1024, vec![y("foot_r") + 0.05, y("hips") + 0.03], true),
-        "wear_plate_armor" | "wear_exosuit" => (1024, Vec::new(), false),
-        "wear_backpack_small" | "wear_backpack_large" | "wear_boots" | "wear_boots_sealed" | "wear_hood" => (512, Vec::new(), false),
+        "wear_plate_armor" | "wear_exosuit" => (2048, Vec::new(), false),
+        "wear_backpack_small" | "wear_backpack_large" | "wear_boots" | "wear_boots_sealed" | "wear_hood" => (1024, Vec::new(), false),
         _ => return None,
     };
     let c = Cut {
@@ -207,7 +207,15 @@ fn smooth(lo: f32, hi: f32, v: f32) -> f32 {
 
 /// What the survivor wears below everything else.
 static SUIT: LazyLock<MeshData> = LazyLock::new(|| {
-    CAST.survivor.wear("makehuman_system/clothes/male_casualsuit01/male_casualsuit01.mhclo").expect("checked by the survivor").0
+    let mut m = CAST.survivor.wear("makehuman_system/clothes/male_casualsuit01/male_casualsuit01.mhclo").expect("checked by the survivor").0;
+    // As it is drawn, which is coarser. The middles of the triangles count too.
+    m = crate::scan::simplify(&m, 6500);
+    let middle = |of: &[Vec3], t: &[u32; 3]| t.iter().map(|&i| of[i as usize]).sum::<Vec3>() / 3.0;
+    let (pos, nrm): (Vec<Vec3>, Vec<Vec3>) =
+        m.idx.as_chunks::<3>().0.iter().map(|t| (middle(&m.pos, t), middle(&m.nrm, t).normalize_or(Vec3::Y))).unzip();
+    m.pos.extend(pos);
+    m.nrm.extend(nrm);
+    m
 });
 
 /// Height of shirt and jeans above the skin at a point of the body.
@@ -226,7 +234,9 @@ fn below(h: &Human, p: Vec3) -> f32 {
 
 /// At least `gap` above the clothes below, otherwise `out` above the skin.
 fn over(h: &Human, p: Vec3, out: f32, gap: f32) -> f32 {
-    out.max(below(h, p) + gap)
+    // Sleeves shift against each other when the arms move.
+    let shoulder = 0.012 * smooth(0.12, 0.05, p.with_x(p.x.abs()).distance(joint(h, "upper_arm_r")));
+    out.max(below(h, p) + gap) + shoulder
 }
 
 /// Cloth folds
@@ -354,8 +364,8 @@ fn two_sided(m: &MeshData, thick: f32) -> MeshData {
 fn hood(b: &mut B, h: &Human, mat: &str) {
     let (c, half) = head(h);
     let rows = [
-        (1.34, 0.02, 0.0), (1.33, 0.3, 0.02), (1.24, 0.72, 0.05), (1.02, 1.08, 0.08), (0.7, 1.3, 0.1), (0.3, 1.38, 0.1), (-0.15, 1.34, 0.1),
-        (-0.6, 1.26, 0.06), (-0.95, 1.2, -0.05), (-1.15, 1.36, -0.12), (-1.36, 1.75, -0.14), (-1.55, 2.15, -0.12),
+        (1.34, 0.02, 0.0), (1.33, 0.3, 0.02), (1.24, 0.72, 0.05), (1.02, 1.08, 0.08), (0.7, 1.3, 0.1), (0.3, 1.38, 0.1), (-0.15, 1.36, 0.02),
+        (-0.6, 1.4, -0.12), (-0.95, 1.42, -0.16), (-1.15, 1.58, -0.22), (-1.36, 1.86, -0.18), (-1.55, 2.15, -0.12),
     ];
     let open = |y: f32| {
         let a = if y > 0.95 { PI * 0.99 } else if y > -0.75 { PI * (0.82 - 0.05 * (0.6 - y).abs()) } else { PI * 0.99 };
@@ -670,17 +680,17 @@ fn coat(b: &mut B, h: &Human) {
     let wrist = joint(h, "hand_r");
     let bones = all(&[TORSO, ARMS]);
     let keep = keep_in(h, &bones, move |p| {
-        p.y > hips - 0.02 && (p.y < neck - 0.01 || p.x.abs() > 0.085) && p.x.abs() < wrist.x - 0.025
+        p.y > hips + 0.05 && (p.y < neck - 0.01 || p.x.abs() > 0.085) && p.x.abs() < wrist.x - 0.025
     });
     let mat = "leather_tan";
     b.mat(mat).add(h.shell("helper-tights", &keep, &|p| over(h, p, 0.026, 0.01) + folds(p, 0.01), 4));
     let skirt = h.shell("helper-skirt", &|p, _| p.y > knee + 0.02, &|p| over(h, p, 0.032, 0.012) + (hips - p.y).max(0.0) * 0.05 + folds(p, 0.02), 2);
     b.mat(mat).add(two_sided(&skirt, 0.004));
-    fitted(b, h, "leather_dark", waist_band(h, hips + 0.085, 0.036, 0.045));
+    fitted(b, h, "leather_dark", waist_band(h, hips + 0.085, 0.047, 0.045));
     let z = torso_z(h, 0.0, hips + 0.085, -1.0);
     let chest = joint(h, "chest").y;
     on_bone(b, h, "spine", |b| {
-        b.mat("brass").at(t(0.0, hips + 0.085, z - 0.046), |b| {
+        b.mat("brass").at(t(0.0, hips + 0.085, z - 0.057), |b| {
             b.cube(Vec3::ZERO, vec3(0.026, 0.028, 0.004), 0.002);
             b.mat("leather_dark").cube(vec3(0.0, 0.0, -0.002), vec3(0.016, 0.017, 0.0035), 0.0);
         });
@@ -694,7 +704,7 @@ fn coat(b: &mut B, h: &Human) {
     }
     // Raised collar
     let c = vec3(0.0, neck + 0.02, joint(h, "neck").z + 0.004);
-    let rings: Vec<Vec<Vec3>> = [(-0.045f32, 0.105f32), (0.0, 0.088), (0.05, 0.092), (0.075, 0.1)]
+    let rings: Vec<Vec<Vec3>> = [(-0.045f32, 0.105f32), (0.0, 0.088), (0.03, 0.09), (0.052, 0.095)]
         .iter()
         .map(|&(y, r)| (0..=20).map(|i| {
             let a = (i as f32 / 20.0 - 0.5) * TAU * 0.86;
@@ -767,7 +777,7 @@ fn hazmat(b: &mut B, h: &Human) {
     let hips = joint(h, "hips").y;
     let zip: Vec<Vec3> = (0..14)
         .map(|i| {
-            let y = hips + (neck - 0.05 - hips) * i as f32 / 13.0;
+            let y = hips + 0.05 + (neck - 0.1 - hips) * i as f32 / 13.0;
             vec3(0.0, y, torso_z(h, 0.0, y, -1.0) - 0.044)
         })
         .collect();
@@ -884,9 +894,10 @@ const HANDS: &[&str] = &["hand_l", "hand_r", "fingers_a_l", "fingers_a_r", "fing
 fn gloves(b: &mut B, h: &Human, mat: &str, thick: f32) {
     let wrist = joint(h, "hand_r");
     let elbow = joint(h, "lower_arm_r");
-    let cuff = wrist.x + (elbow.x - wrist.x) * 0.18;
+    let arm = wrist - elbow;
     let bones = all(&[HANDS, &["lower_arm_l", "lower_arm_r"]]);
-    let keep = keep_in(h, &bones, |p| p.x.abs() > cuff);
+    // Beyond the cuff, measured along the arm: the thumb hangs further in than the wrist.
+    let keep = keep_in(h, &bones, |p| (p.with_x(p.x.abs()) - elbow).dot(arm) > 0.82 * arm.length_squared());
     let m = h.shell("body", &keep, &|_| thick, 1);
     b.mat(mat).add(m);
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
@@ -949,18 +960,20 @@ fn trousers(b: &mut B, h: &Human) {
         let wide = smooth(0.2, 0.42, p.y);
         over(h, p, 0.01 + 0.01 * wide, 0.003 + 0.005 * wide) + folds(p, 0.008) * wide
     }, 3));
-    fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.018, 0.04));
+    fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.028, 0.04));
     let z = torso_z(h, 0.0, hips + 0.06, -1.0);
     on_bone(b, h, "hips", |b| {
-        b.mat("steel").cube(vec3(0.0, hips + 0.06, z - 0.026), vec3(0.024, 0.024, 0.004), 0.002);
+        b.mat("steel").cube(vec3(0.0, hips + 0.06, z - 0.036), vec3(0.024, 0.024, 0.004), 0.002);
     });
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let (hip, knee) = (joint(h, &format!("upper_leg_{s}")), joint(h, &format!("lower_leg_{s}")));
         on_bone(b, h, &format!("upper_leg_{s}"), |b| {
-            let p = hip.lerp(knee, 0.55) + vec3(x * 0.088, 0.0, 0.0);
+            let p = hip.lerp(knee, 0.55);
+            // Flat enough for a coat over it
+            let p = p.with_x(h.support(Vec3::X * x, &|v| (v.y - p.y).abs() < 0.03 && (v.z - p.z).abs() < 0.03).x + x * 0.012);
             b.mat("canvas_olive").vary().at(t(p.x, p.y, p.z) * rz(x * 3.0), |b| {
-                b.cube(Vec3::ZERO, vec3(0.014, 0.075, 0.055), 0.008);
-                b.cube(vec3(x * 0.004, 0.055, 0.0), vec3(0.014, 0.026, 0.058), 0.006);
+                b.cube(Vec3::ZERO, vec3(0.009, 0.075, 0.055), 0.006);
+                b.cube(vec3(x * 0.002, 0.055, 0.0), vec3(0.01, 0.026, 0.058), 0.005);
             });
         });
         knee_pad(b, h, s, knee, "leather", 0.03, 0.085);
@@ -1001,9 +1014,9 @@ fn leg_armor(b: &mut B, h: &Human) {
         let knee = j("lower_leg");
         let z = h.support(Vec3::NEG_Z, &|p| p.distance(knee) < 0.09).z - 0.012;
         knee_pad(b, h, s, knee, "sheet", 0.042, 0.075);
-        on_bone(b, h, &format!("lower_leg_{s}"), |b| {
-            b.mat("iron_raw").bolt(vec3(knee.x, knee.y, z - 0.031), Vec3::NEG_Z, 0.01);
-        });
+        let mut bolt = B::new("bolt");
+        bolt.mat("iron_raw").bolt(vec3(knee.x, knee.y, z - 0.031), Vec3::NEG_Z, 0.01);
+        fitted(b, h, "iron_raw", bolt.finish("bolt").parts.remove(0).mesh);
     }
 }
 
