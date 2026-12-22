@@ -14,7 +14,7 @@
 enum { MAX_CMDS_TICK = 64, MAX_SIGHT_TICK = 8 /* of them such that need a look: sim_cmd_looks */, MAX_BATCH = 99 /* units of one crafting order */ };
 enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 8192, MAX_DEVICES = 2048, MAX_LINKS = 4096, MAX_CONTAINERS = 1536, CONTAINER_SLOTS = 32,
        MAX_CREATURES = 128, MAX_DROPS = 512, MAX_PROJECTILES = 256, MAX_EVENTS = 512, QUEUE_LEN = 6, MAX_ROOMS = 256, STACK_PARTS = 5,
-       MAX_PLAYERS = 128, MAX_BASES = 256, MAX_REFUSALS = 256 };
+       MAX_PLAYERS = 128, MAX_BASES = 256, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH };
 #define NONE32 0xffffffffu
 /* Where a player index is stored or passed and there is none: the world, a creature, a turret. Anything >= MAX_PLAYERS means nobody. */
 #define NOBODY 0xffffu
@@ -185,7 +185,7 @@ typedef enum refusal_reason {
     REFUSE_NOT_OPEN,                       /* late: the device, container or slot is not of what this player has open */
 } refusal_reason;
 #define REFUSE_FIRST_LATE REFUSE_DEAD
-typedef struct sim_refusal { u64 tick; u16 who; u8 cmd /* cmd_kind, CMD_NONE for the held input */, reason, late, pad[3]; } sim_refusal;
+typedef struct sim_refusal { u64 tick; u16 who; u8 cmd /* cmd_kind, CMD_NONE for the held input, 0xff for a kind there is not */, reason, late, pad[3]; } sim_refusal;
 
 typedef struct sim {
     /* Set by sim_create, not part of the save */
@@ -195,8 +195,9 @@ typedef struct sim {
     phys *phys;
     sim_event events[MAX_EVENTS]; int event_count;
     sim_refusal refusals[MAX_REFUSALS]; int refusal_count;   /* of this tick, like events */
-    u32 refusals_lost;                     /* more than fit in one tick: counted here, never reset */
+    u32 refusals_lost;                     /* beyond REFUSALS_EACH for one player in one tick: counted here, never reset */
     u8 cmd_load[MAX_PLAYERS], sight_load[MAX_PLAYERS];     /* commands each player gave this tick, and those that need a look */
+    u8 refusal_load[MAX_PLAYERS + 1];      /* refusals listed for each this tick; the last entry is for orders in nobody's name */
     int structure_dirty, network_dirty, rooms_dirty;
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
     u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */

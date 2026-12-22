@@ -196,6 +196,7 @@ static void unload(void) {
 }
 static vec3 cell_pos(int i, int j) { return v3(base.x + ((float)i - (COLS - 1) * 0.5f) * 3, base.y, base.z + ((float)j - (ROWS - 1) * 0.5f) * 3); }
 static vec3 beside(vec3 pos);
+static void stand_before(u32 index);
 /* The building site is the base from the start: things are left there before the hall stands */
 static void go_base(void) {
     if (!at_base()) walk(beside(v3(base.x, base.y, base.z)));
@@ -923,6 +924,7 @@ static void link_all(void) {
         int linked = 0;
         for (int k = 0; k < S->link_top; k++) linked |= S->links[k].used && S->links[k].kind == LINK_POWER && (S->links[k].a == i || S->links[k].b == i);
         if (linked) continue;
+        stand_before(S->devices[i].piece);       /* the wire goes to what is under the crosshair */
         order((sim_cmd){ .kind = CMD_LINK, .a = hub, .b = i, .n = LINK_POWER });
         if (!saw(EV_LINKED, 0)) stuck("link: %s", last_message);
         charge(ACT_BUILD, 3);
@@ -955,6 +957,32 @@ static vec3 beside(vec3 pos) {
     return cell_pos(COLS / 2, ROWS / 2);
 }
 
+/* A player uses what they see, and nothing through a wall. The bot has no eyes and never aims, so it asks where
+ * it could stand with a free line to the thing, as somebody would who walks around a machine to get at it. */
+static int seen_from(vec3 stand, u32 index) {
+    const phys_body *const b = phys_get(S->phys, S->pieces[index].body);
+    if (!b || !b->box_count) return 1;
+    const vec3 eye = v3_add(stand, v3_sub(player_eye(S, 0), S->players[0].body.pos));
+    for (int i = 0; i < 9; i++) {                /* its middle and its corners, a little inside */
+        const box *const x = &b->boxes[0];
+        const vec3 o = i ? v3((i - 1) & 1 ? 0.8f : -0.8f, (i - 1) & 2 ? 0.8f : -0.8f, (i - 1) & 4 ? 0.8f : -0.8f) : v3(0, 0, 0);
+        const vec3 local = v3((x->center.x + x->half.x * o.x) * b->scale, (x->center.y + x->half.y * o.y) * b->scale, (x->center.z + x->half.z * o.z) * b->scale);
+        const vec3 d = v3_sub(v3_add(b->pos, yaw_rotate(local, b->yaw)), eye);
+        const float l = v3_len(d);
+        ray_hit h;
+        if (l < 0.3f || !phys_raycast(S->phys, eye, v3_mul(d, 1 / l), l + 0.05f, BODY_BIT(BODY_TERRAIN) | BODY_BIT(BODY_PROP) | BODY_BIT(BODY_PIECE), PHYS_NONE, &h) || h.body == S->pieces[index].body) return 1;
+    }
+    return 0;
+}
+static void stand_before(u32 index) {
+    const vec3 pos = S->pieces[index].pos, me = S->players[0].body.pos;
+    if (v3_dist(me, pos) < 3.5f && seen_from(me, index)) return;
+    vec3 at;
+    for (int k = 0; k < 16 * 13; k++)
+        if (near_free(pos, 1.0f + 0.4f * (float)(k / 16), (float)k * (PI_F / 8), &at) && seen_from(at, index)) { walk(at); return; }
+    walk(beside(pos));
+}
+
 static u32 find_station(int kind, int tier, float heat) {
     u32 best = NONE32;
     for (u32 i = 0; i < (u32)S->device_top; i++) {
@@ -979,15 +1007,8 @@ static u32 need_station(int kind, int tier, float heat, float watts) {
 }
 
 static void open_piece(u32 index) {
-    if (v3_dist(S->players[0].body.pos, S->pieces[index].pos) > 3.5f) walk(beside(S->pieces[index].pos));
+    stand_before(index);
     order((sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
-    /* Nothing is used through a wall. The bot does not aim: it looks for a place the piece can be seen from */
-    for (int k = 0; k < 48 && S->players[0].open_device != S->pieces[index].device && !strcmp(last_message, "You can't see that from here"); k++) {
-        vec3 at;
-        if (!near_free(S->pieces[index].pos, 1.0f + 0.4f * (float)(k / 8), (float)k * (PI_F / 4), &at)) continue;
-        walk(at);
-        order((sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
-    }
     if (S->players[0].open_device != S->pieces[index].device) stuck("cannot open %s: %s", C->pieces[S->pieces[index].def].id, last_message);
     charge(ACT_HANDLE, (double)HANDLING);
 }
@@ -1097,7 +1118,7 @@ static void build_plant(void) {
     if (plant[0] == NONE32 || plant[1] == NONE32 || plant[2] == NONE32) return;
     const u32 dev[3] = { S->pieces[plant[0]].device, S->pieces[plant[1]].device, S->pieces[plant[2]].device };
     const sim_cmd links[3] = { { .kind = CMD_LINK, .a = dev[0], .b = dev[1], .n = LINK_POWER }, { .kind = CMD_LINK, .a = dev[0], .b = dev[2], .n = LINK_POWER }, { .kind = CMD_LINK, .a = dev[1], .b = dev[2], .n = LINK_WATER } };
-    for (int k = 0; k < 3; k++) { order(links[k]); if (!saw(EV_LINKED, 0) && strcmp(last_message, "Already linked")) stuck("link at the shore: %s", last_message); }
+    for (int k = 0; k < 3; k++) { stand_before(S->devices[links[k].b].piece); order(links[k]); if (!saw(EV_LINKED, 0) && strcmp(last_message, "Already linked")) stuck("link at the shore: %s", last_message); }
     plant_linked = 1;
 }
 
@@ -1189,7 +1210,8 @@ static void make(int r, int batch) {
         if (!fetch(pick[k], list[k].count + same, &d->inputs[k])) { say("%s: %s went missing", d->id, C->items[pick[k]].id); return; }
     }
     say("%s x%d", d->id, batch);
-    if (dev != NONE32) put_at(beside(S->pieces[S->devices[dev].piece].pos));
+    /* As a player does: step up to the station and open it. Nobody works at a bench through a wall */
+    if (dev != NONE32) open_piece(S->devices[dev].piece);
     doing = dev == NONE32 ? ACT_HAND : ACT_STATION;
     int before[3] = { 0 };
     for (int k = 0; k < d->output_count; k++) for (int i = 0; i < STOCK; i++) if (!stack_empty(stock_slot(i)) && stock_slot(i)->item == d->outputs[k].item) before[k] += stock_slot(i)->count;
@@ -1214,7 +1236,7 @@ static void make(int r, int batch) {
         stuck("recipe %s does not finish: %.0f degrees, fuel %.0f, power %.2f, active %d, starved %d", d->id, (double)v->temperature, (double)v->fuel, (double)v->satisfied, v->active, v->starved);
     }
     if (dev != NONE32) {
-        if (C->pieces[S->pieces[S->devices[dev].piece].def].max_temperature > 0 && S->pieces[S->devices[dev].piece].on) order((sim_cmd){ .kind = CMD_TOGGLE_DEVICE, .a = dev });   /* put the fire out */
+        if (C->pieces[S->pieces[S->devices[dev].piece].def].max_temperature > 0 && S->pieces[S->devices[dev].piece].on) { stand_before(S->devices[dev].piece); order((sim_cmd){ .kind = CMD_TOGGLE_DEVICE, .a = dev }); }   /* put the fire out */
         collect(dev, d);
     }
     idle(1);
@@ -1391,6 +1413,7 @@ static void repair_base(void) {
         if (found < 0) { if (build_at(d - C->pieces, hall[i].pos, hall[i].yaw) == NONE32) stuck("rebuilding %s: %s", d->id, last_message); }
         else {
             put_at(beside(v3(hall[i].pos.x, 0, hall[i].pos.z)));
+            stand_before((u32)found);
             order((sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = (u32)found });
             if (S->pieces[found].hp < d->hp) stuck("repairing %s: %s", d->id, last_message);
         }

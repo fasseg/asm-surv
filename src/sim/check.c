@@ -36,24 +36,52 @@ static int line(const sim *s, vec3 eye, vec3 to, u32 ignore) {
 }
 
 /* Does that player see anything within `radius` of the point? Nobody tells the server where a client aimed, only what
- * it aimed at, and a correct client may have had a corner of it under the crosshair with the rest behind a wall. So a
- * net of points around the middle is tried (26 directions, two shells, about 0.8 m apart) and one free line is enough:
- * this stops reaching through walls from a distance, not around the nearest corner. At most 53 rays, for what fails. */
-static int seen(const sim *s, u32 who, vec3 at, float radius, u32 ignore) {
+ * came of it. A net of points around the middle is tried (26 directions, two shells) and one free line is enough.
+ * At most 53 rays, and only for what fails. */
+static int seen(const sim *s, u32 who, vec3 at, float radius) {
     const vec3 eye = player_eye(s, who);
-    if (line(s, eye, at, ignore)) return 1;
+    if (line(s, eye, at, PHYS_NONE)) return 1;
     for (int shell = 1; shell <= 2; shell++)
         for (int k = 0; k < 27; k++) {
             const vec3 d = v3((float)(k % 3 - 1), (float)(k / 3 % 3 - 1), (float)(k / 9 - 1));
-            if (k != 13 && line(s, eye, v3_mad(at, v3_norm(d), radius * 0.5f * (float)shell), ignore)) return 1;
+            if (k != 13 && line(s, eye, v3_mad(at, v3_norm(d), radius * 0.5f * (float)shell), PHYS_NONE)) return 1;
         }
     return 0;
 }
 
 /* A place to build at. A ghost snaps to a socket whose foot or middle is at most 1.9 m (socket_add in build.c) from
- * the line of the eye, which ends at what the eye rests on. */
+ * the line of the eye, which ends at what the eye rests on: so a correct client can build that far behind what it
+ * sees, and no check can be stricter than that. This stops building through walls from a distance, not just behind
+ * the nearest corner. */
 static int place_seen(const sim *s, u32 who, int def, vec3 pos) {
-    return s->players[who].cheats.noclip || seen(s, who, pos, 1.9f, PHYS_NONE) || seen(s, who, build_center(s, def, pos), 1.9f, PHYS_NONE);
+    return s->players[who].cheats.noclip || seen(s, who, pos, 1.9f) || seen(s, who, build_center(s, def, pos), 1.9f);
+}
+
+/* Does the eye meet the thing itself? A correct client had it under the crosshair, so some line from the eye ends on
+ * one of its boxes with nothing in between. Their middles, sides and corners are tried: at most 15 rays for each of
+ * BOXES_TRIED boxes, spread over the body where it has more (a roof is ten steps and shows the low ones from one
+ * side, the high ones from the other). A sliver seen between two walls can be missed; that is why this counts as "late". */
+enum { BOXES_TRIED = 4 };
+static int body_seen(const sim *s, u32 who, u32 body) {
+    const phys_body *const b = phys_get(s->phys, body);
+    if (!b || !b->box_count) return 0;
+    const vec3 eye = player_eye(s, who);
+    const int tried = mini(b->box_count, BOXES_TRIED);
+    for (int j = 0; j < tried; j++)
+        for (int i = 0; i < 15; i++) {
+            const int k = tried > 1 ? j * (b->box_count - 1) / (tried - 1) : 0;
+            /* 0: the middle. 1..6: the sides. 7..14: the corners, a little inside */
+            vec3 o = v3(0, 0, 0);
+            if (i >= 7) o = v3((i - 7) & 1 ? 0.9f : -0.9f, (i - 7) & 2 ? 0.9f : -0.9f, (i - 7) & 4 ? 0.9f : -0.9f);
+            else if (i) (&o.x)[(i - 1) / 2] = (i - 1) & 1 ? 1 : -1;
+            const box *const x = &b->boxes[k];
+            const vec3 local = v3((x->center.x + x->half.x * o.x) * b->scale, (x->center.y + x->half.y * o.y) * b->scale, (x->center.z + x->half.z * o.z) * b->scale);
+            const vec3 d = v3_sub(v3_add(b->pos, yaw_rotate(local, b->yaw)), eye);
+            const float l = v3_len(d);
+            ray_hit h;
+            if (l < 0.3f || !phys_raycast(s->phys, eye, v3_mul(d, 1 / l), l + 0.05f, HIDES, PHYS_NONE, &h) || h.body == body) return 1;
+        }
+    return 0;
 }
 
 static refusal_reason piece_check(const sim *s, u32 who, u32 index) {
@@ -63,9 +91,7 @@ static refusal_reason piece_check(const sim *s, u32 who, u32 index) {
     if (!(piece_reach(s, who, index) < PIECE_REACH)) return REFUSE_REACH;
     /* What the server itself found under this player's crosshair needs no second look: the usual case, and exact */
     if ((p->target.kind == BODY_PIECE && p->target.index == index) || p->cheats.noclip) return REFUSE_NONE;
-    const phys_body *const b = phys_get(s->phys, s->pieces[index].body);
-    const float radius = clampf(b ? b->radius * 0.7f : 1.5f, 1.5f, 4);
-    return seen(s, who, piece_center(s, index), radius, s->pieces[index].body) || seen(s, who, s->pieces[index].pos, radius, s->pieces[index].body) ? REFUSE_NONE : REFUSE_SIGHT;
+    return body_seen(s, who, s->pieces[index].body) ? REFUSE_NONE : REFUSE_SIGHT;
 }
 
 /* A device is at hand when its player has it open (it was reached for that, and closes by itself when they walk off),

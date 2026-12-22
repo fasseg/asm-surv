@@ -50,9 +50,12 @@ int sim_event_for(const sim *s, const sim_event *e, u32 who) {
     return v3_dist(e->pos, s->players[who].body.pos) <= EVENT_RANGE;
 }
 
+/* Each player has room for REFUSALS_EACH a tick, so that nobody's flood hides what somebody else did */
 void sim_refuse(sim *s, u32 who, cmd_kind cmd, refusal_reason why) {
-    if (s->refusal_count >= MAX_REFUSALS) { s->refusals_lost++; return; }
-    s->refusals[s->refusal_count++] = (sim_refusal){ .tick = s->tick, .who = who < MAX_PLAYERS ? (u16)who : NOBODY, .cmd = (u8)cmd, .reason = (u8)why, .late = why >= REFUSE_FIRST_LATE };
+    const u32 whose = who < MAX_PLAYERS ? who : MAX_PLAYERS;
+    if (s->refusal_load[whose] >= REFUSALS_EACH || s->refusal_count >= MAX_REFUSALS) { s->refusals_lost++; return; }
+    s->refusal_load[whose]++;
+    s->refusals[s->refusal_count++] = (sim_refusal){ .tick = s->tick, .who = who < MAX_PLAYERS ? (u16)who : NOBODY, .cmd = (u8)(cmd <= CMD_SLEEP ? cmd : 0xff), .reason = (u8)why, .late = why >= REFUSE_FIRST_LATE };
 }
 
 /* --- players --- */
@@ -371,6 +374,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     s->event_count = s->refusal_count = 0;
     memset(s->cmd_load, 0, sizeof s->cmd_load);
     memset(s->sight_load, 0, sizeof s->sight_load);
+    memset(s->refusal_load, 0, sizeof s->refusal_load);
     /* One after the other, in the order given: two hands in one chest never hold the same stack */
     for (int i = 0; i < cmd_count; i++) command(s, &cmds[i]);
 

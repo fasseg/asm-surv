@@ -83,7 +83,7 @@ static void compass(const sim *s) {
     ui_unclip();
 }
 
-static void vitals(const sim *s) {
+static void vitals(void) {
     const survival *l = &me()->life;
     const float x = 34, y = ui.h - 150;
     const struct { const char *name; float v; color c; } bars[] = {
@@ -317,7 +317,7 @@ void hud_draw(sim *s) {
     if (set.hud <= 0) return;
     compass(s);
     clock_box(s);
-    vitals(s);
+    vitals();
     if (!g.building) hotbar(s); else if (!g.win) build_help(s);
     if (!g.win) crosshair(s);
     if (!g.win) hints(s);
