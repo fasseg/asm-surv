@@ -1,6 +1,6 @@
 //! Trees, plants, rocks, ores and other things to gather.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
@@ -108,18 +108,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 crystal(b, vec3(a.cos() * r, 0.08, a.sin() * r), n, l, (l * 0.13).max(0.03));
             }
         }
-        "ice_block" => {
-            b.mat("ice").vary();
-            crag(b, vec3(0.0, 0.52, 0.0), vec3(0.74, 0.62, 0.72), 0.16);
-            for i in 0..8 {
-                let a = i as f32 / 8.0 * TAU + 0.3;
-                let s = b.rng.range(0.1, 0.26);
-                b.vary();
-                crag(b, vec3(a.cos() * 0.68, s * 0.5, a.sin() * 0.68), vec3(s, s * 0.9, s), 0.3);
-            }
-            b.mat("snow");
-            mound(b, 0.9, 0.88, 0.14, 0.05, 3);
-        }
+        "ice_block" => ice_block(b),
         "clay_mound" => {
             b.mat("clay");
             mound(b, 0.76, 0.74, 0.58, 0.1, 5);
@@ -421,80 +410,186 @@ fn roots(b: &mut B, r: f32, count: usize) {
 
 fn burnt_tree(b: &mut B) {
     b.mat("bark_burnt");
-    roots(b, 0.2, 6);
-    let (path, radii) = limb(b, Vec3::NEG_Y * 0.15, Vec3::Y, 4.9, 0.2, 0.09, 0.08, 0.06, 11);
-    let n = path.len() - 1;
-    // Splintered top
-    for i in 0..7 {
-        let a = i as f32 / 7.0 * TAU;
-        let d = vec3(a.cos() * 0.055, 0.0, a.sin() * 0.055);
-        let l = b.rng.range(0.12, 0.42);
-        b.cyl(path[n] + d - Vec3::Y * 0.15, path[n] + d * 1.2 + Vec3::Y * l, 0.034, 0.003, 5);
-    }
-    for i in 0..9 {
-        let f = 0.3 + 0.66 * i as f32 / 9.0;
-        let k = (f * n as f32) as usize;
+    roots(b, 0.24, 8);
+    // Knotty trunk, hollowed by the fire on one side
+    let n = 30;
+    let height = 5.0;
+    let axis = |f: f32| vec3(0.28 * (f * 2.3).sin() * f, f * height - 0.15, 0.16 * (f * 4.1).sin());
+    let radius = |f: f32| 0.225 * (1.0 - 0.6 * f) + 0.1 * (1.0 - f * 7.0).max(0.0).powi(2);
+    let rings: Vec<Vec<Vec3>> = (0..=n)
+        .map(|i| {
+            let f = i as f32 / n as f32;
+            let (c, r) = (axis(f), radius(f));
+            (0..22)
+                .rev()
+                .map(|j| {
+                    let a = j as f32 / 22.0 * TAU;
+                    let d = vec3(a.cos(), 0.0, a.sin());
+                    let knot = 1.0 + 0.2 * fbm(d * 1.3 + Vec3::Y * f * 5.0, 3, 256, 71) + 0.05 * (a * 5.0 + f * 6.0).sin();
+                    let hollow = 0.5 * (-((a - 1.6).powi(2) / 0.16 + (f - 0.17).powi(2) / 0.012)).exp();
+                    let torn = if i == n { b.rng.range(-0.05, 0.42) } else if i == n - 1 { b.rng.range(-0.03, 0.03) } else { 0.0 };
+                    c + d * r * knot * (1.0 - hollow) * if i == n { 0.7 } else { 1.0 } + Vec3::Y * torn
+                })
+                .collect()
+        })
+        .collect();
+    b.loft(&rings, true, true, 50.0);
+    for i in 0..13 {
+        let f = 0.3 + 0.66 * i as f32 / 13.0;
         let a = i as f32 * 2.4;
-        let d = vec3(a.cos(), b.rng.range(0.1, 0.6), a.sin());
-        let l = b.rng.range(0.3, 1.5) * (1.2 - f * 0.6);
-        b.mat("bark_burnt");
-        let (sub, _) = limb(b, path[k], d, l, radii[k] * 0.45, 0.012, 0.2, 0.03, 6);
-        if l > 0.8 {
-            let out = (d + b.rng.dir()).normalize();
-            limb(b, sub[sub.len() / 2], out, l * 0.4, 0.02, 0.006, 0.2, 0.05, 5);
+        let d = vec3(a.cos(), b.rng.range(0.25, 0.8), a.sin());
+        let l = b.rng.range(0.5, 1.9) * (1.25 - f * 0.65);
+        let (sub, r) = limb(b, axis(f), d, l, radius(f) * 0.5, 0.012, 0.24, 0.05, 8);
+        for k in 1..sub.len() {
+            if b.rng.f() < 0.75 {
+                let out = (d + b.rng.dir() * 1.1 + Vec3::Y * 0.3).normalize();
+                let len = l * b.rng.range(0.2, 0.45);
+                let (twig, _) = limb(b, sub[k], out, len, r[k] * 0.6, 0.005, 0.28, 0.05, 5);
+                if len > 0.35 {
+                    let out = (out + b.rng.dir()).normalize();
+                    limb(b, twig[1], out, len * 0.5, 0.008, 0.003, 0.2, 0.0, 4);
+                }
+            }
         }
     }
     b.mat("soil");
-    mound(b, 0.6, 0.58, 0.07, 0.04, 4);
+    mound(b, 0.7, 0.66, 0.06, 0.04, 4);
 }
 
 fn palm(b: &mut B) {
-    let path: Vec<Vec3> = (0..=22)
+    // Trunk with the scars of fallen leaves, thickest at the foot
+    let n = 150;
+    let axis = |f: f32| vec3(0.42 * f * f, f * 5.72 - 0.12, 0.12 * (f * 2.4).sin());
+    let rings: Vec<Vec<Vec3>> = (0..=n)
         .map(|i| {
-            let f = i as f32 / 22.0;
-            vec3(0.38 * f * f, f * 5.7 - 0.12, 0.12 * (f * 2.4).sin())
+            let f = i as f32 / n as f32;
+            let step = (f * 50.0).fract();
+            let r = 0.128 + 0.13 * (1.0 - f * 6.0).max(0.0).powi(2) + 0.02 * (f - 0.85).max(0.0) / 0.15 + 0.013 * (1.0 - step);
+            (0..18)
+                .rev()
+                .map(|j| {
+                    let a = j as f32 / 18.0 * TAU;
+                    let d = vec3(a.cos(), 0.0, a.sin());
+                    axis(f) + d * r * (1.0 + 0.07 * fbm(d * 1.5 + Vec3::Y * f * 9.0, 3, 256, 12)) + Vec3::Y * 0.018 * (a * 2.0 + f * 40.0).sin()
+                })
+                .collect()
         })
         .collect();
-    let radii: Vec<f32> = (0..=22).map(|i| 0.13 + 0.09 * (1.0 - i as f32 / 5.0).max(0.0).powi(2) + if i % 2 == 0 { 0.009 } else { 0.0 }).collect();
-    b.mat("bark_palm").tube_r(&path, &radii, 12);
-    roots(b, 0.13, 7);
-    let top = path[22];
-    // Leaf bases
-    for i in 0..18 {
+    b.mat("bark_palm").loft(&rings, true, true, 60.0);
+    roots(b, 0.12, 9);
+    let top = axis(1.0);
+    // Stubs of cut stalks and matted fibre below the crown
+    for i in 0..34 {
         let a = i as f32 * 2.4;
         let d = vec3(a.cos(), 0.0, a.sin());
-        b.vary().cyl(top + d * 0.09 - Vec3::Y * (0.42 - 0.02 * i as f32), top + d * 0.19 + Vec3::Y * (0.02 * i as f32 - 0.12), 0.035, 0.018, 5);
+        let y = -0.62 + 0.019 * i as f32;
+        let l = b.rng.range(0.1, 0.22);
+        b.vary().cyl(top + d * 0.1 + Vec3::Y * y, top + d * (0.13 + l * 0.6) + Vec3::Y * (y + l), 0.042, 0.02, 6);
     }
-    for i in 0..19 {
-        let dead = i >= 13;
-        let a = i as f32 * 2.4 + 0.3;
+    // Young leaves stand up in the middle, older ones arch over, dead ones hang along the trunk
+    let count = 44;
+    for i in 0..count {
+        let age = i as f32 / count as f32;
+        let dead = age > 0.76;
+        let a = i as f32 * 2.39996 + b.rng.range(-0.15, 0.15);
         let out = vec3(a.cos(), 0.0, a.sin());
-        let l = b.rng.range(2.1, 2.7) * if dead { 0.8 } else { 1.0 };
-        let rise = if dead { -0.55 } else { 1.15 - 0.075 * i as f32 };
-        let droop = if dead { 0.75 } else { 0.62 };
-        b.mat("frond");
-        let at = |f: f32| {
-            let run = f * l * if dead { 0.35 } else { 0.86 };
-            top + out * (0.08 + run) + Vec3::Y * (l * (rise * f * 0.55 - droop * f * f) + if dead { -0.12 } else { 0.05 })
-        };
         let side = Vec3::Y.cross(out);
-        let n = 6;
-        for k in 0..n {
-            let (f, g) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
-            let (p, q) = (at(f), at(g));
+        let l = if dead { b.rng.range(1.5, 2.1) } else { b.rng.range(2.5, 3.1) * (0.72 + 0.28 * (age * 5.0).min(1.0)) };
+        let mut pitch = if dead { b.rng.range(-0.9, -0.5) } else { 1.38 - 1.45 * age + b.rng.range(-0.08, 0.08) };
+        let bend = if dead { 0.95 } else { 0.75 + 0.75 * age + b.rng.range(0.0, 0.2) };
+        let lean = b.rng.range(-0.25, 0.25);
+        let twist = b.rng.range(-0.45, 0.45);
+        let steps = 11;
+        let mut p = top + out * 0.07 - Vec3::Y * (0.05 + 0.3 * age);
+        let mut path = vec![(p, Vec3::Y, side, 0.0f32)];
+        for k in 1..=steps {
+            let f = k as f32 / steps as f32;
+            pitch = (pitch - bend * (0.35 + 1.3 * f) / steps as f32 * 1.35).max(-1.5);
+            let d = (out * pitch.cos() + Vec3::Y * pitch.sin() + side * lean * f * 0.4).normalize();
+            p += d * l / steps as f32;
+            let s = (side - d * d.dot(side)).normalize();
+            let up = s.cross(d) * if s.cross(d).dot(Vec3::Y * pitch.cos() - out * pitch.sin()) < 0.0 { -1.0 } else { 1.0 };
+            let (cs, sn) = ((twist * f).cos(), (twist * f).sin());
+            path.push((p, up * cs + s * sn, s * cs - up * sn, f));
+        }
+        b.mat(if dead { "bark_palm" } else { "frond_stalk" }).vary();
+        b.tube_r(&path.iter().map(|q| q.0).collect::<Vec<_>>(), &path.iter().map(|q| 0.02 * (1.0 - q.3) + 0.004).collect::<Vec<_>>(), 5);
+        b.mat(if dead { "frond_dry" } else { "frond" }).vary();
+        let wide = l * 0.27;
+        // Leaflets rise from the stalk in a V and fold down towards their tips
+        let fold = |q: &(Vec3, Vec3, Vec3, f32), s: f32, across: f32| {
+            let v = if dead { -0.9 * across } else { 0.5 * across - 1.15 * across * across * (0.55 + 0.6 * q.3) };
+            q.0 + (q.2 * s * across * if dead { 0.55 } else { 0.92 } + q.1 * v) * wide
+        };
+        for pair in path.windows(2) {
+            let (q, r) = (&pair[0], &pair[1]);
             for s in [1.0f32, -1.0] {
-                let sag = |f: f32| side * s * l * 0.21 + Vec3::NEG_Y * l * (0.05 + 0.06 * f);
-                let u = 0.5 + 0.5 * s;
-                let nrm = (Vec3::Y * 0.9 + out * 0.3 + side * s * 0.45).normalize();
-                b.card([p, p + sag(f), q + sag(g), q], [vec2(0.5, 1.0 - f), vec2(u, 1.0 - f), vec2(u, 1.0 - g), vec2(0.5, 1.0 - g)], Some(nrm));
+                for (c0, c1) in [(0.0f32, 0.5f32), (0.5, 1.0)] {
+                    let uv = |c: f32, f: f32| vec2(0.5 + 0.5 * s * c, 1.0 - f);
+                    let nrm = (q.1 * 0.9 + q.2 * s * (if c0 > 0.0 { 0.5 } else { -0.1 }) + Vec3::Y * 0.3).normalize();
+                    b.card([fold(q, s, c0), fold(q, s, c1), fold(r, s, c1), fold(r, s, c0)], [uv(c0, q.3), uv(c1, q.3), uv(c1, r.3), uv(c0, r.3)], Some(nrm));
+                }
             }
         }
     }
     b.mat("bark_palm");
-    for i in 0..5 {
-        let a = i as f32 * 1.3;
-        b.sphere(top + vec3(a.cos() * 0.17, -0.22 - 0.03 * (i % 2) as f32, a.sin() * 0.17), vec3(0.085, 0.1, 0.085), 12);
+    for i in 0..7 {
+        let a = i as f32 * 0.9;
+        b.vary().sphere(top + vec3(a.cos() * 0.2, -0.36 - 0.05 * (i % 3) as f32, a.sin() * 0.2), vec3(0.08, 0.1, 0.08), 14);
     }
+}
+
+/// Slabs of old ice pushed up through the snow.
+fn ice_block(b: &mut B) {
+    let slab = |b: &mut B, c: Vec3, h: Vec3, turn: Affine3A, seed: u32| {
+        // A block whose faces were split along planes, softened by thaw
+        let planes: Vec<(Vec3, f32)> = (0..17)
+            .map(|_| {
+                let d = (b.rng.dir() * vec3(1.0, 0.55, 1.0)).normalize_or(Vec3::X);
+                (d, b.rng.range(0.66, 0.92))
+            })
+            .collect();
+        let (rows, cols) = (26, 44);
+        let rings: Vec<Vec<Vec3>> = (0..=rows)
+            .map(|i| {
+                let e = (i as f32 / rows as f32 - 0.5) * PI * 0.998;
+                (0..cols)
+                    .rev()
+                    .map(|j| {
+                        let a = j as f32 / cols as f32 * TAU;
+                        let d = vec3(a.cos() * e.cos(), e.sin(), a.sin() * e.cos());
+                        // Towards a box, then cut by the planes
+                        let m = d.abs().max_element();
+                        let mut r = (1.0 / m).min(1.32);
+                        for &(n, k) in &planes {
+                            let t = d.dot(n);
+                            if t > 0.05 {
+                                r = r.min(k / t);
+                            }
+                        }
+                        let melt = 1.0 + 0.016 * fbm(d * 3.0, 4, 256, seed) + 0.008 * fbm(d * 11.0, 3, 256, seed + 1);
+                        d * r * melt * h
+                    })
+                    .collect()
+            })
+            .collect();
+        b.at(Affine3A::from_translation(c) * turn, |b| {
+            b.mat("ice").vary().loft(&rings, true, true, 28.0);
+        });
+    };
+    slab(b, vec3(-0.06, 0.45, 0.02), vec3(0.46, 0.6, 0.42), rz(9.0) * ry(20.0), 5);
+    slab(b, vec3(0.44, 0.24, 0.12), vec3(0.28, 0.4, 0.3), rz(-24.0) * ry(50.0), 15);
+    slab(b, vec3(-0.42, 0.16, 0.34), vec3(0.3, 0.27, 0.22), rx(18.0) * ry(-30.0), 25);
+    slab(b, vec3(0.1, 0.14, -0.48), vec3(0.34, 0.24, 0.2), rx(-20.0) * ry(8.0), 35);
+    for i in 0..9 {
+        let a = i as f32 / 9.0 * TAU + b.rng.range(0.0, 0.4);
+        let s = b.rng.range(0.05, 0.13);
+        let r = b.rng.range(0.6, 0.85);
+        let turn = ry(b.rng.range(0.0, 90.0)) * rx(b.rng.range(-30.0, 30.0));
+        b.mat("ice").vary().at(t(a.cos() * r, s * 0.6, a.sin() * r) * turn, |b| crag(b, Vec3::ZERO, vec3(s, s * 0.7, s * 0.8), 0.3));
+    }
+    b.mat("snow");
+    mound(b, 0.95, 0.92, 0.15, 0.05, 3);
 }
 
 fn mangrove(b: &mut B) {
@@ -513,7 +608,7 @@ fn cactus(b: &mut B) {
     let column = |b: &mut B, path: &[Vec3], r: f32| {
         let path = spline(path, 6);
         let n = path.len();
-        let ribs = 11;
+        let ribs = 15;
         let mut side = Vec3::X;
         let rings: Vec<Vec<Vec3>> = (0..n + 4)
             .map(|i| {
@@ -527,7 +622,7 @@ fn cactus(b: &mut B) {
                 (0..ribs * 4)
                     .map(|j| {
                         let a = j as f32 / (ribs * 4) as f32 * TAU;
-                        let rib = 1.0 + 0.1 * (a * ribs as f32).cos();
+                        let rib = 1.0 + 0.12 * (a * ribs as f32).cos() + 0.03 * fbm(vec3(a.cos(), i as f32 * 0.35, a.sin()) * 1.4, 3, 256, 5);
                         c + (side * a.cos() + up * a.sin()) * r * cap * rib * foot
                     })
                     .collect()
@@ -543,9 +638,10 @@ fn cactus(b: &mut B) {
                     let s = rings[i][k * 4] - path[i];
                     let o = s.normalize();
                     let p = path[i] + s * 0.98;
-                    for j in 0..2 {
-                        let e = (o + d * (j as f32 - 0.5) * 1.2 + d.cross(o) * (a * 7.0).sin() * 0.5).normalize();
-                        b.cyl(p, p + e * 0.032, 0.0018, 0.0003, 3);
+                    for j in 0..5 {
+                        let w = j as f32 / 5.0 * TAU + a;
+                        let e = (o * 0.8 + d * w.cos() * 0.9 + d.cross(o) * w.sin() * 0.9).normalize();
+                        b.cyl(p, p + e * 0.036, 0.0013, 0.0003, 3);
                     }
                 }
             }

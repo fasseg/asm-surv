@@ -9,6 +9,7 @@ use super::nature::{crag, mound};
 use super::structures::hazard_strip;
 use super::weapons::gear;
 use crate::mb::{B, rx, ry, rz, spline, t};
+use crate::noise::fbm;
 use crate::texgen::{label, screen};
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -2081,13 +2082,28 @@ fn tent(b: &mut B) {
     let skin = |u: f32, v: f32| {
         // u across from left ground over the ridge to the right, v along
         let s = (u - 0.5) * 2.0;
-        let sag = (1.0 - (2.0 * s.abs() - 1.0).powi(2)) * (0.05 + 0.03 * (v * TAU * 2.0).cos());
-        let dip = 0.03 * (v * PI).sin() * (1.0 - s.abs());
-        vec3(s * w * (1.0 - sag * 0.4), h * (1.0 - s.abs()) - sag * 0.7 - dip + 0.02, (0.5 - v) * 2.0 * l)
+        let down = s.abs();
+        // The cloth hangs between the poles and is drawn tight to the pegs
+        let span = (v * PI).sin();
+        let belly = (down * PI).sin() * (0.075 + 0.05 * span);
+        let peg = (v * TAU * 2.0).cos();
+        let fold = (0.018 * (v * 31.0 + down * 5.0).sin() * down + 0.02 * peg * down * down) * (1.0 - 0.4 * span);
+        let wrinkle = 0.03 * fbm(vec3(s * 2.2, v * 3.4, 0.5), 4, 256, 17) * (0.3 + down);
+        let dip = 0.085 * span * (1.0 - down).powi(2);
+        let out = belly * -0.62 + fold + wrinkle;
+        vec3(s * w + s.signum() * out * 0.8, h * (1.0 - down) - dip + out * 0.62 + 0.02 + 0.03 * (peg * 0.5 - 0.5) * -down.powi(8), (0.5 - v) * 2.0 * l * (1.0 - 0.035 * (down * PI).sin()))
     };
     for flip in [false, true] {
-        b.mat("canvas_olive").sheet(28, 16, vec2(4.2, 3.1), |u, v| skin(if flip { 1.0 - u } else { u }, v) - if flip { Vec3::Y * 0.005 } else { Vec3::ZERO });
+        b.mat("canvas_olive").sheet(56, 44, vec2(4.2, 3.1), |u, v| skin(if flip { 1.0 - u } else { u }, v) - if flip { Vec3::Y * 0.006 } else { Vec3::ZERO });
     }
+    // Hems with rope, a seam along the ridge
+    for u in [0.004f32, 0.996] {
+        b.mat("canvas_olive").tube(&(0..=40).map(|k| skin(u, k as f32 / 40.0)).collect::<Vec<_>>(), 0.011, 6);
+    }
+    for v in [0.0f32, 1.0] {
+        b.tube(&(0..=48).map(|k| skin(k as f32 / 48.0, v)).collect::<Vec<_>>(), 0.01, 6);
+    }
+    b.mat("rope").tube(&(0..=30).map(|k| skin(0.5, k as f32 / 30.0) + Vec3::Y * 0.004).collect::<Vec<_>>(), 0.006, 5);
     // Back wall and one tied back flap
     let tri = [vec2(-w * 0.97, 0.01), vec2(w * 0.97, 0.01), vec2(0.0, h - 0.02)];
     b.at(t(0.0, 0.0, -l + 0.04), |b| {
@@ -2097,10 +2113,12 @@ fn tent(b: &mut B) {
         b.mat("canvas_olive").extrude(&[vec2(-w * 0.97, 0.01), vec2(-0.12, 0.01), vec2(-0.04, h * 0.5), vec2(0.0, h - 0.02)], 0.006, 0.0);
         b.extrude(&[vec2(0.0, h - 0.02), vec2(0.48, 0.9), vec2(0.72, 0.5), vec2(w * 0.97, 0.01)].into_iter().rev().collect::<Vec<_>>(), 0.03, 0.01);
     });
-    b.mat("canvas_tan").vary();
-    for (x, z) in [(-0.6f32, 0.5f32), (0.55, -0.4)] {
-        b.at(t(x, h * (1.0 - x.abs() / w) - 0.005, z) * rz(-x.signum() * (h / w).atan().to_degrees()), |b| {
-            b.cube(Vec3::ZERO, vec3(0.17, 0.003, 0.14), 0.0);
+    // Patches sewn onto the cloth
+    for (u, v) in [(0.31f32, 0.34f32), (0.7, 0.62)] {
+        b.mat("canvas_tan").vary().sheet(6, 6, vec2(0.3, 0.26), |x, y| {
+            let (u, v) = (u + (x - 0.5) * 0.085, v + (y - 0.5) * 0.085);
+            let out = vec3((u - 0.5).signum() * 0.78, 0.62, 0.0);
+            skin(u, v) + out * 0.006
         });
     }
     b.mat("canvas_grey").bx([-w * 0.9, 0.0, -l * 0.95], [w * 0.9, 0.012, l * 0.95], 0.0);

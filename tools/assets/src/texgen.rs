@@ -21,6 +21,8 @@ pub fn generate(key: &str) -> Result<Image> {
         ("scratch", _) => from_height(512, 1.2, scratch_height),
         ("ice", "nor") => from_height(1024, 5.0, ice_height),
         ("ice", _) => ice_base(),
+        ("cactus", "nor") => from_height(1024, 3.0, cactus_height),
+        ("cactus", _) => cactus_base(),
         ("fur", "nor") => fur().normal_image(),
         ("fur", _) => fur().color_image(false),
         ("hide", "nor") => from_height(512, 4.0, hide_height),
@@ -136,19 +138,49 @@ fn scratch_mr() -> Image {
     })
 }
 
-fn ice_height(p: Vec2) -> f32 {
-    let (a, b) = worley(p.extend(0.0) * 5.0 + vec3(0.0, 0.0, 0.3), 5, 3);
-    fbm(p.extend(0.0) * 4.0, 5, 4, 2) * 0.6 + (b - a).min(0.12) * 1.5
+/// Distance to the nearest of a few long fractures, 0 on them.
+fn fracture(p: Vec2, scale: i32, seed: u32) -> f32 {
+    let q = p.extend(0.0) * scale as f32;
+    let bend = vec3(fbm(q, 4, scale, seed + 1), fbm(q, 4, scale, seed + 2), 0.0) * 0.55;
+    noise(q + bend, scale, seed).abs()
 }
 
+fn ice_height(p: Vec2) -> f32 {
+    let q = p.extend(0.0);
+    let steps = (fbm(q * 3.0, 4, 3, 2) * 5.0).floor() / 5.0;
+    steps * 0.12 + fbm(q * 7.0, 5, 7, 5) * 0.3 + (fracture(p, 3, 21) * 14.0).min(1.0) * 0.16 + fbm(q * 48.0, 2, 48, 9) * 0.03
+}
+
+/// Old ice: white and full of air where it weathered, deep blue along fresh breaks.
 fn ice_base() -> Image {
     fill(1024, 1024, |p| {
         let q = p.extend(0.0);
-        let cloud = fbm(q * 4.0, 6, 4, 11) * 0.5 + 0.5;
-        let (a, b) = worley(q * 5.0 + vec3(0.0, 0.0, 0.3), 5, 3);
-        let crack = (1.0 - (b - a) * 12.0).max(0.0);
-        let c = vec3(0.16, 0.34, 0.42).lerp(vec3(0.62, 0.76, 0.8), (cloud * 1.4 - 0.2).clamp(0.0, 1.0));
-        srgb(c + Vec3::splat(crack * 0.3))
+        let cloud = (fbm(q * 3.0, 6, 3, 11) * 0.9 + 0.62).clamp(0.0, 1.0);
+        let grain = fbm(q * 40.0, 3, 40, 12) * 0.5 + 0.5;
+        let c = vec3(0.17, 0.31, 0.37).lerp(vec3(0.62, 0.69, 0.71), cloud) * (0.86 + 0.28 * grain);
+        let line = (1.0 - fracture(p, 3, 21) * 22.0).max(0.0);
+        let fine = (1.0 - fracture(p, 9, 33) * 16.0).max(0.0) * 0.35;
+        let dirt = ((fbm(q * 5.0, 5, 5, 40) - 0.22) * 3.0).clamp(0.0, 1.0) * 0.45;
+        srgb((c + Vec3::splat(line * 0.22 + fine * 0.18)).lerp(vec3(0.2, 0.19, 0.17), dirt))
+    })
+}
+
+fn cactus_height(p: Vec2) -> f32 {
+    let q = p.extend(0.0);
+    let (a, b) = worley(q * 60.0, 60, 7);
+    (b - a).min(0.3) * 0.25 + fbm(q * 12.0, 4, 12, 8) * 0.25
+}
+
+/// Waxy grey green with corky scars and pale scratches.
+fn cactus_base() -> Image {
+    fill(1024, 1024, |p| {
+        let q = p.extend(0.0);
+        let tone = fbm(q * 5.0, 5, 5, 3) * 0.5 + 0.5;
+        let c = vec3(0.08, 0.095, 0.05).lerp(vec3(0.125, 0.135, 0.078), tone);
+        let cork = ((fbm(q * 4.0, 6, 4, 14) - 0.14) * 5.0).clamp(0.0, 1.0);
+        let speck = ((noise(q * 90.0, 90, 4) - 0.35) * 3.0).clamp(0.0, 1.0);
+        let c = c.lerp(vec3(0.21, 0.165, 0.105) * (0.75 + 0.5 * tone), cork * 0.3);
+        srgb(c * (1.0 + speck * 0.5))
     })
 }
 
@@ -438,21 +470,27 @@ fn leaves() -> Canvas {
 }
 
 fn frond() -> Canvas {
-    let mut c = Canvas::new(512, 1024);
+    let mut c = Canvas::new(1024, 2048);
     let mut rng = Rng::new(31);
-    let (root, top) = (vec2(256.0, 1022.0), vec2(256.0, 20.0));
-    for i in 0..60 {
-        let f = i as f32 / 60.0;
+    let (root, top) = (vec2(512.0, 2044.0), vec2(512.0, 30.0));
+    for i in 0..112 {
+        let f = i as f32 / 112.0;
         for s in [1.0, -1.0] {
-            let p = root.lerp(top, 0.06 + f * 0.94);
-            let l = 235.0 * (PI * (0.12 + f * 0.83)).sin().powf(0.6) * rng.range(0.85, 1.05);
-            let droop = rng.range(0.35, 0.75);
-            let color = vec3(0.12, 0.135, 0.045).lerp(vec3(0.33, 0.22, 0.09), rng.f().powi(2))
-                * rng.range(0.75, 1.2);
-            c.leaf(p, p + vec2(s, -droop).normalize() * l, 0.03 * s, 8.0, 0.6, color);
+            if rng.f() < 0.05 {
+                continue;
+            }
+            let p = root.lerp(top, 0.09 + f * 0.91);
+            let l = 485.0 * (PI * (0.14 + f * 0.8)).sin().powf(0.55) * rng.range(0.82, 1.03);
+            let droop = 0.42 + 0.75 * f + rng.range(-0.1, 0.1);
+            let dry = rng.f().powi(4);
+            let color = vec3(0.075, 0.115, 0.035).lerp(vec3(0.17, 0.185, 0.06), rng.f()).lerp(vec3(0.34, 0.25, 0.12), dry);
+            let d = vec2(s, -droop).normalize();
+            c.leaf(p, p + d * l, 0.045 * s, rng.range(10.0, 14.0), 0.55, color);
+            // Withered tips
+            c.stroke(p + d * l * 0.86, p + d * l * 0.99, 3.0, 0.6, vec3(0.3, 0.22, 0.11));
         }
     }
-    c.stroke(root, top, 8.0, 2.0, vec3(0.2, 0.16, 0.07));
+    c.stroke(root, top, 15.0, 2.5, vec3(0.2, 0.19, 0.08));
     c
 }
 

@@ -87,10 +87,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("concrete_road_barrier", &[], 1200, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(1.0, 0.45, 0.25));
         }
         "shipping_container" => container(b),
-        "car_wreck" => vehicles::car(b, Kind::Saloon, "paint_blue"),
+        "car_wreck" => vehicles::car(b, Kind::Saloon, "paint_car_blue"),
         "deco_car_estate" => vehicles::car(b, Kind::Estate, "paint_cream"),
         "deco_car_burnt" => vehicles::car(b, Kind::Burnt, "rust"),
-        "deco_car_red" => vehicles::car(b, Kind::Saloon, "paint_red"),
+        "deco_car_red" => vehicles::car(b, Kind::Saloon, "paint_car_red"),
         "bus_wreck" => bus(b),
         "truck_wreck" => truck(b),
         "helicopter_wreck" => helicopter(b),
@@ -353,7 +353,7 @@ pub(super) fn debris_glass(b: &mut B, c: Vec3, r: f32, n: usize) {
 fn bus(b: &mut B) {
     let (w, l) = (1.2f32, 5.0f32);
     let low: Vec<(f32, f32, f32, f32)> = [(-l + 0.05, w - 0.12), (-l + 0.14, w), (-1.0, w), (2.0, w), (l - 0.12, w), (l - 0.03, w - 0.08)].iter().map(|&(z, w)| (z, w, 0.32, 1.25)).collect();
-    b.mat("paint_yellow");
+    b.mat("paint_bus");
     hull(b, &arches(&low, &[(-3.2, 0.58), (2.9, 0.58)], 0.48), 0.05);
     let top: Vec<(f32, f32, f32, f32)> = [(-l + 0.12, w - 0.16), (-l + 0.35, w - 0.02), (l - 0.35, w - 0.02), (l - 0.1, w - 0.14)].iter().map(|&(z, w)| (z, w, 2.28, 2.74)).collect();
     b.vary();
@@ -362,7 +362,7 @@ fn bus(b: &mut B) {
     for s in [-1.0f32, 1.0] {
         for i in 0..=8 {
             let z = -l + 0.24 + 1.19 * i as f32;
-            b.mat("paint_yellow").cube(vec3(s * (w - 0.04), 1.77, z), vec3(0.035, 0.53, if i == 0 || i == 8 { 0.08 } else { 0.045 }), 0.008);
+            b.mat("paint_bus").cube(vec3(s * (w - 0.04), 1.77, z), vec3(0.035, 0.53, if i == 0 || i == 8 { 0.08 } else { 0.045 }), 0.008);
             if i < 8 && !(s > 0.0 && i == 0) {
                 b.at(t(s * (w - 0.05), 0.0, z + 0.595) * ry(90.0), |b| {
                     let kind = b.rng.below(4);
@@ -390,7 +390,7 @@ fn bus(b: &mut B) {
     }
     // Windscreen posts, folding door left open
     for x in [-1.05f32, 0.0, 1.05] {
-        b.mat("paint_yellow").cube(vec3(x, 1.77, -l + 0.13), vec3(0.04, 0.53, 0.04), 0.01);
+        b.mat("paint_bus").cube(vec3(x, 1.77, -l + 0.13), vec3(0.04, 0.53, 0.04), 0.01);
     }
     b.mat("glass").cube(vec3(-0.52, 1.77, -l + 0.13), vec3(0.49, 0.5, 0.004), 0.0);
     for (z, a) in [(-4.55f32, 65.0f32), (-4.2, -65.0)] {
@@ -401,7 +401,7 @@ fn bus(b: &mut B) {
     }
     b.mat("rust").cube(vec3(1.18, 1.0, -4.38), vec3(0.03, 0.02, 0.5), 0.0);
     b.mat("label").decal(vec3(0.0, 2.5, -l + 0.11), vec3(-0.6, 0.0, 0.0), vec3(0.0, 0.14, 0.0), label("sign"));
-    b.mat("paint_yellow").cube(vec3(0.0, 1.77, l - 0.1), vec3(1.05, 0.5, 0.03), 0.01);
+    b.mat("paint_bus").cube(vec3(0.0, 1.77, l - 0.1), vec3(1.05, 0.5, 0.03), 0.01);
     b.mat("glass").cube(vec3(0.0, 1.8, l - 0.06), vec3(0.45, 0.35, 0.01), 0.0);
     for i in 0..9 {
         b.mat("rust_dark").cube(vec3(0.0, 0.62 + 0.06 * i as f32, l - 0.03), vec3(0.55, 0.012, 0.02), 0.004);
