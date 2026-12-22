@@ -1,4 +1,4 @@
-/* Private to src/world: the coarse plan of a region. A pure function of the seed, so the terrain, the POI list
+/* Private to common/world: the coarse plan of a region. A pure function of the seed, so the terrain, the POI list
  * and the layout can each rebuild it and agree without storing it in `terrain`. */
 #pragma once
 #include "world/world.h"

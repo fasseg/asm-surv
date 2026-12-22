@@ -580,7 +580,7 @@ static void scene_full(void) {
 }
 
 int main(int argc, char **argv) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     (void)world_flat;
     static const struct { const char *name; void (*run)(void); int town; } scenes[] = {
         { "town", scene_town, 1 }, { "busy", scene_busy, 1 }, { "fight", scene_fight, 1 }, { "collapse", scene_collapse, 1 }, { "power", scene_power, 1 },

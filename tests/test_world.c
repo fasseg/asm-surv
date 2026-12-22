@@ -260,7 +260,7 @@ static void test_decor(void) {
 }
 
 int main(int argc, char **argv) {
-    if (content_load(&con, "data")) { printf("content: %s\n", con.error); return 1; }
+    if (content_load(&con, "common/data")) { printf("content: %s\n", con.error); return 1; }
     test_weather();
     if (argc > 1) check_world(strtoull(argv[1], 0, 0), 1);
     else {

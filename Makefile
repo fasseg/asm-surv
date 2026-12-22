@@ -1,10 +1,11 @@
-ENGINE  ?= ../engine-asm
+ENGINE  := engine
+CLIENT  := client/linux-x86_64
 CC      ?= cc
 NASM    ?= nasm
 BUILD   := build
 MAKEFLAGS += -j$(shell nproc)
 WARN    := -Wall -Wextra -Wshadow -Wno-missing-field-initializers -Werror=implicit-function-declaration
-CFLAGS  := -std=c23 -O2 -g -march=x86-64-v3 -ffp-contract=off $(WARN) -Isrc -I$(ENGINE)/include -D_GNU_SOURCE
+CFLAGS  := -std=c23 -O2 -g -march=x86-64-v3 -ffp-contract=off $(WARN) -Icommon -I$(CLIENT) -Iserver -I$(ENGINE)/include -D_GNU_SOURCE
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
 ASFLAGS := -f elf64 -g -F dwarf -w+all -w-reloc-rel-dword -w-reloc-abs-qword -I$(ENGINE)/src/inc/ -I$(ENGINE)/include/
 PW_CFLAGS := $(shell pkg-config --cflags libpipewire-0.3 vorbisfile vorbis)
@@ -13,22 +14,22 @@ SODIUM_CFLAGS := $(shell pkg-config --cflags libsodium)
 SODIUM_LIBS := $(shell pkg-config --libs libsodium)
 
 # Engine-free code: everything the tests link
-CORE_SRC := $(wildcard src/core/*.c src/world/*.c src/phys/*.c src/sim/*.c src/guard/*.c)
-CORE_ASM := $(wildcard src/core/*.asm src/world/*.asm src/phys/*.asm src/sim/*.asm)
-AUDIO_SRC := $(wildcard src/audio/*.c)
-AUDIO_ASM := $(wildcard src/audio/*.asm)
-APP_SRC := $(wildcard src/ui/*.c src/app/*.c)
+CORE_SRC := $(wildcard common/core/*.c common/world/*.c common/phys/*.c common/sim/*.c server/guard/*.c)
+CORE_ASM := $(wildcard common/core/*.asm common/world/*.asm common/phys/*.asm common/sim/*.asm)
+AUDIO_SRC := $(wildcard $(CLIENT)/audio/*.c)
+AUDIO_ASM := $(wildcard $(CLIENT)/audio/*.asm)
+APP_SRC := $(wildcard $(CLIENT)/ui/*.c $(CLIENT)/app/*.c)
 # The network transport stands alone: it needs base.c and libsodium, nothing of the game
-NET_ONLY := $(addprefix src/net/,bits.c channel.c host.c secure.c socket.c)
-NET_SRC := $(NET_ONLY) src/core/base.c
+NET_ONLY := $(addprefix common/net/,bits.c channel.c host.c secure.c socket.c)
+NET_SRC := $(NET_ONLY) common/core/base.c
 # The game on top of it: messages, snapshots, server and client. Needs the simulation.
-ONLINE_SRC := $(addprefix src/net/,proto.c interest.c snapshot.c server.c client.c predict.c)
+ONLINE_SRC := $(addprefix common/net/,proto.c) $(addprefix server/net/,interest.c snapshot.c server.c) $(addprefix $(CLIENT)/net/,client.c predict.c)
 ASM_OBJ  = $(1:%.asm=$(BUILD)/%.o)
 OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim clean
+.PHONY: all engine test-engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim clean
 all: $(BUILD)/asm-surv $(BUILD)/asm-surv-server
 
 engine:
@@ -37,9 +38,9 @@ engine:
 $(ENGINE)/build/libengine.a: engine
 	@true
 
-$(BUILD)/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
-$(BUILD)/san/src/audio/%.o: CFLAGS += $(PW_CFLAGS)
-$(BUILD)/src/net/%.o $(BUILD)/san/src/net/%.o: CFLAGS += $(SODIUM_CFLAGS)
+$(BUILD)/$(CLIENT)/audio/%.o: CFLAGS += $(PW_CFLAGS)
+$(BUILD)/san/$(CLIENT)/audio/%.o: CFLAGS += $(PW_CFLAGS)
+$(BUILD)/common/net/%.o $(BUILD)/san/common/net/%.o $(BUILD)/server/%.o $(BUILD)/san/server/%.o $(BUILD)/$(CLIENT)/net/%.o $(BUILD)/san/$(CLIENT)/net/%.o: CFLAGS += $(SODIUM_CFLAGS)
 $(BUILD)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
@@ -53,11 +54,11 @@ $(BUILD)/%.o: %.asm
 $(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) $(ENGINE)/build/libengine.a
 	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) $(SODIUM_LIBS) -lpthread -lm
 # The world without a window: no Vulkan, Wayland or sound
-$(BUILD)/asm-surv-server: $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC) src/server/main.c) $(call ASM_OBJ,$(CORE_ASM))
+$(BUILD)/asm-surv-server: $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC) server/main.c) $(call ASM_OBJ,$(CORE_ASM))
 	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
 
 # tests/test_X.c links all engine-free code, with sanitizers. While modules are missing,
-# TEST_SRC="src/core/base.c ..." limits what is linked.
+# TEST_SRC="common/core/base.c ..." limits what is linked.
 TEST_SRC ?= $(CORE_SRC) $(AUDIO_SRC)
 $(BUILD)/tests/test_%: $(BUILD)/san/tests/test_%.o $(call SAN_OBJ,$(TEST_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM))
 	@mkdir -p $(@D)
@@ -108,10 +109,14 @@ $(BUILD)/plain/bench_sim: $(BUILD)/tests/bench_sim.o $(call OBJ,$(CORE_SRC)) $(c
 bench-sim: $(BUILD)/plain/bench_sim
 	$<
 
+# The engine's own suites, some need a Vulkan driver
+test-engine:
+	$(MAKE) -C $(ENGINE) test test-pak test-render test-fx test-demos test-validate
+
 # Content checks alone: ids, cycles, unreachable things
 check-data: test-content
 
-# game.pak and the sounds, from data/models.def, generators and the CC0 downloads (fetch.sh asks the network once)
+# game.pak and the sounds, from common/data/models.def, generators and the CC0 downloads (fetch.sh asks the network once)
 assets: $(BUILD)/assets/game.pak $(BUILD)/assets/sounds/.built
 ASSET_TOOL := cargo run --release --locked --manifest-path tools/assets/Cargo.toml --
 $(BUILD)/assets/sounds/.built: assets/sounds.def assets/sources.txt tools/assets/src/sounds.rs | $(BUILD)/assets/game.pak
@@ -119,7 +124,7 @@ $(BUILD)/assets/sounds/.built: assets/sounds.def assets/sources.txt tools/assets
 	rm -rf $(@D)
 	$(ASSET_TOOL) sounds $(@D)
 	touch $@
-$(BUILD)/assets/game.pak: data/models.def assets/sources.txt $(shell find tools/assets/src $(ENGINE)/tools/cooker/src -name '*.rs' 2>/dev/null)
+$(BUILD)/assets/game.pak: common/data/models.def assets/sources.txt $(shell find tools/assets/src $(ENGINE)/tools/cooker/src -name '*.rs' 2>/dev/null)
 	assets/fetch.sh
 	@mkdir -p $(@D)
 	$(ASSET_TOOL) build $@
@@ -132,7 +137,7 @@ install:
 	install -Dm755 $(BUILD)/asm-surv $(DESTDIR)$(PREFIX)/bin/asm-surv
 	install -Dm755 $(BUILD)/asm-surv-server $(DESTDIR)$(PREFIX)/bin/asm-surv-server
 	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
-	install -Dm644 data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
+	install -Dm644 common/data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
 	install -Dm644 $(BUILD)/assets/sounds/*.wav $(BUILD)/assets/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
 	install -Dm644 assets/CREDITS.md README.md docs/content.md docs/net_protocol.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/

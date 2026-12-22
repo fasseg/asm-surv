@@ -352,7 +352,7 @@ static u64 play(int reload) {
 
 /* The game's own data: every piece can be placed and all devices run together. */
 static void test_real_content(void) {
-    if (content_load(&C, "data")) { failures++; printf("%s\n", C.error); return; }
+    if (content_load(&C, "common/data")) { failures++; printf("%s\n", C.error); return; }
     sim *s = make_sim(flat);
     s->players[0].life.health = 100;
     int n = 0, last = -1;

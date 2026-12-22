@@ -1,4 +1,4 @@
-/* Every message of src/net/proto: what is written is read back the same, and what was never written (noise, cut-off
+/* Every message of common/net/proto: what is written is read back the same, and what was never written (noise, cut-off
  * and bent messages) is refused or at least harmless: whatever a reader accepts, a writer could have produced. */
 #include "players_fixture.h"
 #include "net/proto.h"
@@ -255,7 +255,7 @@ static void test_fuzz(int rounds) {
 }
 
 int main(int argc, char **argv) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     (void)world_flat; (void)put_player; (void)item_of; (void)piece_of; (void)tick; (void)order; (void)crowd; (void)now_ms;
     test_round_trip();
     test_values();

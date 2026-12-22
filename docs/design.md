@@ -2,9 +2,9 @@
 
 ## Rules
 - C23, 4 spaces, `const` where possible, short comments that explain why. Simulation code never allocates per tick.
-- `src/core`, `src/world`, `src/phys` and `src/sim` must not include engine, audio or UI headers.
+- `common/core`, `common/world`, `common/phys` and `common/sim` must not include engine, audio or UI headers.
 - The simulation is deterministic: only `sim->rng`, no clocks, no pointers in decisions, no uninitialised padding in saved structs.
-- Content lives in `data/*.def`. No item, recipe or piece ids in C, except the few a rule truly needs.
+- Content lives in `common/data/*.def`. No item, recipe or piece ids in C, except the few a rule truly needs.
 - Tests are `tests/test_<name>.c` with a `main` that returns non-zero on failure, run by `make test-<name>` under ASan and UBSan.
 
 ## Players
@@ -36,7 +36,7 @@ Up to 128 (`MAX_PLAYERS`) in one simulation, `sim->players[]`. A slot is `used` 
 - Bases: once online, pieces in the same or touching 16 m cells are one base (`base_state`, up to 16,384: as many as
   can exist, since no two share a block of 2 x 2 cells; bases grow together, they never split). Heat, warning and raid belong to a base; raiders come for somebody who built there and
   is within 150 m, and the news of a raid reaches who is near.
-- The app shows one of them: `g.me` and `me()` in `src/app/app.h` are the only way app and UI name a player.
+- The app shows one of them: `g.me` and `me()` in `client/linux-x86_64/app/app.h` are the only way app and UI name a player.
 
 ## A full server
 Built and measured for 128 players, 30,000 pieces and 500 creatures: `make bench-sim` (`tests/bench_sim.c`) builds that
@@ -78,7 +78,7 @@ town on the real world and fails above 6 ms a tick on average or 14 ms in the wo
   devices: 0.9 ms with 16,384), loading (about 65 ms for the town).
 
 ## What comes from outside
-A server takes inputs and commands from programs it does not know. `src/sim/check.c` is the one door:
+A server takes inputs and commands from programs it does not know. `common/sim/check.c` is the one door:
 - `sim_input_clean`: every number finite and in range, movement at most 1 long, flags 0 or 1. What had to be mended
   is reported; two keys at once (1, 1) are no fault.
 - `sim_cmd_check`: before any module acts, a command is measured against the server's own state: kind and numbers,
@@ -90,7 +90,7 @@ A server takes inputs and commands from programs it does not know. `src/sim/chec
 - What is turned away changes nothing and is listed in `sim->refusals` (cleared each tick, 4 entries a player, the
   rest counted in `refusals_lost`) with a reason and a class: `late == 0` is what no correct client can send (not a
   number, an index that cannot exist, a place 10 m beyond reach, a flood), `late == 1` is what delay explains (dead,
-  gone, too far, out of sight, not open). The sim only reports; judging players is `src/guard`.
+  gone, too far, out of sight, not open). The sim only reports; judging players is `server/guard`.
 - Dice: the map comes from `seed`, which every client knows. Everything rolled while playing comes from `secret`
   (`sim_set_secret` right after `sim_create`, `sim_stir` for fresh randomness now and then); a game of one's own and old
   saves have secret = seed. The secret is in the save file and in nothing that is sent: not in events, not in refusals.
@@ -115,6 +115,6 @@ A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each.
 - Everything else: `pos` is the bottom centre.
 
 ## Models
-`data/models.def` lists every model name and its collision boxes. The game pak has a mesh set for each name.
+`common/data/models.def` lists every model name and its collision boxes. The game pak has a mesh set for each name.
 Handheld models have the grip at the origin and point to -z. Creatures stand on the origin and face -z.
 Rig clip names: `idle walk run attack hit die`, and for `char_survivor` also `jump swing aim shoot crouch` and the `grip_*` ways to hold something.

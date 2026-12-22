@@ -2,7 +2,7 @@
 
 Only at game level: nothing scans, watches or runs on a player's machine. Four layers, strongest first.
 
-## 1. Prevent: the server decides (src/sim, src/net)
+## 1. Prevent: the server decides (common/sim, common/net)
 | Cheat | What stops it |
 |---|---|
 | Items, crafting, health, ammo, cooldowns | Clients send wishes, never results. The server checks each one on its own state |
@@ -19,7 +19,7 @@ Only at game level: nothing scans, watches or runs on a player's machine. Four l
 - Players and creatures behind solid cover for a while are left out, with a margin so that nobody pops into view (N4, N5).
 - Remains visible to a cheater: whatever is about to come into view, and the map, ore and crate places, which follow from the seed.
 
-## 3. Watch (src/guard)
+## 3. Watch (server/guard)
 | Evidence | Means |
 |---|---|
 | `impossible_command`, `malformed_message` | An unmodified client cannot send this, whatever the delay. Hard evidence |

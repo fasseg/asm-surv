@@ -461,7 +461,7 @@ static void test_garbage(void) {
 }
 
 int main(void) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_dice();
     test_inputs();
     test_orders();

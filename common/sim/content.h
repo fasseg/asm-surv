@@ -10,7 +10,7 @@ enum { MAX_ITEMS = 512, MAX_MATERIALS = 64, MAX_RECIPES = 512, MAX_RESEARCH = 16
 typedef enum era { ERA_STONE, ERA_SCRAP, ERA_INDUSTRIAL, ERA_ELECTRONIC, ERA_FUSION, ERA_COUNT } era;
 extern const char *const era_names[ERA_COUNT];
 
-/* model NAME { box cx cy cz hx hy hz ... } in data/models.def. Every mesh in the game pak has a line there. */
+/* model NAME { box cx cy cz hx hy hz ... } in common/data/models.def. Every mesh in the game pak has a line there. */
 typedef struct model_def { char id[40]; u16 box_first, box_count; float radius, height; } model_def;
 
 /* --- materials: what things are made of --- */

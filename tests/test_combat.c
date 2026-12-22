@@ -518,7 +518,7 @@ static void test_spikes(void) {
 /* Every weapon in data/ hurts a real creature, uses what it says it uses and fires again after reloading. */
 static void test_real_weapons(void) {
     content *const made = C, *const real = calloc(1, sizeof *real);
-    if (content_load(real, "data")) { printf("  data/ not loaded, skipped: %s\n", real->error); free(real); return; }
+    if (content_load(real, "common/data")) { printf("  data/ not loaded, skipped: %s\n", real->error); free(real); return; }
     C = real;
     S->c = real;
     int tried = 0;

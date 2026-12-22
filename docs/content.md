@@ -1,6 +1,6 @@
 # Content files
 
-`data/*.def`, one file per kind. Format: `src/core/def.h`. Loader: `src/sim/content.c`. `make test-content` loads and validates everything.
+`common/data/*.def`, one file per kind. Format: `common/core/def.h`. Loader: `common/sim/content.c`. `make test-content` loads and validates everything.
 Files may refer to each other in any order. Unknown ids, keys, names and out-of-range numbers are errors with file and line.
 A key may appear once unless marked *repeats*. Name lists (stats, slots, stations, devices...) are the arrays in `content.c`.
 

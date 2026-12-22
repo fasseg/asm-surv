@@ -1574,7 +1574,7 @@ static int play(u64 seed) {
 
 int main(void) {
     static content c;
-    if (content_load(&c, "data")) { printf("%s\n", c.error); return 1; }
+    if (content_load(&c, "common/data")) { printf("%s\n", c.error); return 1; }
     C = &c;
     static const u64 seeds[] = { 1, 7, 42 };
     if (getenv("PLAY_SEED")) return play(strtoull(getenv("PLAY_SEED"), 0, 10));

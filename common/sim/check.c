@@ -1,6 +1,6 @@
 /* The door that every held input and every command comes through. What a client sends is a wish: here it is measured
  * against what the host itself knows, before any module acts on it. A number from outside is never used unchecked.
- * Two kinds of failure are told apart for whoever judges players (src/guard): what no correct client could ever send,
+ * Two kinds of failure are told apart for whoever judges players (server/guard): what no correct client could ever send,
  * and what happens to honest people through delay. Anything that names a piece or device by its number belongs to the
  * second kind however far away it is: numbers are used again, and the wall somebody aimed at may be another's by now.
  * The modules keep their own rules (reach, cost, knowledge); this only adds what they could not know or never asked. */

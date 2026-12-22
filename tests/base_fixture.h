@@ -8,7 +8,7 @@
 #pragma GCC diagnostic ignored "-Wformat-zero-length"
 #pragma GCC diagnostic ignored "-Wunused-function"
 
-/* Never called here. Only lets the tests link while src/world has no world_populate yet. */
+/* Never called here. Only lets the tests link while common/world has no world_populate yet. */
 __attribute__((weak)) void world_populate(world_layout *o, const terrain *t, const struct content *c) { (void)o; (void)t; (void)c; }
 
 static int failures;

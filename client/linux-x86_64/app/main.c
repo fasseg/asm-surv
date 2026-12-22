@@ -585,10 +585,13 @@ static int find_data(const char *given) {
     snprintf(tries[2], sizeof tries[2], "%s/../share/asm-surv", exe);
     snprintf(tries[3], sizeof tries[3], ".");
     for (int i = given ? 0 : 1; i < (given ? 1 : 4); i++) {
-        char probe[600];
-        snprintf(app_data_dir, sizeof app_data_dir, "%.480s/data", tries[i]);
-        snprintf(probe, sizeof probe, "%s/items.def", app_data_dir);
-        if (access(probe, R_OK)) continue;
+        char probe[600]; int found = 0;
+        for (int k = 0; k < 2 && !found; k++) {                 /* the source tree keeps it in common/ */
+            snprintf(app_data_dir, sizeof app_data_dir, "%.480s/%sdata", tries[i], k ? "common/" : "");
+            snprintf(probe, sizeof probe, "%s/items.def", app_data_dir);
+            found = !access(probe, R_OK);
+        }
+        if (!found) continue;
         snprintf(sound_dir, sizeof sound_dir, "%s/build/assets/sounds", tries[i]);
         if (access(sound_dir, R_OK)) snprintf(sound_dir, sizeof sound_dir, "%s/sounds", tries[i]);
         snprintf(pak_path, sizeof pak_path, "%s/build/assets/game.pak", tries[i]);

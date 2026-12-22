@@ -171,7 +171,7 @@ typedef struct sim_cheats { u8 no_ai, no_weather, pad[2]; } sim_cheats;         
  * other. raze: players can damage and remove what others built. Both are off unless the host says otherwise. */
 typedef struct sim_rules { u8 online, pvp, raze, pad; } sim_rules;
 
-/* A command or an input that was not carried out as sent. src/guard reads these; the sim only reports.
+/* A command or an input that was not carried out as sent. server/guard reads these; the sim only reports.
  * `late` tells the two kinds apart: 0 = a correct client could never have sent this (NaN, index out of range, a
  * slot of a container it has not opened), 1 = it can happen to an honest player through delay (the crate was just
  * taken apart, the player died a moment ago, somebody shut the door in between). */

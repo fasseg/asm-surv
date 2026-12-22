@@ -426,7 +426,7 @@ static void test_loss(void) {
 }
 
 int main(void) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_copies();
     test_hidden();
     test_secrets();

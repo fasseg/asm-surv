@@ -120,7 +120,7 @@ static void test_damaged(void) {
     if (!mkdtemp(dir)) die("no temporary directory");
     for (size_t i = 0; i < COUNT(files); i++) {
         char from[64];
-        snprintf(from, sizeof from, "data/%s", files[i]);
+        snprintf(from, sizeof from, "common/data/%s", files[i]);
         snprintf(path[i], sizeof path[i], "%s/%s", dir, files[i]);
         text[i] = read_file(from, &size[i]);
         write_file(path[i], text[i], size[i]);
@@ -312,7 +312,7 @@ static void test_validator(void) {
 
 int main(void) {
     test_parser();
-    if (content_load(&c, "data")) { printf("%s\n", c.error); return 1; }
+    if (content_load(&c, "common/data")) { printf("%s\n", c.error); return 1; }
     printf("%d materials, %d models, %d items, %d recipes, %d research, %d pieces, %d creatures, %d nodes, %d loot tables\n", c.material_count, c.model_count,
            c.item_count, c.recipe_count, c.research_count, c.piece_count, c.creature_count, c.node_count, c.loot_count);
     const int problems = content_validate(&c, print_line);

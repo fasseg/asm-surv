@@ -271,7 +271,7 @@ static void test_changed_content(sim *s) {
 
 int main(void) {
     mkdir("build/tests/save", 0755);
-    if (content_load(&g_c, "data")) { printf("content: %s\n", g_c.error); return 1; }
+    if (content_load(&g_c, "common/data")) { printf("content: %s\n", g_c.error); return 1; }
     sim *a = make_sim(&g_c, 42), *b = make_sim(&g_c, 42);
     a->players[0].cheats.build_free = a->players[0].cheats.craft_free = 1;
     CHECK(sim_hash(a) != 0);

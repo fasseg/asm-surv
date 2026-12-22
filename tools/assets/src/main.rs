@@ -53,7 +53,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     // Works from the source tree the tool was built in, or any directory that looks like it.
-    if Path::new("data/models.def").exists() {
+    if Path::new("common/data/models.def").exists() {
         tex::set_root(PathBuf::from("."));
     }
     let start = Instant::now();

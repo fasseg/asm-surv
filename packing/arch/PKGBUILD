@@ -7,10 +7,8 @@ license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 depends=('glibc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
 makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl' 'libarchive' 'ffmpeg')
 options=('!lto')
-_engine_branch=game-features
-source=("$pkgname::git+file://$(realpath "$startdir/../..")"
-        "engine-asm::git+file://$(realpath "$startdir/../../../engine-asm")#branch=$_engine_branch")
-sha256sums=('SKIP' 'SKIP')
+source=("$pkgname::git+file://$(realpath "$startdir/../..")")
+sha256sums=('SKIP')
 
 # Set ASSETS=/path/to/assets/download to skip fetching about 1.4 GB of pinned CC0 sources
 prepare() {
@@ -21,12 +19,12 @@ prepare() {
 
 build() {
   cd "$pkgname"
-  make ENGINE=../engine-asm all assets
+  make all assets
 }
 
 check() {
   cd "$pkgname"
-  make ENGINE=../engine-asm test
+  make test
 }
 
 package() {

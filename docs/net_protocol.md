@@ -1,6 +1,6 @@
 # Network protocol
 
-How two copies of the game talk: `src/net/`. This is written for a reviewer. Every claim names the code that
+How two copies of the game talk: `common/net/`. This is written for a reviewer. Every claim names the code that
 has to keep it and the test that checks it. Where something is weak, it says so (section 12).
 
 Layers, bottom up. Each one can be read and tested alone.
@@ -279,7 +279,7 @@ A key costs nothing to make, so a ban on a key alone is weak. The server can ask
   3.3 s. 24 is the cap because the work must fit into a cookie's life also on slow machines and in unlucky cases.
 - **Limit:** this is a hash puzzle. A graphics card is several hundred times faster than one core. It makes mass
   key-making cost something; it does not stop a determined cheater. It is a speed bump for the game's own judgement
-  (`src/guard`), not a wall.
+  (`server/guard`), not a wall.
 
 ## 5. Protected packets
 
@@ -433,7 +433,7 @@ A PING after 1 s without one, answered at once, which also gives a clean timing 
 for 10 s: `NET_TIMEOUT`. Leaving: CLOSE is sent three times, with a reason and a text; the other side reports who
 closed (`by_peer`) and why. CLOSE is protected like everything else.
 
-## 8. What a connection's numbers mean (for `src/guard`)
+## 8. What a connection's numbers mean (for `server/guard`)
 
 `host_get_stats(h, conn, &s)` can be called at any time, also while the disconnected event is being handled.
 `host` and `channel` **measure and count; they never judge or punish.**
@@ -568,7 +568,7 @@ trip to the server comes with it. Tests: `test_lan` (changed answers, answers no
 7. **Congestion control** was tuned on simulated lines and this machine's loopback only, not on real mobile or
    satellite links.
 8. **Clock**: `CLOCK_MONOTONIC`. A server suspended for more than 10 s drops everybody.
-9. **Not reviewed by a second person.** A security review of `src/net/` and a static analysis are recommended before
+9. **Not reviewed by a second person.** A security review of `common/net/` and a static analysis are recommended before
    this faces the internet. Neither has been run.
 10. Tested on Linux x86-64 only, IPv6 only over loopback and in the simulator.
 
@@ -632,8 +632,8 @@ bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on avera
 
 # Part two: the game on top
 
-`src/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `src/server/main.c` (the dedicated server)
-and `src/app/online.c` (the game's side). State: joining, seeing each other, moving, building pieces, hitting. What
+`common/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `server/main.c` (the dedicated server)
+and `client/linux-x86_64/app/online.c` (the game's side). State: joining, seeing each other, moving, building pieces, hitting. What
 is still missing is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
 directly, the replay digest of `tests/test_replay.c` is unchanged.
 
@@ -841,7 +841,7 @@ have got, at a place never in her sight; the other client is told nothing).
    read or write out of bounds (section 23). Pinning the server key (section 3) says which server it is.
 8. Others' held lights (torch flame) and shot flashes at their weapon are not drawn yet.
 9. The server finds changed pieces by hashing all of them every 6th tick and keeps 8 bytes per piece and client
-   (512 KB each at 65,536 pieces). The simulation's change stamps (`src/sim/stamps.c`) will replace the hashing (N5).
+   (512 KB each at 65,536 pieces). The simulation's change stamps (`common/sim/stamps.c`) will replace the hashing (N5).
 
 ## 25. Tests and cost of part two
 

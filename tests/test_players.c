@@ -693,7 +693,7 @@ static void timing(void) {
 }
 
 int main(void) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     if (getenv("PLAYERS_TIME")) { timing(); return 0; }
     test_same_game(1, 1200, 0);
     test_same_game(2, 2400, 0);

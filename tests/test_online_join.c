@@ -114,7 +114,7 @@ static void test_join_and_walk(float delay_ms, float loss, int report) {
 }
 
 int main(void) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_join_and_walk(0, 0, 1);
     test_join_and_walk(75, 0.05f, 1);
     test_join_and_walk(150, 0.05f, 1);

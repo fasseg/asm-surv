@@ -219,7 +219,7 @@ int main(void) {
     test_determinism(&g_c, "fixture", 0);
 
     static content real;
-    if (content_load(&real, "data") == 0 && real.item_count && real.node_count) {
+    if (content_load(&real, "common/data") == 0 && real.item_count && real.node_count) {
         test_determinism(&real, "game data", 1);
         sim *s = sim_create(&real, 5);
         printf("start gear: %s; %d nodes, %d props, %d loot, %d pieces\n", stack_empty(&s->players[0].bag[0]) ? "none" : real.items[s->players[0].bag[0].item].id,

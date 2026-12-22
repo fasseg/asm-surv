@@ -82,7 +82,7 @@ static result measure(const char *what, int seconds) {
 }
 
 int main(void) {
-    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     const int seconds = getenv("ONLINE_TIME") ? 30 : 8;
     online_start(&O, world_flat(ON_SEED), 0, (server_config){ .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 } });
     S = server_sim(O.sv);

@@ -8,11 +8,11 @@ static int failures;
 #define CHECK(c, ...) do { if (!(c)) { if (++failures < 40) { printf("%s:%d: %s: ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); putchar('\n'); } } } while (0)
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e6 + (double)t.tv_nsec * 1e-3; }
 
-/* Collision boxes straight from data/models.def, without the content loader. */
+/* Collision boxes straight from common/data/models.def, without the content loader. */
 typedef struct model { char id[40]; int first, count; } model;
 static model models[MAX_MODELS]; static box boxes[MAX_MODEL_BOXES]; static int model_count, box_count;
 static void load_models(void) {
-    FILE *f = fopen("data/models.def", "r"); if (!f) die("run from the project root");
+    FILE *f = fopen("common/data/models.def", "r"); if (!f) die("run from the project root");
     char line[256];
     while (fgets(line, sizeof line, f)) {
         box b;

@@ -1,7 +1,7 @@
 # ASM Surv
 
 Single-player survival crafting after a climate collapse. Game rules in C23, hot loops and the
-[engine](../engine-asm) in x86-64 assembly, Vulkan 1.3, Wayland.
+[engine](engine) in x86-64 assembly, Vulkan 1.3, Wayland.
 
 - 4 x 4 km region from a seed: drowned coast, dust desert, dead forest, frozen highland, toxic marsh
 - Hunger, thirst, body heat, wetness, toxins, radiation, bleeding, fractures, infection
@@ -13,8 +13,8 @@ Single-player survival crafting after a climate collapse. Game rules in C23, hot
 
 ## Build and run
 
-Needs `../engine-asm` on branch `game-features`, `nasm`, `gcc`, `glslc`, `cargo`, and the headers of
-Vulkan, Wayland, xkbcommon, PipeWire, libvorbis and libsodium (the network code in `src/net`, see
+Needs `nasm`, `gcc`, `glslc`, `cargo`, and the headers of
+Vulkan, Wayland, xkbcommon, PipeWire, libvorbis and libsodium (the network code in `common/net`, see
 `docs/net_protocol.md`). `ffmpeg` and `bsdtar` prepare the assets.
 
 ```
@@ -68,7 +68,7 @@ the key is who you are on a server. On the dedicated server `--pvp` and `--raze`
 | `~/.config/asm-surv/config.cfg` | settings, binds |
 | `~/.local/share/asm-surv/saves/` | saves, three older copies each |
 | `~/.local/share/asm-surv/screenshots/` | F12 |
-| `data/*.def` | all content, see `docs/content.md` |
+| `common/data/*.def` | all content, see `docs/content.md` |
 
 ## Tests
 
@@ -76,5 +76,5 @@ the key is who you are on a server. On the dedicated server `--pvp` and `--raze`
 make test         # rules, content, saves, audio, with address and undefined-behaviour checks
 make check-data   # content only
 build/asm-surv --bench                          # frame times of every preset
-build/asm-surv --headless --seed 7 --exec FILE  # scripted run, see the comment in src/app/main.c
+build/asm-surv --headless --seed 7 --exec FILE  # scripted run, see the comment in client/linux-x86_64/app/main.c
 ```

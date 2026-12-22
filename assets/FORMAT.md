@@ -19,7 +19,7 @@ struct surv_header {              // 104 bytes
              skin_off, ground_off, fonts_off, glyphs_off;
     uint32_t noise_texture, grass_texture, grass_normal_texture, leaf_texture;
 };
-struct surv_model {               // 96 bytes, same order as data/models.def
+struct surv_model {               // 96 bytes, same order as common/data/models.def
     char name[40];
     uint32_t first_part, part_count;
     float bounds_min[3], bounds_max[3];   // bind pose
@@ -77,7 +77,7 @@ Geometry of rigid parts with a bone is in model space too, so they use the same 
 
 `wear_*` models use the skeleton of `char_survivor` and are drawn with the pose of the wearer. `wear_jeans` is
 his own pair, hidden under anything that covers the legs. `wear_coat` has the skeleton `coat`: the same bones
-and then the skirt's, which `src/app/human.c` moves.
+and then the skirt's, which `client/linux-x86_64/app/human.c` moves.
 Bipeds have extra bones `grip_r` and `grip_l`: `world(grip_r)` puts a handheld model's grip into the
 fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 
@@ -105,9 +105,9 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 `arms_first_person` is the skin, `arms_gloves`, `arms_gauntlets` and `arms_sleeve_*` go over it in the
 same pose. Each `grip_*` clip is one way to hold something, both hands at once: haft, thick, pistol,
 fore (under a barrel), bow, string, wide, fist, open, palm. The key of `grip_r` or `grip_l` is where the
-item's origin lies in that hand and how it is turned. `src/app/hands.c` places the hands and bends the
-elbows, `src/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, whose
-fingers bend together. `src/app/held.c` knows how each thing is held and moves the bones of `held`; a part
+item's origin lies in that hand and how it is turned. `client/linux-x86_64/app/hands.c` places the hands and bends the
+elbows, `client/linux-x86_64/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, whose
+fingers bend together. `client/linux-x86_64/app/held.c` knows how each thing is held and moves the bones of `held`; a part
 that is out of sight is scaled down. Models without moving parts have no skeleton.
 
 `item_*` models lie on the ground around the origin, y = 0 is the ground.

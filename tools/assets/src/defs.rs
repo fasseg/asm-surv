@@ -1,4 +1,4 @@
-//! data/models.def: the names and collision boxes the game relies on.
+//! common/data/models.def: the names and collision boxes the game relies on.
 
 use glam::Vec3;
 
@@ -12,7 +12,7 @@ pub struct Def {
 }
 
 pub fn load() -> Result<Vec<Def>> {
-    let path = tex::root().join("data/models.def");
+    let path = tex::root().join("common/data/models.def");
     let text = std::fs::read_to_string(&path)
         .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
     parse(&text)

@@ -851,7 +851,7 @@ model outcrop_c {
   box 0 1.6 0 1.9 1.6 1.4
 }
 
-# decoration without collision, see src/world/decor.c
+# decoration without collision, see common/world/decor.c
 model deco_fir {}
 model deco_oak {}
 model deco_snag {}
