@@ -137,7 +137,7 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
     occlude(&depth, &mut color, scale);
     // Dark and pale things get the same share of attention.
     let (sum, count) = depth.iter().zip(&color).filter(|(d, _)| **d > f32::NEG_INFINITY).fold((0.0, 0.0), |(s, n), (_, c)| (s + c.element_sum().min(3.0) / 3.0, n + 1.0));
-    let exposure = 1.5 * (0.145 / (sum / f32::max(count, 1.0)).max(0.01)).clamp(0.45, 4.0).powf(0.6);
+    let exposure = 1.5 * (0.14 / (sum / f32::max(count, 1.0)).max(0.01)).clamp(0.4, 5.0).powf(0.68);
 
     let mut out = Vec::with_capacity(SIZE * SIZE * 4);
     for y in 0..SIZE {

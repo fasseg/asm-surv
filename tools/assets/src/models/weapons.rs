@@ -940,7 +940,8 @@ fn crossbow(b: &mut B) {
     trigger(b, -0.012);
     // High enough to look over the butt; the front one leaves room for the bolt.
     iron_sights(b, 0.08, 0.045, -0.335);
-    b.mat("gunmetal").bx([-0.0065, 0.048, 0.0405], [0.0065, 0.068, 0.0495], 0.0012);
+    b.mat("gunmetal").bx([-0.0065, 0.022, 0.0405], [0.0065, 0.068, 0.0495], 0.0012);
+    b.bx([-0.011, 0.026, 0.028], [0.011, 0.0385, 0.062], 0.002);
     for s in [1.0f32, -1.0] {
         b.cyl(vec3(s * 0.0125, 0.04, -0.335), vec3(s * 0.0045, 0.077, -0.335), 0.0024, 0.002, 10);
     }
