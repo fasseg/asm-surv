@@ -536,7 +536,7 @@ static void loose_frame(const sim *s, float alpha, float dt) {
             const quat q = flat + fabsf(p->vel.y) > 0.1f ? quat_mul(quat_yaw(atan2f(-p->vel.x, -p->vel.z)), quat_axis(v3(1, 0, 0), atan2f(p->vel.y, flat))) : quat_yaw((float)i);
             /* What leaves the own hand must not fill the view */
             const int thrown = p->kind == PROJ_GRENADE || p->kind == PROJ_MOLOTOV || p->kind == PROJ_MINE;
-            const float near = thrown && !g.third_person && p->from_player && flat > 0.1f ? smoothf(0.4f, 1.5f, v3_dist(pos, player_eye(s))) : 1;
+            const float near = thrown && !g.third_person && p->from_player && p->owner == g.me && flat > 0.1f ? smoothf(0.4f, 1.5f, v3_dist(pos, player_eye(s, g.me))) : 1;
             vis_move(&shots[i], pos, q, maxf(near, 0.01f));
         }
         const vec3 tail = v3_mad(pos, v3_norm(p->vel), -1.6f);
