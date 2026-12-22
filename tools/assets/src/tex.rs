@@ -17,7 +17,7 @@ use crate::noise::{fbm, hash_bytes};
 use crate::{Error, Result, worn, flora, scan, texgen, tuft};
 
 /// Bump when cooking or decoding changes.
-const CACHE_VERSION: u64 = 3;
+const CACHE_VERSION: u64 = 4;
 const PREVIEW: u32 = 512;
 
 /// `asm-surv/`, set once at startup.
@@ -196,8 +196,8 @@ pub fn load(key: &str) -> Result<Image> {
     if !plain.starts_with("gen:") && !plain.starts_with("body:") && role_of(key) == Role::MetallicRoughness {
         image = shrink(&image, if plain.starts_with("worn:") { image.width / 2 } else { 1024 });
     }
-    // Relief of held things, half the size of the colour does.
-    if plain.starts_with("worn:") && role_of(key) == Role::Normal {
+    // Relief of held things, half the size of the colour does. The hands are always in view.
+    if plain.starts_with("worn:") && !plain.starts_with("worn:arms_") && role_of(key) == Role::Normal {
         image = shrink(&image, 1024);
     }
     for op in parts {

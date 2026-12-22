@@ -125,6 +125,6 @@ conveyors carry towards -z.
   One em covers `atlas_px` texels, the value changes by 0.5 over `spread_px` texels:
   `coverage = clamp((d - 0.5) * 2 * spread_px * pixels_per_em / atlas_px + 0.5, 0, 1)`.
 - `worn:<model>` in the asset tool is a texture set of the model's own: unwrapped, then painted with worn
-  edges, dirt, engravings and occlusion (`tools/assets/src/worn.rs`). Held weapons have 1024 px, small and
-  rare things 512.
+  edges, dirt, engravings and occlusion (`tools/assets/src/worn.rs`). Hands, sleeves and held weapons have 2048 px, small and
+  worn things 1024.
 - Icons: sRGB with straight alpha, 128 x 128 px each.

@@ -43,12 +43,7 @@ const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 /// Models with a texture set of their own.
 fn painted(name: &str) -> Option<Options> {
     if let Some(paint) = arms::paint(name) {
-        let size = match name {
-            "arms_first_person" => 2048,
-            "arms_sleeve_shirt" => 1024,
-            _ => 512,
-        };
-        return Some(Options { near: false, paint: Some(paint), ..Options::new(size, 0.6) });
+        return Some(Options { near: false, paint: Some(paint), ..Options::new(2048, 0.6) });
     }
     if let Some((size, paint, version)) = wear::paint(name) {
         return Some(Options { near: false, paint: Some((paint, version)), ..Options::new(size, 0.8) });
@@ -57,10 +52,10 @@ fn painted(name: &str) -> Option<Options> {
     let (size, wear) = match name {
         "tool_hatchet_metal" | "tool_pickaxe_metal" | "tool_shovel" | "tool_hammer" | "tool_knife" | "tool_wrench" | "tool_drill" | "tool_flashlight" => return None,
         "wpn_pistol" | "wpn_rifle_bolt" | "wpn_sword" | "wpn_machete" => return None,
-        "wpn_rifle_auto" | "wpn_shotgun" | "wpn_smg" | "wpn_crossbow" | "wpn_revolver" | "wpn_bow" => (1024, 0.7),
-        "tool_hatchet_stone" | "tool_pickaxe_stone" | "tool_torch" => (1024, 0.75),
-        // Small or rare
-        _ if name.starts_with("wpn_") || name.starts_with("tool_") => (512, 0.75),
+        // No longer than a hand
+        "wpn_grenade" | "wpn_mine" | "wpn_molotov" | "wpn_sling" | "tool_knife_stone" | "wpn_dagger_bone" => (1024, 0.75),
+        "wpn_rifle_auto" | "wpn_shotgun" | "wpn_smg" | "wpn_crossbow" | "wpn_revolver" | "wpn_bow" => (2048, 0.7),
+        _ if name.starts_with("wpn_") || name.starts_with("tool_") => (2048, 0.75),
         _ => return None,
     };
     Some(Options { paint: weapons::charred(name).map(|p| (p, 1)), ..Options::new(size, wear) })

@@ -52,13 +52,6 @@ const HEROES: &[&str] = &[
     "adjustable_wrench", "Drill_01", "baseball_bat", "wooden_handle_saber", "fish_knife", "small_plastic_torch",
 ];
 
-/// Things lying around: half the resolution, atlases of their own.
-const SMALL: &[&str] = &[
-    "ammo_box", "cement_bag", "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
-    "binder_notebook", "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin", "plastic_jerrycan",
-    "retro_multimeter", "cleaner_tin_01",
-];
-
 /// Scans with alpha-masked leaves.
 const FOLIAGE: &[&str] = &[
     "fern_02", "shrub_02", "nettle_plant", "wild_rooibos_bush",
@@ -127,7 +120,7 @@ fn load_all() -> Result<Library> {
         .collect::<Result<_>>()?;
 
     let mut atlases: Vec<Vec<Cell>> = Vec::new();
-    let mut open = [None::<usize>; 3];
+    let mut open = [None::<usize>; 2];
     let mut scans = HashMap::new();
     for raw in &raws {
         let foliage = FOLIAGE.contains(&raw.id);
@@ -160,28 +153,27 @@ fn load_all() -> Result<Library> {
                 alpha: foliage,
             };
             if HEROES.contains(&raw.id) {
-                // Some were only fetched in 2k.
-                let large = ["baseball_bat", "fish_knife", "small_plastic_torch", "wooden_axe_03", "wooden_handle_saber"].contains(&raw.id);
-                let key = |f: &str, ops: &str| Some(format!("file:{}/{}{ops}", cell.dir, if large { f.replace("_1k.", "_2k.") } else { f.to_string() }));
+                // Long things reach right up to the eye.
+                let long = ["bolt_action_rifle_7_62", "wooden_axe_03", "picke_dirty_01"].contains(&raw.id);
+                let size = if long && !cell.diff.contains("accesories") { "_4k." } else { "_2k." };
+                let key = |f: &str, size: &str, ops: &str| Some(format!("file:{}/{}{ops}", cell.dir, f.replace("_1k.", size)));
                 // Shop colours that have seen better days
                 let faded = match raw.id {
                     "Drill_01" => "#d62",
                     "small_plastic_torch" => "#d55",
                     _ => "",
                 };
-                let size = if ["cross_pein_hammer", "adjustable_wrench", "Drill_01", "fish_knife", "small_plastic_torch"].contains(&raw.id) { "#s512" } else { "#s1024" };
                 let id = Mat::register(Mat {
                     name: format!("hero_{}_{}", raw.id, mats.len()),
-                    base: key(&cell.diff, &format!("{faded}{size}")),
-                    mr: key(&cell.arm, "#s256"),
-                    normal: key(&cell.normal, "#s512"),
+                    base: key(&cell.diff, size, faded),
+                    mr: key(&cell.arm, "_2k.", ""),
+                    normal: key(&cell.normal, "_2k.", ""),
                     ..Mat::default()
                 });
                 mats.push((id, None));
                 continue;
             }
-            let small = SMALL.contains(&raw.id);
-            let slot = &mut open[if small { 2 } else { usize::from(foliage) }];
+            let slot = &mut open[usize::from(foliage)];
             let atlas = match *slot {
                 Some(a) if atlases[a].len() < 4 => a,
                 _ => {
@@ -192,12 +184,11 @@ fn load_all() -> Result<Library> {
             };
             let index = atlases[atlas].len();
             atlases[atlas].push(cell);
-            let (size, half) = if small { ("#s1024", "#s512") } else { ("", "") };
             let id = Mat::register(Mat {
                 name: format!("scan_atlas_{atlas:02}"),
-                base: Some(format!("scan:{atlas}:diff{size}")),
-                mr: Some(format!("scan:{atlas}:arm{half}")),
-                normal: Some(format!("scan:{atlas}:nor{size}")),
+                base: Some(format!("scan:{atlas}:diff")),
+                mr: Some(format!("scan:{atlas}:arm")),
+                normal: Some(format!("scan:{atlas}:nor")),
                 cutoff: if foliage { 0.4 } else { 0.0 },
                 double: foliage,
                 paint: (!foliage).then_some(cooker::scene::Paint { edge: [0.3; 3], edge_is_metal: false, dirt: [0.06, 0.045, 0.03] }),
