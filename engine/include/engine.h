@@ -227,7 +227,7 @@ void eng_gfx_reset_history(void);    /* after a camera cut */
 /* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied.
  * Layer 4 is the rock of steep ground. Two layers the splat does not name: 8 the bedded rock of dry country
  * (where layers 0 and 1 are painted into the rock), 9 the scree below walls. base UINT32_MAX for none.
- * May be called again with the same n, which waits for the GPU. */
+ * May be called again with the same n, which waits for the GPU. n 0: no ground until the next call, the rest is ignored. */
 void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, float step, const eng_ground ground[10]);
 /* Tufts between the blades of grass, 8 columns of variants in rows: dry, green, undergrowth, wet ground.
  * Alpha masked, roots at the bottom. UINT32_MAX for none, the default. */

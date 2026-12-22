@@ -28,7 +28,8 @@ g_rw:             resd 1                 ; render size, the swapchain's without 
 g_rh:             resd 1
 g_fx_fresh:       resd 1                 ; images are new and in no layout yet
 g_fx_cut:         resd 1                 ; the frame being recorded starts afresh, see reset
-g_terrain_n:      resd 1
+g_terrain_n:      resd 1                ; 0: no ground is drawn
+g_terrain_size:   resd 1                ; what terrain_buffer was made for
 g_grass_cells:    resd 1                 ; per side, a multiple of 8
 frame_counter:    resd 1
 bone_count:       resd 1
@@ -731,8 +732,14 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov r12, rsi
   mov r13d, edx
   mov r14, rcx
+  test edx, edx
+  jnz .some
+  mov [rel g_terrain_n], edx              ; the buffer stays for the next one
+  mov [rel g_fx + fx_params.terrain_n], edx
+  return
+.some:
   vmovss [rel g_fx + fx_params.terrain_step], xmm0
-  mov eax, [rel g_terrain_n]
+  mov eax, [rel g_terrain_size]
   mov [rsp], eax
   test eax, eax
   jz .size_ok
@@ -740,6 +747,7 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   je .size_ok
   panic "eng_terrain_set: the size cannot change"
 .size_ok:
+  mov [rel g_terrain_size], edx
   mov [rel g_terrain_n], edx
   mov [rel g_fx + fx_params.terrain_n], edx
   mov rsi, r14

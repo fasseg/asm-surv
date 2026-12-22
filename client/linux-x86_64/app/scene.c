@@ -155,6 +155,7 @@ void scene_attach(sim *s) {
     attached = s;
     stream_reset(s);
     if (!s) {                                                  /* the title's drowned skyline */
+        eng_terrain_set(0, 0, 0, 0, 0);
         static const struct { const char *model; float x, y, z, yaw; } skyline[] = {
             { "apartment_block", -62, -6, 14, 0.3f }, { "apartment_block", -95, -8, -22, 1.2f }, { "apartment_block", -120, -10, 34, 2.0f }, { "apartment_block", -150, -7, -58, 0.1f },
             { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_tower", -135, -9, -9, 0 } };
