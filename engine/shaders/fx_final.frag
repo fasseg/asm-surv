@@ -20,7 +20,7 @@ void main() {
     const vec2 uv = gl_FragCoord.xy / fx.outputSize, t = 1.0 / fx.outputSize;
     const uint src = FX_HISTORY + fx.historyIndex;
     #define AT(o) textureLod(sampler2D(fxTex[src], samplers[0]), uv + (o), 0.0).rgb
-    if (fx.gfx.debugView != 0) {
+    if (fx.gfx.debugView != 0 && fx.gfx.debugView != 7) {
         vec3 d = vec3(0.0);
         if (fx.gfx.debugView == 1) d = vec3(textureLod(sampler2D(fxTex[FX_AO], samplers[0]), uv, 0.0).r);
         if (fx.gfx.debugView == 2) d = octDecode2(textureLod(sampler2D(fxTex[FX_NORMAL], samplers[0]), uv, 0.0).xy * 2.0 - 1.0) * 0.5 + 0.5;
@@ -51,6 +51,7 @@ void main() {
         c = s / (1.0 - s);
     }
     if (fx.gfx.bloom > 0) c = mix(c, textureLod(sampler2D(fxTex[FX_BLOOM], samplers[0]), uv, 0.0).rgb, 0.05 + 0.05 * e.dust);
+    if (fx.gfx.debugView == 7) c = textureLod(sampler2D(fxTex[FX_ENV], samplers[0]), uv, 0.0).rgb;   // exposed like the scene
     c *= fx.state.v[ST_EXPOSURE] * exp2(e.exposure) * fx.gfx.brightness;
     const vec2 q = uv - 0.5;
     c *= 1.0 - e.vignette * smoothstep(0.25, 0.95, dot(q, q) * 2.6);

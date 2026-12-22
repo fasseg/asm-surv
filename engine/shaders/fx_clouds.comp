@@ -56,7 +56,7 @@ void main() {
     vec3 sunDir = g.sunDir, cube[6];
     #define KEEP(at, x) if (now) fx.state.v[ST_CLOUD_LIGHT + (at)] = x; else x = fx.state.v[ST_CLOUD_LIGHT + (at)]
     for (uint i = 0; i < 6; i++) for (uint k = 0; k < 3; k++) {
-        cube[i][k] = fx.state.v[ST_AMBIENT + i * 3 + k];
+        cube[i][k] = fx.state.v[ST_SKY_CUBE + i * 3 + k];
         KEEP(i * 3 + k, cube[i][k]);
     }
     for (uint k = 0; k < 3; k++) { KEEP(18 + k, sunDir[k]); KEEP(21 + k, e.sunColor[k]); }

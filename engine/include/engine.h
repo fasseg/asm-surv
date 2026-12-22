@@ -192,7 +192,7 @@ typedef struct eng_gfx {             /* quality settings, may change at any time
     float lod_scale, sharpen, motion_blur; /* lod_scale 1 = one pixel of error, less is coarser */
     uint32_t vsync, anisotropy;      /* anisotropy 0..3: 1x 4x 8x 16x */
     float mip_bias, brightness;
-    uint32_t debug_view;             /* 0 none 1 ao 2 normals 3 motion 4 roughness 5 sky 6 depth */
+    uint32_t debug_view;             /* 0 none 1 ao 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings */
 } eng_gfx;
 
 typedef struct eng_ground { uint32_t base, normal, mr; float tile; } eng_ground;

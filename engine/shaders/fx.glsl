@@ -79,7 +79,7 @@ Fx fxParams() { return FxLink(pc.g).fx; }
 
 // Images, all in general layout. FX_* must match src/inc/fx.inc
 const uint FX_HDR = 0, FX_VELOCITY = 1, FX_NORMAL = 2, FX_AO_RAW = 3, FX_AO = 4, FX_SCENE = 5;
-const uint FX_HISTORY = 6, FX_BLOOM = 8, FX_SKY = 14, FX_CLOUDS = 15, FX_IMAGES = 16;
+const uint FX_HISTORY = 6, FX_BLOOM = 8, FX_SKY = 14, FX_CLOUDS = 15, FX_ENV = 16, FX_IMAGES = 17;
 const uint BLOOM_LEVELS = 6;
 layout(set = 1, binding = 0) uniform texture2D depthImage;
 layout(set = 1, binding = 6) uniform texture2D fxTex[FX_IMAGES];
@@ -91,6 +91,7 @@ layout(set = 1, binding = 10) uniform writeonly image3D fogImg[2];
 #endif
 
 const uint ST_EXPOSURE = 0, ST_AMBIENT = 4;    // ambient cube: +x -x +y -y +z -z, 3 floats each
+const uint ST_SKY_CUBE = 96;                   // the same of the bare sky, behind the draw commands
 const uint ST_CLOUDS = 24;                     // time and camera xz of each cloud map slot
 const uint ST_CLOUD_LIGHT = 36;                // the light the map in work is drawn with, 28 floats, ends at FXG_DRAWS
 const uint TERRAIN_LEVELS = 6, TERRAIN_BLOCKS = 256;
@@ -142,6 +143,21 @@ vec3 skyMap(vec3 d) {
     vec2 uv = skyUv(d);
     uv.x = clamp(uv.x, 0.5 / 256.0, 1.0 - 0.5 / 256.0);
     return textureLod(sampler2D(fxTex[FX_SKY], samplers[0]), uv, 0.0).rgb;
+}
+// The surroundings for reflections: sky, clouds and the lit ground over longitude and height, in
+// ENV_LEVELS rows of growing blur. A column on either side repeats the far one.
+const uint ENV_W = 64, ENV_H = 32, ENV_LEVELS = 6;
+vec3 envLevel(vec3 d, float level) {
+    const float u = atan(d.z, d.x) / (2.0 * PI) + 0.5, v = clamp(d.y * 0.5 + 0.5, 0.5 / float(ENV_H), 1.0 - 0.5 / float(ENV_H));
+    return textureLod(sampler2D(fxTex[FX_ENV], samplers[0]), vec2((u * float(ENV_W) + 1.0) / float(ENV_W + 2), (v + level) / float(ENV_LEVELS)), 0.0).rgb;
+}
+vec3 envMap(vec3 d, float roughness) {
+    const float level = clamp((roughness - 0.2) / 0.16, 0.0, float(ENV_LEVELS - 1)), low = floor(level);
+    const float u = atan(d.z, d.x) / (2.0 * PI) + 0.5, v = clamp(d.y * 0.5 + 0.5, 0.5 / float(ENV_H), 1.0 - 0.5 / float(ENV_H));
+    const vec2 uv = vec2((u * float(ENV_W) + 1.0) / float(ENV_W + 2), (v + low) / float(ENV_LEVELS));
+    const vec3 a = textureLod(sampler2D(fxTex[FX_ENV], samplers[0]), uv, 0.0).rgb;
+    if (level == low) return a;
+    return mix(a, textureLod(sampler2D(fxTex[FX_ENV], samplers[0]), uv + vec2(0.0, 1.0 / float(ENV_LEVELS)), 0.0).rgb, level - low);
 }
 vec3 ambientCube(Fx fx, vec3 n) {
     const vec3 w = n * n;

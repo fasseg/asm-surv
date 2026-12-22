@@ -449,7 +449,10 @@ proc render_fx, 8, rbx, r12, r13, r14
   mark 5
 
   run_pass g_fxp_sky, 0, 32, 16, 1
-  run_pass g_fxp_sky, 1, 1, 1, 1
+  cmp dword [rel g_fx_cut], 0
+  je .no_cut
+  run_pass g_fxp_sky, 8, 1, 1, 1         ; cubes to light the clouds and the ground with
+.no_cut:
   cmp dword [rel g_gfx + eng_gfx.clouds], 2
   jb .no_clouds
   cmp dword [rel g_fx_cut], 0
@@ -459,6 +462,26 @@ proc render_fx, 8, rbx, r12, r13, r14
 .all_clouds:
   run_pass g_fxp_clouds, 1, 1024 / 8, 1024 / 8, 1
 .no_clouds:
+  ; The surroundings for reflections: one level a frame, all of them after a cut
+  %define ENV_GROUPS (ENV_W + 2 + 7) / 8, ENV_H / 8, 1
+  cmp dword [rel g_fx_cut], 0
+  jne .all_levels
+  mov eax, [rel g_fx + fx_params.frame]
+  xor edx, edx
+  mov ecx, ENV_LEVELS
+  div ecx
+  lea r13d, [rdx + 2]
+  run_pass g_fxp_sky, r13d, ENV_GROUPS
+  jmp .levels_done
+.all_levels:
+  mov r13d, 2
+.level:
+  run_pass g_fxp_sky, r13d, ENV_GROUPS
+  inc r13d
+  cmp r13d, 2 + ENV_LEVELS
+  jb .level
+.levels_done:
+  run_pass g_fxp_sky, 1, 1, 1, 1
   cmp dword [rel g_gfx + eng_gfx.ao], 0
   je .no_ao
   groups r13d, [rel g_rw]

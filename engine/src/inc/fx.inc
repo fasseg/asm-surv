@@ -12,7 +12,11 @@
 %define FX_BLOOM      8
 %define FX_SKY        14
 %define FX_CLOUDS     15
-%define FX_IMAGES     16
+%define FX_ENV        16               ; surroundings for reflections, ENV_LEVELS rows
+%define FX_IMAGES     17
+%define ENV_W         64
+%define ENV_H         32
+%define ENV_LEVELS    6
 %define BLOOM_LEVELS  6
 %define FX_SAMPLERS   5
 %define FOG_W         128
@@ -95,7 +99,7 @@ endstruc
 %define COVER_WORDS   2048             ; 256 x 256 bits behind the roof heights
 %define FXF_SIZE      (FXF_ROOF + 4096 + COVER_WORDS * 4)
 
-; GPU-only buffer
+; GPU-only buffer. The state goes on behind the draw commands, see ST_SKY_CUBE
 %define FXG_STATE     0
 %define FXG_DRAWS     256
 %define FXG_BLOCKS    512

@@ -62,9 +62,8 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
     const vec3 up = ambientCube(fx, s.n);
     const vec3 rd = reflect(-s.v, s.n);
-    // Rough reflections see the average sky, and none of it from below the horizon
-    const vec3 rough = ambientCube(fx, rd);
-    const vec3 mirror = mix(skyMap(vec3(rd.x, abs(rd.y), rd.z)), rough, clamp(s.roughness * 1.6, 0.0, 1.0));
+    // Reflections see the sky, the clouds and the lit ground, blurred as the surface is rough
+    const vec3 mirror = envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0);
     const float specAo = clamp(pow(nv + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     vec3 color = s.emissive + (diffuse * up * s.ao + mirror * (f0 * ab.x + ab.y) * specAo) * fx.env.ambient;
 

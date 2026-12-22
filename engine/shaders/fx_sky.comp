@@ -1,7 +1,11 @@
 #version 460
-// param 0: sky radiance over a longitude-latitude map. param 1: ambient cube from that map.
+// param 0: sky radiance over a longitude-latitude map. param 1: ambient cubes, of the bare sky from that map
+// and of the surroundings. param 8: the same before there are surroundings. param 2: the surroundings,
+// param 3..7: their blurred levels, each from the one before.
 #define FX_WRITE
 #include "fx.glsl"
+#include "fx_light.glsl"
+#include "fx_sky.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 const float RG = 6360.0, RA = 6460.0;   // km
 const vec3 RAYLEIGH = vec3(5.802e-3, 13.558e-3, 33.1e-3), OZONE = vec3(0.65e-3, 1.881e-3, 0.085e-3);
@@ -19,12 +23,64 @@ vec3 sunThrough(vec3 p, vec3 sun, float mie) {
     for (int i = 0; i < 6; i++) t += extinction(length(p + sun * len * (float(i) + 0.5)) - RG, mie) * len;
     return exp(-t);
 }
+// Mean colour of the ground at a place: its layers' smallest mips, stained by what grows there
+vec3 groundColor(Fx fx, vec2 xz) {
+    const float n = float(fx.terrainN - 1);
+    const uvec2 c = uvec2(clamp(xz / fx.terrainStep + n * 0.5 + 0.5, vec2(0.0), vec2(n)));
+    const uint w = fx.splat.v[c.y * fx.terrainN + c.x];
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (uint l = 0; l < 8; l++) {
+        const float k = float(w >> (l * 4) & 15u);
+        if (k == 0.0) continue;
+        const uint t = fx.ground[l].base;
+        sum += (t == NO_TEXTURE ? vec3(0.3) : textureLod(sampler2D(textures[nonuniformEXT(t)], samplers[1]), vec2(0.5), 20.0).rgb) * k;
+        total += k;
+    }
+    const vec3 soil = total > 0.0 ? sum / total : vec3(0.2, 0.17, 0.11);
+    const float grown = clamp(float((w >> 8 & 15u) + (w >> 12 & 15u) + (w >> 24 & 15u) + (w & 15u)) / 15.0, 0.0, 1.0);
+    // Grass and scrub shade themselves: from afar they are darker than their leaves
+    return mix(soil, vec3(0.13, 0.12, 0.06), 0.6 * grown) * mix(0.85, 0.6, grown);
+}
+// What a reflection sees in a direction: the sky with its clouds, below the horizon the ground as the sun
+// and the sky light it, hazed with distance, or water
+vec3 surroundings(Globals g, Fx fx, vec3 d, float noise) {
+    const Env e = fx.env;
+    if (d.y >= 0.0) {
+        // Light scattered many times is paler than the map's: as lighting the sky is a fifth less blue
+        const vec3 c = skyWith(g, fx, normalize(vec3(d.x, max(d.y, 0.02), d.z)), false);
+        return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.8);
+    }
+    const float eye = 1.7, far = min(eye / -d.y, 4000.0), flat_ = length(d.xz);
+    const vec2 xz = g.camPos.xz + d.xz / max(flat_, 1e-4) * min(far * flat_, 60.0);
+    const vec3 pos = vec3(xz.x, terrainHeight(fx, xz), xz.y);
+    const vec3 sky = ambientCube(fx, vec3(0, 1, 0)) * e.ambient;
+    const vec3 horizon = skyMap(normalize(vec3(d.x, 0.03, d.z)));
+    float shadow = sunShadow(g, pos + vec3(0.0, 0.3, 0.0), vec3(0, 1, 0), noise, 2);
+    if (shadow > 0.0) shadow *= cloudShade(fx, pos, g.sunDir, g.time);
+    const vec3 sun = e.sunColor * max(g.sunDir.y, 0.0) * shadow;
+    vec3 c;
+    if (pos.y < e.waterLevel - 0.05) {
+        const vec3 body = mix(vec3(0.012, 0.045, 0.05), vec3(0.075, 0.07, 0.028), e.waterMurk);
+        const float f = 0.02 + 0.98 * pow(1.0 - min(-d.y, 1.0), 5.0);
+        c = mix(body * (sky + sun * 0.3) * 2.2, skyMap(vec3(d.x, -d.y, d.z)), f);
+    } else {
+        vec3 albedo = groundColor(fx, xz) * mix(1.0, 0.55, e.wetness);
+        albedo = mix(albedo, vec3(0.42, 0.31, 0.2), e.dust * 0.55);
+        albedo = mix(albedo, vec3(0.86, 0.89, 0.94), smoothstep(0.1, 0.55, e.snowCover));
+        c = albedo * (sun / PI + sky);
+    }
+    // Near the horizon it is far hills in their haze
+    const float haze = 1.0 - exp(-heightFog(e, g.camPos, d, far));
+    return mix(c, horizon, max(haze, 0.5 * smoothstep(-0.08, -0.02, d.y)));
+}
 void main() {
     Globals g = pc.g;
     Fx fx = fxParams();
-    if (pc.param == 1) {
-        if (gl_GlobalInvocationID.x >= 6 || gl_GlobalInvocationID.y > 0) return;
+    if (pc.param == 1 || pc.param == 8) {
+        if (gl_GlobalInvocationID.x >= 6 || gl_GlobalInvocationID.y > 1) return;
         const uint face = gl_GlobalInvocationID.x;
+        const bool bare = gl_GlobalInvocationID.y == 0;
         vec3 axis = vec3(0.0);
         axis[face >> 1] = (face & 1u) == 0 ? 1.0 : -1.0;
         vec3 sum = vec3(0.0);
@@ -33,11 +89,46 @@ void main() {
             const float y = 1.0 - 2.0 * (float(i) + 0.5) / 128.0, r = sqrt(1.0 - y * y), a = float(i) * 2.399963;
             const vec3 d = vec3(cos(a) * r, y, sin(a) * r);
             const float w = max(dot(d, axis), 0.0);
-            sum += skyMap(d) * w;
+            sum += (bare || pc.param == 8 ? skyMap(d) : envLevel(d, 2.0)) * w;
             total += w;
         }
-        sum = sum / total + fx.env.flash * vec3(0.6, 0.7, 1.0);
-        for (uint c = 0; c < 3; c++) fx.state.v[ST_AMBIENT + face * 3 + c] = sum[c];
+        sum /= total;
+        if (!bare) sum += fx.env.flash * vec3(0.6, 0.7, 1.0);
+        const uint to = bare ? ST_SKY_CUBE : ST_AMBIENT;
+        for (uint c = 0; c < 3; c++) fx.state.v[to + face * 3 + c] = sum[c];
+        return;
+    }
+    if (pc.param >= 2) {
+        const ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+        if (at.x >= int(ENV_W) + 2 || at.y >= int(ENV_H)) return;
+        const uint level = pc.param - 2;
+        const float y = (float(at.y) + 0.5) / float(ENV_H) * 2.0 - 1.0, r = sqrt(1.0 - y * y);
+        const float phi = ((float((at.x + int(ENV_W) - 1) % int(ENV_W)) + 0.5) / float(ENV_W) - 0.5) * 2.0 * PI;
+        const vec3 d = vec3(cos(phi) * r, y, sin(phi) * r);
+        vec3 color = vec3(0.0);
+        if (level == 0) {
+            // Four directions inside the texel, or shadows on the ground would come and go as a whole
+            for (uint i = 0; i < 4; i++) {
+                const vec2 o = (vec2(i & 1u, i >> 1) - 0.5) * 0.5;
+                const float yy = clamp(y + o.y * 2.0 / float(ENV_H), -1.0, 1.0), rr = sqrt(1.0 - yy * yy), a = phi + o.x * 2.0 * PI / float(ENV_W);
+                color += surroundings(g, fx, vec3(cos(a) * rr, yy, sin(a) * rr), (float(i) + 0.5) / 4.0) * 0.25;
+            }
+        } else {
+            // A lobe as wide as the level's roughness, less what the level before already has
+            const float sigma[ENV_LEVELS] = float[](0.056, 0.18, 0.38, 0.65, 0.99, 1.4);
+            const float s2 = sigma[level] * sigma[level] - sigma[level - 1] * sigma[level - 1], reach = min(2.6 * sqrt(s2), 3.0);
+            const vec3 t = normalize(abs(d.y) < 0.99 ? cross(d, vec3(0, 1, 0)) : vec3(1, 0, 0)), b = cross(d, t);
+            float total = 0.0;
+            for (uint i = 0; i < 40; i++) {
+                const float theta = sqrt((float(i) + 0.5) / 40.0) * reach, a = float(i) * 2.399963;
+                const float w = exp(-theta * theta / (2.0 * s2)) * sin(theta) / theta;
+                color += envLevel(d * cos(theta) + (t * cos(a) + b * sin(a)) * sin(theta), float(level - 1)) * w;
+                total += w;
+            }
+            color /= total;
+        }
+        if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
+        imageStore(fxImg[FX_ENV], at + ivec2(0, level * ENV_H), vec4(color, 1.0));
         return;
     }
     const uvec2 px = gl_GlobalInvocationID.xy;
