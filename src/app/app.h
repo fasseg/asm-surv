@@ -10,6 +10,7 @@ typedef enum build_tool { BUILD_PLACE, BUILD_LINK_POWER, BUILD_LINK_WATER, BUILD
 
 typedef struct app {
     int aiming;                            /* right button held, for the camera */
+    float scope;                                            /* 0..1: how far the eye is behind a telescopic sight */
     content c;
     sim *s;
     mode mode;

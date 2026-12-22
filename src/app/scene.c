@@ -603,7 +603,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     }
     if (self.shown) human_free(&self);
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
-    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building };
+    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building, .hidden = g.scope > 0.5f };
     hands_frame(s, &v, dt);
     const item_stack *held_now = &s->player.bag[s->player.hotbar];
     vec3 tip;
@@ -811,6 +811,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         float want = 1;
         if (!stack_empty(h) && g.aiming && !g.win && !g.console) { item_stats st; stack_stats(s->c, h, &st); const u8 a = s->c->items[h->item].attack; if (a > ATTACK_MELEE) want = maxf(st.v[STAT_zoom], 1.25f); }
         zoom += (want - zoom) * minf(dt * 12, 1);
+        g.scope = smoothf(1.9f, 2.3f, zoom);
         g.fov = 2 * atanf(tanf(set.fov * PI_F / 360) / zoom) * 180 / PI_F + bob_amount * (p->sprinting ? 3.0f : 0);
         env_frame(s, dt, snap);
         stream_update(s, g.eye, set.view_distance, 0);

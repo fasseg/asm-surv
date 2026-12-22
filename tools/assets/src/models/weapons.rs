@@ -362,7 +362,7 @@ fn strap(b: &mut B, mat: &str, points: &[(f32, f32)], thick: f32, width: f32) {
 }
 
 /// Flat band of cloth or tape wound around z (backwards from z0 to z1) over the radius `r(z)`.
-fn bandage(b: &mut B, mat: &str, r: impl Fn(f32) -> f32, z0: f32, z1: f32, width: f32, turns: f32) {
+pub fn bandage(b: &mut B, mat: &str, r: impl Fn(f32) -> f32, z0: f32, z1: f32, width: f32, turns: f32) {
     let n = (turns * 22.0) as i32;
     let slope = (z1 - z0) / (turns * TAU);
     let start = b.rng.range(0.0, TAU);
@@ -545,7 +545,7 @@ fn knapped(b: &mut B, len: f32, w: f32, th: f32, shape: impl Fn(f32) -> (f32, f3
 }
 
 /// Pistol grip around the origin, tilted back, with a swell for the palm.
-fn pistol_grip(b: &mut B, mat: &str, width: f32, height: f32) {
+pub fn pistol_grip(b: &mut B, mat: &str, width: f32, height: f32) {
     let h = height;
     // Up, back, front, width
     let keys = [
@@ -594,7 +594,7 @@ fn rail(b: &mut B, z0: f32, z1: f32, y: f32) {
 }
 
 /// Tube sight without a visible pane, so that one can look through it.
-fn red_dot(b: &mut B, y: f32, z: f32) {
+pub fn red_dot(b: &mut B, y: f32, z: f32) {
     bar(b, "gunmetal", &[[-z - 0.026, y - 0.001, y + 0.009, 0.0115, 0.002], [-z + 0.026, y - 0.001, y + 0.009, 0.0115, 0.002]]);
     bar(b, "gunmetal", &[[-z - 0.018, y + 0.006, y + 0.018, 0.006, 0.002], [-z + 0.018, y + 0.006, y + 0.018, 0.006, 0.002]]);
     b.mat("plastic_black").at(t(0.0, y + 0.03, z) * rx(-90.0), |b| {

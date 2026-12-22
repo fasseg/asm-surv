@@ -11,13 +11,6 @@ use crate::texgen::label;
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
         "item_bag" => sack(b, 0.13, 0.24),
-        "item_ingot" => {
-            b.mat("steel").vary().at(t(0.0, 0.025, 0.0), |b| ingot(b, 0.1));
-            b.at(t(0.0, 0.0755, 0.004) * ry(68.0), |b| {
-                b.vary();
-                ingot(b, 0.1);
-            });
-        }
         "item_plate" => {
             for i in 0..3 {
                 let turn = b.rng.range(-9.0, 9.0);
@@ -162,7 +155,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
             b.mat("copper").cable(&[vec3(0.086, 0.045, 0.0), vec3(0.1, 0.055, 0.05), vec3(0.13, 0.02, 0.09), vec3(0.16, 0.006, 0.08)], 0.0052, 6);
         }
-        "item_medkit" => medkit(b, 0.11, 0.075, 0.045),
+        "item_medkit" => {
+            b.scan_fit("medical_box", &[], 2600, ry(0.0), vec3(0.0, 0.034, 0.0), vec3(0.13, 0.034, 0.09));
+        }
         "loot_crate" => {
             b.scan_fit("wooden_military_crate", &[], 9000, ry(0.0), vec3(0.0, 0.35, 0.0), vec3(0.45, 0.35, 0.35));
         }
@@ -181,14 +176,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
-}
-
-fn ingot(b: &mut B, l: f32) {
-    let ring = |x: f32, k: f32| {
-        [(-0.032, -0.025), (0.032, -0.025), (0.022, 0.025), (-0.022, 0.025)]
-            .iter().rev().map(|(z, y)| vec3(x, *y * k, *z * k)).collect::<Vec<_>>()
-    };
-    b.loft(&[ring(-l, 0.93), ring(-l + 0.004, 1.0), ring(l - 0.004, 1.0), ring(l, 0.93)], true, true, 25.0);
 }
 
 /// Log with pale cut faces.

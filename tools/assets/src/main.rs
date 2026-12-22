@@ -86,10 +86,11 @@ fn run() -> Result<()> {
             };
             let mut ppm = format!("P6\n{} {}\n255\n", image.width, image.height).into_bytes();
             for p in image.pixels.as_chunks::<4>().0 {
-                // Transparency shows as magenta.
+                // Transparency shows as magenta, icons lie on a slot.
                 let a = u32::from(p[3]);
                 let over = |v: u8, b: u32| ((u32::from(v) * a + b * (255 - a)) / 255) as u8;
-                ppm.extend([over(p[0], 200), over(p[1], 0), over(p[2], 200)]);
+                let [r, g, b] = if key.starts_with("icons") { [38, 41, 44] } else { [200, 0, 200] };
+                ppm.extend([over(p[0], r), over(p[1], g), over(p[2], b)]);
             }
             write(Path::new(out), &ppm)
         }

@@ -194,12 +194,32 @@ static const char *prompt(sim *s, char *name, size_t size) {
     }
 }
 
+/* The view through a telescopic sight: tube, blurred rim and a fine reticle */
+static void scope_view(float a) {
+    const float cx = ui.w * 0.5f, cy = ui.h * 0.5f, r = ui.h * 0.44f, far = hypotf(cx, cy) + 20;
+    ui_arc(cx, cy, (r + far) * 0.5f, far - r, 0, 1, fade(RGBA(3, 3, 4, 255), a));
+    for (int i = 0; i < 12; i++) ui_arc(cx, cy, r - 4 - (float)i * 5, 11, 0, 1, fade(RGBA(3, 3, 4, (u32)(110 - i * 9)), a));
+    const color line = fade(RGBA(6, 6, 8, 235), a);
+    for (int i = 0; i < 4; i++) {
+        const float x = i == 0 ? 1.0f : i == 1 ? -1.0f : 0, y = i == 2 ? 1.0f : i == 3 ? -1.0f : 0;
+        ui_line(cx + x * 7, cy + y * 7, cx + x * r * 0.5f, cy + y * r * 0.5f, 1.4f, line);
+        ui_line(cx + x * r * 0.5f, cy + y * r * 0.5f, cx + x * r, cy + y * r, 5, line);
+        for (int k = 1; k < 5 && i != 3; k++) {
+            const float d = r * 0.1f * (float)k, h = k % 2 ? 4 : 7;
+            ui_line(cx + x * d - y * h, cy + y * d - x * h, cx + x * d + y * h, cy + y * d + x * h, 1.4f, line);
+        }
+    }
+    ui_box((rect){ cx - 1.5f, cy - 1.5f, 3, 3 }, fade(RGBA(220, 40, 30, 255), a), 1.5f);
+}
+
 static void crosshair(sim *s) {
     const float cx = ui.w * 0.5f, cy = ui.h * 0.5f;
     if (s->player.draw > 0) ui_arc(cx, cy, 16, 3, 0, s->player.draw, C_ACCENT);
     if (s->player.draw < 0) ui_arc(cx, cy, 16, 3, 0, -s->player.draw, s->player.draw <= -0.99f ? C_BAD : C_ACCENT);   /* beam heat */
-    ui_box((rect){ cx - 2, cy - 2, 4, 4 }, RGBA(255, 255, 255, 190), 2);
-    ui_border((rect){ cx - 3.5f, cy - 3.5f, 7, 7 }, RGBA(0, 0, 0, 110), 3.5f, 1);
+    if (g.scope < 0.5f) {
+        ui_box((rect){ cx - 2, cy - 2, 4, 4 }, RGBA(255, 255, 255, 190), 2);
+        ui_border((rect){ cx - 3.5f, cy - 3.5f, 7, 7 }, RGBA(0, 0, 0, 110), 3.5f, 1);
+    }
     if (hit_mark > 0 || kill_mark > 0) {
         const color c = kill_mark > 0 ? C_BAD : fade(C_TEXT, hit_mark * 4);
         for (int i = 0; i < 4; i++) { const float x = i & 1 ? 1.0f : -1.0f, y = i & 2 ? 1.0f : -1.0f; ui_line(cx + x * 8, cy + y * 8, cx + x * 15, cy + y * 15, 2, c); }
@@ -293,6 +313,7 @@ void hud_draw(sim *s) {
     }
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
     if (s->player.life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
+    if (g.scope > 0.02f && !g.win) scope_view(g.scope);
     if (set.hud <= 0) return;
     compass(s);
     clock_box(s);

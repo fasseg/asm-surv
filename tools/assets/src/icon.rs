@@ -34,6 +34,9 @@ fn view(name: &str) -> Mat3 {
     } else if ["lamp_wall", "switch_box", "alarm"].contains(&name) {
         // Wall-mounted, these front to -z.
         look(180.0 + 32.0, 16.0, 0.0)
+    } else if ["item_blade", "item_feather", "item_glass", "item_plastic", "item_paper", "item_book", "item_tool_head", "item_receiver", "item_grip", "item_haft", "item_nails"].contains(&name) {
+        // Flat things are seen from further above.
+        look(28.0, 56.0, 0.0)
     } else {
         look(32.0, 24.0, 0.0)
     }
@@ -60,7 +63,7 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
     for part in &model.parts {
         let mat = Mat::get(part.mat);
         let image = |k: &Option<String>| k.as_ref().and_then(|k| previews.get(k)).cloned();
-        let (base, mr, glow) = (image(&mat.base), image(&mat.mr), image(&mat.emissive_tex));
+        let (base, mr, glow, relief) = (image(&mat.base), image(&mat.mr), image(&mat.emissive_tex), image(&mat.normal));
         let mesh = &part.mesh;
         for t in mesh.idx.as_chunks::<3>().0 {
             if !shown(&mesh.pos[t[0] as usize]) {
@@ -75,6 +78,12 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
             if area.abs() < 1e-9 || (area > 0.0 && !mat.double) {
                 continue;
             }
+            // Directions of the texture in view space, for the relief
+            let (e1, e2) = (mesh.pos[t[1] as usize] - mesh.pos[t[0] as usize], mesh.pos[t[2] as usize] - mesh.pos[t[0] as usize]);
+            let (d1, d2) = (mesh.uv[t[1] as usize] - mesh.uv[t[0] as usize], mesh.uv[t[2] as usize] - mesh.uv[t[0] as usize]);
+            let turn = d1.perp_dot(d2).signum();
+            let along = to_view * ((e1 * d2.y - e2 * d1.y) * turn).normalize_or_zero();
+            let up = to_view * ((e1 * d2.x - e2 * d1.x) * turn).normalize_or_zero();
             let min = v[0].min(v[1]).min(v[2]).truncate().max(Vec2::ZERO);
             let max = v[0].max(v[1]).max(v[2]).truncate().min(Vec2::splat(N as f32 - 1.0));
             for y in min.y as usize..=max.y as usize {
@@ -106,6 +115,11 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
                     if n.z < 0.0 && mat.double {
                         n = -n;
                     }
+                    if let Some(i) = &relief {
+                        let q = sample(i, uv, false);
+                        let q = (vec2(q[0], q[1]) * 2.0 - 1.0) * 1.15;
+                        n = (n + along * q.x + up * q.y).normalize_or(n);
+                    }
                     let mr = mr.as_ref().map_or([1.0; 4], |i| sample(i, uv, false));
                     let rough = (mr[1] * mat.rough).clamp(0.08, 1.0);
                     let metal = mr[2] * mat.metallic;
@@ -120,6 +134,11 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
         }
     }
 
+    occlude(&depth, &mut color, scale);
+    // Dark and pale things get the same share of attention.
+    let (sum, count) = depth.iter().zip(&color).filter(|(d, _)| **d > f32::NEG_INFINITY).fold((0.0, 0.0), |(s, n), (_, c)| (s + c.element_sum().min(3.0) / 3.0, n + 1.0));
+    let exposure = 1.5 * (0.145 / (sum / f32::max(count, 1.0)).max(0.01)).clamp(0.45, 4.0).powf(0.6);
+
     let mut out = Vec::with_capacity(SIZE * SIZE * 4);
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -128,18 +147,48 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
                 let at = (y * SS + s / SS) * N + x * SS + s % SS;
                 if depth[at] > f32::NEG_INFINITY {
                     // Tone mapped per sample, so highlights don't alias.
-                    let c = color[at] * 1.5;
+                    let c = color[at] * exposure;
                     sum += c / (c + Vec3::splat(0.75)) * 1.5;
                     hits += 1.0;
                 }
             }
             let c = sum / f32::max(hits, 1.0);
+            let c = (c + (c - Vec3::splat(c.dot(vec3(0.21, 0.72, 0.07)))) * 0.18).clamp(Vec3::ZERO, Vec3::ONE);
             let a = hits / (SS * SS) as f32;
             out.extend([c.x, c.y, c.z].map(|v| (linear_to_srgb(v) * 255.0 + 0.5) as u8));
             out.push((a * 255.0 + 0.5) as u8);
         }
     }
     out
+}
+
+/// Darkens creases and contacts by what stands in front nearby.
+fn occlude(depth: &[f32], color: &mut [Vec3], scale: f32) {
+    const RAYS: usize = 20;
+    let reach = N as f32 * 0.055;
+    for y in 0..N {
+        for x in 0..N {
+            let z = depth[y * N + x];
+            if z == f32::NEG_INFINITY {
+                continue;
+            }
+            let turn = ((x * 7 + y * 13) % 16) as f32 * 0.39;
+            let mut hidden = 0.0;
+            for i in 0..RAYS {
+                let far = reach * (i as f32 + 0.7) / RAYS as f32;
+                let d = Vec2::from_angle(i as f32 * 2.4 + turn) * far;
+                let (px, py) = (x as f32 + d.x, y as f32 + d.y);
+                if px < 0.0 || py < 0.0 || px >= N as f32 || py >= N as f32 {
+                    continue;
+                }
+                let rise = (depth[py as usize * N + px as usize] - z) * scale;
+                if rise > far * 0.35 + 1.0 {
+                    hidden += (1.0 - (rise / (reach * 3.0)).min(1.0)) * 1.2;
+                }
+            }
+            color[y * N + x] *= 1.0 - 0.62 * (hidden / RAYS as f32).min(1.0);
+        }
+    }
 }
 
 fn shade(albedo: Vec3, metal: f32, rough: f32, n: Vec3, key: Vec3, rim: Vec3) -> Vec3 {
@@ -154,14 +203,16 @@ fn shade(albedo: Vec3, metal: f32, rough: f32, n: Vec3, key: Vec3, rim: Vec3) ->
         let d = n.dot(h).max(0.0).powi(2) * (a * a - 1.0) + 1.0;
         (a * a / (d * d * 4.0)).min(12.0) * n.dot(l).max(0.0)
     };
-    // A soft studio: bright above and in front, dark below.
+    // A studio: large soft box above to the left, a strip on the right, dark floor.
     let r = 2.0 * n.dot(view) * n - view;
-    let studio = 0.18 + 0.75 * (0.5 + 0.5 * r.y).powi(2) + 0.35 * r.dot(key).max(0.0).powi(3);
+    let soft = 0.12 + rough * 0.5;
+    let lit = |x: f32, at: f32| ((x - at) / soft + 0.5).clamp(0.0, 1.0);
+    let studio = 0.1 + 0.22 * (0.5 + 0.5 * r.y) + 1.15 * lit(r.dot(key), 0.62) * (1.0 - rough * 0.45) + 0.6 * lit(r.dot(rim), 0.55) + 0.25 * lit(r.y, 0.0);
     let fresnel = f0 + (Vec3::ONE - f0) * (1.0 - n.z.max(0.0)).powi(5) * (1.0 - rough * 0.8);
     diffuse * (vec3(1.0, 0.95, 0.88) * wrap * 1.9 + vec3(0.5, 0.56, 0.64) * (0.25 + 0.5 * sky))
         + fresnel * studio * 1.2
         + f0 * (spec(key) * 1.6 + spec(rim) * 1.2)
-        + diffuse * n.dot(rim).max(0.0) * 0.5
+        + diffuse * n.dot(rim).max(0.0) * 0.9
 }
 
 /// Nearest texel of the preview, repeating.

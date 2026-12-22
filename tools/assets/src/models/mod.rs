@@ -8,6 +8,7 @@ mod devices;
 mod dress;
 mod drones;
 mod furniture;
+mod finds;
 mod items;
 mod nature;
 mod ruins;
@@ -35,7 +36,7 @@ pub struct Set {
 type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
-const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build];
+const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build, finds::build];
 /// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
 const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
