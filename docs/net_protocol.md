@@ -840,6 +840,8 @@ have got, at a place never in her sight; the other client is told nothing).
 7. **A lying server** can show a client anything about the world; that is what a server is. It cannot make it
    read or write out of bounds (section 23). Pinning the server key (section 3) says which server it is.
 8. Others' held lights (torch flame) and shot flashes at their weapon are not drawn yet.
+9. The server finds changed pieces by hashing all of them every 6th tick and keeps 8 bytes per piece and client
+   (512 KB each at 65,536 pieces). The simulation's change stamps (`src/sim/stamps.c`) will replace the hashing (N5).
 
 ## 25. Tests and cost of part two
 
@@ -864,5 +866,6 @@ insider's blows do hurt.
 | all within 30 m of one point | 22.7 kB/s (payload) | 24.4 kB/s | 3.58 kB/s | 127 others | 11.5 /s |
 
 **Server tick** with 128 players, optimised build, one thread (`ONLINE_TIME=1 build/plain/test_online_crowd`):
-0.84 ms on average and 1.2 ms at worst spread out, 1.87 ms and 2.3 ms all in one spot, of 16.7 ms available. The
+0.84 ms on average and 1.2 ms at worst spread out, 1.80 ms and 2.2 ms all in one spot, of 16.7 ms available
+(a flat test world with few creatures; a world full of them has not been measured through the network yet). The
 machine was shared with other work; one run each. A real server with two real clients: 0.10 ms on average.
