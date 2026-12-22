@@ -30,6 +30,18 @@ const SCANS: &[&str] = &[
     "rock_moss_set_02", "namaqualand_cliff_01", "namaqualand_cliff_02", "rock_face_01",
     "namaqualand_boulder_03", "rock_face_02", "bark_debris_01", "tree_stump_02",
     "root_cluster_01", "quiver_tree_02",
+    "modular_urban_apartments_facade", "modular_factory_facade", "covered_car", "modular_fire_escape",
+    "modular_metal_gutter", "modular_industrial_pipes_01", "modular_airduct_rectangular_01", "rollershutter_door",
+    "large_iron_gate", "street_lamp_01", "flood_lights", "overhead_crane", "steel_frame_shelves_01",
+    "steel_frame_shelves_03", "power_box_01", "concrete_road_barrier_02", "korean_public_payphone_01", "Sofa_01",
+    "painted_wooden_cabinet", "electric_stove", "vintage_day_bed", "wheelchair_01", "drawer_cabinet",
+    "wooden_bookshelf_worn", "tool_cart", "metal_tool_chest", "drill_press_01", "old_military_compressor",
+    "barrel_stove", "portable_welding_cart", "industrial_storage_cart", "old_military_crate", "metal_trash_can",
+    "Television_01", "WoodenTable_01", "small_lpg_tank", "utility_box_02", "mounted_fluorescent_lights",
+    "water_manhole_cover", "fire_hydrant", "cement_bag", "wooden_ladder", "industrial_wall_lamp",
+    "caged_hanging_light", "plastic_monobloc_chair_01", "metal_stool_01", "book_encyclopedia_set_01", "hand_truck",
+    "ceiling_fan", "medical_box", "vintage_microwave", "classic_laptop", "retro_multimeter", "bunsen_burner",
+    "seeding_tray_01", "desk_lamp_arm_01", "vintage_oil_lamp", "Lantern_01", "modular_electricity_poles",
 ];
 
 /// Scans with alpha-masked leaves.
@@ -114,6 +126,11 @@ fn load_all() -> Result<Library> {
                 continue;
             }
             let pbr = m.pbr_metallic_roughness();
+            // Dead screens and lamp glass without a texture
+            if pbr.base_color_texture().is_none() {
+                mats.push((Mat::by_name("plastic_black"), None));
+                continue;
+            }
             let uri = |t: Option<gltf::Texture<'_>>| -> Result<String> {
                 match t.map(|t| t.source().source()) {
                     Some(gltf::image::Source::Uri { uri, .. }) if !uri.contains("..") => Ok(uri.into()),

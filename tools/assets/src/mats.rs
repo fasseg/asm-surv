@@ -104,7 +104,7 @@ fn paint_of(m: &Mat) -> Option<Paint> {
     let paint = |edge: [f32; 3], edge_is_metal: bool, dirt: [f32; 3]| Some(Paint { edge, edge_is_metal, dirt });
     if m.cutoff > 0.0 || m.emissive != [0.0; 3] || starts(&["fur", "hide", "eye", "ore_", "crystal", "neutral", "bark", "snow", "ice", "glass", "water", "lens"]) {
         None
-    } else if starts(&["paint_", "container"]) {
+    } else if starts(&["paint_", "container"]) && !m.name.starts_with("paint_peel") {
         paint([0.26, 0.24, 0.22], true, [0.07, 0.042, 0.024])
     } else if starts(&["steel", "gunmetal", "titanium", "sheet", "tread", "grate"]) {
         paint([0.55, 0.55, 0.56], true, [0.06, 0.042, 0.028])
@@ -118,9 +118,9 @@ fn paint_of(m: &Mat) -> Option<Paint> {
         paint([0.36, 0.3, 0.22], false, [0.04, 0.034, 0.024])
     } else if starts(&["concrete", "rubble", "asphalt", "stonework", "salt"]) {
         paint([0.42, 0.4, 0.36], false, [0.062, 0.062, 0.042])
-    } else if starts(&["brick"]) {
+    } else if starts(&["brick", "roof_tiles"]) {
         paint([0.34, 0.17, 0.11], false, [0.06, 0.055, 0.04])
-    } else if starts(&["plaster", "tiles", "ceramic", "wall_"]) {
+    } else if starts(&["plaster", "tiles", "ceramic", "wall_", "lino"]) {
         paint([0.36, 0.33, 0.29], false, [0.085, 0.07, 0.045])
     } else if starts(&["composite", "plastic", "rubber"]) {
         paint([0.4, 0.41, 0.42], false, [0.075, 0.066, 0.052])
@@ -233,13 +233,22 @@ fn library() -> Vec<Mat> {
         // masonry
         ph("concrete", "concrete_wall_008", "#d85#m.3,.295,.28", 2.0, w, 1.0),
         ph("concrete_dark", "concrete_wall_008", "#d85#m.3,.295,.28", 2.4, [0.5, 0.49, 0.47], 1.0),
+        ph("concrete_moss", "worn_mossy_plasterwall", "#d60", 3.0, [0.42, 0.42, 0.38], 1.0),
+        ph("concrete_old", "concrete_wall_008", "#d85#m.3,.295,.28", 2.6, [0.62, 0.6, 0.55], 1.0),
         ph("concrete_floor", "concrete_floor_worn_001", "#d20", 2.5, [1.6, 1.58, 1.52], 1.0),
         ph("concrete_cracked", "concrete_wall_008", "#d85#m.3,.295,.28", 2.0, [0.8, 0.79, 0.76], 1.0),
-        ph("rubble", "concrete_debris", "", 2.0, w, 1.0),
-        ph("brick", "red_brick_03", "", 1.6, w, 1.0),
-        ph("brick_old", "broken_brick_wall", "", 1.8, [0.8, 0.75, 0.75], 1.0),
+        ph("rubble", "concrete_debris", "#d55", 1.6, [0.5, 0.48, 0.45], 1.0),
+        ph("brick", "red_brick_03", "#d25", 1.6, [0.85, 0.8, 0.78], 1.0),
+        ph("brick_old", "broken_brick_wall", "#d45", 1.8, [0.66, 0.6, 0.57], 1.0),
         ph("plaster", "damaged_plaster", "#d50", 3.4, w, 1.0),
         ph("plaster_brick", "plastered_wall_04", "#d60", 2.4, [1.1, 1.05, 0.95], 1.0),
+        ph("plaster_moss", "worn_mossy_plasterwall", "#d30", 3.0, [1.25, 1.2, 1.1], 1.0),
+        ph("paint_peel", "peeling_painted_wall", "#d70#m.24,.3,.27", 2.4, w, 1.0),
+        ph("paint_peel_warm", "peeling_painted_wall", "#d60#m.42,.36,.25", 2.4, w, 1.0),
+        ph("brick_factory", "factory_brick", "#d20", 1.7, [0.8, 0.74, 0.7], 1.0),
+        ph("roof_tiles", "clay_roof_tiles_02", "#d55", 2.6, [0.62, 0.58, 0.55], 1.0),
+        ph("lino", "old_linoleum_flooring_01", "#d55", 1.6, [0.55, 0.53, 0.48], 1.0),
+        ph("moss", "concrete_moss", "#d45", 1.6, [0.62, 0.62, 0.6], 1.0),
         ph("tiles", "dirty_tiles", "#d60#m.3,.3,.27", 1.5, w, 0.8),
         ph("asphalt", "concrete_floor_worn_001", "#d20", 3.0, [0.42, 0.42, 0.43], 1.0),
         ph("stonework", "rock_wall_08", "", 1.4, w, 1.0),

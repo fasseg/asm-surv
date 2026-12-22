@@ -3,9 +3,11 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Affine3A, Vec2, Vec3, vec2, vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
+use super::buildings::{self, layer, shell_floors};
 use super::nature::{crag, mound};
+use super::shell::{Fill, Hole, Wall, patch, rods, window};
 use super::structures::hazard_strip;
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::texgen::{label, screen};
@@ -14,10 +16,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
     match name {
         "ruin_wall" => ruin_wall(b),
         "ruin_wall_broken" => {
-            let p = [(-2.0, 0.0), (2.0, 0.0), (2.0, 0.5), (1.6, 0.62), (1.45, 0.95), (1.05, 0.9), (0.85, 1.3), (0.4, 1.36), (0.2, 1.72), (-0.35, 1.8), (-0.6, 1.5), (-1.1, 1.58), (-1.3, 1.1), (-1.75, 1.02), (-2.0, 0.6)];
-            slab(b, &p, 0.22, 0.3);
-            rebar(b, vec3(-0.2, 1.7, 0.0), 5, 0.28);
-            debris(b, 26, 1.9, 0.42, 0.13);
+            let solid = |p: Vec2| (1.75 - 0.42 * (p.x + 0.25).abs().powf(1.3) + 0.38 * patch(vec2(p.x, 0.0), 0.6, 14) - p.y).min(1.97 - p.x.abs()) * 0.8;
+            let breaks = Wall { len: 4.0, h: 2.1, thick: 0.3, out: "plaster_moss", inn: "paint_peel_warm", loss: [0.5, 0.45], step: 0.13, seed: 17, solid: &solid, ..Wall::default() }.build(b);
+            let top: Vec<_> = breaks.into_iter().filter(|(_, n)| n.y > 0.5).collect();
+            rods(b, &top, 0.0, 0.25, -Vec3::Y);
+            broken_bricks(b, &top);
+            debris(b, 30, 1.9, 0.5, 0.15);
+            bricks(b, 34, 1.9, 0.6, 0.14);
+            b.at(t(0.0, 0.0, 0.16), |b| ivy(b, 1.1, 1.1, 0.5, 34));
         }
         "ruin_pillar" => {
             b.mat("concrete_dark");
@@ -37,45 +43,37 @@ pub fn build(b: &mut B, name: &str) -> bool {
             debris(b, 8, 0.32, 0.32, 0.08);
         }
         "ruin_floor" => {
-            let n = 28;
-            let mut r = || b.rng.range(0.94, 1.0);
-            let p: Vec<Vec2> = (0..n)
-                .map(|i| {
-                    let a = i as f32 / n as f32 * TAU;
-                    let d = vec2(a.cos(), a.sin());
-                    d / d.x.abs().max(d.y.abs()) * 3.0 * r()
-                })
-                .collect();
-            b.at(t(0.0, 0.14, 0.0) * rx(-90.0), |b| {
-                b.mat("concrete_dark").extrude(&p, 0.26, 0.03);
-            });
-            let q: Vec<Vec2> = p.iter().map(|p| *p * 0.86).collect();
-            b.at(t(0.0, 0.28, 0.0) * rx(-90.0), |b| {
-                b.mat("tiles").extrude(&q, 0.035, 0.008);
-            });
-            for i in 0..12 {
-                let a = i as f32 / 12.0 * TAU + 0.2;
+            // Slab of a house with its tiles, cracked and lifted
+            let edge = |p: Vec2| 2.97 - p.x.abs().max(p.y.abs()) + 0.22 * patch(p, 0.9, 21).min(0.3) - 0.1;
+            layer(b, "concrete_old", 0.27, true, vec2(-3.0, -3.0), vec2(3.0, 3.0), 0.27, 0.25, &edge);
+            let tiled = |p: Vec2| (edge(p) - 0.2).min(0.3 + patch(p, 1.3, 24));
+            layer(b, "tiles", 0.292, true, vec2(-3.0, -3.0), vec2(3.0, 3.0), 0.022, 0.2, &tiled);
+            let grown = |p: Vec2| patch(p, 0.8, 27) - 0.5;
+            layer(b, "moss", 0.297, true, vec2(-2.7, -2.7), vec2(2.7, 2.7), 0.02, 0.25, &grown);
+            for i in 0..16 {
+                let a = i as f32 / 16.0 * TAU + 0.2;
                 let d = vec3(a.cos(), 0.0, a.sin());
-                let p = d / d.x.abs().max(d.z.abs()) * 2.8 + Vec3::Y * 0.12;
-                let bend = b.rng.range(-0.08, 0.1);
+                let p = d / d.x.abs().max(d.z.abs()) * 2.75 + Vec3::Y * 0.14;
+                let bend = b.rng.range(-0.08, 0.16);
                 b.mat("rust").tube(&[p, p + d * 0.24, p + d * 0.42 + Vec3::Y * bend], 0.01, 5);
             }
-            debris_at(b, 30, 0.28, 2.6, 2.6, 0.09);
+            debris_at(b, 26, 0.28, 2.6, 2.6, 0.1);
+            b.at(t(0.0, 0.28, 0.0), |b| bricks(b, 26, 2.6, 2.6, 0.02));
         }
         "rubble_pile" => {
             b.mat("rubble");
-            mound(b, 1.66, 1.46, 0.72, 0.16, 21);
-            for _ in 0..34 {
+            mound(b, 1.66, 1.46, 0.66, 0.22, 21);
+            for _ in 0..52 {
                 let (a, f) = (b.rng.range(0.0, TAU), b.rng.f().sqrt());
                 let y = 0.72 * (1.0 - f * f).powf(0.85);
                 let p = vec3(a.cos() * 1.5 * f, y, a.sin() * 1.3 * f);
                 let h = vec3(b.rng.range(0.1, 0.42), b.rng.range(0.05, 0.11), b.rng.range(0.1, 0.3)) * (1.1 - 0.4 * f);
                 let m = Affine3A::from_translation(p) * ry(b.rng.range(0.0, 180.0)) * rx(b.rng.range(-35.0, 35.0)) * rz(b.rng.range(-30.0, 30.0));
                 let kind = b.rng.below(3);
-                b.mat(["concrete", "concrete_dark", "brick_old"][kind]).vary();
-                b.at(m, |b| crag(b, Vec3::ZERO, h, 0.2));
+                b.mat(["concrete_old", "concrete_dark", "brick_old"][kind]).vary();
+                b.at(m, |b| crag(b, Vec3::ZERO, h, 0.28));
             }
-            bricks(b, 30, 1.55, 1.35, 0.62);
+            bricks(b, 90, 1.6, 1.4, 0.66);
             for i in 0..9 {
                 let a = i as f32 * 2.4;
                 let p = vec3(a.cos() * 0.8, 0.35, a.sin() * 0.7);
@@ -104,13 +102,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "sea_buoy" => {
             b.scan("ocean_buoy", &[], 5000, Affine3A::IDENTITY);
         }
-        "house_ruin" => house(b),
-        "shop_ruin" => shop(b),
+        "house_ruin" => buildings::house(b),
+        "shop_ruin" => buildings::shop(b),
         "bunker_shell" => bunker(b),
-        "factory_hall" => factory(b),
-        "hospital_block" => hospital(b),
+        "factory_hall" => buildings::factory(b),
+        "hospital_block" => buildings::hospital(b),
         "climate_station_hall" => station(b),
-        "apartment_block" => apartments(b),
+        "apartment_block" => buildings::apartments(b),
         "radio_tower" => radio_tower(b),
         "overpass" => overpass(b),
         _ => return false,
@@ -119,16 +117,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
 }
 
 // --- parts ---------------------------------------------------------------------------------
-
-/// Brick wall in plaster with a broken outline, in the xy plane.
-fn slab(b: &mut B, outline: &[(f32, f32)], core: f32, plaster: f32) {
-    let p: Vec<Vec2> = outline.iter().map(|&(x, y)| vec2(x, y)).collect();
-    b.mat("brick_old").extrude(&p, core, 0.006);
-    let top = p.iter().map(|p| p.y).fold(0.0, f32::max);
-    // The plaster ends short of the break
-    let q: Vec<Vec2> = p.iter().map(|&p| if p.y > 0.05 { vec2(p.x * 0.975, (p.y - 0.06 - 0.05 * (p.x * 9.0).sin().abs() * p.y / top).max(0.02)) } else { p }).collect();
-    b.mat("plaster_brick").extrude(&q, plaster, 0.012);
-}
 
 fn ring8(b: &mut B, y: f32, r: f32, rough: f32) -> Vec<Vec3> {
     let c = r * 0.86;
@@ -139,22 +127,11 @@ fn ring8(b: &mut B, y: f32, r: f32, rough: f32) -> Vec<Vec3> {
         .collect()
 }
 
-fn rebar(b: &mut B, c: Vec3, n: usize, step: f32) {
-    b.mat("rust");
-    for i in 0..n {
-        let x = (i as f32 - (n - 1) as f32 * 0.5) * step;
-        let l = b.rng.range(0.12, 0.4);
-        let p = c + vec3(x, -0.35, 0.0);
-        let bend = vec3(b.rng.range(-0.1, 0.1), l, b.rng.range(-0.12, 0.12));
-        b.tube(&[p, p + Vec3::Y * 0.3, p + Vec3::Y * 0.35 + bend * 0.5, p + Vec3::Y * 0.35 + bend], 0.009, 5);
-    }
-}
-
 fn debris(b: &mut B, n: usize, x: f32, z: f32, size: f32) {
     debris_at(b, n, 0.0, x, z, size);
 }
 
-fn debris_at(b: &mut B, n: usize, y: f32, x: f32, z: f32, size: f32) {
+pub(super) fn debris_at(b: &mut B, n: usize, y: f32, x: f32, z: f32, size: f32) {
     for i in 0..n {
         let s = size * b.rng.range(0.25, 1.0);
         let p = vec3(b.rng.range(-x, x), y + s * 0.3, b.rng.range(-z, z));
@@ -175,14 +152,14 @@ fn bricks(b: &mut B, n: usize, x: f32, z: f32, h: f32) {
     }
 }
 
-fn text(b: &mut B, m: Affine3A, w: f32, h: f32, name: &str) {
+pub(super) fn text(b: &mut B, m: Affine3A, w: f32, h: f32, name: &str) {
     b.at(m, |b| {
         b.mat("label").decal(Vec3::ZERO, vec3(w, 0.0, 0.0), vec3(0.0, h, 0.0), label(name));
     });
 }
 
 /// Ivy on a wall that faces local +z.
-fn ivy(b: &mut B, x: f32, h: f32, spread: f32, n: usize) {
+pub(super) fn ivy(b: &mut B, x: f32, h: f32, spread: f32, n: usize) {
     for i in 0..n {
         let y = h * (i as f32 / n as f32).powf(0.8);
         let w = spread * (1.1 - y / h);
@@ -200,116 +177,27 @@ fn ivy(b: &mut B, x: f32, h: f32, spread: f32, n: usize) {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Hole {
-    x: f32,
-    w: f32,
-    y0: f32,
-    y1: f32,
-}
-
-/// Wall along x with openings, bottom at y = 0, outside towards +z, centred on z = 0.
-fn wall(b: &mut B, out: &str, inn: &str, len: f32, h: f32, thick: f32, holes: &[Hole]) {
-    let mut cuts = vec![-len * 0.5, len * 0.5];
-    cuts.extend(holes.iter().flat_map(|o| [o.x - o.w * 0.5, o.x + o.w * 0.5]));
-    cuts.sort_by(f32::total_cmp);
-    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
-    for w in cuts.windows(2) {
-        let (x0, x1) = (w[0], w[1]);
-        let mid = (x0 + x1) * 0.5;
-        let mut over: Vec<&Hole> = holes.iter().filter(|o| (mid - o.x).abs() < o.w * 0.5).collect();
-        over.sort_by(|a, b| a.y0.total_cmp(&b.y0));
-        let mut y = 0.0;
-        for (lo, hi) in over.iter().map(|o| (o.y0, o.y1)).chain([(h, h)]) {
-            if lo - y > 0.01 {
-                b.mat(out).bx([x0, y, 0.0], [x1, lo, thick * 0.5], 0.0);
-                b.mat(inn).bx([x0, y, -thick * 0.5], [x1, lo, 0.0], 0.0);
-            }
-            y = hi;
-        }
-    }
+/// Whole wall in two materials.
+pub(super) fn wall(b: &mut B, out: &str, inn: &str, len: f32, h: f32, thick: f32, holes: &[Hole]) {
+    Wall { len, h, thick, holes, out, inn, ..Wall::default() }.build(b);
 }
 
 /// Runs `f` for the four walls of a `w` by `d` room: outside is local +z. 0 is the front.
-fn sides(b: &mut B, w: f32, d: f32, mut f: impl FnMut(&mut B, usize, f32)) {
+pub(super) fn sides(b: &mut B, w: f32, d: f32, mut f: impl FnMut(&mut B, usize, f32)) {
     for (i, (len, off)) in [(w, d), (d, w), (w, d), (d, w)].into_iter().enumerate() {
         b.at(ry(90.0 * i as f32) * t(0.0, 0.0, off * 0.5), |b| f(b, i, len));
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Fill {
-    Boards,
-    Glass,
-    Bars,
-    Open,
-}
-
-fn window(b: &mut B, o: Hole, thick: f32, frame: &str, fill: Fill) {
-    let (x0, x1, f) = (o.x - o.w * 0.5, o.x + o.w * 0.5, 0.035);
-    b.mat(frame);
-    b.bx([x0, o.y0, -0.04], [x0 + f * 2.0, o.y1, 0.04], 0.0).bx([x1 - f * 2.0, o.y0, -0.04], [x1, o.y1, 0.04], 0.0);
-    b.bx([x0, o.y1 - f * 2.0, -0.04], [x1, o.y1, 0.04], 0.0).bx([x0, o.y0, -0.04], [x1, o.y0 + f * 2.0, 0.04], 0.0);
-    b.bx([o.x - 0.02, o.y0, -0.03], [o.x + 0.02, o.y1, 0.03], 0.0);
-    b.mat("concrete").bx([x0 - 0.05, o.y0 - 0.06, thick * 0.3], [x1 + 0.05, o.y0, thick * 0.5 + 0.06], 0.01);
-    match fill {
-        Fill::Glass => {
-            // Teeth of glass left in the frame
-            for s in [-1.0f32, 1.0] {
-                let (cx, half) = (o.x + s * o.w * 0.25, o.w * 0.25 - 0.04);
-                let (lo, hi) = (o.y0 + 0.07, o.y1 - 0.07);
-                let mut p = vec![vec2(cx - half, lo), vec2(cx + half, lo)];
-                for k in 0..5 {
-                    let x = cx + half - 2.0 * half * k as f32 / 4.0;
-                    let y = if b.rng.f() < 0.3 { hi } else { lo + (hi - lo) * b.rng.range(0.08, 0.6) };
-                    p.push(vec2(x, y));
-                }
-                b.mat("glass").extrude(&p, 0.005, 0.0);
-            }
-        }
-        Fill::Boards => {
-            let n = ((o.y1 - o.y0) / 0.24) as i32;
-            for i in 0..n {
-                if b.rng.f() < 0.14 {
-                    continue;
-                }
-                let y = o.y0 + (i as f32 + 0.5) * (o.y1 - o.y0) / n as f32;
-                let kind = b.rng.below(2);
-                b.mat(["wood", "wood_dark"][kind]).rough_plank(vec3(o.x, y, thick * 0.5 + 0.015), vec3(o.w * 0.5 + 0.12, 0.095, 0.013), 3.0);
-            }
-        }
-        Fill::Bars => {
-            b.mat("rust_dark");
-            let n = (o.w / 0.16) as i32;
-            for i in 1..n {
-                let x = x0 + o.w * i as f32 / n as f32;
-                b.cyl(vec3(x, o.y0, thick * 0.25), vec3(x, o.y1, thick * 0.25), 0.011, 0.011, 6);
-            }
-            for y in [o.y0 + 0.2, o.y1 - 0.2] {
-                b.bx([x0, y - 0.015, thick * 0.25 - 0.006], [x1, y + 0.015, thick * 0.25 + 0.006], 0.0);
-            }
-        }
-        Fill::Open => {}
-    }
-}
-
 /// Frame around a door gap that is open to the ground, standing on z = 0.
-fn door_frame(b: &mut B, half: f32, h: f32, thick: f32, mat: &str) {
+pub(super) fn door_frame(b: &mut B, half: f32, h: f32, thick: f32, mat: &str) {
     let (w, z) = (0.07, thick * 0.5 + 0.03);
     b.mat(mat);
     b.bx([-half - w, 0.0, -z], [-half + 0.01, h, z], 0.012).bx([half - 0.01, 0.0, -z], [half + w, h, z], 0.012);
     b.bx([-half - w, h - 0.01, -z], [half + w, h + 0.1, z], 0.012);
 }
 
-/// Floor and roof slab; collision puts them at -0.4..0 and `h` -0.12..0.12.
-fn slabs(b: &mut B, w: f32, d: f32, h: f32, floor: &str, ceiling: &str, roof: &str) {
-    b.mat("concrete_dark").bx([-w * 0.5 - 0.1, -0.4, -d * 0.5 - 0.1], [w * 0.5 + 0.1, -0.03, d * 0.5 + 0.1], 0.02);
-    b.mat(floor).bx([-w * 0.5, -0.03, -d * 0.5], [w * 0.5, 0.0, d * 0.5], 0.0);
-    b.mat(ceiling).bx([-w * 0.5, h - 0.12, -d * 0.5], [w * 0.5, h, d * 0.5], 0.0);
-    b.mat(roof).bx([-w * 0.5 - 0.08, h, -d * 0.5 - 0.08], [w * 0.5 + 0.08, h + 0.12, d * 0.5 + 0.08], 0.02);
-}
-
-fn floor_litter(b: &mut B, w: f32, d: f32, n: usize) {
+pub(super) fn floor_litter(b: &mut B, w: f32, d: f32, n: usize) {
     for i in 0..n {
         let p = vec3(b.rng.range(-w, w) * 0.47, 0.004 + 0.0004 * i as f32, b.rng.range(-d, d) * 0.47);
         let a = b.rng.range(0.0, 360.0);
@@ -332,32 +220,46 @@ fn floor_litter(b: &mut B, w: f32, d: f32, n: usize) {
     }
 }
 
-fn beam_i(b: &mut B, a: Vec3, c: Vec3, h: f32) {
-    // Runs along x or z
-    let mid = (a + c) * 0.5;
-    let half = (c - a).abs() * 0.5;
-    let along_x = half.x > half.z;
-    let side = |w: f32| if along_x { vec3(half.x, 0.0, w) } else { vec3(w, 0.0, half.z) };
-    b.cube(mid, side(h * 0.05) + Vec3::Y * h * 0.5, 0.0);
-    for s in [-1.0f32, 1.0] {
-        b.cube(mid + Vec3::Y * s * h * 0.46, side(h * 0.32) + Vec3::Y * h * 0.05, 0.0);
-    }
+pub(super) fn beam_i(b: &mut B, a: Vec3, c: Vec3, h: f32) {
+    let d = c - a;
+    let turn = if d.x.abs() > d.z.abs().max(d.y.abs()) { ry(90.0) } else { Affine3A::from_quat(Quat::from_rotation_arc(Vec3::Z, d.normalize_or(Vec3::Z))) };
+    let l = d.length() * 0.5;
+    b.at(Affine3A::from_translation((a + c) * 0.5) * turn, |b| {
+        b.cube(Vec3::ZERO, vec3(h * 0.05, h * 0.5, l), 0.0);
+        for s in [-1.0f32, 1.0] {
+            b.cube(Vec3::Y * s * h * 0.46, vec3(h * 0.32, h * 0.05, l), 0.0);
+        }
+    });
 }
 
 // --- walls ---------------------------------------------------------------------------------
 
 fn ruin_wall(b: &mut B) {
-    // Two piers, a sill and a lintel around a window opening
-    slab(b, &[(-2.0, 0.0), (-0.62, 0.0), (-0.62, 3.0), (-0.95, 3.12), (-1.2, 2.95), (-1.62, 3.05), (-1.8, 2.75), (-2.0, 2.7)], 0.22, 0.3);
-    slab(b, &[(0.72, 0.0), (2.0, 0.0), (2.0, 3.2), (1.5, 3.2), (1.2, 3.13), (0.72, 3.16)], 0.22, 0.3);
-    slab(b, &[(-0.63, 0.0), (0.73, 0.0), (0.73, 0.92), (-0.63, 0.92)], 0.22, 0.3);
-    slab(b, &[(-0.63, 2.3), (0.73, 2.3), (0.73, 3.15), (0.3, 3.0), (0.05, 3.06), (-0.25, 2.86), (-0.63, 2.98)], 0.22, 0.3);
-    b.mat("concrete").bx([-0.85, 2.18, -0.155], [0.95, 2.33, 0.155], 0.01).bx([-0.72, 0.9, -0.2], [0.82, 0.96, 0.2], 0.01);
-    window(b, Hole { x: 0.05, w: 1.34, y0: 0.96, y1: 2.18 }, 0.2, "wood_white", Fill::Glass);
-    rebar(b, vec3(-1.4, 3.0, 0.0), 4, 0.25);
-    b.mat("rust").cable(&[vec3(1.75, 0.0, 0.17), vec3(1.75, 1.4, 0.18), vec3(1.74, 2.6, 0.17), vec3(1.6, 3.1, 0.2)], 0.022, 7);
-    b.at(t(0.0, 0.0, 0.15), |b| ivy(b, -1.4, 2.0, 0.5, 34));
-    debris(b, 18, 1.9, 0.36, 0.1);
+    // A corner of a room: window, lintel, torn wallpaper inside
+    let o = Hole { x: 0.05, w: 1.35, y0: 0.95, y1: 2.25 };
+    let solid = |p: Vec2| (3.05 - 0.25 * (p.x + 1.0).abs().min(0.8) + 0.45 * patch(vec2(p.x, 0.0), 0.8, 4) - p.y).min(1.97 + 0.12 * patch(vec2(p.y, 3.0), 0.5, 6) - p.x.abs()) * 0.8;
+    let breaks = Wall { len: 4.0, h: 3.3, thick: 0.3, holes: &[o], out: "plaster_moss", inn: "paint_peel_warm", loss: [0.42, 0.35], step: 0.14, seed: 7, solid: &solid, ..Wall::default() }.build(b);
+    b.mat("concrete_old").bx([-0.85, 2.25, -0.155], [0.95, 2.4, 0.155], 0.01);
+    window(b, o, 0.3, "wood_white", Fill::Glass);
+    let top: Vec<_> = breaks.into_iter().filter(|(p, n)| p.y > 2.4 && n.y > 0.5).collect();
+    rods(b, &top, 0.0, 0.3, -Vec3::Y);
+    broken_bricks(b, &top);
+    b.mat("rust").cable(&[vec3(1.75, 0.0, 0.17), vec3(1.75, 1.4, 0.18), vec3(1.74, 2.3, 0.17), vec3(1.6, 2.8, 0.2)], 0.022, 7);
+    b.at(t(0.0, 0.0, 0.15), |b| ivy(b, -1.4, 2.0, 0.5, 50));
+    debris(b, 26, 1.9, 0.42, 0.13);
+    bricks(b, 22, 1.8, 0.5, 0.1);
+}
+
+/// Single bricks that stand out of a broken top.
+fn broken_bricks(b: &mut B, top: &[(Vec2, Vec2)]) {
+    for &(p, _) in top {
+        if b.rng.f() < 0.45 {
+            let (a, z) = (b.rng.range(-8.0, 8.0), b.rng.range(-0.06, 0.06));
+            b.mat("brick").vary().at(t(p.x, p.y + 0.01, z) * rz(a) * ry(a), |b| {
+                b.cube(Vec3::ZERO, vec3(0.105, 0.034, 0.052), 0.006);
+            });
+        }
+    }
 }
 
 // --- vehicles ------------------------------------------------------------------------------
@@ -510,7 +412,7 @@ fn car(b: &mut B) {
     debris_glass(b, vec3(0.6, 0.0, -1.9), 0.4, 12);
 }
 
-fn debris_glass(b: &mut B, c: Vec3, r: f32, n: usize) {
+pub(super) fn debris_glass(b: &mut B, c: Vec3, r: f32, n: usize) {
     b.mat("glass");
     for _ in 0..n {
         let p = c + vec3(b.rng.range(-r, r), 0.006, b.rng.range(-r, r));
@@ -1147,133 +1049,11 @@ fn sign_post(b: &mut B) {
 
 // --- buildings -----------------------------------------------------------------------------
 
-fn gap(half: f32) -> Hole {
+pub(super) fn gap(half: f32) -> Hole {
     Hole { x: 0.0, w: half * 2.0, y0: 0.0, y1: 2.4 }
 }
 
-fn house(b: &mut B) {
-    let (w, d, h) = (8.0f32, 7.0f32, 3.08f32);
-    slabs(b, w, d, 3.2, "planks_floor", "plaster", "roofing");
-    sides(b, w, d, |b, i, len| {
-        let y = (0.95f32, 2.2f32);
-        let holes: Vec<Hole> = match i {
-            0 => vec![gap(0.7), Hole { x: -2.4, w: 1.3, y0: y.0, y1: y.1 }, Hole { x: 2.4, w: 1.3, y0: y.0, y1: y.1 }],
-            2 => vec![Hole { x: 1.6, w: 1.5, y0: y.0, y1: y.1 }],
-            _ => vec![Hole { x: -1.4, w: 1.1, y0: y.0, y1: y.1 }, Hole { x: 1.5, w: 1.1, y0: y.0, y1: y.1 }],
-        };
-        wall(b, "plaster_brick", "plaster", len, h, 0.2, &holes);
-        for (k, o) in holes.iter().enumerate().skip(usize::from(i == 0)) {
-            window(b, *o, 0.2, "wood_white", if (i + k) % 2 == 0 { Fill::Boards } else { Fill::Glass });
-        }
-        // Base course, corner boards, skirting inside
-        let m = "brick";
-        b.mat(m);
-        if i == 0 {
-            b.bx([-len * 0.5 - 0.03, -0.35, 0.09], [-0.78, 0.35, 0.13], 0.008).bx([0.78, -0.35, 0.09], [len * 0.5 + 0.03, 0.35, 0.13], 0.008);
-        } else {
-            b.bx([-len * 0.5 - 0.03, -0.35, 0.09], [len * 0.5 + 0.03, 0.35, 0.13], 0.008);
-        }
-        b.mat("wood_white").bx([-len * 0.5 - 0.12, 3.02, 0.06], [len * 0.5 + 0.12, 3.24, 0.16], 0.01);
-        b.mat("rust").cyl(vec3(-len * 0.5 - 0.17, 3.18, 0.23), vec3(len * 0.5 + 0.17, 3.18, 0.23), 0.055, 0.055, 8);
-    });
-    b.at(t(0.0, 0.0, d * 0.5), |b| door_frame(b, 0.7, 2.4, 0.2, "wood_white"));
-    b.mat("concrete").bx([-0.9, -0.4, 3.6], [0.9, -0.12, 4.05], 0.02);
-    // The door leans inside against the wall
-    b.at(t(1.35, 0.0, 3.12) * rx(6.0), |b| {
-        b.mat("wood_dark").bx([-0.42, 0.0, -0.02], [0.42, 2.05, 0.02], 0.004);
-        for y in [0.55f32, 1.45] {
-            b.mat("wood").bx([-0.3, y - 0.32, -0.032], [0.3, y + 0.32, -0.018], 0.01);
-        }
-        b.mat("brass").sphere(vec3(-0.35, 1.0, -0.045), Vec3::splat(0.028), 10);
-    });
-    b.mat("rust").cyl(vec3(4.13, -0.2, 3.63), vec3(4.13, 3.18, 3.63), 0.045, 0.045, 8);
-    // Ceiling beams and broken plaster, chimney flue
-    for i in 0..5 {
-        b.mat("wood_dark").plank(vec3(-3.2 + 1.6 * i as f32, 3.02, 0.0), vec3(0.06, 0.07, 3.4));
-    }
-    b.mat("brick").bx([-3.85, 0.0, -2.6], [-3.55, 3.08, -1.8], 0.01);
-    b.mat("rust_dark").bx([-3.56, 0.35, -2.45], [-3.53, 0.95, -1.95], 0.006);
-    // Loose sheets on the roof
-    for i in 0..7 {
-        let (x, z, a) = (b.rng.range(-3.2, 3.2), b.rng.range(-2.6, 2.6), b.rng.range(-14.0, 14.0));
-        b.mat(if i % 2 == 0 { "rust_corrugated" } else { "roofing" }).vary().at(t(x, 3.36, z) * ry(a) * rx(-90.0), |b| {
-            b.corrugated(1.4, 2.0, 0.12, 0.016);
-        });
-    }
-    b.at(ry(90.0) * t(0.0, 0.0, 4.1), |b| ivy(b, -2.6, 2.9, 0.9, 80));
-    b.at(t(0.0, 0.0, 3.6), |b| ivy(b, 3.5, 2.6, 0.6, 44));
-    floor_litter(b, w, d, 14);
-}
-
-fn shop(b: &mut B) {
-    let (w, d, h) = (12.0f32, 8.0f32, 3.48f32);
-    slabs(b, w, d, 3.6, "tiles", "plaster", "concrete_dark");
-    sides(b, w, d, |b, i, len| {
-        let holes: Vec<Hole> = match i {
-            0 => vec![gap(1.2), Hole { x: -3.6, w: 3.6, y0: 0.5, y1: 2.5 }, Hole { x: 3.6, w: 3.6, y0: 0.5, y1: 2.5 }],
-            2 => vec![Hole { x: -3.0, w: 1.0, y0: 1.9, y1: 2.6 }, Hole { x: 3.0, w: 1.0, y0: 1.9, y1: 2.6 }],
-            _ => vec![Hole { x: 0.0, w: 1.6, y0: 1.2, y1: 2.4 }],
-        };
-        wall(b, if i == 0 { "concrete" } else { "brick" }, "plaster", len, h, 0.2, &holes);
-        for (k, o) in holes.iter().enumerate().skip(usize::from(i == 0)) {
-            window(b, *o, 0.2, "paint_black", if i == 0 && k == 1 { Fill::Glass } else if i == 0 { Fill::Boards } else { Fill::Bars });
-        }
-        b.mat("concrete").bx([-len * 0.5 - 0.12, 3.4, -0.1], [len * 0.5 + 0.12, 3.8, 0.14], 0.015);
-    });
-    b.at(t(0.0, 0.0, d * 0.5), |b| {
-        door_frame(b, 1.2, 2.4, 0.2, "paint_black");
-        // Sign box and torn awning
-        b.mat("paint_red").bx([-3.0, 2.72, 0.1], [3.0, 3.32, 0.26], 0.02);
-        b.mat("label").decal(vec3(0.0, 3.02, 0.262), vec3(0.95, 0.0, 0.0), vec3(0.0, 0.26, 0.0), label("sign"));
-        for x in [-2.0f32, 2.0] {
-            b.decal(vec3(x, 3.02, 0.262), vec3(0.26, 0.0, 0.0), vec3(0.0, 0.26, 0.0), label("bolt"));
-        }
-        for s in [-1.0f32, 1.0] {
-            for flip in [false, true] {
-                b.mat("linen_red").sheet(20, 6, vec2(3.8, 0.8), |u, v| {
-                    let u = if flip { 1.0 - u } else { u };
-                    let len = 0.62 + 0.12 * (u * 21.0).sin().abs() - 0.3 * (u * 5.0 + s).sin().max(0.0).powi(3);
-                    vec3(s * 3.6 + (u - 0.5) * 3.8, 2.68 - v * len * 0.6 - 0.03 * (u * 31.0).sin() * v, 0.12 + v * len * 0.72) + if flip { Vec3::ZERO } else { Vec3::Y * 0.004 }
-                });
-            }
-            b.mat("rust").cyl(vec3(s * 1.75, 2.66, 0.12), vec3(s * 1.75, 2.25, 0.62), 0.012, 0.012, 6).cyl(vec3(s * 5.45, 2.66, 0.12), vec3(s * 5.45, 2.25, 0.62), 0.012, 0.012, 6);
-        }
-    });
-    // Ceiling grid with hanging lights
-    b.mat("steel_dark");
-    for i in 0..5 {
-        b.cube(vec3(-4.8 + 2.4 * i as f32, 3.44, 0.0), vec3(0.02, 0.03, 3.9), 0.0);
-    }
-    for (x, z, a) in [(-3.6f32, 0.0f32, 0.0f32), (0.0, 0.5, 9.0), (3.6, -0.4, -4.0)] {
-        b.at(t(x, 3.1, z) * rz(a), |b| {
-            b.mat("paint_white").bx([-0.65, 0.0, -0.12], [0.65, 0.06, 0.12], 0.01);
-            b.mat("ceramic").cyl(vec3(-0.6, -0.02, 0.05), vec3(0.6, -0.02, 0.05), 0.014, 0.014, 8);
-            b.mat("rubber").cyl(vec3(0.5, 0.05, 0.0), vec3(0.5, 0.4, 0.0), 0.005, 0.005, 4).cyl(vec3(-0.5, 0.05, 0.0), vec3(-0.5, 0.4, 0.0), 0.005, 0.005, 4);
-        });
-    }
-    // Wall shelves behind the counter side
-    b.mat("wood_dark");
-    for y in [1.7f32, 2.2, 2.7] {
-        b.plank(vec3(0.0, y, -3.78), vec3(1.9, 0.018, 0.12));
-    }
-    let mats = ["glass_green", "glass_amber", "plastic_white", "rust"];
-    for i in 0..18 {
-        let (x, y) = (-1.8 + 0.2 * i as f32 + b.rng.range(-0.05, 0.05), [1.7185f32, 2.2185, 2.7185][i % 3]);
-        let r = b.rng.range(0.03, 0.05);
-        let kind = b.rng.below(4);
-        b.mat(mats[kind]).lathe_at(vec3(x, y, -3.78), &[(r, 0.0), (r, 0.14), (r * 0.4, 0.19), (r * 0.4, 0.24), (0.0, 0.24)], 10);
-    }
-    text(b, t(-4.6, 1.8, -3.89), 0.45, 0.34, "blueprint");
-    text(b, t(-5.89, 1.75, -2.4) * ry(90.0), 0.3, 0.3, "cross");
-    b.mat("rust").at(t(3.6, 3.95, -2.0), |b| {
-        b.bx([-0.6, -0.2, -0.45], [0.6, 0.35, 0.45], 0.02);
-    });
-    b.at(ry(-90.0) * t(0.0, 0.0, 6.1), |b| ivy(b, 2.8, 3.2, 0.8, 70));
-    debris_glass(b, vec3(-3.6, 0.0, 4.4), 1.2, 24);
-    floor_litter(b, w, d, 20);
-}
-
-trait At {
+pub(super) trait At {
     fn lathe_at(&mut self, c: Vec3, p: &[(f32, f32)], seg: u32) -> &mut Self;
 }
 impl At for B {
@@ -1284,7 +1064,7 @@ impl At for B {
     }
 }
 
-fn cage_lamp(b: &mut B, m: Affine3A, glow: &str) {
+pub(super) fn cage_lamp(b: &mut B, m: Affine3A, glow: &str) {
     b.at(m, |b| {
         b.mat("steel_dark").cyl(Vec3::ZERO, Vec3::Z * 0.04, 0.09, 0.08, 16);
         b.mat(glow).sphere(Vec3::Z * 0.08, vec3(0.05, 0.05, 0.07), 12);
@@ -1299,15 +1079,28 @@ fn cage_lamp(b: &mut B, m: Affine3A, glow: &str) {
 
 fn bunker(b: &mut B) {
     let (w, d, h) = (10.0f32, 10.0f32, 2.88f32);
-    slabs(b, w, d, 3.0, "concrete_floor", "concrete_dark", "concrete_dark");
+    shell_floors(b, w, d, 3.0, "concrete_floor", "", 63);
+    b.mat("concrete_dark").bx([-5.0, 2.88, -5.0], [5.0, 3.0, 5.0], 0.0);
+    b.mat("concrete_moss").bx([-5.1, 3.0, -5.1], [5.1, 3.12, 5.1], 0.02);
     sides(b, w, d, |b, i, len| {
         let holes = if i == 0 { vec![gap(0.8)] } else { vec![] };
-        wall(b, "concrete", "concrete", len, h, 0.2, &holes);
-        b.mat("concrete_dark").bx([-len * 0.5 - 0.14, 2.75, -0.1], [len * 0.5 + 0.14, 3.18, 0.16], 0.03);
+        Wall { len, h, holes: &holes, core: "concrete_moss", inn: "concrete", loss: [0.0, 0.12], step: 0.5, seed: 60 + i as u32, ..Wall::default() }.build(b);
+        // Formwork joints and tie holes
+        for y in [0.72f32, 1.44, 2.16] {
+            for s in [-1.0f32, 1.0] {
+                b.mat("concrete_dark").bx([s * 2.95 - 2.05, y - 0.008, 0.094], [s * 2.95 + 2.05, y + 0.008, 0.104], 0.0);
+                for k in 0..4 {
+                    b.at(t(s * (1.5 + 0.95 * k as f32), y - 0.36, 0.1) * rx(90.0), |b| {
+                        b.lathe(&[(0.0, -0.012), (0.022, -0.012), (0.022, 0.003), (0.0, 0.003)], 8, TAU);
+                    });
+                }
+            }
+        }
+        b.mat("concrete_old").bx([-len * 0.5 - 0.3, 2.72, -0.1], [len * 0.5 + 0.3, 3.24, 0.32], 0.06);
         // Buttresses
         for x in [-3.4f32, -1.9, 1.9, 3.4] {
             let p = [vec2(0.0, 0.0), vec2(0.36, 0.0), vec2(0.36, 0.5), vec2(0.0, 2.7)];
-            b.mat("concrete").at(t(x, 0.0, 0.08) * ry(-90.0), |b| {
+            b.mat("concrete_old").at(t(x, 0.0, 0.08) * ry(-90.0), |b| {
                 b.extrude(&p, 0.35, 0.02);
             });
         }
@@ -1343,8 +1136,21 @@ fn bunker(b: &mut B) {
             hazard_strip(b, t(0.78, 0.18, -0.091) * ry(180.0), 0.7, 0.06);
         });
     });
+    // Sandbags on the roof edge, an aerial, a camera over the door
+    for i in 0..15 {
+        let (x, y) = if i < 8 { (-1.9 + 0.54 * i as f32, 3.32) } else { (-1.63 + 0.54 * (i - 8) as f32, 3.5) };
+        let a = b.rng.range(-7.0, 7.0);
+        b.mat("burlap").vary().at(t(x, y, 4.7) * ry(a), |b| {
+            b.sphere(Vec3::ZERO, vec3(0.3, 0.105, 0.17), 10);
+        });
+    }
+    b.mat("steel_dark").tube(&[vec3(-4.4, 3.1, -4.3), vec3(-4.4, 4.75, -4.3)], 0.02, 6).tube(&[vec3(-4.4, 4.5, -4.3), vec3(-3.9, 4.55, -4.3)], 0.01, 4).tube(&[vec3(-4.8, 4.3, -4.3), vec3(-4.0, 4.3, -4.3)], 0.01, 4);
+    b.scan_in("power_box_01", &[], 1200, ry(180.0), vec3(3.9, 1.35, 4.76), vec3(0.35, 0.6, 0.16));
+    for y in 0..2 {
+        b.scan_fit("modular_industrial_pipes_01", &["_pipe02"], 260, ry(0.0), vec3(-4.72, 0.95 + 1.9 * y as f32 * 0.98, -4.72), vec3(0.11, 0.95, 0.11));
+    }
     for i in 0..4 {
-        b.mat("concrete").bx([-4.9, 2.62, -3.3 + 2.2 * i as f32], [4.9, 2.9, -3.0 + 2.2 * i as f32], 0.02);
+        b.mat("concrete_old").bx([-4.9, 2.62, -3.3 + 2.2 * i as f32], [4.9, 2.9, -3.0 + 2.2 * i as f32], 0.02);
     }
     // Vents on the roof, earth thrown against the sides
     for (x, z) in [(-3.0f32, -2.5f32), (3.2, 1.8)] {
@@ -1361,161 +1167,45 @@ fn bunker(b: &mut B) {
     floor_litter(b, w, d, 12);
 }
 
-fn factory(b: &mut B) {
-    let (w, d, h) = (20.0f32, 14.0f32, 5.88f32);
-    slabs(b, w, d, 6.0, "concrete_floor", "rust_corrugated", "roofing");
-    sides(b, w, d, |b, i, len| {
-        let mut holes = Vec::new();
-        if i == 0 {
-            holes.push(gap(2.0));
-        }
-        let n = (len / 3.3) as i32;
-        for k in 0..n {
-            let x = (k as f32 - (n - 1) as f32 * 0.5) * len / n as f32;
-            holes.push(Hole { x, w: 2.2, y0: 3.7, y1: 5.1 });
-        }
-        // Brick to the height of a man, sheet metal above
-        let low: Vec<Hole> = holes.iter().filter(|o| o.y0 < 1.0).copied().collect();
-        wall(b, "brick", "brick", len, 2.6, 0.2, &low);
-        let high: Vec<Hole> = holes.iter().filter(|o| o.y0 > 1.0).map(|o| Hole { y0: o.y0 - 2.6, y1: o.y1 - 2.6, ..*o }).collect();
-        b.at(t(0.0, 2.6, 0.0), |b| wall(b, "corrugated", "rust_corrugated", len, h - 2.6, 0.14, &high));
-        b.mat("concrete").bx([-len * 0.5 - 0.12, 2.52, -0.12], [len * 0.5 + 0.12, 2.66, 0.14], 0.012);
-        for (k, o) in holes.iter().filter(|o| o.y0 > 1.0).enumerate() {
-            window(b, *o, 0.14, "rust_dark", if (k + i) % 3 == 0 { Fill::Boards } else { Fill::Glass });
-            b.mat("rust_dark").bx([o.x - o.w * 0.5, 4.38, -0.03], [o.x + o.w * 0.5, 4.42, 0.03], 0.0);
-        }
-        for k in 0..=n {
-            let x = (k as f32 - n as f32 * 0.5) * len / n as f32;
-            if i != 0 || x.abs() > 2.2 {
-                b.mat("rust_dark").bx([x - 0.09, 0.0, -0.26], [x + 0.09, h, -0.1], 0.0);
-            }
-        }
-        b.mat("rust").bx([-len * 0.5 - 0.15, 5.85, 0.05], [len * 0.5 + 0.15, 6.2, 0.18], 0.01);
-    });
-    // Trusses
-    for i in 0..5 {
-        let x = -8.0 + 4.0 * i as f32;
-        b.mat("rust_dark");
-        beam_i(b, vec3(x, 5.75, -6.9), vec3(x, 5.75, 6.9), 0.2);
-        beam_i(b, vec3(x, 4.95, -6.9), vec3(x, 4.95, 6.9), 0.16);
-        for k in 0..10 {
-            let z = -6.3 + 1.4 * k as f32;
-            let s = if k % 2 == 0 { 0.4 } else { -0.4 };
-            b.cyl(vec3(x, 5.35 - s, z - 0.7), vec3(x, 5.35 + s, z + 0.7), 0.03, 0.03, 5);
-        }
-    }
-    // Crane beam with a hook
-    b.mat("paint_yellow");
-    beam_i(b, vec3(-9.7, 4.7, 1.0), vec3(9.7, 4.7, 1.0), 0.35);
-    b.bx([-2.4, 4.3, 0.75], [-1.7, 4.65, 1.25], 0.03);
-    b.mat("steel_dark").cyl(vec3(-2.05, 3.5, 1.0), vec3(-2.05, 4.35, 1.0), 0.014, 0.014, 6).tube(&spline(&[vec3(-2.05, 3.52, 1.0), vec3(-2.05, 3.4, 1.0), vec3(-1.95, 3.28, 1.0), vec3(-2.05, 3.2, 1.0), vec3(-2.16, 3.3, 1.0)], 4), 0.022, 8);
-    b.at(t(0.0, 0.0, 7.0), |b| {
-        door_frame(b, 2.0, 2.4, 0.3, "paint_yellow");
-        b.mat("corrugated").at(t(0.0, 2.78, 0.22) * rz(90.0), |b| {
-            b.lathe(&[(0.0, -2.15), (0.24, -2.15), (0.24, 2.15), (0.0, 2.15)], 18, TAU);
-        });
-        b.at(t(-0.2, 2.35, 0.03) * rz(-3.0), |b| {
-            b.corrugated(3.8, 0.4, 0.16, 0.012);
-        });
-        for s in [-1.0f32, 1.0] {
-            hazard_strip(b, t(s * 2.4, 0.9, 0.105), 0.3, 0.05);
-            b.mat("paint_yellow").cyl(vec3(s * 2.3, -0.2, 0.5), vec3(s * 2.3, 0.95, 0.5), 0.09, 0.09, 14).sphere(vec3(s * 2.3, 0.95, 0.5), vec3(0.09, 0.05, 0.09), 14);
-        }
-        text(b, t(5.6, 1.6, 0.105), 0.9, 0.45, "danger");
-        text(b, t(-5.6, 1.6, 0.105), 1.2, 0.3, "atlas");
-    });
-    b.mat("paint_grey").cyl(vec3(-9.72, 3.1, -6.6), vec3(-9.72, 3.1, 6.6), 0.12, 0.12, 14).cyl(vec3(-9.72, 0.0, -5.5), vec3(-9.72, 3.1, -5.5), 0.12, 0.12, 14);
-    b.mat("rust").cyl(vec3(-6.0, 6.1, -4.5), vec3(-6.0, 7.2, -4.5), 0.3, 0.28, 20).cyl(vec3(-5.0, 6.1, -4.5), vec3(-5.0, 6.9, -4.5), 0.3, 0.28, 20);
-    b.at(ry(180.0) * t(0.0, 0.0, 7.1), |b| ivy(b, 6.0, 4.5, 1.8, 130));
-    // Painted lanes
-    b.mat("label");
-    for s in [-1.0f32, 1.0] {
-        for k in 0..6 {
-            b.at(t(s * 2.2, 0.004, -5.5 + 2.1 * k as f32) * ry(90.0) * rx(-90.0), |b| {
-                b.decal(Vec3::ZERO, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.05, 0.0), label("hazard"));
-            });
-        }
-    }
-    floor_litter(b, w, d, 24);
-}
-
-fn hospital(b: &mut B) {
-    let (w, d, h) = (16.0f32, 12.0f32, 3.48f32);
-    slabs(b, w, d, 3.6, "tiles", "plaster", "concrete_dark");
-    sides(b, w, d, |b, i, len| {
-        let mut holes = Vec::new();
-        if i == 0 {
-            holes.push(gap(1.2));
-        }
-        let n = (len / 2.7) as i32;
-        for k in 0..n {
-            let x = (k as f32 - (n - 1) as f32 * 0.5) * len / n as f32;
-            if i != 0 || x.abs() > 2.4 {
-                holes.push(Hole { x, w: 1.7, y0: 1.0, y1: 2.5 });
-            }
-        }
-        wall(b, "plaster", "tiles", len, h, 0.2, &holes);
-        for (k, o) in holes.iter().enumerate().skip(usize::from(i == 0)) {
-            window(b, *o, 0.2, "paint_white", [Fill::Glass, Fill::Boards, Fill::Glass, Fill::Open][(k + i) % 4]);
-        }
-        b.mat("paint_blue").bx([-len * 0.5 - 0.02, 2.72, 0.09], [len * 0.5 + 0.02, 2.98, 0.13], 0.006);
-        b.mat("concrete").bx([-len * 0.5 - 0.12, 3.42, -0.1], [len * 0.5 + 0.12, 3.85, 0.14], 0.015);
-        if i != 0 {
-            // Hand rail inside
-            b.mat("wood_handle").cyl(vec3(-len * 0.5 + 0.4, 0.88, -0.17), vec3(len * 0.5 - 0.4, 0.88, -0.17), 0.022, 0.022, 8);
-        }
-    });
-    b.at(t(0.0, 0.0, 6.0), |b| {
-        door_frame(b, 1.2, 2.4, 0.2, "paint_white");
-        // Canopy
-        b.mat("concrete").bx([-2.2, 2.55, 0.1], [2.2, 2.75, 1.1], 0.02);
-        for s in [-1.0f32, 1.0] {
-            b.mat("paint_white").cyl(vec3(s * 2.0, -0.4, 0.95), vec3(s * 2.0, 2.55, 0.95), 0.06, 0.06, 12);
-        }
-        b.mat("paint_white").bx([-1.5, 2.8, 0.13], [1.5, 3.38, 0.22], 0.02);
-        for (x, l) in [(-1.1f32, "cross"), (0.0, "cross"), (1.1, "cross")] {
-            text(b, t(x, 3.09, 0.222), 0.24, 0.24, l);
-        }
-    });
-    for i in 0..4 {
-        for (k, z) in [-3.0f32, 1.5].iter().enumerate() {
-            let hang = if (i + k) % 3 == 1 { b.rng.range(8.0, 16.0) } else { 0.0 };
-            b.at(t(-6.0 + 4.0 * i as f32, 3.42, *z) * rz(hang), |b| {
-                b.mat("paint_white").bx([-0.6, -0.1, -0.15], [0.6, 0.0, 0.15], 0.01);
-                b.mat(if (i, k) == (2, 0) { "glow_white" } else { "ceramic" }).bx([-0.55, -0.112, -0.1], [0.55, -0.098, 0.1], 0.0);
-            });
-        }
-    }
-    // Curtain rails with torn curtains
-    for x in [-5.4f32, -2.6, 2.6, 5.4] {
-        b.mat("steel").cyl(vec3(x, 2.35, -5.8), vec3(x, 2.35, -3.6), 0.012, 0.012, 6).cyl(vec3(x, 2.35, -3.6), vec3(x, 3.48, -3.6), 0.008, 0.008, 5);
-        let end = b.rng.range(0.5, 1.0);
-        for flip in [false, true] {
-            b.mat("linen").sheet(24, 5, vec2(1.6, 1.7), |u, v| {
-                let u = if flip { 1.0 - u } else { u };
-                vec3(x + 0.045 * (u * 40.0).sin() * (0.4 + v) + if flip { 0.0 } else { 0.004 }, 2.33 - v * (1.5 + 0.12 * (u * 17.0).sin()), -5.75 + u * 2.0 * end)
-            });
-        }
-    }
-    text(b, t(-7.88, 1.8, 0.0) * ry(90.0), 0.35, 0.35, "biohazard");
-    text(b, t(0.0, 2.0, -5.88), 0.4, 0.4, "cross");
-    b.at(ry(90.0) * t(0.0, 0.0, 8.1), |b| ivy(b, 4.6, 3.2, 1.0, 80));
-    b.at(t(0.0, 0.0, 6.1), |b| ivy(b, -7.2, 3.3, 0.7, 50));
-    floor_litter(b, w, d, 26);
-}
-
 fn station(b: &mut B) {
     let (w, d, h) = (18.0f32, 18.0f32, 6.88f32);
-    slabs(b, w, d, 7.0, "concrete_floor", "wall_grey", "wall_grey");
+    shell_floors(b, w, d, 7.0, "concrete_floor", "", 73);
+    b.wear = 0.0;
+    b.mat("wall_grey").bx([-9.0, 6.88, -9.0], [9.0, 7.0, 9.0], 0.0).bx([-9.08, 7.0, -9.08], [9.08, 7.12, 9.08], 0.02);
     sides(b, w, d, |b, i, len| {
         let mut holes = if i == 0 { vec![gap(1.8)] } else { vec![] };
         for x in [-6.0f32, -2.0, 2.0, 6.0] {
             holes.push(Hole { x, w: 0.6, y0: 3.4, y1: 5.8 });
         }
-        wall(b, "wall_white", "wall_grey", len, h, 0.2, &holes);
+        Wall { len, h, holes: &holes, out: "wall_white", core: "concrete_old", inn: "wall_grey", loss: [0.02, 0.04], step: 0.6, seed: 90 + i as u32, ..Wall::default() }.build(b);
         for x in [-6.0f32, -2.0, 2.0, 6.0] {
             b.mat("glass").bx([x - 0.3, 3.4, -0.02], [x + 0.3, 5.8, 0.02], 0.0);
             b.mat("composite_dark").bx([x - 0.36, 3.34, -0.12], [x - 0.3, 5.86, 0.13], 0.01).bx([x + 0.3, 3.34, -0.12], [x + 0.36, 5.86, 0.13], 0.01);
+        }
+        // Cladding panels with open joints, some have dropped off
+        for (r, (y0, y1)) in [(0.05f32, 1.27f32), (1.33, 2.97), (6.23, 6.72)].iter().enumerate() {
+            for k in 0..12 {
+                let x = -8.25 + 1.5 * k as f32;
+                if (i == 0 && x.abs() < 2.6) || (k % 2 == 0 && r == 2) {
+                    continue;
+                }
+                let luck = b.rng.f();
+                if luck < 0.07 {
+                    b.mat("rust_dark").bx([x - 0.7, *y0 + 0.2, 0.09], [x + 0.7, *y0 + 0.24, 0.115], 0.0);
+                    continue;
+                }
+                let (tilt, ww) = (if luck < 0.12 { b.rng.range(-2.0, 2.0) } else { 0.0 }, if r == 2 { 1.45 } else { 0.72 });
+                let xx = if r == 2 { x - 0.75 } else { x };
+                b.mat(if luck > 0.86 { "wall_grey" } else { "wall_white" }).vary().at(t(xx, (y0 + y1) * 0.5, 0.135) * rz(tilt), |b| {
+                    b.cube(Vec3::ZERO, vec3(ww, (y1 - y0) * 0.5, 0.03), 0.014);
+                });
+                if r == 1 {
+                    b.mat("steel_dark");
+                    for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                        b.bx([xx + sx * 0.64 - 0.012, 2.15 + sy * 0.74 - 0.012, 0.16], [xx + sx * 0.64 + 0.012, 2.15 + sy * 0.74 + 0.012, 0.17], 0.0);
+                    }
+                }
+            }
         }
         // Panel joints and ribs
         b.mat("composite_dark");
@@ -1583,79 +1273,56 @@ fn station(b: &mut B) {
         let d = vec3(a.sin(), 0.0, a.cos());
         b.mat("rubber").cable(&[d * 2.95 + Vec3::Y * 6.4, d * 3.2 + Vec3::Y * 5.9, d * 4.2 + Vec3::Y * 6.0, d * 5.4 + Vec3::Y * 6.5], 0.035, 6);
     }
-    floor_litter(b, w, d, 16);
-}
-
-fn apartments(b: &mut B) {
-    let (w, d, floors, fh) = (15.8f32, 11.8f32, 5usize, 2.8f32);
-    b.mat("concrete_dark").bx([-w * 0.5, -2.0, -d * 0.5], [w * 0.5, 0.0, d * 0.5], 0.05);
-    // Dark insides that show behind the openings
-    b.mat("concrete_dark").bx([-w * 0.5 + 1.4, 0.0, -d * 0.5 + 1.4], [w * 0.5 - 1.4, 12.6, d * 0.5 - 1.4], 0.0);
-    for f in 0..=floors {
-        let y = f as f32 * fh;
-        let cut = if f == floors { 3.0 } else { 0.0 };
-        b.mat("concrete").bx([-w * 0.5, y - 0.12, -d * 0.5], [w * 0.5 - cut, y + 0.1, d * 0.5], 0.02);
-    }
-    sides(b, w, d, |b, i, len| {
-        let n = (len / 2.6) as i32;
-        for f in 0..floors {
-            // The top corner has collapsed
-            let gone = |x: f32| f == floors - 1 && ((i == 1 && x > -2.0) || (i == 0 && x > 4.4) || (i == 2 && x < -4.4));
-            let mut holes = Vec::new();
-            for k in 0..n {
-                let x = (k as f32 - (n - 1) as f32 * 0.5) * len / n as f32;
-                if gone(x) {
-                    holes.push(Hole { x, w: len / n as f32 + 0.01, y0: b.rng.range(0.1, 1.1), y1: fh });
-                } else if f == 0 && k == n / 2 {
-                    holes.push(Hole { x, w: 1.5, y0: 0.0, y1: 2.3 });
-                } else {
-                    holes.push(Hole { x, w: 1.5, y0: 0.85, y1: 2.3 });
-                }
-            }
-            b.at(t(0.0, f as f32 * fh, 0.0), |b| {
-                wall(b, if f == 0 { "concrete" } else { "plaster" }, "concrete_dark", len, fh - 0.02, 0.24, &holes);
-                for (k, o) in holes.iter().enumerate() {
-                    let r = b.rng.below(6);
-                    if gone(o.x) {
-                        continue;
-                    }
-                    if r < 4 {
-                        window(b, *o, 0.24, "paint_grey", if r == 0 { Fill::Boards } else { Fill::Glass });
-                    }
-                    // Balconies in two columns of the long sides
-                    if i % 2 == 0 && f > 0 && (k == 1 || k == 4) {
-                        b.mat("concrete").bx([o.x - 1.15, 0.0, 0.1], [o.x + 1.15, 0.14, 0.95], 0.02);
-                        if b.rng.f() < 0.75 {
-                            b.mat("rust").bx([o.x - 1.12, 0.95, 0.88], [o.x + 1.12, 1.0, 0.93], 0.005);
-                            for m in 0..12 {
-                                let x = o.x - 1.1 + 0.2 * m as f32;
-                                b.bx([x - 0.01, 0.14, 0.895], [x + 0.01, 0.96, 0.915], 0.0);
-                            }
-                            for s in [-1.0f32, 1.0] {
-                                b.bx([o.x + s * 1.1 - 0.015, 0.95, 0.1], [o.x + s * 1.1 + 0.015, 1.0, 0.9], 0.0);
-                            }
-                        }
-                    } else if b.rng.f() < 0.12 {
-                        b.scan_in("exterior_aircon_unit", &["=exterior_aircon_unit_rusted"], 300, ry(0.0), vec3(o.x, 0.55, 0.32), vec3(0.4, 0.26, 0.18));
-                    }
-                }
-            });
+    // Roof: radome, dish, vents, solar field
+    b.at(t(-4.2, 7.1, -3.6), |b| {
+        b.mat("composite_dark").cyl_y([0.0, 0.0, 0.0], 1.75, 0.5, 28);
+        let n = 9;
+        let profile: Vec<(f32, f32)> = (0..=n).map(|i| {
+            let a = PI * (0.32 - 0.82 * i as f32 / n as f32 + 0.0);
+            (2.0 * a.cos(), 1.55 - 1.72 * a.sin())
+        }).collect();
+        b.mat("composite_white").lathe(&profile, 20, TAU);
+        b.mat("composite_dark");
+        for k in 0..10 {
+            let a = k as f32 / 10.0 * TAU;
+            b.tube(&profile.iter().map(|&(r, y)| vec3(a.cos() * (r + 0.005), y, a.sin() * (r + 0.005))).collect::<Vec<_>>(), 0.018, 4);
         }
-        // Tide lines from the flood
-        b.mat("soil").bx([-len * 0.5, 0.05, 0.121], [len * 0.5, 0.42, 0.126], 0.0);
-        b.mat("rust").cyl(vec3(-len * 0.5 + 0.3, 0.0, 0.18), vec3(-len * 0.5 + 0.3, 11.0, 0.18), 0.05, 0.05, 6);
     });
-    for i in 0..12 {
-        let f = i as f32 / 11.0;
-        let p = if f < 0.5 { vec3(4.6 + 6.4 * f, 14.0, 5.7) } else { vec3(4.8, 14.0, 5.7 - 22.0 * (f - 0.5)) };
-        let l = b.rng.range(0.3, 0.9);
-        b.mat("rust").tube(&[p, p + vec3(l * 0.5, 0.02, 0.0), p + vec3(l, -0.25, 0.1)], 0.014, 4);
+    b.at(t(5.2, 7.12, -4.6), |b| {
+        b.mat("composite_dark").cyl_y([0.0, 0.0, 0.0], 0.45, 0.35, 16).cyl_y([0.0, 0.35, 0.0], 0.14, 1.0, 12);
+        b.at(t(0.0, 1.5, 0.0) * ry(35.0) * rx(48.0), |b| {
+            b.mat("composite_white").lathe(&[(0.0, 0.0), (0.5, 0.05), (0.95, 0.2), (1.3, 0.42), (1.28, 0.45), (0.94, 0.24), (0.5, 0.09), (0.0, 0.04)], 28, TAU);
+            b.mat("steel_dark").sphere(vec3(0.0, 0.85, 0.0), vec3(0.09, 0.12, 0.09), 10);
+            for k in 0..3 {
+                let a = k as f32 / 3.0 * TAU;
+                b.tube(&[vec3(a.cos() * 1.1, 0.3, a.sin() * 1.1), vec3(0.0, 0.85, 0.0)], 0.014, 4);
+            }
+        });
+    });
+    for i in 0..4 {
+        b.at(t(-6.6 + 3.3 * i as f32, 7.45, 5.4) * rx(24.0), |b| {
+            b.mat("composite_dark").bx([-1.4, -0.04, -0.85], [1.4, 0.0, 0.85], 0.006);
+            if i != 2 {
+                b.mat("solar").card([vec3(-1.36, 0.004, 0.81), vec3(1.36, 0.004, 0.81), vec3(1.36, 0.004, -0.81), vec3(-1.36, 0.004, -0.81)], [vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)], Some(Vec3::Y));
+            }
+            b.mat("steel_dark");
+            for x in [-1.1f32, 1.1] {
+                b.bx([x - 0.03, -0.75, -0.6], [x + 0.03, 0.0, -0.54], 0.0);
+            }
+        });
     }
-    for (x, z, s) in [(-3.0f32, 1.0f32, 1.2f32), (-5.5, -3.0, 0.8)] {
-        b.mat("concrete_dark").bx([x - s, 13.9, z - s], [x + s, 13.9 + s * 0.5, z + s], 0.03);
+    for (x, z) in [(1.2f32, 0.6f32), (2.6, 0.6)] {
+        b.mat("composite").bx([x - 0.55, 7.1, z - 0.55], [x + 0.55, 7.75, z + 0.55], 0.05);
+        b.mat("rust_dark").cyl_y([x, 7.74, z], 0.42, 0.06, 18);
     }
-    b.at(t(0.0, 0.0, 6.0), |b| ivy(b, -5.6, 8.0, 1.6, 150));
-    b.at(ry(180.0) * t(0.0, 0.0, 6.0), |b| ivy(b, 3.6, 6.0, 1.8, 110));
+    b.mat("steel_dark").tube(&[vec3(8.2, 7.1, 8.2), vec3(8.2, 10.3, 8.2)], 0.035, 6);
+    for k in 0..3 {
+        b.tube(&[vec3(7.8 + 0.1 * k as f32, 9.9 - 0.35 * k as f32, 8.2), vec3(8.6 - 0.1 * k as f32, 9.9 - 0.35 * k as f32, 8.2)], 0.012, 4);
+    }
+    b.mat("glow_red").sphere(vec3(8.2, 10.32, 8.2), Vec3::splat(0.05), 8);
+    // Drops of rust and moss at the foot
+    b.at(ry(90.0) * t(0.0, 0.0, 9.2), |b| ivy(b, 6.4, 4.2, 1.2, 130));
+    floor_litter(b, w, d, 16);
 }
 
 fn radio_tower(b: &mut B) {
@@ -1730,7 +1397,7 @@ fn overpass(b: &mut B) {
     let mut p = edge(-1.0);
     p.extend(edge(1.0).into_iter().rev());
     b.at(t(0.0, 5.05, 0.0) * rx(-90.0), |b| {
-        b.mat("concrete").extrude(&p, 0.5, 0.04);
+        b.mat("concrete_old").extrude(&p, 0.5, 0.04);
     });
     let q: Vec<Vec2> = p.iter().map(|p| vec2(p.x * 0.9, p.y * 0.975)).collect();
     b.at(t(0.0, 5.33, 0.0) * rx(-90.0), |b| {
@@ -1740,18 +1407,18 @@ fn overpass(b: &mut B) {
     for i in 0..5 {
         b.bx([-0.06, 5.36, -6.6 + 2.8 * i as f32], [0.06, 5.386, -5.2 + 2.8 * i as f32], 0.0);
     }
-    b.mat("concrete");
+    b.mat("concrete_old");
     for x in [-2.6f32, -0.9, 0.9, 2.6] {
         b.bx([x - 0.22, 4.45, -7.5], [x + 0.22, 4.85, 7.5], 0.03);
     }
     for s in [-1.0f32, 1.0] {
         // Piers with a cap and guards along the road, one gap
         let x = s * 3.0;
-        b.mat("concrete").bx([x - 0.48, -1.0, -0.48], [x + 0.48, 4.0, 0.48], 0.08);
+        b.mat("concrete_old").bx([x - 0.48, -1.0, -0.48], [x + 0.48, 4.0, 0.48], 0.08);
         for (z0, z1) in if s > 0.0 { [(-7.4f32, 1.0f32), (4.2, 7.3)] } else { [(-7.2, -2.0), (-1.96, 7.4)] } {
             b.bx([s * 3.72 - 0.16, 5.28, z0], [s * 3.72 + 0.16, 5.85, z1], 0.05);
         }
-        b.mat("soil").bx([x - 0.485, -0.2, -0.485], [x + 0.485, 0.35, 0.485], 0.06);
+        b.mat("moss").bx([x - 0.485, -0.2, -0.485], [x + 0.485, 0.35, 0.485], 0.06);
         b.mat("label").decal(vec3(x, 1.7, 0.4815), vec3(0.4, 0.0, 0.0), vec3(0.0, 0.2, 0.0), label("sign2"));
         for i in 0..13 {
             let c = vec3(-3.6 + 0.6 * i as f32, 5.05 + 0.12 * (i % 2) as f32, s * 7.5);
@@ -1759,14 +1426,14 @@ fn overpass(b: &mut B) {
             b.mat("rust").tube(&[c, c + vec3(0.0, 0.0, s * 0.3), c + vec3(dx, dy, s * l)], 0.013, 5);
         }
     }
-    b.mat("concrete").bx([-3.9, 3.95, -0.6], [3.9, 4.5, 0.6], 0.08);
+    b.mat("concrete_old").bx([-3.9, 3.95, -0.6], [3.9, 4.5, 0.6], 0.08);
     debris_at(b, 24, 5.38, 3.2, 7.0, 0.12);
     b.at(t(0.0, 4.6, 0.0), |b| {
         // Vines hanging over the edge
         for i in 0..70 {
             let s = if i % 2 == 0 { 1.0f32 } else { -1.0 };
             let z = b.rng.range(-6.5, -1.5) * s;
-            let y = b.rng.range(-1.6, 0.9);
+            let y = b.rng.range(-0.2, 0.9);
             b.at(ry(90.0 * s) * t(0.0, y, 3.95), |b| ivy(b, z, 0.25, 0.1, 1));
         }
     });

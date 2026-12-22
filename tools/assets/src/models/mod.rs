@@ -1,11 +1,13 @@
 //! Every model by name.
 
 mod animals;
+mod buildings;
 pub mod chars;
 mod devices;
 mod items;
 mod nature;
 mod ruins;
+mod shell;
 mod structures;
 mod wear;
 mod weapons;
@@ -55,6 +57,10 @@ pub fn build_all(names: &[&str]) -> Set {
                 stand_in(&mut b, boxes);
             }
             let mut model = b.finish(name);
+            if std::env::var_os("ASSETS_COUNT").is_some() {
+                let list: Vec<String> = model.parts.iter().map(|p| format!("{} {}", crate::mats::Mat::get(p.mat).name, p.mesh.idx.len() / 3)).collect();
+                eprintln!("{name}: {} before weathering: {}", model.triangles(), list.join(", "));
+            }
             // Built things gather dirt and shade themselves
             if builder.is_some_and(|i| WEATHERED.contains(&i)) {
                 crate::bake::weather(&mut model);
