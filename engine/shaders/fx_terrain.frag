@@ -85,11 +85,18 @@ void main() {
     bump /= max(total, 1e-4);
     mr /= max(total, 1e-4);
     // Broad patches of lighter and darker, warmer and cooler ground, and small ones that fade out close by
-    const float broad = fbm(worldPos.xz * 0.013, 4), patchy = fbm(worldPos.zx * 0.11 + 5.0, 3);
+    const float broad = fbm(uv * 0.013, 4), patchy = fbm(uv.yx * 0.11 + 5.0, 3);
     albedo *= (0.62 + 0.76 * broad) * (0.82 + 0.36 * patchy);
     albedo *= mix(vec3(1.06, 1.0, 0.92), vec3(0.95, 1.01, 1.05), smoothstep(0.3, 0.65, patchy));
     // Rock shows through where it is steep, whatever the layers say
     const float steep = smoothstep(0.80, 0.66, n0.y + (patchy - 0.45) * 0.16) * (1.0 - clamp(weights[4] / 15.0 + weights[5] / 15.0, 0.0, 1.0));
+    // Cliffs are layered: beds of different thickness and shade, slightly folded
+    const float wall = smoothstep(0.8, 0.6, n0.y);
+    if (wall > 0.0) {
+        const float bed = worldPos.y + fbm(worldPos.xz * 0.02, 2) * 9.0;
+        const float bands = vnoise(vec2(bed * 0.28, 3.0)) * 0.55 + vnoise(vec2(bed * 1.1, 9.0 + patchy)) * 0.45;
+        albedo *= mix(vec3(1.0), mix(vec3(0.6, 0.56, 0.54), vec3(1.28, 1.2, 1.1), smoothstep(0.2, 0.8, bands)), wall);
+    }
     if (steep > 0.02) {
         const Layer rock = layerAt(fx, 4u, uv, dx, dy, far);
         albedo = mix(albedo, rock.albedo * (0.7 + 0.6 * broad), steep);
