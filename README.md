@@ -111,6 +111,22 @@ network, and hosting a new world or a save. A router needs its UDP port forwarde
 The server's key is made on first start (`~/.local/share/asm-surv/server.key`), the player's too (`identity.key`):
 the key is who you are on a server. On the dedicated server `--pvp` and `--raze` allow fights and damage to what others built.
 
+The dedicated server keeps its world in `world.sav` beside its key (`--world FILE`): loaded on start, written every
+five minutes and when the server is stopped with Ctrl-C or `SIGTERM`; `world.sav.1` to `.3` are the ones before.
+Next to it lie `bans.txt`, `guard.dat` and `cases.jsonl`. For a server open to strangers:
+
+```
+build/asm-surv-server --name "Shore" --admins admins.txt --decay 30 --newcomers 8
+```
+
+- `--admins FILE`, `--wardens FILE`: a line of 64 hex digits per key (the game logs one's own as "this game's key").
+  Admins type the console's cheats and `kick PLACE`, `ban PLACE|NUMBER|KEY`, `unban NUMBER|KEY`, `bans`, `cases`,
+  `case N`, `clear N` in their own console (`F1`); the players screen has kick and ban as buttons. Wardens are sent
+  the guard's cases and are players in all else.
+- `--decay DAYS`: what somebody built falls to ruins when nobody of their crew came for that long. Off by default.
+- `--newcomers N`: keys never seen here that one address may bring in a day (8), so that nobody fills the server's
+  4,096 records of people with made-up players.
+
 ## Console
 
 `help` lists everything, Tab completes. Cheats must be allowed first: `cheats 1`.

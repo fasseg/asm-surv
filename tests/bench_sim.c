@@ -587,11 +587,11 @@ static void scene_online(void) {
     printf("%-28s mean %6.3f ms  p99 %6.3f  p99.9 %6.3f  worst %6.3f  (goal %.0f / %.0f)%s\n", "town on a server, 128 on a bad line", mean, (double)each[n * 99 / 100], (double)each[(int)((double)n * 0.999)], worst, GOAL_MEAN, GOAL_WORST, over ? "  ABOVE" : "");
     free(each);
     const double per = 1.0 / ((double)seconds * all);
-    printf("  %d s of game time in %.0f s: to each %.2f kB/s (positions %.2f, things %.2f, own %.2f, events %.2f, what flies %.2f); %llu orders sent, %llu carried out, %llu held back by the limits; "
+    printf("  %d s of game time in %.0f s: to each %.2f kB/s (positions %.2f, things %.2f, own %.2f, events %.2f, what flies %.2f, who is who %.3f); %llu orders sent, %llu carried out, %llu held back by the limits; "
            "%llu blows and shots by the hunters, %llu looked back for; %llu of %llu input ticks made up\n", seconds, real,
-           (double)(s1.snapshot_bytes + s1.thing_bytes + s1.own_bytes + s1.event_bytes + s1.shot_bytes - s0.snapshot_bytes - s0.thing_bytes - s0.own_bytes - s0.event_bytes - s0.shot_bytes) * per / 1000,
+           (double)(s1.snapshot_bytes + s1.thing_bytes + s1.own_bytes + s1.event_bytes + s1.shot_bytes + s1.folk_bytes - s0.snapshot_bytes - s0.thing_bytes - s0.own_bytes - s0.event_bytes - s0.shot_bytes - s0.folk_bytes) * per / 1000,
            (double)(s1.snapshot_bytes - s0.snapshot_bytes) * per / 1000, (double)(s1.thing_bytes - s0.thing_bytes) * per / 1000, (double)(s1.own_bytes - s0.own_bytes) * per / 1000, (double)(s1.event_bytes - s0.event_bytes) * per / 1000,
-           (double)(s1.shot_bytes - s0.shot_bytes) * per / 1000, (unsigned long long)(B.orders - orders0), (unsigned long long)(s1.commands - s0.commands), (unsigned long long)(s1.commands_refused - s0.commands_refused),
+           (double)(s1.shot_bytes - s0.shot_bytes) * per / 1000, (double)(s1.folk_bytes - s0.folk_bytes) * per / 1000, (unsigned long long)(B.orders - orders0), (unsigned long long)(s1.commands - s0.commands), (unsigned long long)(s1.commands_refused - s0.commands_refused),
            (unsigned long long)(B.strikes - strikes0), (unsigned long long)(s1.rewinds - s0.rewinds), (unsigned long long)(s1.inputs_idle - s0.inputs_idle), (unsigned long long)(s1.inputs - s0.inputs));
     const int found = bots_verdict(O.sv, 1);
     if (found != VERDICT_CLEAR || s1.cases || online_playing(&O) != all) { printf("  PLAYING BY THE RULES WAS NOTED: verdict %d, %llu cases, %d of %d still in\n", found, (unsigned long long)s1.cases, online_playing(&O), all); missed = 1; }

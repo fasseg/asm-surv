@@ -73,6 +73,9 @@ $(BUILD)/tests/test_online_ui: $(BUILD)/san/tests/test_online_ui.o $(call SAN_OB
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ -lm
 # tests/test_online_X.c link the simulation and the whole network code
+# (naming the objects makes them files that ought to exist: without it, a source file that is new and not built yet
+# lets make fall back on the rule for test_% above, which links without the network)
+$(call SAN_OBJ,$(NET_ONLY) $(ONLINE_SRC)):
 $(BUILD)/tests/test_online_%: $(BUILD)/san/tests/test_online_%.o $(call SAN_OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm

@@ -121,6 +121,7 @@ int online_start(const online_options *opt) {
         o.scfg.host.password = o.password[0] ? o.password : 0;
         /* whom this player has banned stays banned in whatever they host next: the list lies beside their key */
         if (opt->key && snprintf(o.bans, sizeof o.bans, "%s.bans", opt->key) < (int)sizeof o.bans) o.scfg.ban_file = o.bans;
+        o.scfg.newcomers = 8;                       /* strangers a day from one address, as on a dedicated server */
         if (start_job()) { o.on = 0; return refuse("The computer has no thread to spare."); }
     } else {
         snprintf(o.address, sizeof o.address, "%s", opt->address);

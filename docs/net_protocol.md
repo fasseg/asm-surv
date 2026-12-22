@@ -633,8 +633,8 @@ bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on avera
 # Part two: the game on top
 
 `common/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `server/main.c` (the dedicated server)
-and `client/linux-x86_64/app/online.c` (the game's side). State: joining, seeing each other, moving, building pieces, hitting. What
-is still missing is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
+and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 4. What
+is still open is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
 directly, the replay digest of `tests/test_replay.c` is unchanged.
 
 One rule carries the rest: **the server owns the simulation, a client owns nothing but its keys and its inputs.**
@@ -650,16 +650,27 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | Type | Direction | Stream | Content | Largest, bytes |
 |---|---|---|---|---|
 | `PM_HELLO` | c → s | control | protocol version, content hash, name | 33 |
-| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze) | 11 |
+| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze, decay) | 12 |
 | `PM_READY` | c → s | control | hash of the generated terrain, hash of the layout | 16 |
-| `PM_ENTER` | s → c | control | player slot, tick, time of day | 13 |
-| `PM_ROSTER` | s → c | control | slot, here or gone, name | 24 |
+| `PM_ENTER` | s → c | control | player slot, the server's tick in full (64 bits), time of day | 19 |
+| `PM_ROSTER` | s → c | control | one line of the list: slot, here, away (the body stands, its owner left), role, crew, person, the player's permanent number, ping, name | 37 |
+| `PM_INFO` | s → c | control | the server's name and note, places, rules, the receiver's role, how long a body stays (30 s, 300 s after a fight) | 56 + texts |
+| `PM_PINGS` | s → c | control | round trips that moved by 5 ms or more, every 5 s | 3 per player |
+| `PM_CHAT` | both | control | a line to all or to the crew; down also the server's own notices | 200 |
+| `PM_HUSH` | s → c | control | your last line was not passed on: wait so many tenths of a second | 2 |
+| `PM_ADMIN` | c → s | control | a console line. Carried out for admins; wardens may read cases; anybody else is told no | 200 |
+| `PM_BANS` | s → c | control | to admins: who is banned (number and name), 16 a message, the whole list when it changes | 383 |
+| `PM_CASE` | s → c | control | to admins and wardens: one case as the guard wrote it, a line of JSON | 2048 |
 | `PM_INPUT` | c → s | unreliable | newest sequence number, the tick the client showed, the last 6 inputs | 48 |
-| `PM_COMMAND` | c → s | state | one `sim_cmd` | 43 |
+| `PM_COMMAND` | c → s | state | one `sim_cmd`, with up to 24 bytes of text (a crew's name) | 66 |
 | `PM_SNAPSHOT` | s → c | unreliable, with verdict | section 18 | budget |
-| `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 63 each, 11 to 15 typically |
-| `PM_PIECES` | s → c | state | up to 40 building pieces or "gone" | 26 each |
-| `PM_CHAT`, `PM_OWN` | | | reserved: chat (N7); bag, queue and research of one's own (N5) | |
+| `PM_SHOTS` | s → c | unreliable | what flies, burns or lies armed near you: up to 48, with every snapshot while there is any | 863 |
+| `PM_MATES` | s → c | unreliable | where the people of your crew are, to the metre, once a second, wherever they are | 83 |
+| `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 53 each, 11 to 15 typically |
+| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts) | 313, 494, 109, 14, 22, 263, 456, 60 |
+| `PM_FOLK` | s → c | state | who is who: up to 96 people (index, name, crew, slot while in the world), crews (members, founder, name) or bases (holder, size) | 22, 55, 4 each |
+| `PM_THINGS` | s → c | bulk | what stands and lies in one 256 m square: pieces (with owner, lock, base), devices (with their user), links, containers from outside, drops, changed nodes; or "gone" | 32, 18, 6, 19, 40, 7 each; 30,000 a message |
+| `PM_SETTLED` | s → c | bulk | all that is near you has been told: after joining and after every larger load | 1 |
 
 Indices take the bits their limit needs (`MAX_PLAYERS`, `MAX_CREATURES`, `MAX_PIECES`). The constants set the
 widths at compile time, so both sides must be the same build: the app hash of the handshake (section 4) contains
@@ -680,8 +691,15 @@ client                                   server
 
 - The world is never sent: both sides generate it. Only the seed crosses, and two hashes come back
   (`proto_terrain_hash`: all heights; `proto_layout_hash`: every node and loot spot with its kind and place).
-- The slot goes by the public key of the connection (`player.id`): the same key gets the same body back
-  (`sim_player_return`); a key whose body is still in the world is refused with `NET_BUSY`.
+- Who one is goes by the public key of the connection (`sim_player_join`): a key that was here before gets its person
+  back, as they left or into the body that still stands; a new key is a newcomer at the shore; a key that is in the
+  world already is refused with `NET_BUSY`, a banned one with `NET_BANNED`, and a new key from an address that
+  brought in its share of strangers today (`--newcomers`, 8) with `NET_FULL`. The world's own first character
+  belongs to the host's key or to nobody.
+- **Leaving**: a connection that ends calls `sim_player_logout`. The body stands for 30 s, or until 5 minutes after
+  its last fight with another player, moved by the simulation alone; the list shows its line as away, and it goes
+  with `EV_PLAYER_GONE`. Coming back before that takes the body over as it is. Only a kick, a ban or the guard's
+  verdict take it out at once (`sim_player_leave`).
 - World state is held back until the first input arrives. A snapshot that reaches a client before it has processed
   ENTER would be thrown away while the transport reports it delivered, and the server would believe the client
   knows what it does not.
@@ -754,8 +772,17 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
 | other players: health, bag, research, skills, name of what they craft | never. A hit shows as a counter going up |
 | creatures: place, kind, clip | within 250 m and not hidden |
 | creatures: health, target, mode | never |
-| building pieces | within 700 m, by distance alone; health and stability included |
-| container contents | not yet at all (N5: only while open) |
+| pieces, devices, links, containers from outside, drops, felled trees and mined rocks | by 256 m squares of the map around the player (`things.c`); health and stability included |
+| whose a piece is, how it is locked, which base it belongs to; who works at a station | with the piece and the device |
+| container contents, a device's numbers | only while one has it open, and only to who has it open (`own.c`) |
+| one's own bag, queue, research, skills, bed, counts; one's person: crew, invitation, rights | to oneself (`PM_OWN`) |
+| people: name, crew, slot | everybody in the world, one's own crew, the owners and holders of what one was shown (`folk.c`) |
+| crews (name, founder, members) and whose base is whose | everybody: it says nothing of where anything is |
+| who was asked into which crew, when somebody was last here, what those away left where, their keys | never. One's own founder's last visit is told to the crew |
+| where the people of one's crew are | to the crew, once a second, to the metre (`PM_MATES`) |
+| the list: name, role, crew, ping, a permanent number per player | everybody. The number is a keyed hash of the player's key under a secret of the server: the same in every session there, useless anywhere else |
+| bans, the guard's cases | admins; cases also to wardens. Cases hold numbers and fixed words only |
+| what flies, burns or lies armed | within sight range, with the snapshots (`PM_SHOTS`) |
 | the simulation's secret, the state of its dice, decoy bookkeeping, the guard's verdicts | never |
 
 - **Hidden** (`interest.c`): beyond 40 m a player or creature is told only while one of six lines is free: to head
@@ -769,9 +796,18 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
   dropped without having been looked at. 128 in one spot: 22,000 rays a second, 1.9 ms per tick with everything.
 - **Events** go to who `sim_event_for` names (range, addressee). What a player out of sight does is passed on within
   40 m only. Of the small sounds of others (steps, jumps, landings, splashes) at most the 2 nearest per tick.
-- **Pieces**: the server keeps a revision per piece and, per client, the revision and place it last told. News of a
-  removal is sent to those within 700 m of where the piece stood, not by its number, so a client far away does not
-  learn that something was built and torn down.
+- **Things**: the simulation stamps what changes (`common/sim/stamps.c`); the server keeps, per client and square, the
+  stamp up to which it was told, and sends what is newer. A square that is new to a client is a download on the bulk
+  stream at the line's own pace, the snapshots keep their share; `PM_SETTLED` says when all of it is there.
+- **May I?** A client asks its own copy with the simulation's own functions (`sim_may`, `sim_may_open`,
+  `claim_problem`) before it offers anything, so the copy must give the server's answer: owner, lock and base travel
+  with every piece, the user with every station (the time it stays theirs as ticks that are left), and `folk.c`
+  tells the people those numbers name. Changes are looked for three times a second and reach a client within
+  about half a second. The client's `sim.tick` is the server's (in full with `PM_ENTER`, then by the snapshots'
+  clock), because the crew window and the rules compare times in it. For the few seconds in which a copy can be
+  behind, the simulation calls a refusal late, which is no evidence (`sim_rights_fresh`).
+  `tests/online_compare.h` asks all three rights of every piece in reach on both sides, and checks that a copy
+  holds nothing of anybody else's invitations or absence.
 - Tested by `test_secrets`: every plaintext message of a session is searched, at all 8 bit offsets, for the
   simulation's secret, the dice, the other player's health and records. And differentially: two runs that differ
   only in what is the other player's alone (health, hunger, bag, research) must send the first player bit-identical
@@ -822,12 +858,12 @@ have got, at a place never in her sight; the other client is told nothing).
 
 ## 24. Weak points and open ends
 
-1. **Not there yet (N5)**: bag, crafting queue, research, container contents, devices and networks, nodes that are
-   gone, loot, drops, death and respawn, sleeping. The client's world still has every tree the seed gave it: walking
-   through a felled one is corrected by the server. Cheat commands of the console change only the client's copy and
-   should be refused while online.
-2. **Containers of others can be opened** by anybody (`may_open` asks only about corpses). Pieces cannot be damaged
-   or removed by others unless `--raze`. Ownership beyond that comes with crews (N6).
+1. **The full game against a server with crews has only been run by tests without graphics.** The crew window, the
+   lock under the crosshair and the players screen read the tables the network fills (`tests/online_compare.h` checks
+   those against the server), but nobody has clicked through them on a real server in this state.
+2. **Rights are known a moment late.** A lock or a crew that changes reaches the other clients within about half a
+   second. Until then a copy may say yes where the server says no; the simulation counts such a refusal as late for
+   5 s (`sim_rights_fresh`), so it is no evidence. A client that asks a third time after 5 s is not honest.
 3. **Decoy index**: a decoy takes a creature index that is free at that moment. If the simulation hands the index to
    a real creature later, the decoy moves to another index, which a careful observer could tell from a real creature
    (those keep their index for life).
@@ -835,13 +871,20 @@ have got, at a place never in her sight; the other client is told nothing).
    more than 55 m from every player is judged up to 130 ms too late.
 5. **Everybody in one spot**: with 128 players within 40 m of each other the budget holds (22.7 kB/s) by renewing
    each other player 11 times a second instead of 20; the display delay grows to match.
-6. **Piece news** is paced by the reliable stream's queue only; joining a world with 30,000 pieces has not been
-   measured yet (N5).
+6. **Coming back too fast**: a client whose line broke and who returns before the server has noticed (10 s without a
+   packet) is refused with `NET_BUSY` until then. After that it gets the body that still stands.
 7. **A lying server** can show a client anything about the world; that is what a server is. It cannot make it
    read or write out of bounds (section 23). Pinning the server key (section 3) says which server it is.
-8. Others' held lights (torch flame) and shot flashes at their weapon are not drawn yet.
-9. The server finds changed pieces by hashing all of them every 6th tick and keeps 8 bytes per piece and client
-   (512 KB each at 65,536 pieces). The simulation's change stamps (`common/sim/stamps.c`) will replace the hashing (N5).
+8. **Bans go by key**, and keys are free. The limit on new keys per address lives in memory (1,024 addresses, forgotten
+   at a restart) and counts a key the first time it is let in. The list sent to an admin's screen ends at 256 of the
+   server's 1,024 bans; `bans` in the console answers with as many numbers as fit a line.
+9. **People a client was told of** (an owner of something it saw) stay known to it for the session, with name, crew
+   and whether they are in the world. The list tells the last of these to everybody anyway.
+10. **The world is copied inside a tick** before it is written (`sim_copy_state`, section 25 has the cost); the writing
+    itself is another thread's. A server that is killed, not stopped, loses up to five minutes.
+11. **Where crew mates are** travels unreliably once a second and is shown for 5 s after the last word; a mate who
+    leaves the crew disappears from the map only then.
+12. The guard does not watch a body whose owner has left. It can be hurt and killed like any other.
 
 ## 25. Tests and cost of part two
 
