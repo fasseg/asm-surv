@@ -69,6 +69,7 @@ void main() {
     }
     s.emissive = m.emissive;
     if (m.emissiveTex != NO_TEXTURE) s.emissive *= tex(fx, m.emissiveTex).rgb;
+    s.emissive *= smoothstep(0.35, 0.5, unpackUnorm4x8(tint).g);      // a dark tint also puts the light out
 
     // Leaf cards bend their normals around the crown, whichever side is seen
     const bool card = (m.flags & 24u) != 0;

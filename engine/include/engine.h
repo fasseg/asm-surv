@@ -77,7 +77,7 @@ typedef struct eng_scene {
     uint32_t mesh_count;
     float bounds_min[3], bounds_max[3];
     uint32_t reserved;
-    uint32_t *tint;           /* ENG_FX: bits 0-23 colour, 24-30 glow, 31 exposed to weather. Default 0x80ffffff */
+    uint32_t *tint;           /* ENG_FX: bits 0-23 colour (green below 0x59 puts emissive parts out), 24-30 glow, 31 exposed to weather. Default 0x80ffffff */
 } eng_scene;
 
 typedef struct eng_light {
