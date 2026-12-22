@@ -23,6 +23,7 @@ mod sounds;
 mod tex;
 mod texgen;
 mod tuft;
+mod worn;
 #[cfg(test)]
 mod tests;
 

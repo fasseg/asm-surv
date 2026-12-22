@@ -1,7 +1,7 @@
 //! Textures by key, with a cache of compressed results.
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
-//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
+//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
 
 use std::fs;
@@ -14,7 +14,7 @@ use cooker::scene::{Image, Role};
 use glam::Vec3;
 
 use crate::noise::{fbm, hash_bytes};
-use crate::{Error, Result, flora, scan, texgen, tuft};
+use crate::{Error, Result, worn, flora, scan, texgen, tuft};
 
 /// Bump when cooking or decoding changes.
 const CACHE_VERSION: u64 = 2;
@@ -78,9 +78,14 @@ pub fn cook(key: &str) -> Result<Cooked> {
         }
         None if key.starts_with("body:") => (None, painted_stamp(key)),
         None => {
-            let image = load(key)?;
-            let stamp = hash_bytes(&image.pixels) ^ hash_bytes(key.as_bytes());
-            (Some(image), stamp)
+            // Painting takes a while, its stamp is known before.
+            if let Some(baked) = key.strip_prefix("worn:") {
+                (None, worn::stamp(baked)? ^ hash_bytes(key.as_bytes()))
+            } else {
+                let image = load(key)?;
+                let stamp = hash_bytes(&image.pixels) ^ hash_bytes(key.as_bytes());
+                (Some(image), stamp)
+            }
         }
     };
     let cache = cache_file(stamp);
@@ -177,6 +182,8 @@ pub fn load(key: &str) -> Result<Image> {
         scan::atlas_image(rest)?
     } else if let Some(rest) = plain.strip_prefix("bake:") {
         if let Some(map) = rest.strip_prefix("tuft:") { tuft::image(map)? } else { flora::image(rest)? }
+    } else if let Some(rest) = plain.strip_prefix("worn:") {
+        worn::image(rest)?
     } else if let Some(rest) = plain.strip_prefix("gen:") {
         texgen::generate(rest)?
     } else if let Some(rest) = plain.strip_prefix("body:") {

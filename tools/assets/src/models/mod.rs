@@ -17,6 +17,7 @@ mod weapons;
 
 use rayon::prelude::*;
 
+use crate::worn::{self, Options};
 use crate::defs;
 use crate::mb::{B, Model};
 use crate::preview::stand_in;
@@ -36,6 +37,17 @@ type Builder = fn(&mut B, &str) -> bool;
 const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build];
 /// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
 const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
+
+/// Models with a texture set of their own.
+fn painted(name: &str) -> Option<Options> {
+    // Scans bring their own textures.
+    let (size, wear) = match name {
+        "wpn_rifle_auto" | "wpn_plasma_rifle" => (2048, 0.7),
+        "tool_torch" | "tool_hatchet_stone" => (1024, 0.8),
+        _ => return None,
+    };
+    Some(Options::new(size, wear))
+}
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
@@ -70,6 +82,9 @@ pub fn build_all(names: &[&str]) -> Set {
             // Built things gather dirt and shade themselves
             if let Some(&(_, spend)) = WEATHERED.iter().find(|w| Some(w.0) == builder) {
                 crate::bake::weather(&mut model, spend);
+            }
+            if let Some(o) = painted(name) {
+                worn::bake(&mut model, o);
             }
             (model, builder.is_some())
         })
