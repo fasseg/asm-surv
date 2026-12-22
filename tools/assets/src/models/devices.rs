@@ -1860,7 +1860,10 @@ fn conveyor(b: &mut B) {
     }
     path.push(path[0]);
     let edge = |x: f32| path.iter().map(|p| vec3(x, p.y, p.x)).collect::<Vec<_>>();
-    b.mat("rubber").loft(&[edge(-0.33), edge(0.33)], false, false, 40.0).loft(&[edge(0.33), edge(-0.33)], false, false, 40.0);
+    b.mat("rubber").loft(&[edge(-0.33), edge(0.33)], false, false, 40.0);
+    // The inside, a belt's thickness further in
+    let inner = |x: f32| path.iter().map(|p| vec3(x, 0.6 + (p.y - 0.6) * 0.9, p.x)).collect::<Vec<_>>();
+    b.loft(&[inner(0.33), inner(-0.33)], false, false, 40.0);
     for i in 0..14 {
         let z = -1.35 + 0.2 * i as f32;
         // Chevrons show the way
