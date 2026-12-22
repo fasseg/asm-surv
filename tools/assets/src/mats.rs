@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 
+use cooker::scene::Paint;
+
 /// Index into the registry. Not stable between runs, the pak is sorted by name.
 pub type MatId = u32;
 
@@ -25,6 +27,8 @@ pub struct Mat {
     pub plant: u32,
     /// Metres one texture repeat covers.
     pub tile: f32,
+    /// Colours for dirt and worn edges, see `bake`.
+    pub paint: Option<Paint>,
 }
 
 impl Default for Mat {
@@ -44,6 +48,7 @@ impl Default for Mat {
             double: false,
             plant: 0,
             tile: 1.0,
+            paint: None,
         }
     }
 }
@@ -57,7 +62,8 @@ struct Registry {
 static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
     let mut r = Registry::default();
     for m in library() {
-        r.add(m);
+        let paint = m.paint.or_else(|| paint_of(&m));
+        r.add(Mat { paint, ..m });
     }
     RwLock::new(r)
 });
@@ -88,6 +94,38 @@ impl Mat {
 
     pub fn register(m: Mat) -> MatId {
         REGISTRY.write().expect("no panics while locked").add(m)
+    }
+}
+
+/// What shows under worn edges and what gathers in corners.
+fn paint_of(m: &Mat) -> Option<Paint> {
+    let starts = |list: &[&str]| list.iter().any(|p| m.name.starts_with(p));
+    let soot = [0.045, 0.038, 0.03];
+    let paint = |edge: [f32; 3], edge_is_metal: bool, dirt: [f32; 3]| Some(Paint { edge, edge_is_metal, dirt });
+    if m.cutoff > 0.0 || m.emissive != [0.0; 3] || starts(&["fur", "hide", "eye", "ore_", "crystal", "neutral", "bark", "snow", "ice", "glass", "water", "lens"]) {
+        None
+    } else if starts(&["paint_", "container"]) {
+        paint([0.26, 0.24, 0.22], true, [0.07, 0.042, 0.024])
+    } else if starts(&["steel", "gunmetal", "titanium", "sheet", "tread", "grate"]) {
+        paint([0.55, 0.55, 0.56], true, [0.06, 0.042, 0.028])
+    } else if starts(&["rust", "iron_raw", "corrugated", "roofing"]) {
+        paint([0.3, 0.2, 0.14], true, [0.05, 0.03, 0.018])
+    } else if starts(&["copper", "brass", "gold"]) {
+        paint([0.85, 0.6, 0.35], true, [0.06, 0.075, 0.05])
+    } else if starts(&["wood_handle"]) {
+        paint([0.3, 0.19, 0.1], false, soot)
+    } else if starts(&["wood", "planks", "plywood", "osb"]) {
+        paint([0.36, 0.3, 0.22], false, [0.04, 0.034, 0.024])
+    } else if starts(&["concrete", "rubble", "asphalt", "stonework", "salt"]) {
+        paint([0.42, 0.4, 0.36], false, [0.062, 0.062, 0.042])
+    } else if starts(&["brick"]) {
+        paint([0.34, 0.17, 0.11], false, [0.06, 0.055, 0.04])
+    } else if starts(&["plaster", "tiles", "ceramic", "wall_"]) {
+        paint([0.36, 0.33, 0.29], false, [0.085, 0.07, 0.045])
+    } else if starts(&["composite", "plastic", "rubber"]) {
+        paint([0.4, 0.41, 0.42], false, [0.075, 0.066, 0.052])
+    } else {
+        paint([0.3, 0.27, 0.22], false, soot)
     }
 }
 

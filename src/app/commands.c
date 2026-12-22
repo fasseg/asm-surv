@@ -160,6 +160,19 @@ static void c_place(int argc, const char **argv) {
     app_command(&cmd);
 }
 
+/* Models without a body, for looking at them */
+static void c_show_model(int argc, const char **argv) {
+    static vis shown[128]; static int count; static const sim *of;
+    if (argc < 2) { if (of == g.s) for (int i = 0; i < count; i++) vis_free(shown + i); count = 0; return; }
+    NEED_GAME
+    if (of != g.s) of = g.s, count = 0;
+    const int m = content_find_model(&g.c, argv[1]);
+    if (m < 0 || count == COUNT(shown)) { console_print("show.model <model> [x y z] [degrees], relative to the player"); return; }
+    NUMBER(x, 2, 0); NUMBER(y, 3, 0); NUMBER(z, 4, -4); NUMBER(deg, 5, 0);
+    vec3 at = v3_add(g.s->player.body.pos, v3(x, 0, z)); at.y = terrain_height(g.s->ground, at.x, at.z) + y;
+    shown[count++] = vis_create_content(m, at, deg * PI_F / 180, 1, 0x80ffffffu);
+}
+
 static void c_connect(int argc, const char **argv) {
     NEED_GAME
     static const char *const kinds[] = { "power", "water", "items" };
@@ -285,6 +298,7 @@ void commands_init(void) {
     cmd_register("kill", "[me]", "every creature, or you", C, c_kill, 0);
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
+    cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
     #undef C

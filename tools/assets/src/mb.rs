@@ -16,6 +16,8 @@ pub struct MeshData {
     pub uv: Vec<Vec2>,
     /// Empty, or one entry per vertex.
     pub skin: Vec<Skin>,
+    /// Occlusion, dirt and edge wear. Shorter than `pos` if the rest has none.
+    pub paint: Vec<Vec3>,
     pub idx: Vec<u32>,
 }
 
@@ -29,6 +31,10 @@ impl MeshData {
 
     pub fn append(&mut self, other: &MeshData) {
         let base = self.pos.len() as u32;
+        if !other.paint.is_empty() {
+            self.paint.resize(self.pos.len(), Vec3::ZERO);
+            self.paint.extend(&other.paint);
+        }
         self.pos.extend(&other.pos);
         self.nrm.extend(&other.nrm);
         self.uv.extend(&other.uv);
@@ -104,6 +110,8 @@ pub struct B {
     pub skeleton: Option<usize>,
     /// Finished parts with their own levels.
     pub ready: Vec<Part>,
+    /// Edge wear of the following boxes and extrusions, 0 for none.
+    pub wear: f32,
 }
 
 pub fn t(x: f32, y: f32, z: f32) -> Affine3A {
@@ -132,6 +140,7 @@ impl B {
             uv_shift: Vec2::ZERO,
             skeleton: None,
             ready: Vec::new(),
+            wear: 0.0,
         }
     }
 
@@ -195,7 +204,9 @@ impl B {
 
     /// Box from centre and half size with chamfered edges.
     pub fn cube(&mut self, c: Vec3, h: Vec3, bevel: f32) -> &mut Self {
-        self.add(cube_mesh(c, h, bevel, None));
+        let mut m = if self.wear > 0.0 { worn_cube(c, h, bevel, None, self.wear) } else { cube_mesh(c, h, bevel, None) };
+        m.paint.resize(m.pos.len(), Vec3::ZERO);
+        self.add(m);
         self
     }
 
@@ -211,7 +222,8 @@ impl B {
         self.vary();
         let axis = if h.x >= h.y && h.x >= h.z { 0 } else { usize::from(h.y < h.z) + 1 };
         let bevel = h.min_element() * 0.25;
-        self.add(cube_mesh(c, h, bevel.min(0.012), Some(axis)));
+        let bevel = bevel.min(0.012);
+        self.add(if self.wear > 0.0 { worn_cube(c, h, bevel, Some(axis), self.wear) } else { cube_mesh(c, h, bevel, Some(axis)) });
         self.uv_shift = saved;
         self
     }
@@ -545,6 +557,40 @@ pub fn cube_mesh(c: Vec3, h: Vec3, bevel: f32, grain: Option<usize>) -> MeshData
             m.idx.extend([base, base + 1, base + 2]);
         } else {
             m.idx.extend([base, base + 2, base + 1]);
+        }
+    }
+    m
+}
+
+/// Like `cube_mesh`, with a band along the edges where paint and dirt have rubbed off.
+pub fn worn_cube(c: Vec3, h: Vec3, bevel: f32, grain: Option<usize>, wear: f32) -> MeshData {
+    let mut m = cube_mesh(c, h, bevel, grain);
+    let bev = bevel.min(h.min_element() * 0.49).max(0.0);
+    let mid = h.x + h.y + h.z - h.min_element() - h.max_element();
+    m.paint = vec![Vec3::Z * wear; m.pos.len()];
+    if mid < 0.03 {
+        return m;
+    }
+    // The first 24 vertices are the faces: give each a rim and a clean middle
+    let faces: Vec<u32> = m.idx.drain(..36).collect();
+    for f in faces.as_chunks::<6>().0 {
+        let q = [f[0], f[1], f[2], f[5]].map(|i| i as usize);
+        let p = q.map(|i| m.pos[i]);
+        let (u, v) = (p[1] - p[0], p[3] - p[0]);
+        let band = |l: f32| (0.022f32 + bev).min(l * 0.3) / l.max(1e-5);
+        let (fu, fv) = (band(u.length()), band(v.length()));
+        let base = m.pos.len() as u32;
+        for (x, y) in [(fu, fv), (1.0 - fu, fv), (1.0 - fu, 1.0 - fv), (fu, 1.0 - fv)] {
+            let uv = m.uv[q[0]] + (m.uv[q[1]] - m.uv[q[0]]) * x + (m.uv[q[3]] - m.uv[q[0]]) * y;
+            let n = m.nrm[q[0]];
+            m.push(p[0] + u * x + v * y, n, uv);
+            m.paint.push(Vec3::ZERO);
+        }
+        m.idx.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        for k in 0..4 {
+            let j = (k + 1) % 4;
+            let (a, b) = (q[k] as u32, q[j] as u32);
+            m.idx.extend([a, b, base + j as u32, a, base + j as u32, base + k as u32]);
         }
     }
     m

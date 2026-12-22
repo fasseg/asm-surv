@@ -145,6 +145,7 @@ fn load_all() -> Result<Library> {
                 normal: Some(format!("scan:{atlas}:nor")),
                 cutoff: if foliage { 0.4 } else { 0.0 },
                 double: foliage,
+                paint: (!foliage).then_some(cooker::scene::Paint { edge: [0.3; 3], edge_is_metal: false, dirt: [0.06, 0.045, 0.03] }),
                 ..Mat::default()
             });
             mats.push((id, Some(index)));
@@ -179,7 +180,7 @@ fn read_scan(raw: &Raw, mats: &[(MatId, Option<usize>)]) -> Result<Scan> {
                 return Err(bad());
             }
             let (mat, cell) = mats[p.material().index().unwrap_or(0)];
-            let mut m = into_cell(&MeshData { pos, nrm, uv, skin: Vec::new(), idx }, cell);
+            let mut m = into_cell(&MeshData { pos, nrm, uv, skin: Vec::new(), paint: Vec::new(), idx }, cell);
             m.transform(&Affine3A::from_mat4(world));
             parts.push((mat, m));
         }

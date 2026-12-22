@@ -1,5 +1,6 @@
 //! Builds the game pak from procedural models and CC0 sources, see assets/FORMAT.md.
 
+mod bake;
 mod biped;
 mod blob;
 mod defs;

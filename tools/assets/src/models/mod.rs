@@ -29,6 +29,8 @@ type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
 const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build];
+/// Structures, ruins and devices
+const WEATHERED: [usize; 3] = [0, 6, 7];
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
@@ -43,13 +45,21 @@ pub fn build_all(names: &[&str]) -> Set {
                 b.scan(id, &[], 20000, glam::Affine3A::IDENTITY);
                 return (b.finish(name), true);
             }
-            let known = BUILDERS.iter().any(|f| f(&mut b, name));
-            if !known {
+            let builder = (0..BUILDERS.len()).find(|i| {
+                b.wear = if WEATHERED.contains(i) { 0.8 } else { 0.0 };
+                BUILDERS[*i](&mut b, name)
+            });
+            if builder.is_none() {
                 eprintln!("warning: {name} is a stand-in");
                 let boxes = defs.iter().find(|d| d.name == *name).map_or(&[][..], |d| &d.boxes);
                 stand_in(&mut b, boxes);
             }
-            (b.finish(name), known)
+            let mut model = b.finish(name);
+            // Built things gather dirt and shade themselves
+            if builder.is_some_and(|i| WEATHERED.contains(&i)) {
+                crate::bake::weather(&mut model);
+            }
+            (model, builder.is_some())
         })
         .unzip();
     let missing = names.iter().zip(known).filter(|(_, k)| !k).map(|(n, _)| n.to_string()).collect();

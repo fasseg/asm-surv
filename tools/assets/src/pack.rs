@@ -63,6 +63,8 @@ fn material(m: &Mat, t: &mut Textures) -> Material {
         metallic_roughness_texture: t.opt(&m.mr),
         normal_texture: t.opt(&m.normal),
         emissive_texture: t.opt(&m.emissive_tex),
+        occlusion_in_red: m.mr.as_ref().is_some_and(|k| k.contains(":arm")),
+        paint: m.paint,
     }
 }
 
@@ -85,6 +87,10 @@ fn primitive(m: &crate::mb::MeshData) -> Primitive {
         uvs: Some(m.uv.iter().map(|v| v.to_array()).collect()),
         tangents: None,
         skin: (!m.skin.is_empty()).then(|| m.skin.clone()),
+        paint: (!m.paint.is_empty()).then(|| {
+            let rest = std::iter::repeat_n([0.0; 3], m.pos.len() - m.paint.len());
+            m.paint.iter().map(Vec3::to_array).chain(rest).collect()
+        }),
         indices: m.idx.clone(),
     }
 }
