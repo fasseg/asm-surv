@@ -67,6 +67,11 @@ $(BUILD)/tests/test_%: $(BUILD)/san/tests/test_%.o $(call SAN_OBJ,$(TEST_SRC)) $
 $(BUILD)/tests/test_net_%: $(BUILD)/san/tests/test_net_%.o $(call SAN_OBJ,$(NET_SRC))
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+# The multiplayer screens' part without graphics
+UI_PLAIN := $(addprefix $(CLIENT)/ui/,textedit.c online_data.c)
+$(BUILD)/tests/test_online_ui: $(BUILD)/san/tests/test_online_ui.o $(call SAN_OBJ,$(UI_PLAIN) common/core/base.c)
+	@mkdir -p $(@D)
+	$(CC) $(SAN) -o $@ $^ -lm
 # tests/test_online_X.c link the simulation and the whole network code
 $(BUILD)/tests/test_online_%: $(BUILD)/san/tests/test_online_%.o $(call SAN_OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
