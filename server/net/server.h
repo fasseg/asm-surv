@@ -28,7 +28,7 @@ typedef struct server_config {
 } server_config;
 
 typedef struct server_stats {
-    u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, rewinds, rays;
+    u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, shot_bytes, rewinds, rays;
     u64 chat, admin, admin_refused;
     u64 own_parts[7];               /* messages with: bag, craft queue, research, skills, the rest, open container, open device */
     int players;

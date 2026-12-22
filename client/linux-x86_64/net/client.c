@@ -34,6 +34,7 @@ struct client {
     player blank;
     actor players[MAX_PLAYERS], creatures[MAX_CREATURES];
     sim_event inbox[INBOX]; int inbox_count;
+    u32 shot_tick, shot_seen[MAX_PROJECTILES]; u8 any_shots;   /* our tick when each was last told */
     u8 dev_out[MAX_DEVICES];                /* how each device looks from outside, as last told: see device_outside */
     proto_roster who[MAX_PLAYERS];
     proto_info info;
@@ -393,6 +394,50 @@ static int things_in(client *cl, bitio *b) {
     return 0;
 }
 
+/* --- what flies: told with the snapshots, moved on in between, forgotten when no longer told --- */
+
+static void shots_in(client *cl, bitio *b) {
+    static _Thread_local proto_shots m;
+    sim *const s = cl->s;
+    proto_shots_x(b, &m, cl->cfg.c);
+    if (b->bad) { cl->n.malformed++; return; }
+    if (cl->any_shots && (i32)(m.tick - cl->shot_tick) <= 0) return;
+    cl->shot_tick = m.tick; cl->any_shots = 1;
+    cl->n.shots += m.count;
+    if (!s) return;
+    u8 listed[MAX_PROJECTILES / 8] = { 0 };
+    for (u32 i = 0; i < m.count; i++) {
+        const net_shot *const n = &m.shot[i];
+        projectile *const p = &s->projectiles[n->index];
+        *p = (projectile){ .used = 1, .from_player = n->from_player, .kind = n->kind, .pos = n->pos, .vel = n->vel, .life = 1, .gravity = n->gravity, .item = NONE16, .owner = n->owner,
+                           .thrown = n->item == NONE16 ? EMPTY_STACK : stack_of(s->c, n->item) };
+        cl->shot_seen[n->index] = cl->tick;
+        listed[n->index / 8] |= (u8)(1 << n->index % 8);
+        s->projectile_top = maxi(s->projectile_top, (int)n->index + 1);
+    }
+    /* The list is all that moves near us (and with `all`, all that lies still): what is not on it is over */
+    if (m.count < PROTO_SHOTS) for (int i = 0; i < s->projectile_top; i++) {
+        projectile *const p = &s->projectiles[i];
+        if (!p->used || (listed[i / 8] >> i % 8 & 1)) continue;
+        const int still = p->vel.x == 0 && p->vel.y == 0 && p->vel.z == 0;
+        if (!still || m.all) *p = (projectile){ .thrown = EMPTY_STACK };
+    }
+}
+static void shots_move(client *cl) {
+    sim *const s = cl->s;
+    int top = 0;
+    for (int i = 0; i < s->projectile_top; i++) {
+        projectile *const p = &s->projectiles[i];
+        if (!p->used) continue;
+        const int still = p->vel.x == 0 && p->vel.y == 0 && p->vel.z == 0;
+        /* two lists lost in a row, or the server has nothing more to say about it */
+        if (cl->tick - cl->shot_seen[i] > (still ? 90u : 9u)) { *p = (projectile){ .thrown = EMPTY_STACK }; continue; }
+        if (!still) { p->vel.y -= p->gravity * SIM_DT; p->pos = v3_mad(p->pos, p->vel, SIM_DT); }
+        top = i + 1;
+    }
+    s->projectile_top = top;
+}
+
 /* --- what is ours alone --- */
 
 static int own_in(client *cl, bitio *b) {
@@ -540,7 +585,11 @@ static void message(client *cl, const host_event *e) {
     bitio b = bits_reader(e->data, e->len);
     u32 type = 0, count = 0;
     bits_uint(&b, &type, 0, 255);
-    if (e->stream == CHAN_UNRELIABLE) { if (type == PM_SNAPSHOT && cl->state == CL_PLAYING) { cl->n.snapshot_bytes += e->len; snapshot(cl, &b); } return; }
+    if (e->stream == CHAN_UNRELIABLE) {
+        if (type == PM_SNAPSHOT && cl->state == CL_PLAYING) { cl->n.snapshot_bytes += e->len; snapshot(cl, &b); }
+        else if (type == PM_SHOTS && cl->state == CL_PLAYING) shots_in(cl, &b);
+        return;
+    }
     switch (type) {
     case PM_WELCOME: {
         proto_welcome m = { 0 };
@@ -676,6 +725,7 @@ void client_tick(client *cl, const sim_input *held, const sim_cmd *cmds, int cou
     }
     show(cl);
     if (s) {
+        shots_move(cl);
         for (int i = 0; i < cl->inbox_count && s->event_count < MAX_EVENTS; i++) s->events[s->event_count++] = cl->inbox[i];
         s->time += (double)SIM_DT;
         s->tick++;

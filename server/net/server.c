@@ -27,6 +27,7 @@ typedef struct session {
     things_seen things;             /* up to where it knows each square of the map */
     own_seen own;                   /* what it was told of its own bag and the like */
     u8 catching, settled;           /* a square new to it is on its way; it was told once that all is there */
+    u8 shots_after; u32 shots_turn;
     snap_wire decoy; u32 decoy_index; vec3 decoy_prev;
     u64 malformed;
     float rtt_ms, jitter_ms;
@@ -534,6 +535,39 @@ static void events_out(server *sv) {
     }
 }
 
+/* What flies near this player, with every snapshot while there is anything; what lies still (mines, burning ground)
+ * only every tenth time. Two empty lists follow the last shot, so that it is gone on the other side too. */
+static_assert(8 + PROTO_SHOTS * 18 <= CHAN_MAX_UNRELIABLE, "a full list of shots fits one packet");
+static void shots_out(server *sv, session *x, u32 now) {
+    const sim *const s = sv->s;
+    if (!s->projectile_top && !x->shots_after) return;
+    static proto_shots m;
+    float far[PROTO_SHOTS];
+    const vec3 here = s->players[x->slot].body.pos;
+    m.tick = now; m.all = ++x->shots_turn % 10 == 0; m.count = 0;
+    for (int i = 0; i < s->projectile_top; i++) {
+        const projectile *const p = &s->projectiles[i];
+        if (!p->used) continue;
+        const float d = v3_dist(p->pos, here);
+        const int still = p->vel.x == 0 && p->vel.y == 0 && p->vel.z == 0;
+        if (d > PROTO_SHOT_RANGE || (still && !m.all)) continue;
+        u32 at = m.count;
+        if (m.count == PROTO_SHOTS) { at = 0; for (u32 k = 1; k < PROTO_SHOTS; k++) if (far[k] > far[at]) at = k; if (far[at] <= d) continue; } else m.count++;
+        far[at] = d;
+        m.shot[at] = (net_shot){ .index = (u32)i, .kind = p->kind, .from_player = p->from_player, .owner = p->owner, .item = stack_empty(&p->thrown) ? NONE16 : p->thrown.item,
+                                 .pos = p->pos, .vel = p->vel, .gravity = p->gravity };
+    }
+    if (m.count) x->shots_after = 2; else if (x->shots_after) x->shots_after--; else return;
+    u8 buf[CHAN_MAX_UNRELIABLE];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_SHOTS;
+    bits_uint(&b, &type, 0, 255);
+    proto_shots_x(&b, &m, 0);
+    if (b.bad || out(sv, x, CHAN_UNRELIABLE, buf, (u32)bits_size(&b), 0)) return;
+    x->other_bytes += (u32)bits_size(&b) + PACKET_COST;      /* the snapshot that follows is that much smaller */
+    sv->n.shot_bytes += bits_size(&b);
+}
+
 /* The things of the world go down the bulk stream, square by square */
 typedef struct thing_out { server *sv; session *x; } thing_out;
 static int thing_send(void *ctx, const u8 *data, u32 len) {
@@ -617,6 +651,7 @@ static void tell(server *sv) {
             snap_wire_make(&x->decoy, &a, NK_CREATURE);
         }
 
+        shots_out(sv, x, now);
         u8 pkt[CHAN_MAX_UNRELIABLE];
         u32 tag = 0;
         const snap_job job = { .s = s, .cache = &sv->cache, .see = &x->see, .who = x->slot, .tick = now, .ack = x->done_seq,

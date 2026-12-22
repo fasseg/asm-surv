@@ -16,6 +16,8 @@ enum {
     PROTO_SNAP_TICKS = 3,           /* a snapshot every third tick: 20 a second */
     PROTO_INPUT_TICKS = 2,          /* inputs leave every second tick: 30 packets a second */
     PROTO_EVENTS = 48,              /* per message */
+    PROTO_SHOTS = 48,               /* projectiles per message: the nearest. They fit one packet */
+    PROTO_SHOT_RANGE = 200,         /* metres */
     PROTO_THINGS_BYTES = 30000,     /* one PM_THINGS message at most: a large cell comes in several */
 };
 /* Reliable streams (channel.h has four). Unreliable: PM_INPUT up, PM_SNAPSHOT down. */
@@ -38,6 +40,7 @@ typedef enum proto_msg {
     PM_ADMIN,        /* up, control: a console line for the server. Taken from admins only; the answer comes as CHAT_SERVER */
     PM_THINGS,       /* down, bulk: what stands and lies in one square of the map: pieces, devices, links, containers, drops, nodes */
     PM_SETTLED,      /* down, bulk: nothing more: all that is near you has been told. After joining, and after every larger load */
+    PM_SHOTS,        /* down, unreliable: what flies near you right now, with every snapshot while there is anything */
     PM_COUNT
 } proto_msg;
 
@@ -108,6 +111,11 @@ u32 proto_thing_limit(int kind);                        /* slots there are of th
  * seed: they count only while they are not as the seed made them. Both sides ask this, so that they mean the same square. */
 int proto_thing_at(const sim *s, int kind, u32 i, vec3 *pos);
 
+/* What flies, burns or lies armed: enough to draw it and to move it on until the next message. Nothing of what it
+ * will do when it lands. A message with `all` lists everything near; otherwise those that lie still are left out. */
+typedef struct net_shot { u32 index; u8 kind, from_player; u16 owner, item /* a thrown weapon, else NONE16 */; vec3 pos, vel; float gravity; } net_shot;
+typedef struct proto_shots { u32 tick, all, count; net_shot shot[PROTO_SHOTS]; } proto_shots;
+
 /* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
 enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64 };
 enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
@@ -141,6 +149,7 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
 void proto_cmd_x(bitio *b, sim_cmd *m);
 void proto_event_x(bitio *b, sim_event *e);
 void proto_stack_x(bitio *b, item_stack *s, const content *c);
+void proto_shots_x(bitio *b, proto_shots *m, const content *c);
 void proto_things_x(bitio *b, proto_things *m);                      /* the head; count entries follow */
 void proto_thing_x(bitio *b, int kind, net_thing *t, const content *c);
 void proto_own_bag_x(bitio *b, own_bag *m, const content *c);

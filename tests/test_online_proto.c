@@ -7,13 +7,13 @@ typedef union any {
     proto_hello hello; proto_welcome welcome; proto_ready ready; proto_enter enter; proto_roster roster; proto_input input;
     proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
-    item_stack stack; proto_things things; net_thing thing;
+    item_stack stack; proto_things things; net_thing thing; proto_shots shots;
     own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel;
 } any;
 enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
-       K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, KINDS };
+       K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS, KINDS };
 static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
-                                                 "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device" };
+                                                 "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -42,6 +42,7 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_MISC: proto_own_misc_x(b, &m->misc); break;
     case K_BOX: proto_own_box_x(b, &m->box_, c); break;
     case K_PANEL: proto_own_panel_x(b, &m->panel, c); break;
+    case K_SHOTS: proto_shots_x(b, &m->shots, c); break;
     case K_EVENT: proto_event_x(b, &m->event); break;
     default: proto_thing_x(b, kind - K_THING, &m->thing, c); break;
     }
@@ -107,6 +108,11 @@ static void make(rng *r, int kind, any *m) {
         for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
         break;
     case K_STACK: m->stack = some_stack(r); break;
+    case K_SHOTS:
+        m->shots = (proto_shots){ .tick = rng_u32(r), .all = rng_u32(r) & 1, .count = rng_u32(r) % (PROTO_SHOTS + 1) };
+        for (u32 i = 0; i < m->shots.count; i++) m->shots.shot[i] = (net_shot){ .index = rng_u32(r) % MAX_PROJECTILES, .kind = (u8)(rng_u32(r) % (PROJ_FIRE + 1)), .from_player = (u8)(rng_u32(r) % 3), .owner = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS),
+                                                                    .item = some_item(r), .pos = somewhere(r), .vel = v3(some(r, -900, 900), some(r, -200, 200), some(r, -900, 900)), .gravity = rng_u32(r) % 2 ? 9.81f : 0 };
+        break;
     case K_THINGS: m->things = (proto_things){ .kind = rng_u32(r) % TK_COUNT, .cell = rng_u32(r) % THING_CELLS, .reset = rng_u32(r) & 1, .count = rng_u32(r) % 65536 }; break;
     case K_THING + TK_PIECE:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_PIECES, .used = rng_u32(r) % 4 != 0 };
@@ -354,6 +360,8 @@ static void test_fuzz(int rounds) {
             if (t->used && kind == K_THING + TK_DROP) CHECK(!stack_empty(&t->drop.stack) && t->drop.stack.item < C.item_count && isfinite(t->drop.pos.x + t->drop.pos.y + t->drop.pos.z));
             if (t->used && kind == K_THING + TK_NODE) CHECK(isfinite(t->node.hp) && t->node.gone < 2);
         }
+        if (kind == K_SHOTS) { CHECK(back.shots.count <= PROTO_SHOTS); for (u32 i = 0; i < back.shots.count; i++) { const net_shot *q = &back.shots.shot[i]; CHECK(q->index < MAX_PROJECTILES && q->kind <= PROJ_FIRE && (q->item == NONE16 || q->item < C.item_count)
+                                                                                                                              && (q->owner == NOBODY || q->owner < MAX_PLAYERS) && isfinite(q->pos.x + q->pos.y + q->pos.z + q->vel.x + q->vel.y + q->vel.z)); } }
         if (kind == K_BAG) for (int i = 0; i < OWN_SLOTS; i++) CHECK(stack_empty(&back.bag.slot[i]) || back.bag.slot[i].item < C.item_count);
         if (kind == K_CRAFT) for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.craft.q[i].count || back.craft.q[i].recipe < C.recipe_count);
         if (kind == K_KNOW) for (int i = 0; i < MAX_RESEARCH; i++) CHECK(back.know.known[i] < 3);

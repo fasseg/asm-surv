@@ -294,10 +294,13 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
         else rig_follow(&h->worn[i], &h->body, st->pos, q, 1, posed);
     }
     if (posed) h->waited = 0;
+    h->tip_shown = 0;
     if (!h->held.v.count) return;
     const xform it = mul((xform){ st->pos, q }, h->held_at);
     const xform at_it = mul(it, h->inside);
     const int model = h->held.v.model;
+    h->tip = v3_add(at_it.p, v3_mul(quat_rotate(at_it.q, v3(0, gun && h->thing.sight > 0 ? h->thing.sight * 0.6f : 0, g_assets.models[model].bounds_min[2])), h->size));
+    h->tip_shown = 1;
     if (g_assets.models[model].skeleton < 0 || k == HOLD_CARRY || k == HOLD_STICK) { rig_update(&h->held, CLIP_IDLE, 0, 0, at_it.p, at_it.q, h->size, 1); return; }
     if (!posed) { rig_show(&h->held, at_it.p, at_it.q, h->size, 0); return; }
     bone_pose local[MAX_BONES_PER_RIG];

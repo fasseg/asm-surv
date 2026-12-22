@@ -24,7 +24,7 @@ typedef struct client_config {
 } client_config;
 
 typedef struct client_stats {
-    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces, things, own;
+    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces, things, own, shots;
     u64 shown_ticks;                /* moving players shown, summed over ticks ... */
     u64 gap_ticks;                  /* ... of which had to be guessed ahead of the newest state */
     u64 frozen_ticks;               /* ... and of which stood still because the guess had run out */

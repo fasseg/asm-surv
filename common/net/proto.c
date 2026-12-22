@@ -155,6 +155,18 @@ void proto_stack_x(bitio *b, item_stack *s, const content *c) {
     if (!b->writing && (s->item == NONE16 || !s->count || (c && s->material != 0xff && s->material >= c->material_count))) { b->bad = 1; *s = EMPTY_STACK; }
 }
 
+void proto_shots_x(bitio *b, proto_shots *m, const content *c) {
+    bits_uint(b, &m->tick, 0, ~0u); bits_flag(b, &m->all); bits_uint(b, &m->count, 0, PROTO_SHOTS);
+    for (u32 i = 0; i < m->count && !b->bad; i++) {
+        net_shot *const p = &m->shot[i];
+        bits_uint(b, &p->index, 0, MAX_PROJECTILES - 1);
+        BITS_UINT(b, p->kind, 0, PROJ_FIRE); BITS_UINT(b, p->from_player, 0, 2); OPT16(p->owner, MAX_PLAYERS); item_x(b, &p->item, c);
+        Q(p->pos.x, -WORLD_HALF, WORLD_HALF, 19); Q(p->pos.y, -200, 1848, 17); Q(p->pos.z, -WORLD_HALF, WORLD_HALF, 19);
+        Q(p->vel.x, -1024, 1024, 14); Q(p->vel.y, -1024, 1024, 14); Q(p->vel.z, -1024, 1024, 14); Q(p->gravity, 0, 32, 6);
+        if (!b->writing && p->owner == NONE16) p->owner = NOBODY;
+    }
+}
+
 u32 proto_thing_limit(int kind) {
     static const u32 limits[TK_COUNT] = { MAX_PIECES, MAX_DEVICES, MAX_LINKS, MAX_CONTAINERS, MAX_DROPS, MAX_NODES };
     return kind >= 0 && kind < TK_COUNT ? limits[kind] : 0;

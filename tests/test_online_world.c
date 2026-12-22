@@ -164,7 +164,23 @@ static void test_copies(void) {
     CHECK(S->players[pa].draw > 0.5f && fabsf(wb->players[pa].draw - S->players[pa].draw) < 0.07f, "drawn %.2f, shown %.2f", (double)S->players[pa].draw, (double)wb->players[pa].draw);
     CHECK(client_acts(O.cl[B], pa) & ACT_AIM, "her sights are up");
     O.in[A] = (sim_input){ .yaw = 1.0f };
-    online_run(&O, 20);                                                    /* the arrow flies */
+    /* The arrow flies: Bob sees it on its way, about where it is, and no longer when it is over */
+    int flew = 0;
+    float off = 0;
+    for (int t = 0; t < 4 * SIM_HZ; t++) {
+        online_step(&O);
+        for (int i = 0; i < S->projectile_top; i++) {
+            const projectile *const truth = &S->projectiles[i], *const shown = &wb->projectiles[i];
+            if (!truth->used || !shown->used || v3_len(truth->vel) < 1) continue;
+            flew++; off = maxf(off, v3_dist(truth->pos, shown->pos));
+            CHECK(shown->kind == truth->kind && shown->from_player == 1 && shown->owner == pa, "what flies: kind %d, of %d", shown->kind, shown->owner);
+        }
+    }
+    int left = 0, lies = 0;
+    for (int i = 0; i < MAX_PROJECTILES; i++) { left += wb->projectiles[i].used && !S->projectiles[i].used; lies += S->projectiles[i].used; }
+    /* 40 ms away and told twenty times a second: an arrow at 50 m/s is shown up to some metres behind */
+    CHECK(flew >= 3 && off < 8 && !left, "the arrow was seen in flight %d ticks, %.1f m off at most; %d fly on at Bob's that are no more (%d still lie on the server)", flew, (double)off, left, lies);
+    CHECK(!online_differs(S, wa, pa, 5) && !online_differs(S, wb, pb, 5), "after the shot: her arrows, his view");
     S->players[pa].bag[0] = stack_make(&C, item_of("crossbow"), 1, 50); S->players[pa].bag[0].charge = 0;
     online_run(&O, SIM_HZ);
     CHECK(wb->players[pa].draw == 0 && wb->players[pa].bag[0].item == item_of("crossbow") && !wb->players[pa].bag[0].charge, "an unloaded crossbow: draw %.2f (server %.2f), item %d, charge %d", (double)wb->players[pa].draw, (double)S->players[pa].draw, wb->players[pa].bag[0].item, wb->players[pa].bag[0].charge);
@@ -183,6 +199,136 @@ static void test_copies(void) {
         for (int i = 0; i < wb->event_count; i++) { hers_at_bob += wb->events[i].kind == EV_JUMP && wb->events[i].who == pa; steps += wb->events[i].kind == EV_FOOTSTEP && wb->events[i].who == pa; }
     }
     CHECK(own == 1 && hers_at_bob == 1 && steps > 2, "her jump %d times at hers, %d at his; %d of her steps at his", own, hers_at_bob, steps);
+    stop();
+}
+
+/* --- what is one's own, and what is in things --- */
+static void send(int c, sim_cmd m) { O.cmd[c] = m; O.has_cmd[c] = 1; online_run(&O, 24); }
+static u32 built_by(int c, u32 who, const char *id, vec3 at) {
+    O.in[c] = look_at(S, who, at);
+    online_run(&O, 24);
+    placement p;
+    build_snap(S, who, piece_of(id), player_eye(S, who), look_dir(S->players[who].yaw, S->players[who].pitch), 0, &p);
+    const int before = S->piece_top;
+    send(c, (sim_cmd){ .kind = CMD_BUILD, .a = (u32)piece_of(id), .pos = p.pos, .yaw = p.yaw, .slots = NO_SLOTS });
+    for (int i = 0; i < maxi(S->piece_top, before); i++) if (S->pieces[i].used && S->pieces[i].def == piece_of(id) && v3_dist(S->pieces[i].pos, p.pos) < 0.1f) return (u32)i;
+    printf("  %s was not built: %s\n", id, p.why ? p.why : "");
+    return NONE32;
+}
+static void use(int c, u32 who, u32 piece_) {
+    O.in[c] = look_at(S, who, v3_add(S->pieces[piece_].pos, v3(0, 0.4f, 0)));
+    online_run(&O, 24);
+    send(c, (sim_cmd){ .kind = CMD_USE_PIECE, .a = piece_, .slots = NO_SLOTS });
+}
+static void test_own(void) {
+    start(40, 0.02f, (server_config){ 0 });
+    sim *const wa = O.world[A], *const wb = O.world[B];
+    player *const ada = &S->players[pa], *const bob = &S->players[pb];
+    const int plank = item_of("plank"), torch = item_of("torch");
+    ada->cheats.build_free = bob->cheats.build_free = 1;
+    const u32 chest = built_by(A, pa, "chest_wood", v3_add(ada->body.pos, v3(-1, 0.1f, -3)));
+    CHECK(chest != NONE32 && S->pieces[chest].device != NONE16);
+    if (chest == NONE32) { stop(); return; }
+    const u32 k = S->devices[S->pieces[chest].device].container;
+    CHECK(k < MAX_CONTAINERS && S->containers[k].used);
+
+    /* What is in a chest that nobody looks into is told to nobody */
+    S->containers[k].slot[3] = stack_make(&C, plank, 37, 77);
+    online_run(&O, SIM_HZ);
+    CHECK(wa->containers[k].used && wb->containers[k].used && wa->containers[k].slots == S->containers[k].slots && stack_empty(&wa->containers[k].slot[3]) && stack_empty(&wb->containers[k].slot[3]), "a shut chest");
+    /* She opens it: she sees it, he does not */
+    use(A, pa, chest);
+    CHECK(ada->open_container == k || ada->open_device == S->pieces[chest].device, "the chest is open on the server");
+    CHECK(wa->containers[k].slot[3].item == plank && wa->containers[k].slot[3].count == 37 && wa->containers[k].slot[3].quality == 77 && stack_empty(&wb->containers[k].slot[3]), "open: hers to see, not his");
+    CHECK(!online_differs(S, wa, pa, 5), "her copy with the chest open");
+    /* Something is put in by somebody else meanwhile */
+    S->containers[k].slot[5] = stack_make(&C, torch, 1, 50);
+    online_run(&O, 24);
+    CHECK(wa->containers[k].slot[5].item == torch, "news of an open chest");
+    /* She takes the planks */
+    send(A, (sim_cmd){ .kind = CMD_QUICK_MOVE, .a = 203, .slots = NO_SLOTS });
+    CHECK(slots_count(ada->bag, BAG_SLOTS, plank) == 37 && slots_count(wa->players[pa].bag, BAG_SLOTS, plank) == 37 && stack_empty(&wa->containers[k].slot[3]), "37 planks in her bag, on the server %d, at hers %d",
+          slots_count(ada->bag, BAG_SLOTS, plank), slots_count(wa->players[pa].bag, BAG_SLOTS, plank));
+    CHECK(!slots_count(wb->players[pa].bag, BAG_SLOTS, plank), "Bob knows what she holds, not what she carries");
+    /* Shut: no more news of what is in it */
+    send(A, (sim_cmd){ .kind = CMD_CLOSE, .slots = NO_SLOTS });
+    S->containers[k].slot[6] = stack_make(&C, torch, 2, 50);
+    online_run(&O, SIM_HZ);
+    CHECK(ada->open_container == NONE32 && wa->players[pa].open_container == NONE32 && wa->players[pa].open_device == NONE32 && stack_empty(&wa->containers[k].slot[6]), "shut again");
+    /* What others built can be opened by anybody: he walks over and looks */
+    put_player(S, pb, ada->body.pos.x + 1, ada->body.pos.z);
+    online_run(&O, 30);
+    use(B, pb, chest);
+    CHECK(wb->containers[k].slot[6].item == torch && wb->containers[k].slot[6].count == 2 && !online_differs(S, wb, pb, 5), "his turn at the chest");
+    send(B, (sim_cmd){ .kind = CMD_CLOSE, .slots = NO_SLOTS });
+
+    /* Crafting by hand: the queue shows, then the planks */
+    player_give(S, pa, stack_make(&C, item_of("log"), 2, 50));
+    const int before = slots_count(ada->bag, BAG_SLOTS, plank);
+    send(A, (sim_cmd){ .kind = CMD_CRAFT, .a = (u32)content_find_recipe(&C, "plank"), .n = 2, .b = NONE32, .slots = NO_SLOTS });
+    CHECK(ada->craft[0].count > 0 && wa->players[pa].craft[0].count == ada->craft[0].count && wa->players[pa].craft[0].recipe == ada->craft[0].recipe, "the queue: %d on the server, %d at hers", ada->craft[0].count, wa->players[pa].craft[0].count);
+    float shown = 0;
+    for (int t = 0; t < 8 * SIM_HZ; t++) { online_step(&O); shown = maxf(shown, wa->players[pa].craft[0].progress); }
+    CHECK(shown > 2 && slots_count(ada->bag, BAG_SLOTS, plank) == before + 4 && slots_count(wa->players[pa].bag, BAG_SLOTS, plank) == before + 4 && !wa->players[pa].craft[0].count, "the bar went to %.1f s; %d planks more at hers",
+          (double)shown, slots_count(wa->players[pa].bag, BAG_SLOTS, plank) - before);
+    CHECK(wa->players[pa].stats.crafted == ada->stats.crafted && fabsf(wa->players[pa].skill[SKILL_CRAFTING] - ada->skill[SKILL_CRAFTING]) < 0.01f, "what she has made and learnt");
+
+    /* A bed, a night: sleeping is a rest, and the night is as long as it is */
+    const u32 bed = built_by(A, pa, "bed_roll", v3_add(ada->body.pos, v3(2, 0.1f, 3)));
+    CHECK(bed != NONE32);
+    if (bed != NONE32) {
+        use(A, pa, bed);
+        CHECK(ada->bed_piece == bed && wa->players[pa].bed_piece == bed, "her bed");
+        while (day_fraction(S->time) < 0.85f) S->time += 600;
+        online_run(&O, SIM_HZ);
+        O.in[A] = look_at(S, pa, v3_add(S->pieces[bed].pos, v3(0, 0.2f, 0)));
+        send(A, (sim_cmd){ .kind = CMD_SLEEP, .slots = NO_SLOTS });
+        const double t0 = S->time;
+        online_run(&O, 5 * SIM_HZ);
+        CHECK(ada->life.sleeping && wa->players[pa].life.sleeping, "asleep: %d on the server, %d at hers", ada->life.sleeping, wa->players[pa].life.sleeping);
+        CHECK(fabs(S->time - t0 - 5.0) < 0.01 && fabs(wa->time - S->time) < 0.3 && fabs(wb->time - S->time) < 0.3, "five seconds asleep are %.2f s of the night; her clock is %.2f s off", S->time - t0, wa->time - S->time);
+        O.in[A].jump = 1;
+        online_run(&O, 30);
+        O.in[A].jump = 0;
+        CHECK(!ada->life.sleeping && !wa->players[pa].life.sleeping, "up again");
+    }
+
+    /* Death: what she carried lies where she fell, for her alone; then she is back */
+    put_player(S, pb, ada->body.pos.x + 2, ada->body.pos.z + 1);
+    online_run(&O, 30);
+    const vec3 fell = ada->body.pos;
+    player_hurt(S, pa, 1000, ada->body.pos);
+    online_run(&O, 40);
+    int left = -1;
+    for (int i = S->layout->loot_count; i < S->container_top; i++) if (S->containers[i].used && S->containers[i].kind == 2 && S->containers[i].player == pa) left = i;
+    CHECK(ada->life.dead && wa->players[pa].life.dead && (client_acts(O.cl[B], pa) & ACT_DEAD), "dead: %d on the server, %d at hers, Bob sees %x", ada->life.dead, wa->players[pa].life.dead, client_acts(O.cl[B], pa));
+    CHECK(left >= 0 && wa->containers[left].used && wa->containers[left].kind == 2 && wa->containers[left].body != PHYS_NONE && wb->containers[left].used && wb->containers[left].body != PHYS_NONE, "what she left lies there on both");
+    CHECK(!slots_count(wa->players[pa].bag, BAG_SLOTS, plank) && !online_differs(S, wa, pa, 5), "her bag is empty at hers too");
+    if (left >= 0) {
+        /* he may look at it, not into it */
+        O.in[B] = look_at(S, pb, v3_add(S->containers[left].pos, v3(0, 0.2f, 0)));
+        online_run(&O, 24);
+        send(B, (sim_cmd){ .kind = CMD_INTERACT, .slots = NO_SLOTS });
+        int any = 0;
+        for (int i = 0; i < CONTAINER_SLOTS; i++) any += !stack_empty(&wb->containers[left].slot[i]);
+        CHECK(bob->open_container != (u32)left && !any, "what the dead left is not Bob's to open (he looks at a %d)", bob->target.kind);
+    }
+    send(A, (sim_cmd){ .kind = CMD_RESPAWN, .slots = NO_SLOTS });
+    online_run(&O, 30);
+    CHECK(!ada->life.dead && !wa->players[pa].life.dead && v3_dist(wa->players[pa].body.pos, ada->body.pos) < 0.2f && !(client_acts(O.cl[B], pa) & ACT_DEAD), "back: %.2f m from where the server has her", (double)v3_dist(wa->players[pa].body.pos, ada->body.pos));
+    if (left >= 0) {
+        /* she walks back and takes her things */
+        put_player(S, pa, fell.x + 0.8f, fell.z + 0.8f);
+        online_run(&O, 30);
+        O.in[A] = look_at(S, pa, v3_add(S->containers[left].pos, v3(0, 0.2f, 0)));
+        online_run(&O, 24);
+        send(A, (sim_cmd){ .kind = CMD_INTERACT, .slots = NO_SLOTS });
+        int any = 0;
+        for (int i = 0; i < CONTAINER_SLOTS; i++) any += !stack_empty(&wa->containers[left].slot[i]);
+        CHECK(ada->open_container == (u32)left && any > 0, "her own things: open %u, %d stacks to see (she looks at a %d)", ada->open_container, any, ada->target.kind);
+    }
+    online_run(&O, 30);
+    CHECK(!online_differs(S, wa, pa, 5) && !online_differs(S, wb, pb, 5), "both copies at the end");
     stop();
 }
 
@@ -253,7 +399,8 @@ static void test_secrets(void) {
         CHECK(!tape_has(t, &secret, sizeof secret), "the secret went to %d", who);
         for (int i = 0; i < n; i++) CHECK(!tape_has(t, &dice[i], sizeof dice[i]), "the dice went to %d", who);
         CHECK(!tape_has(t, &S->rng.state, sizeof S->rng.state), "the dice went to %d", who);
-        CHECK(!tape_has(t, &kills, sizeof kills) && !tape_has(t, &distance, sizeof distance), "Bob's record went to %d", who);
+        /* his record is his to read since he is told his own counts: it goes to him and to nobody else */
+        if (who != (int)pb) CHECK(!tape_has(t, &kills, sizeof kills) && !tape_has(t, &distance, sizeof distance), "Bob's record went to %d", who);
         if (who != (int)pb) CHECK(!tape_has(t, &health, sizeof health), "Bob's health went to %d", who);
     }
     /* The search does find what is there: Ada's own position was sent to her as it is */
@@ -542,6 +689,7 @@ static void test_big_join(void) {
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_copies();
+    test_own();
     test_hidden();
     test_secrets();
     test_corrections();

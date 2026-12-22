@@ -237,7 +237,30 @@ static void on_event(sim *s, const sim_event *e) {
     const content *c = s->c;
     const vec3 up = { 0, 1, 0 }, back = v3_mul(look_dir(g.yaw, g.pitch), -1);
     const float near = v3_dist(e->pos, g.eye);
-    hands_event(s, e);
+    /* What somebody else does is heard from where they are, and moves neither our hands nor our view */
+    const int other = e->who < MAX_PLAYERS && e->who != g.me;
+    if (!other) hands_event(s, e);
+    if (other) switch ((event_kind)e->kind) {
+    case EV_SWING: sound_at("swing", e->pos, 0.7f, 25); return;
+    case EV_PLAYER_HURT: if (e->value >= 2) sound_at("hurt", e->pos, 0.9f, 40); return;
+    case EV_PLAYER_DIED: sound_at("death", e->pos, 1, 60); return;
+    case EV_FOOTSTEP: {
+        const phys_body *b = e->index == PHYS_NONE ? 0 : phys_get(s->phys, e->index);
+        const char *name = ground_sound(e->id);
+        if (s->players[e->who].in_water) name = "footstep_water";
+        else if (b && b->kind == BODY_PIECE && s->pieces[b->owner].used) { const u8 tier = c->pieces[s->pieces[b->owner].def].tier; name = tier == 0 ? "footstep_wood" : tier == 2 ? "footstep_rock" : "footstep_metal"; }
+        sound_at(name, e->pos, clampf(0.25f + e->value * 0.03f, 0.2f, 0.7f), 30);
+        return; }
+    case EV_JUMP: sound_at("jump", e->pos, 0.4f, 20); return;
+    case EV_LAND: sound_at("land", e->pos, clampf(e->value / 12, 0.2f, 1), 30); return;
+    case EV_RELOAD: sound_at("reload", e->pos, 1, 25); return;
+    case EV_EAT: sound_at("eat", e->pos, 1, 15); return;
+    case EV_DRINK: sound_at("drink", e->pos, 1, 15); return;
+    case EV_HEAL: sound_at("heal", e->pos, 1, 15); return;
+    case EV_EQUIP: sound_at("equip", e->pos, 0.6f, 12); return;
+    case EV_CRAFTED: case EV_CRAFT_FAILED: case EV_PICKUP: case EV_RESEARCHED: case EV_SKILL_UP: case EV_ITEM_BROKE: case EV_DRY_FIRE: return;      /* theirs alone */
+    default: break;
+    }
     switch ((event_kind)e->kind) {
     case EV_PICKUP: sound("pickup", BUS_SFX, 0.7f); break;
     case EV_CRAFTED: sound("craft_done", BUS_UI, 0.8f); break;
@@ -284,6 +307,7 @@ static void on_event(sim *s, const sim_event *e) {
             const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
             vec3 at = e->pos, tip;
             if (mine) at = hands_tip(&tip) ? v3_mad(tip, dir, 0.04f) : v3_mad(e->pos, dir, 0.9f);
+            else if (e->index == NONE32 && e->who < MAX_PLAYERS && others[e->who].shown && others[e->who].tip_shown) at = v3_mad(others[e->who].tip, dir, 0.04f);    /* out of his barrel, not out of his eye */
             const float f[3] = { 26, 17, 8 };
             fx_flash(at, 11, f, 0.06f);
             fx_burst(BURST_SPARKS, at, dir, 0.4f, 0xff70c8ff);
@@ -667,6 +691,7 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
         hands_hide();
         human_show(&self, s->c, &st, dt, 1);
+        if (item != NONE16 && !strcmp(s->c->models[d->model].id, "tool_torch") && self.tip_shown && !p->life.dead) fx_torch(self.tip, p->body.vel, 0.6f, dt);
         return;
     }
     if (self.shown) human_free(&self);
@@ -746,6 +771,20 @@ static void person_at(u32 who, const human *h, const human_state *st) {
     person_here[who] = h->shown && !st->dead;
     person_head[who] = v3_add(st->pos, v3(0, st->crouching ? 1.25f : 1.75f, 0));
 }
+/* What somebody carries, as the others see it: the torch burns, and what shines lights the ground around him */
+static void carried_frame(const sim *s, const human *h, const player *p, vec3 feet, float dist, float dt) {
+    const item_stack *const held = &p->bag[p->hotbar % HOTBAR];
+    item_stats st;
+    float shine = 0;
+    if (p->life.dead || dist > 160) return;
+    if (!stack_empty(held)) { stack_stats(s->c, held, &st); shine = st.v[STAT_light]; }
+    for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&p->worn[i])) { stack_stats(s->c, &p->worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
+    const int torch = !stack_empty(held) && !strcmp(s->c->models[s->c->items[held->item].model].id, "tool_torch");
+    if (torch && h->tip_shown && dist < DISTANT) fx_torch(h->tip, p->body.vel, 0.6f, dt);
+    if (shine <= 0) return;
+    const float k = torch ? 26 * (0.85f + 0.15f * sinf(g.time * 13 + feet.x) * sinf(g.time * 7 + feet.z)) : 26;
+    light_add(torch && h->tip_shown ? v3_add(h->tip, v3(0, 0.12f, 0)) : v3_add(feet, v3_mad(v3(0, 1.4f, 0), look_dir(p->yaw, 0), 0.6f)), shine * 1.5f, k, k * (torch ? 0.55f : 0.95f), k * (torch ? 0.22f : 0.85f));
+}
 
 /* Everybody else: the same body the third-person view shows of oneself */
 static void others_frame(const sim *s, float alpha, float dt) {
@@ -766,6 +805,7 @@ static void others_frame(const sim *s, float alpha, float dt) {
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));
         person_at(i, h, &st);
+        carried_frame(s, h, p, feet, dist, dt);
     }
 }
 

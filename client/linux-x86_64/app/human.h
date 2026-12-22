@@ -24,6 +24,7 @@ typedef struct human {
     float swing; int was_swinging, was_shooting;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
+    vec3 tip; int tip_shown;                                /* the business end of what he holds, in the world: flame, muzzle */
 } human;
 
 /* Whether a crowd's member needs a new pose this frame: always up close, every few frames far away or out of sight.
