@@ -122,14 +122,14 @@ void pause_draw(void) {
 /* --- settings --- */
 typedef struct row { const char *var, *label; const char *const *choices; int choice_count; const char *unit; } row;
 static const char *const quality3[] = { "Off", "Low", "High" }, *const quality4[] = { "Off", "Low", "Medium", "High" }, *const presets[] = { "Low", "Medium", "High", "Ultra", "Custom" },
-    *const aniso[] = { "1x", "4x", "8x", "16x" }, *const onoff[] = { "Off", "On" };
+    *const aniso[] = { "1x", "4x", "8x", "16x" }, *const detail3[] = { "Low", "Medium", "High" }, *const onoff[] = { "Off", "On" };
 #define CH(a) a, COUNT(a)
 static const row graphics_rows[] = {
     { "r.preset", "Preset", CH(presets) }, { "r.scale", "Render scale", 0, 0, "%" }, { "r.taa", "Temporal anti-aliasing", CH(onoff) }, { "r.sharpen", "Sharpening", 0, 0, "%" },
     { "r.shadow_size", "Shadow resolution" }, { "r.shadow_distance", "Shadow distance", 0, 0, " m" }, { "r.ao", "Ambient occlusion", CH(quality4) }, { "r.ssr", "Screen reflections", CH(quality3) },
     { "r.fog", "Volumetric fog", CH(onoff) }, { "r.bloom", "Bloom", CH(onoff) }, { "r.clouds", "Clouds", CH(quality3) }, { "r.water", "Water", CH(quality3) },
     { "r.grass_density", "Grass density" }, { "r.grass_distance", "Grass distance", 0, 0, " m" }, { "r.view_distance", "View distance", 0, 0, " m" }, { "r.lod", "Model detail" },
-    { "r.anisotropy", "Texture filtering", CH(aniso) }, { "r.particles", "Particles", 0, 0, "%" }, { "r.motion_blur", "Motion blur", 0, 0, "%" } };
+    { "r.textures", "Texture detail", CH(detail3) }, { "r.anisotropy", "Texture filtering", CH(aniso) }, { "r.particles", "Particles", 0, 0, "%" }, { "r.motion_blur", "Motion blur", 0, 0, "%" } };
 static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) }, { "r.vsync", "Vertical sync", CH(onoff) }, { "r.fps_cap", "Frame rate limit, 0 = none" }, { "r.fov", "Field of view", 0, 0, "\u00b0" },
     { "r.brightness", "Brightness", 0, 0, "%" }, { "ui.scale", "Interface size", 0, 0, "%" }, { "ui.hud", "Show the HUD", CH(onoff) }, { "ui.hints", "Tutorial hints", CH(onoff) }, { "ui.head_bob", "Head bobbing", 0, 0, "%" } };
 static const row sound_rows[] = { { "snd.master", "Master", 0, 0, "%" }, { "snd.sfx", "Effects", 0, 0, "%" }, { "snd.ambient", "Surroundings", 0, 0, "%" }, { "snd.music", "Music", 0, 0, "%" }, { "snd.ui", "Interface", 0, 0, "%" } };

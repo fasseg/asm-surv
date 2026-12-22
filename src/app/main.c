@@ -265,6 +265,7 @@ static void record_step(void) {
 
 static void on_init(void *user) {
     (void)user;
+    eng_texture_detail(settings_texture_skip(), assets_whole_textures);
     if (eng_scene_load(pak_path, 131072 - 16)) die("cannot load %s", pak_path);
     assets_init(&g.c);
     scene_init();

@@ -32,6 +32,22 @@ const pak_clip *skeleton_clip(int skeleton, const char *name) {
     return 0;
 }
 
+void assets_whole_textures(const void *extra, u64 extra_size, u8 *whole, u32 count) {
+    const u8 *base = extra;
+    const pak_header *h = extra;
+    if (!base || extra_size < sizeof *h || h->magic != 0x56525553u || h->version != 1) return;   /* assets_init says what is wrong */
+    const u32 named[] = { h->noise_texture, h->grass_texture, h->grass_normal_texture };
+    for (size_t i = 0; i < COUNT(named); i++) if (named[i] < count) whole[named[i]] = 1;
+    if (h->fonts % 4 == 0 && (u64)h->fonts + (u64)h->font_count * sizeof(pak_font) <= extra_size) {
+        const pak_font *f = (const pak_font *)(base + h->fonts);
+        for (u32 i = 0; i < h->font_count; i++) if (f[i].texture < count) whole[f[i].texture] = 1;
+    }
+    if (h->models % 4 == 0 && (u64)h->models + (u64)h->model_count * sizeof(pak_model) <= extra_size) {
+        const pak_model *m = (const pak_model *)(base + h->models);
+        for (u32 i = 0; i < h->model_count; i++) if (m[i].icon_texture < count) whole[m[i].icon_texture] = 1;
+    }
+}
+
 void assets_init(const content *c) {
     u64 size;
     const u8 *base = eng_pak_extra(&size);

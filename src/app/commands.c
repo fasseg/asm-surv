@@ -232,6 +232,10 @@ static void c_mem(int argc, const char **argv) {
     (void)argc; (void)argv;
     const struct mallinfo2 m = mallinfo2();
     console_print("heap %.1f MB in use, %.1f MB mapped; simulation %.1f MB, terrain %.1f MB", (double)m.uordblks / 1e6, (double)m.hblkhd / 1e6, (double)sizeof(sim) / 1e6, (double)sizeof(terrain) / 1e6);
+    eng_gpu_memory v;
+    eng_gpu_memory_get(&v);
+    console_print("GPU: textures %.0f MB, meshes %.0f, targets %.0f, shadows %.0f, buffers %.0f", (double)v.textures / 1e6, (double)v.meshes / 1e6, (double)v.targets / 1e6, (double)v.shadows / 1e6, (double)v.buffers / 1e6);
+    if (v.budget) console_print("GPU: the driver counts %.0f MB in use and grants %.0f", (double)v.usage / 1e6, (double)v.budget / 1e6);
 }
 static void c_reload(int argc, const char **argv) {
     (void)argc; (void)argv;

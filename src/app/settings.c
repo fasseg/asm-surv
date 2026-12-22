@@ -1,4 +1,5 @@
 #include "app/settings.h"
+#include "app/assets.h"
 #include "audio/audio.h"
 #include "engine.h"
 
@@ -22,11 +23,13 @@ static const struct { float *value; float v[4]; } preset_table[] = {
     { &set.grass_distance,  { 24, 45, 70, 100 } },
     { &set.lod,             { 0.35f, 0.6f, 1, 1.6f } },
     { &set.anisotropy,      { 0, 1, 2, 3 } },
+    { &set.textures,        { 0, 1, 2, 2 } },
     { &set.view_distance,   { 420, 700, 1100, 1800 } },
     { &set.particles,       { 0.4f, 0.7f, 1, 1 } },
 };
 
 static void changed(void) { dirty = 1; }
+u32 settings_texture_skip(void) { return 2 - (u32)clampf(set.textures, 0, 2); }
 static void quality_changed(void) {
     dirty = 1;
     if (applying) return;
@@ -62,6 +65,7 @@ static const cvar vars[] = {
     { "r.grass_distance", "metres", &set.grass_distance, 45, 0, 150, S, quality_changed },
     { "r.lod", "model detail, 1 = one pixel of error", &set.lod, 0.6f, 0.1f, 4, S, quality_changed },
     { "r.anisotropy", "texture filtering, 0 to 3 for 1x 4x 8x 16x", &set.anisotropy, 1, 0, 3, I, quality_changed },
+    { "r.textures", "texture detail, 0 low to 2 high. A change loads them again, which takes a moment", &set.textures, 1, 0, 2, I, quality_changed },
     { "r.view_distance", "how far trees and ruins are drawn, metres", &set.view_distance, 700, 100, 3000, S, quality_changed },
     { "r.particles", "share of particles", &set.particles, 0.7f, 0, 1, S, quality_changed },
     { "r.sharpen", "sharpening after upscaling", &set.sharpen, 0.45f, 0, 1, S, changed },
@@ -109,6 +113,7 @@ void settings_apply(void) {
         .mip_bias = set.mip_bias + (set.taa > 0 ? log2f(set.scale) - 0.3f : 0), .brightness = set.brightness, .debug_view = (u32)set.debug,
     };
     eng_gfx_set(&g);
+    eng_texture_detail(settings_texture_skip(), assets_whole_textures);   /* nothing happens while it stays the same */
     static float full = 0;
     if (full != set.fullscreen && !settings_headless) { eng_fullscreen(set.fullscreen > 0); full = set.fullscreen; }
     audio_master(set.master);
