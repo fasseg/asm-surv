@@ -3,6 +3,8 @@
 ;   --pos X Y Z YAW PITCH   start pose, integers in 1/100 units and degrees
 ;   --stress N              N extra spinning instances
 ;   --lights N              moving point lights, 64 by default, 256 at most
+;   --fullscreen
+;   --path                  turn the camera a full circle every 600 frames, for benchmarks
 ;   --overlay               start with the timing overlay on
 ;   --shot FILE             save frame 30 and quit, at a fixed 60 steps per second
 ; Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, O overlay, Esc quits
@@ -30,6 +32,7 @@ field_floor:   dd 0.5
 size_range:    dd 0.4
 size_min:      dd 0.1
 phase_step:    dd 0.37
+path_step:     dd 0.010471976          ; 2 pi / 600
 frame_step:    dd 0.016666668
 align 16
 light_lo:      dd -20.0, -1000.0, -20.0, 0.0   ; lights stay near the middle of big scenes
@@ -72,6 +75,8 @@ shot_path:     resq 1
 stress:        resq 1
 first_extra:   resq 1
 spin_time:     resd 1
+start_yaw:     resd 1
+path:          resd 1
 fullscreen:    resd 1
 overlay:       resd 1
 alignb 16
@@ -156,8 +161,16 @@ proc parse_args, 0, rbx, r12, r13, r14
   mov [rel lights], rax
   jmp .next
 .overlay:
-  option "--overlay", .pos
+  option "--overlay", .full
   mov dword [rel overlay], 1
+  jmp .next
+.full:
+  option "--fullscreen", .path
+  mov dword [rel fullscreen], 1
+  jmp .next
+.path:
+  option "--path", .pos
+  mov dword [rel path], 1
   jmp .next
 .pos:
   option "--pos", .bad
@@ -177,7 +190,7 @@ proc parse_args, 0, rbx, r12, r13, r14
   jnz .number
   jmp .next
 .bad:
-  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--lights N] [--overlay] [--shot FILE] [--validate] [--vsync] [--frames N]"
+  panic "usage: demo [--scene FILE] [--pos X Y Z YAW PITCH] [--stress N] [--lights N] [--overlay] [--fullscreen] [--path] [--shot FILE] [--validate] [--vsync] [--frames N]"
 .done:
   return
 endproc
@@ -211,6 +224,13 @@ proc init, 0, rbx
   mov [rel first_extra], rax
   call scatter
   call place_lights
+  mov eax, [rel camera + eng_camera.yaw]
+  mov [rel start_yaw], eax
+  mov edi, [rel fullscreen]
+  test edi, edi
+  jz .windowed
+  call eng_fullscreen
+.windowed:
   mov edi, [rel overlay]
   call eng_overlay
   lea rdi, [rel camera]
@@ -460,6 +480,18 @@ proc update, 16, rbx, r12
   mov rdi, rbx
   vmovss xmm0, [r12 + eng_frame.dt]
   call fly
+  cmp dword [rel path], 0
+  je .camera
+  mov rax, [r12 + eng_frame.index]
+  xor edx, edx
+  mov ecx, 600
+  div rcx
+  vxorps xmm0, xmm0, xmm0
+  vcvtsi2ss xmm0, xmm0, edx
+  vmulss xmm0, xmm0, [rel path_step]
+  vaddss xmm0, xmm0, [rel start_yaw]
+  vmovss [rel camera + eng_camera.yaw], xmm0
+.camera:
   lea rdi, [rel camera]
   call eng_camera_set
   vxorps xmm1, xmm1, xmm1
