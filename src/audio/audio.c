@@ -20,6 +20,7 @@ enum { RATE = 48000, VOICES = 64, TAILS = 16, RING = 4096, MAX_SOUNDS = 1024, MA
 #define LOOP_FADE 0.08f                 /* loops fade in, one-shots keep their attack */
 #define GLIDE 0.25f                     /* how far gains move to their target per block: about 20 ms */
 #define STALE_NS 250000000ll           /* one-shots older than this are dropped, e.g. after the device was suspended */
+#define MAKEUP 2.5f                    /* recordings are cut with headroom and the sliders take more: 8 dB back, peaks go to the compressor */
 #define OPEN_CUTOFF 20000.0f           /* from here the filter passes everything */
 
 /* --- registry, main thread --- */
@@ -315,6 +316,7 @@ static void render(float *out, int frames) {
             for (int i = 0; i < VOICES; i++) atomic_store_explicit(&g_live[i], g_mix.v[i].snd ? g_mix.v[i].handle : 0, memory_order_relaxed);
             atomic_store_explicit(&g_started, g_mix.started, memory_order_release);
             reverb_block(&g_reverb, g_mix.send, g_mix.block, atomic_load_explicit(&g_muffle, memory_order_relaxed), 0.25f);
+            for (int i = 0; i < 2 * MIX_BLOCK; i++) g_mix.block[i] *= MAKEUP;
             compress(g_mix.block);
             limit_block(g_mix.block);
             g_mix.block_at = 0;

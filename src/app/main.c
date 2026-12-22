@@ -246,13 +246,34 @@ static void ui_noise(int kind) {
     audio_play(audio_sound(names[clampi(kind, 0, 4)]), BUS_UI, 1, 1);
 }
 
+/* --record: what a player would hear, without a sound server. 16-bit stereo WAV at 48 kHz */
+static const char *record_path;
+static FILE *record;
+static u32 record_frames;
+static void record_header(void) {
+    const u32 bytes = record_frames * 4, h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 1 | 2 << 16, 48000, 192000, 4 | 16 << 16, 0x61746164, bytes };
+    rewind(record);
+    fwrite(h, sizeof h, 1, record);
+}
+static void record_step(void) {
+    float mix[800 * 2]; i16 out[800 * 2];                      /* one frame at 60 Hz */
+    audio_render(mix, 800);
+    for (int i = 0; i < 1600; i++) out[i] = (i16)lrintf(clampf(mix[i], -1, 1) * 32767);
+    fwrite(out, sizeof out, 1, record);
+    record_frames += 800;
+}
+
 static void on_init(void *user) {
     (void)user;
     if (eng_scene_load(pak_path, 131072 - 16)) die("cannot load %s", pak_path);
     assets_init(&g.c);
     scene_init();
     scene_attach(0);
-    if (!g.headless && audio_init(sound_dir)) log_msg("no sound: PipeWire can't be reached");
+    if (record_path) {
+        if (!(record = fopen(record_path, "wb"))) die("cannot write %s", record_path);
+        record_header();
+        if (audio_init_offline(sound_dir)) die("no sounds in %s", sound_dir);
+    } else if (!g.headless && audio_init(sound_dir)) log_msg("no sound: PipeWire can't be reached");
     ui_sound(ui_noise);
     if (script_path && !(script = fopen(script_path, "r"))) die("cannot read %s", script_path);
     if (start_load) game_load(start_load);
@@ -265,6 +286,7 @@ static void on_shutdown(void *user) {
     if (g.s && !g.headless && !g.s->player.life.dead) game_save(g.save_name);
     saver_poll(1);
     if (!g.headless) cvar_save(config_path);
+    if (record) { record_header(); fclose(record); }
     audio_shutdown();
 }
 
@@ -482,6 +504,7 @@ static void on_update(void *user, const eng_frame *f) {
     eng_mouse_capture(!free_mouse());
     if (next_shot[0]) { static char path[512]; memcpy(path, next_shot, sizeof path); eng_screenshot(path); next_shot[0] = 0; }
 
+    if (record) record_step();
     if (set.fps_cap > 0 && !g.headless) {
         static u64 last;
         const u64 step = (u64)(1e9 / (double)set.fps_cap), now = eng_time_ns();
@@ -535,6 +558,7 @@ static void usage(void) {
          "  --shot FILE      with --exec: save the last frame, then quit\n"
          "  --bench          measure every preset, then quit\n"
          "  --headless       no window, sound or saves\n"
+         "  --record FILE    with --headless: write the sound to a WAV file\n"
          "  --size W H       window or headless size\n"
          "  --validate       Vulkan validation layer");
 }
@@ -549,11 +573,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--exec") && v) script_path = argv[++i];
         else if (!strcmp(a, "--shot") && v) shot_path = argv[++i];
         else if (!strcmp(a, "--size") && i + 2 < argc) { width = clampi(atoi(argv[i + 1]), 320, 8192); height = clampi(atoi(argv[i + 2]), 200, 8192); i += 2; }
+        else if (!strcmp(a, "--record") && v) record_path = argv[++i];
         else if (!strcmp(a, "--bench")) bench = 1;
         else if (!strcmp(a, "--headless")) g.headless = settings_headless = 1;
         else if (!strcmp(a, "--validate")) validate = 1;
         else { usage(); return strcmp(a, "--help") != 0; }
     }
+    if (record_path && !g.headless) { fputs("asm-surv: --record needs --headless\n", stderr); return 1; }
     if (find_data(data)) { fprintf(stderr, "asm-surv: data/items.def not found, use --data\n"); return 1; }
     if (content_load(&g.c, app_data_dir)) { fprintf(stderr, "asm-surv: %s\n", g.c.error); return 1; }
     char config_dir[512];
