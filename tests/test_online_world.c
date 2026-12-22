@@ -255,9 +255,20 @@ static void test_own(void) {
     S->containers[k].slot[6] = stack_make(&C, torch, 2, 50);
     online_run(&O, SIM_HZ);
     CHECK(ada->open_container == NONE32 && wa->players[pa].open_container == NONE32 && wa->players[pa].open_device == NONE32 && stack_empty(&wa->containers[k].slot[6]), "shut again");
-    /* What others built can be opened by anybody: he walks over and looks */
+    /* What she built is hers and her crew's. He walks over, and his own copy of the rules says no before the server must:
+     * whose it is and how it is locked came with the piece, who she is with the people */
     put_player(S, pb, ada->body.pos.x + 1, ada->body.pos.z);
     online_run(&O, 30);
+    const u32 her = person_of(S, pa), him = person_of(S, pb);
+    CHECK(her < MAX_PEOPLE && him < MAX_PEOPLE && S->pieces[chest].owner == her && wb->pieces[chest].owner == her && wb->pieces[chest].lock == LOCK_CREW && wa->pieces[chest].owner == her, "whose the chest is, on all three");
+    CHECK(person_of(wb, pb) == him && person_of(wb, pa) == her && person_of(wa, pa) == her && person_of(wa, pb) == him && !strcmp(wb->people[her].name, "Ada") && !strcmp(wa->people[him].name, "Bob"), "who is who");
+    CHECK(sim_may(S, pa, chest, RIGHT_USE) && sim_may(wa, pa, chest, RIGHT_USE) && sim_may(wa, pa, chest, RIGHT_LOCK) && !sim_may(S, pb, chest, RIGHT_USE) && !sim_may(wb, pb, chest, RIGHT_USE) && !sim_may(wb, pb, chest, RIGHT_CHANGE), "the rules, asked at home");
+    use(B, pb, chest);
+    CHECK(bob->open_container == NONE32 && bob->open_device == NONE32 && stack_empty(&wb->containers[k].slot[6]), "shut to him");
+    /* She opens it to everybody: he knows within the half second, and looks */
+    send(A, (sim_cmd){ .kind = CMD_LOCK, .a = chest, .b = LOCK_ALL, .slots = NO_SLOTS });
+    online_run(&O, 30);
+    CHECK(S->pieces[chest].lock == LOCK_ALL && wb->pieces[chest].lock == LOCK_ALL && sim_may(wb, pb, chest, RIGHT_USE) && !sim_may(wb, pb, chest, RIGHT_LOCK), "open to all, the lock still hers");
     use(B, pb, chest);
     CHECK(wb->containers[k].slot[6].item == torch && wb->containers[k].slot[6].count == 2 && !online_differs(S, wb, pb, 5), "his turn at the chest");
     send(B, (sim_cmd){ .kind = CMD_CLOSE, .slots = NO_SLOTS });
@@ -687,13 +698,14 @@ static void test_talk(void) {
     client_say(O.cl[A], CHAT_CREW, "psst");
     online_run(&O, 30);
     CHECK(client_chat_next(O.cl[A], &line) && line.kind == CHAT_CREW && !client_chat_next(O.cl[B], &line), "crew talk stays in the crew");
-    /* a flood: some get through, the rest is answered by the server, and Bob is not drowned */
+    /* a flood: some get through, for the rest she is told how long to wait, and Bob is not drowned */
     for (int i = 0; i < 40; i++) client_say(O.cl[A], CHAT_ALL, "buy gold");
     online_run(&O, 60);
-    int heard = 0, told_off = 0;
+    int heard = 0;
     while (client_chat_next(O.cl[B], &line)) heard += line.from == pa;
-    while (client_chat_next(O.cl[A], &line)) told_off += line.kind == CHAT_SERVER && line.from == MAX_PLAYERS;
-    CHECK(heard >= 1 && heard < 12 && told_off > 0, "of 40 lines Bob heard %d, Ada was told off %d times", heard, told_off);
+    while (client_chat_next(O.cl[A], &line)) {}
+    const u32 wait = client_hushed(O.cl[A]);
+    CHECK(heard >= 1 && heard < 12 && wait >= 1 && wait < 100 && !client_hushed(O.cl[A]) && !client_hushed(O.cl[B]), "of 40 lines Bob heard %d, Ada is to wait %.1f s", heard, (double)wait / 10);
     /* the console of the server is not hers */
     client_admin(O.cl[B], "give plasma_rifle 1");
     online_run(&O, 30);
@@ -703,9 +715,13 @@ static void test_talk(void) {
     server_notice(O.sv, NOBODY, "Restart in five minutes.");
     online_run(&O, 30);
     CHECK(client_chat_next(O.cl[A], &line) && client_chat_next(O.cl[B], &line) && line.kind == CHAT_SERVER && !strcmp(line.text, "Restart in five minutes."), "the server speaks");
+    /* She goes: away at once, off the list when her body is (half a minute, people.c) */
+    CHECK(info->stay == 30 && info->stay_fight == 300 && !client_player(O.cl[B], pa)->away, "how long a body stays: %d s, %d s after a fight", info->stay, info->stay_fight);
     online_drop(&O, A);
     online_run(&O, 60);
-    CHECK(!client_player(O.cl[B], pa) && client_player(O.cl[B], pb), "who left is off the list");
+    CHECK(client_player(O.cl[B], pa) && client_player(O.cl[B], pa)->away && player_active(S, pa) && client_player(O.cl[B], pb), "who left stands there for a while");
+    online_run(&O, 31 * SIM_HZ);
+    CHECK(!client_player(O.cl[B], pa) && !player_active(S, pa) && client_player(O.cl[B], pb), "and then is off the list");
     stop();
 }
 
@@ -714,27 +730,30 @@ static void test_big_join(void) {
     enum { PIECES = 30000, SIDE = 200 };
     sim *const world = world_flat(ON_SEED);
     const double t0 = now_ms();
-    sim_go_online(world);
+    /* Sixteen people's work, a stripe each: one alone may not build that much, nor where people arrive. So it is put up
+     * as an admin's hand would (trusted); whose it is, is told to who comes all the same */
+    enum { OWNERS = 16 };
+    crowd(world, OWNERS);
     const vec3 home = world->players[0].body.pos;           /* where newcomers arrive */
-    world->players[0].cheats.noclip = world->players[0].cheats.build_free = 1;
+    for (int w = 0; w < OWNERS; w++) world->players[w].cheats.noclip = world->players[w].cheats.build_free = 1;
     /* foundations with a wall on every third: two kinds of body, some with a neighbour to lean on */
     int built = 0;
     const int found = piece_of("foundation_wood"), wall_ = piece_of("wall_wood");
     for (int k = 0; k < SIDE * SIDE && built < PIECES; k++) {
         const vec3 at = ground_at(world, home.x + ((float)(k % SIDE) - SIDE / 2) * 3 + 1.5f, home.z + ((float)(k / SIDE) - SIDE / 2) * 3 + 1.5f);
-        world->players[0].body.pos = v3_add(at, v3(0.4f, 0, 0.4f));
+        const u32 by = (u32)(k / SIDE * OWNERS / SIDE);
+        world->players[by].body.pos = v3_add(at, v3(0.4f, 0, 0.4f));
         world->event_count = 0;
-        build_command(world, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)found, .pos = v3_add(at, v3(0, 0.1f, 0)), .slots = NO_SLOTS });
+        build_command(world, by, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)found, .pos = v3_add(at, v3(0, 0.1f, 0)), .slots = NO_SLOTS, .trusted = 1 });
         const int ok = world->event_count && world->events[world->event_count - 1].kind == EV_PIECE_PLACED;
         built += ok;
         if (!ok || k % 3) continue;
         world->event_count = 0;
-        build_command(world, 0, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)wall_, .pos = v3_add(at, v3(0, 0.3f, -1.5f)), .slots = NO_SLOTS });
+        build_command(world, by, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)wall_, .pos = v3_add(at, v3(0, 0.3f, -1.5f)), .slots = NO_SLOTS, .trusted = 1 });
         built += world->event_count && world->events[world->event_count - 1].kind == EV_PIECE_PLACED;
     }
-    world->players[0].cheats.noclip = world->players[0].cheats.build_free = 0;
+    for (int w = 0; w < OWNERS; w++) { world->players[w].cheats.noclip = world->players[w].cheats.build_free = 0; put_player(world, (u32)w, home.x + (float)(w % 4), home.z + (float)(w / 4)); }
     world->event_count = 0;
-    put_player(world, 0, home.x, home.z);
     const double t1 = now_ms();
     CHECK(built == PIECES, "%d pieces stand", built);
     /* 20 Mbit/s, 30 ms each way; and a line a tenth as wide for comparison */

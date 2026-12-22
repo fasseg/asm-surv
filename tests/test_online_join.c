@@ -104,9 +104,13 @@ static void test_join_and_walk(float delay_ms, float loss, int report) {
     /* The server moved her by her own inputs, not by its clock: none made up while she was sending */
     CHECK(idle < 10, "%llu", (unsigned long long)idle);
 
-    /* Leaving: the other is told, and the body goes */
+    /* Leaving: the body stands for half a minute, so that pulling the plug is no way out of anything, and the list says
+     * that she is away. Then both go, and the other is told. */
     online_drop(&O, a);
     online_run(&O, 12 * SIM_HZ);
+    CHECK(player_active(s, pa) && s->players[pa].leaving && client_player(O.cl[b], pa) && client_player(O.cl[b], pa)->away, "her body stands a while");
+    CHECK(client_shown(O.cl[b], NK_PLAYER, pa, 0), "and is seen standing");
+    online_run(&O, 32 * SIM_HZ);
     CHECK(!player_active(s, pa) && !client_shown(O.cl[b], NK_PLAYER, pa, 0) && !O.world[b]->players[pa].used);
     CHECK(!client_name(O.cl[b], pa)[0]);
     online_end(&O);

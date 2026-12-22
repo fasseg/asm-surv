@@ -68,7 +68,7 @@ static size_t spoil(u8 *buf, size_t len, size_t cap, rng *r) {
 /* One message of Mallory's: now well formed, now broken, on any stream */
 static void attack(host *h, host_conn c, rng *r, vec3 near, const u8 hash[2][8], int orders_only) {
     u8 buf[512];
-    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_THINGS, PM_EVENTS, PM_CHAT, PM_ADMIN, PM_ADMIN, PM_OWN, PM_SHOTS, PM_ROSTER, PM_INFO, 200 };
+    static const u32 kinds[] = { PM_COMMAND, PM_COMMAND, PM_COMMAND, PM_INPUT, PM_HELLO, PM_READY, PM_SNAPSHOT, PM_ENTER, PM_THINGS, PM_EVENTS, PM_CHAT, PM_ADMIN, PM_ADMIN, PM_OWN, PM_SHOTS, PM_ROSTER, PM_INFO, PM_FOLK, PM_HUSH, PM_MATES, PM_BANS, PM_CASE, 200 };
     const u32 type = orders_only ? PM_COMMAND : kinds[rng_below(r, COUNT(kinds))];
     size_t len = frame(buf, sizeof buf - 64, type, r, near, hash);
     const int broken = !orders_only && rng_below(r, 3) == 0;
@@ -269,7 +269,7 @@ typedef struct said { u32 tick, len; int stream; u8 *data; } said;
 static struct { said *list; int count, cap; u32 who; } g_tape;
 static void record(void *user, u32 who, int stream, const void *data, u32 len) {
     (void)user;
-    if (who != g_tape.who && !(who == NOBODY && g_tape.who == 0 && O.count == 1)) return;
+    if (who != g_tape.who && O.count != 1) return;      /* alone on the server, everything is hers: also what is said before she has a body */
     if (g_tape.count == g_tape.cap) { g_tape.cap = g_tape.cap ? g_tape.cap * 2 : 1024; g_tape.list = realloc(g_tape.list, (size_t)g_tape.cap * sizeof(said)); }
     said *const m = &g_tape.list[g_tape.count++];
     *m = (said){ .tick = (u32)O.ticks, .len = len, .stream = stream, .data = malloc(len ? len : 1) };
@@ -286,7 +286,7 @@ static void test_lying_server(int rounds) {
     g_tape.who = pa;
     const int B = online_join(&O, 0, "Bob");
     for (int t = 0; t < 10 * SIM_HZ && online_playing(&O) < 2; t++) online_step(&O);
-    CHECK(online_playing(&O) == 2 && pa == 0, "the tape's game");
+    CHECK(online_playing(&O) == 2, "the tape's game");
     if (g_fails) exit(1);
     const u32 pb = client_me(O.cl[B]);
     put_player(S, pa, 100, 100); put_player(S, pb, 106, 100);
@@ -311,7 +311,7 @@ static void test_lying_server(int rounds) {
     int kinds[32] = { 0 };
     for (int i = 0; i < g_tape.count; i++) if (g_tape.list[i].len) kinds[g_tape.list[i].data[0] & 31]++;
     CHECK(kinds[PM_WELCOME] == 1 && kinds[PM_ENTER] == 1 && kinds[PM_SNAPSHOT] > 100 && kinds[PM_THINGS] > 0 && kinds[PM_EVENTS] > 10 && kinds[PM_ROSTER] > 0, "the tape has %d messages", g_tape.count);
-    CHECK(kinds[PM_OWN] > 3 && kinds[PM_SHOTS] > 5 && kinds[PM_CHAT] >= 3 && kinds[PM_INFO] == 1 && kinds[PM_PINGS] >= 1 && kinds[PM_SETTLED] >= 1, "the tape has the newer kinds: own %d, shots %d, talk %d, card %d, pings %d, settled %d", kinds[PM_OWN], kinds[PM_SHOTS], kinds[PM_CHAT], kinds[PM_INFO], kinds[PM_PINGS], kinds[PM_SETTLED]);
+    CHECK(kinds[PM_OWN] > 3 && kinds[PM_SHOTS] > 5 && kinds[PM_CHAT] >= 3 && kinds[PM_INFO] == 1 && kinds[PM_PINGS] >= 1 && kinds[PM_SETTLED] >= 1 && kinds[PM_FOLK] >= 1, "the tape has the newer kinds: own %d, shots %d, talk %d, card %d, pings %d, settled %d", kinds[PM_OWN], kinds[PM_SHOTS], kinds[PM_CHAT], kinds[PM_INFO], kinds[PM_PINGS], kinds[PM_SETTLED]);
     online_end(&O);
 
     int played = 0, ended = 0;

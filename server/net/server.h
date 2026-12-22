@@ -19,6 +19,9 @@ typedef struct server_config {
     guard_rules guard;
     const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
     const u8 (*admins)[SEC_KEY]; int admin_count;   /* whose console lines are carried out here */
+    const u8 (*wardens)[SEC_KEY]; int warden_count; /* who is sent the guard's cases and hunts: a player like any other in all else (docs/cheating.md) */
+    const char *ban_file;           /* optional: the banned keys, kept between runs */
+    int newcomers;                  /* keys never seen here that one address (IPv4, or IPv6 /64) may bring in a day. 0 = any number */
     const char *guard_file;         /* optional: what the guard knows of players, kept between runs */
     const char *case_file;          /* optional: one line of JSON whenever a case opens or is proven */
     int quiet;
@@ -32,8 +35,9 @@ typedef struct server_config {
 
 typedef struct server_stats {
     u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, shot_bytes, rewinds, rays;
-    u64 chat, admin, admin_refused, cases;
-    u64 own_parts[7];               /* messages with: bag, craft queue, research, skills, the rest, open container, open device */
+    u64 chat, admin, admin_refused, cases, bans, newcomers_refused;
+    u64 own_parts[OWN_PARTS];       /* messages with: bag, craft queue, research, skills, the rest, open container, open device, one's person */
+    u64 folk_bytes;
     int players;
     float rewind_ms_max;
 } server_stats;
@@ -50,5 +54,10 @@ u32 server_input_done(const server *sv, u32 player);                /* the numbe
 host_conn server_conn(const server *sv, u32 player);                /* 0 when that player is not connected */
 const interest *server_interest(const server *sv, u32 player);     /* whom that player is told about, 0 when not connected */
 const char *server_name(const server *sv, u32 player);
+/* Bans go by key and outlast the server. who: a place; the player in it is put out at once. 0 ok */
+int server_ban(server *sv, u32 player);
+int server_unban(server *sv, u64 id);
+int server_kick(server *sv, u32 player, const char *why);          /* out now, and no body stays behind */
+int server_bans(const server *sv, u64 *ids, char (*names)[PROTO_NAME], int max);
 void server_notice(server *sv, u32 player, const char *text);       /* a line from the server itself; NOBODY: to everybody */
 void server_command(server *sv, const sim_cmd *cmd);                /* the owner's console: carried out with the next tick */

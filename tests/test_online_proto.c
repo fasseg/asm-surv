@@ -8,12 +8,15 @@ typedef union any {
     proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
     item_stack stack; proto_things things; net_thing thing; proto_shots shots;
-    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel;
+    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person;
+    proto_hush hush; proto_mates mates; proto_folk folk; net_person who; net_crew crew_; net_base base; proto_bans bans; proto_case case_;
 } any;
 enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
-       K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS, KINDS };
+       K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS,
+       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, KINDS };
 static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
-                                                 "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots" };
+                                                 "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots",
+                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -43,12 +46,22 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_BOX: proto_own_box_x(b, &m->box_, c); break;
     case K_PANEL: proto_own_panel_x(b, &m->panel, c); break;
     case K_SHOTS: proto_shots_x(b, &m->shots, c); break;
+    case K_PERSON: proto_own_person_x(b, &m->person); break;
+    case K_HUSH: proto_hush_x(b, &m->hush); break;
+    case K_MATES: proto_mates_x(b, &m->mates); break;
+    case K_FOLK: proto_folk_x(b, &m->folk); break;
+    case K_WHO: proto_person_x(b, &m->who); break;
+    case K_CREW: proto_crew_x(b, &m->crew_); break;
+    case K_BASE: proto_base_x(b, &m->base); break;
+    case K_BANS: proto_bans_x(b, &m->bans); break;
+    case K_CASE: proto_case_x(b, &m->case_); break;
     case K_EVENT: proto_event_x(b, &m->event); break;
     default: proto_thing_x(b, kind - K_THING, &m->thing, c); break;
     }
 }
 
 static float some(rng *r, float lo, float hi) { return rng_range(r, lo, hi); }
+static u64 some64(rng *r) { return (u64)rng_u32(r) << 32 | rng_u32(r); }
 static vec3 somewhere(rng *r) { return v3(some(r, -2000, 2000), some(r, 0, 300), some(r, -2000, 2000)); }
 static u16 some_item(rng *r) { return rng_u32(r) % 4 ? (u16)(rng_u32(r) % (u32)C.item_count) : NONE16; }
 static void some_name(rng *r, char *out, size_t cap) {
@@ -71,12 +84,14 @@ static void make(rng *r, int kind, any *m) {
     memset(m, 0, sizeof *m);
     switch (kind) {
     case K_HELLO: m->hello = (proto_hello){ .version = rng_u32(r) % 65536, .content = (u64)rng_u32(r) << 32 | rng_u32(r) }; some_name(r, m->hello.name, sizeof m->hello.name); break;
-    case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1 } }; break;
+    case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1, .decay = (u8)rng_u32(r) } }; break;
     case K_READY: m->ready = (proto_ready){ (u64)rng_u32(r) << 32 | rng_u32(r), (u64)rng_u32(r) << 32 | rng_u32(r) }; break;
-    case K_ENTER: m->enter = (proto_enter){ rng_u32(r) % MAX_PLAYERS, rng_u32(r), (double)some(r, 0, 1e7f) }; break;
-    case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3), .crew = (u16)rng_u32(r), .ping_ms = (u16)(rng_u32(r) % 4096) }; some_name(r, m->roster.name, sizeof m->roster.name); break;
+    case K_ENTER: m->enter = (proto_enter){ rng_u32(r) % MAX_PLAYERS, some64(r) >> (rng_u32(r) % 64), (double)some(r, 0, 1e7f) }; break;
+    case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3), .away = rng_u32(r) & 1, .crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)), .ping_ms = (u16)(rng_u32(r) % 4096),
+                                                .person = rng_u32(r) % 4 ? (u16)(rng_u32(r) % MAX_PEOPLE) : NONE16, .id = some64(r) }; some_name(r, m->roster.name, sizeof m->roster.name); break;
     case K_CHAT: m->chat = (proto_chat){ .from = rng_u32(r) % (MAX_PLAYERS + 1), .kind = (u8)(rng_u32(r) % CHAT_KINDS) }; snprintf(m->chat.text, sizeof m->chat.text, "%s", rng_u32(r) % 2 ? "Wer hat mein Öl? 油" : ""); break;
-    case K_INFO: m->info = (proto_info){ .slots = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .players = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .rules = { .online = 1, .pvp = rng_u32(r) & 1 }, .locked = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3) };
+    case K_INFO: m->info = (proto_info){ .slots = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .players = (u16)(rng_u32(r) % (MAX_PLAYERS + 1)), .rules = { .online = 1, .pvp = rng_u32(r) & 1, .decay = (u8)rng_u32(r) }, .locked = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3),
+                                         .stay = (u16)rng_u32(r), .stay_fight = (u16)rng_u32(r) };
         some_name(r, m->info.name, sizeof m->info.name); snprintf(m->info.note, sizeof m->info.note, "%s", rng_u32(r) % 2 ? "Be kind. Raids at night." : ""); break;
     case K_PINGS: m->pings.count = rng_u32(r) % (MAX_PLAYERS + 1); for (u32 i = 0; i < m->pings.count; i++) { m->pings.slot[i] = (u8)(rng_u32(r) % MAX_PLAYERS); m->pings.ms[i] = (u16)(rng_u32(r) % 4096); } break;
     case K_ADMIN: snprintf(m->admin.line, sizeof m->admin.line, "%s", rng_u32(r) % 2 ? "give plank 20" : "time 12"); break;
@@ -117,14 +132,16 @@ static void make(rng *r, int kind, any *m) {
     case K_THING + TK_PIECE:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_PIECES, .used = rng_u32(r) % 4 != 0 };
         if (m->thing.used) m->thing.piece = (piece){ .def = (u16)(rng_u32(r) % (u32)C.piece_count), .used = 1, .open = (u8)(rng_u32(r) % 3), .on = rng_u32(r) & 1, .room_sides = (u8)rng_u32(r),
-                                                     .device = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_DEVICES), .owner = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS), .base = NONE16,
+                                                     .device = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_DEVICES), .owner = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PEOPLE), .base = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_BASES), .lock = (u8)(rng_u32(r) % LOCK_KINDS),
                                                      .pos = somewhere(r), .yaw = some(r, -3, 3), .hp = some(r, 0, 500), .stability = some(r, 0, 1), .body = PHYS_NONE };
         break;
     case K_THING + TK_DEVICE:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_DEVICES, .used = rng_u32(r) % 4 != 0 };
         if (m->thing.used) m->thing.device = (device){ .used = 1, .kind = (u8)(rng_u32(r) % DEVICE_COUNT), .active = rng_u32(r) & 1, .starved = rng_u32(r) & 1, .piece = rng_u32(r) % MAX_PIECES,
                                                        .container = rng_u32(r) % 2 ? NONE16 : (u16)(rng_u32(r) % MAX_CONTAINERS), .filter = some_item(r), .satisfied = some(r, 0, 1), .fuel = rng_u32(r) % 2 ? some(r, 0, 300) : 0,
-                                                       .aim_yaw = some(r, -3, 3), .aim_pitch = some(r, -1.5f, 1.5f), .target = rng_u32(r) % 2 ? NONE32 : rng_u32(r) % MAX_CREATURES, .queue = { { .count = (u16)(rng_u32(r) % 3) } } };
+                                                       .aim_yaw = some(r, -3, 3), .aim_pitch = some(r, -1.5f, 1.5f), .target = rng_u32(r) % 3 == 0 ? NONE32 : rng_u32(r) % 2 ? rng_u32(r) % MAX_CREATURES : TURRET_AT_PLAYER + rng_u32(r) % MAX_PLAYERS,
+                                                       .queue = { { .count = (u16)(rng_u32(r) % 3), .who = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PEOPLE) } }, .user = rng_u32(r) % 2 ? 0 : (u16)(1 + rng_u32(r) % MAX_PEOPLE),
+                                                       .held = rng_u32(r) % (STATION_HOLD + 1) };
         break;
     case K_THING + TK_LINK:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_LINKS, .used = rng_u32(r) % 4 != 0 };
@@ -133,7 +150,7 @@ static void make(rng *r, int kind, any *m) {
     case K_THING + TK_BOX:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_CONTAINERS, .used = rng_u32(r) % 4 != 0 };
         if (m->thing.used) m->thing.box = (container){ .used = 1, .slots = (u8)(rng_u32(r) % (CONTAINER_SLOTS + 1)), .looted = rng_u32(r) & 1, .kind = (u8)(rng_u32(r) % 3), .owner = rng_u32(r) % 3 ? rng_u32(r) % MAX_CREATURES : NONE32,
-                                                       .pos = somewhere(r), .player = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS) };
+                                                       .pos = somewhere(r), .player = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PEOPLE) };
         break;
     case K_THING + TK_DROP:
         m->thing = (net_thing){ .index = rng_u32(r) % MAX_DROPS, .used = rng_u32(r) % 4 != 0 };
@@ -152,13 +169,36 @@ static void make(rng *r, int kind, any *m) {
                                        .cheats = { rng_u32(r) & 1, rng_u32(r) & 1, rng_u32(r) & 1, rng_u32(r) & 1 }, .stats = { rng_u32(r) % 1000, rng_u32(r) % 1000, rng_u32(r) % 1000, rng_u32(r) % 100000, rng_u32(r) % 100, rng_u32(r) % 100, some(r, 0, 1e6f) } }; break;
     case K_BOX: m->box_ = (own_box){ .index = rng_u32(r) % MAX_CONTAINERS, .slots = rng_u32(r) % (CONTAINER_SLOTS + 1) }; for (u32 i = 0; i < m->box_.slots; i++) if (rng_u32(r) % 2) { m->box_.mask |= 1u << i; m->box_.slot[i] = some_stack(r); } break;
     case K_PANEL: m->panel = (own_panel){ .index = rng_u32(r) % MAX_DEVICES, .stored = some(r, 0, 5000), .water_stored = some(r, 0, 500), .temperature = some(r, -20, 1500), .fuel = some(r, 0, 600), .satisfied = some(r, 0, 1), .progress = some(r, 0, 60), .timer = some(r, 0, 60) };
-        for (int i = 0; i < QUEUE_LEN; i++) { m->panel.q[i].who = NOBODY; if (rng_u32(r) % 2) { m->panel.q[i].recipe = (u16)(rng_u32(r) % (u32)C.recipe_count); m->panel.q[i].count = (u16)(1 + rng_u32(r) % 20); m->panel.q[i].who = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PLAYERS);
+        for (int i = 0; i < QUEUE_LEN; i++) { m->panel.q[i].who = NOBODY; if (rng_u32(r) % 2) { m->panel.q[i].recipe = (u16)(rng_u32(r) % (u32)C.recipe_count); m->panel.q[i].count = (u16)(1 + rng_u32(r) % 20); m->panel.q[i].who = rng_u32(r) % 2 ? NOBODY : (u16)(rng_u32(r) % MAX_PEOPLE);
                                                                                   for (int k = 0; k < 6; k++) m->panel.q[i].inputs[k] = some_stack(r); } }
         break;
+    case K_PERSON: m->person = (own_person){ .person = rng_u32(r) % 8 ? (u16)(rng_u32(r) % MAX_PEOPLE) : NONE16, .crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)), .invite = (u16)(rng_u32(r) % (MAX_CREWS + 1)),
+                                             .grace_crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)), .grace_person = (u16)(rng_u32(r) % (MAX_PEOPLE + 1)), .rights = rng_u32(r), .pieces = rng_u32(r) % 4000, .devices = rng_u32(r) % 500,
+                                             .joined = some64(r) >> (rng_u32(r) % 64), .invited = some64(r) >> (rng_u32(r) % 64), .grace_until = some64(r) >> 30, .unstuck = some64(r) >> 30, .founder_seen = some64(r) >> 30,
+                                             .unstuck_at = rng_u32(r) % 2 ? 0 : some64(r) >> 30, .fight_until = some64(r) >> 30 }; break;
+    case K_HUSH: m->hush.tenths = rng_u32(r) % 6001; break;
+    case K_MATES: m->mates.count = rng_u32(r) % (CREW_SIZE + 1); for (u32 i = 0; i < m->mates.count; i++) { m->mates.slot[i] = (u8)(rng_u32(r) % MAX_PLAYERS); m->mates.pos[i] = somewhere(r); } break;
+    case K_FOLK: m->folk = (proto_folk){ rng_u32(r) % FK_COUNT, rng_u32(r) % (PROTO_FOLK + 1) }; break;
+    case K_WHO: m->who = (net_person){ .index = rng_u32(r) % MAX_PEOPLE, .used = rng_u32(r) % 4 != 0, .slot = NOBODY };
+        if (m->who.used) { m->who.here = rng_u32(r) & 1; if (m->who.here) m->who.slot = (u16)(rng_u32(r) % MAX_PLAYERS); m->who.crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)); snprintf(m->who.name, NAME_SIZE, "%s", rng_u32(r) % 2 ? "Ada" : "Bob the Builder ~{}"); }
+        break;
+    case K_CREW: m->crew_ = (net_crew){ .index = rng_u32(r) % MAX_CREWS, .c = { .used = rng_u32(r) % 4 != 0 } };
+        if (m->crew_.c.used) {
+            crew *const k = &m->crew_.c;
+            k->count = (u8)(rng_u32(r) % (CREW_SIZE + 1)); k->founder = (u16)(rng_u32(r) % MAX_PEOPLE); k->changed = rng_u32(r); k->since = some64(r) >> (rng_u32(r) % 64);
+            for (int i = 0; i < k->count; i++) k->member[i] = (u16)(rng_u32(r) % MAX_PEOPLE);
+            snprintf(k->name, NAME_SIZE, "%s", rng_u32(r) % 2 ? "The Night Shift" : "x");
+        }
+        break;
+    case K_BASE: m->base = (net_base){ .index = rng_u32(r) % MAX_BASES, .used = rng_u32(r) % 4 != 0 }; if (m->base.used) { m->base.pieces = (u8)(rng_u32(r) % 8); m->base.holder = (u16)(rng_u32(r) % (MAX_PEOPLE + 1)); } break;
+    case K_BANS: m->bans = (proto_bans){ .first = rng_u32(r) & 1, .count = rng_u32(r) % (PROTO_BANS + 1) }; for (u32 i = 0; i < m->bans.count; i++) { m->bans.ban[i].id = some64(r); some_name(r, m->bans.ban[i].name, PROTO_NAME); } break;
+    case K_CASE: snprintf(m->case_.json, sizeof m->case_.json, "%s", rng_u32(r) % 2 ? "{\"id\":7,\"verdict\":\"case\",\"score\":12.5}" : ""); break;
     case K_CMD:
-        m->cmd = (sim_cmd){ .kind = (u8)(rng_u32(r) % (CMD_SLEEP + 1)), .a = rng_u32(r) >> (rng_u32(r) % 32), .b = rng_u32(r) >> (rng_u32(r) % 32), .n = rng_u32(r) >> (rng_u32(r) % 32) };
+        m->cmd = (sim_cmd){ .kind = (u8)(rng_u32(r) % CMD_COUNT), .a = rng_u32(r) >> (rng_u32(r) % 32), .b = rng_u32(r) >> (rng_u32(r) % 32), .n = rng_u32(r) >> (rng_u32(r) % 32) };
         if (rng_u32(r) & 1) { m->cmd.pos = somewhere(r); m->cmd.yaw = some(r, -3, 3); }
         if (rng_u32(r) & 1) for (int i = 0; i < 6; i++) m->cmd.slots[i] = (u16)rng_u32(r);
+        /* a crew's name: any bytes, with or without an end */
+        if (rng_u32(r) & 1) { const u32 n = rng_u32(r) % (NAME_SIZE + 1); for (u32 i = 0; i < n; i++) m->cmd.text[i] = (char)(1 + rng_u32(r) % 255); }
         break;
     default:
         m->event = (sim_event){ .kind = (u8)(rng_u32(r) % EV_COUNT), .id = (u16)rng_u32(r), .index = rng_u32(r) >> (rng_u32(r) % 32), .pos = somewhere(r), .value = rng_u32(r) % 3 ? some(r, -100, 100) : 0, .who = rng_u32(r) % 4 ? (u16)(rng_u32(r) % MAX_PLAYERS) : NOBODY };
@@ -238,7 +278,29 @@ static void test_values(void) {
         make(&r, K_CMD, &m);
         get(K_CMD, &back, buf, put(K_CMD, &m, buf, sizeof buf), &C);
         CHECK(back.cmd.kind == m.cmd.kind && back.cmd.a == m.cmd.a && back.cmd.b == m.cmd.b && back.cmd.n == m.cmd.n && !memcmp(back.cmd.slots, m.cmd.slots, sizeof m.cmd.slots) &&
-              !memcmp(&back.cmd.pos, &m.cmd.pos, sizeof(vec3)) && back.cmd.yaw == m.cmd.yaw);
+              !memcmp(&back.cmd.pos, &m.cmd.pos, sizeof(vec3)) && back.cmd.yaw == m.cmd.yaw && !memcmp(back.cmd.text, m.cmd.text, NAME_SIZE));
+        /* Who is who: to the letter and the tick, the rules are asked on it */
+        make(&r, K_PERSON, &m);
+        get(K_PERSON, &back, buf, put(K_PERSON, &m, buf, sizeof buf), &C);
+        CHECK(back.person.person == m.person.person && back.person.crew == m.person.crew && back.person.invite == m.person.invite && back.person.grace_crew == m.person.grace_crew && back.person.grace_person == m.person.grace_person &&
+              back.person.rights == m.person.rights && back.person.pieces == m.person.pieces && back.person.devices == m.person.devices && back.person.joined == m.person.joined && back.person.invited == m.person.invited &&
+              back.person.grace_until == m.person.grace_until && back.person.unstuck == m.person.unstuck && back.person.founder_seen == m.person.founder_seen && back.person.unstuck_at == m.person.unstuck_at && back.person.fight_until == m.person.fight_until);
+        make(&r, K_CREW, &m);
+        get(K_CREW, &back, buf, put(K_CREW, &m, buf, sizeof buf), &C);
+        CHECK(back.crew_.index == m.crew_.index && !memcmp(&back.crew_.c, &m.crew_.c, sizeof(crew)), "a crew arrives as it was");
+        make(&r, K_WHO, &m);
+        get(K_WHO, &back, buf, put(K_WHO, &m, buf, sizeof buf), &C);
+        CHECK(back.who.index == m.who.index && back.who.used == m.who.used && back.who.here == m.who.here && back.who.slot == m.who.slot && back.who.crew == m.who.crew && !memcmp(back.who.name, m.who.name, NAME_SIZE));
+        make(&r, K_BASE, &m);
+        get(K_BASE, &back, buf, put(K_BASE, &m, buf, sizeof buf), &C);
+        CHECK(back.base.index == m.base.index && back.base.used == m.base.used && back.base.pieces == m.base.pieces && back.base.holder == m.base.holder);
+        make(&r, K_THING + TK_PIECE, &m);
+        get(K_THING + TK_PIECE, &back, buf, put(K_THING + TK_PIECE, &m, buf, sizeof buf), &C);
+        CHECK(back.thing.used == m.thing.used && (!m.thing.used || (back.thing.piece.owner == m.thing.piece.owner && back.thing.piece.lock == m.thing.piece.lock && back.thing.piece.base == m.thing.piece.base)), "whose a piece is");
+        make(&r, K_THING + TK_DEVICE, &m);
+        get(K_THING + TK_DEVICE, &back, buf, put(K_THING + TK_DEVICE, &m, buf, sizeof buf), &C);
+        CHECK(!m.thing.used || (back.thing.device.user == m.thing.device.user && back.thing.device.target == m.thing.device.target && (!m.thing.device.user || back.thing.device.held == m.thing.device.held) &&
+                                (!m.thing.device.queue[0].count || back.thing.device.queue[0].who == m.thing.device.queue[0].who)), "whose a station is");
         make(&r, K_EVENT, &m);
         get(K_EVENT, &back, buf, put(K_EVENT, &m, buf, sizeof buf), &C);
         CHECK(back.event.kind == m.event.kind && back.event.id == m.event.id && back.event.index == m.event.index && back.event.who == m.event.who && back.event.value == m.event.value &&
@@ -334,7 +396,7 @@ static void test_fuzz(int rounds) {
         CHECK(l1 == l2 && !memcmp(out, out2, l1), "%s: accepted values do not settle", kind_names[kind]);
         /* Numbers that index something are in range */
         if (kind == K_ENTER) CHECK(back.enter.slot < MAX_PLAYERS && isfinite(back.enter.time));
-        if (kind == K_ROSTER) CHECK(back.roster.slot < MAX_PLAYERS && memchr(back.roster.name, 0, sizeof back.roster.name));
+        if (kind == K_ROSTER) CHECK(back.roster.slot < MAX_PLAYERS && memchr(back.roster.name, 0, sizeof back.roster.name) && back.roster.crew <= MAX_CREWS && (back.roster.person == NONE16 || back.roster.person < MAX_PEOPLE));
         if (kind == K_HELLO) CHECK(memchr(back.hello.name, 0, sizeof back.hello.name) != 0);
         if (kind == K_CHAT) { CHECK(back.chat.from <= MAX_PLAYERS && back.chat.kind < CHAT_KINDS && memchr(back.chat.text, 0, sizeof back.chat.text)); for (const char *t = back.chat.text; *t; t++) CHECK((u8)*t >= 32 && *t != 127, "a control character in a line of talk"); }
         if (kind == K_INFO) CHECK(back.info.slots <= MAX_PLAYERS && memchr(back.info.name, 0, sizeof back.info.name) && memchr(back.info.note, 0, sizeof back.info.note));
@@ -352,24 +414,33 @@ static void test_fuzz(int rounds) {
         if (kind >= K_THING && kind <= K_THING_LAST) {
             const net_thing *t = &back.thing;
             CHECK(t->index < proto_thing_limit(kind - K_THING));
-            if (t->used && kind == K_THING + TK_PIECE) CHECK(t->piece.def < C.piece_count && isfinite(t->piece.pos.x + t->piece.yaw + t->piece.hp) && (t->piece.device == NONE16 || t->piece.device < MAX_DEVICES) && (t->piece.owner == NOBODY || t->piece.owner < MAX_PLAYERS));
-            if (t->used && kind == K_THING + TK_DEVICE) CHECK(t->device.kind < DEVICE_COUNT && t->device.piece < MAX_PIECES && (t->device.container == NONE16 || t->device.container < MAX_CONTAINERS) && (t->device.target == NONE32 || t->device.target < MAX_CREATURES)
+            if (t->used && kind == K_THING + TK_PIECE) CHECK(t->piece.def < C.piece_count && isfinite(t->piece.pos.x + t->piece.yaw + t->piece.hp) && (t->piece.device == NONE16 || t->piece.device < MAX_DEVICES) && (t->piece.owner == NOBODY || t->piece.owner < MAX_PEOPLE) && t->piece.lock < LOCK_KINDS && (t->piece.base == NONE16 || t->piece.base < MAX_BASES));
+            if (t->used && kind == K_THING + TK_DEVICE) CHECK(t->device.kind < DEVICE_COUNT && t->device.piece < MAX_PIECES && (t->device.container == NONE16 || t->device.container < MAX_CONTAINERS) && (t->device.target == NONE32 || t->device.target < MAX_CREATURES || (t->device.target >= TURRET_AT_PLAYER && t->device.target < TURRET_AT_PLAYER + MAX_PLAYERS))
+                                                              && t->device.user <= MAX_PEOPLE && t->device.held <= STATION_HOLD && (t->device.queue[0].who == NOBODY || t->device.queue[0].who < MAX_PEOPLE)
                                                               && (t->device.filter == NONE16 || t->device.filter < C.item_count));
             if (t->used && kind == K_THING + TK_LINK) CHECK(t->link.a < MAX_DEVICES && t->link.b < MAX_DEVICES && t->link.kind < 3);
-            if (t->used && kind == K_THING + TK_BOX) CHECK(t->box.slots <= CONTAINER_SLOTS && t->box.kind < 3 && isfinite(t->box.pos.x) && (t->box.player == NOBODY || t->box.player < MAX_PLAYERS));
+            if (t->used && kind == K_THING + TK_BOX) CHECK(t->box.slots <= CONTAINER_SLOTS && t->box.kind < 3 && isfinite(t->box.pos.x) && (t->box.player == NOBODY || t->box.player < MAX_PEOPLE));
             if (t->used && kind == K_THING + TK_DROP) CHECK(!stack_empty(&t->drop.stack) && t->drop.stack.item < C.item_count && isfinite(t->drop.pos.x + t->drop.pos.y + t->drop.pos.z));
             if (t->used && kind == K_THING + TK_NODE) CHECK(isfinite(t->node.hp) && t->node.gone < 2);
         }
         if (kind == K_SHOTS) { CHECK(back.shots.count <= PROTO_SHOTS); for (u32 i = 0; i < back.shots.count; i++) { const net_shot *q = &back.shots.shot[i]; CHECK(q->index < MAX_PROJECTILES && q->kind <= PROJ_FIRE && (q->item == NONE16 || q->item < C.item_count)
-                                                                                                                              && (q->owner == NOBODY || q->owner < MAX_PLAYERS) && isfinite(q->pos.x + q->pos.y + q->pos.z + q->vel.x + q->vel.y + q->vel.z)); } }
+                                                                                                                              && (q->owner == NOBODY || q->owner < MAX_PEOPLE) && isfinite(q->pos.x + q->pos.y + q->pos.z + q->vel.x + q->vel.y + q->vel.z)); } }
         if (kind == K_BAG) for (int i = 0; i < OWN_SLOTS; i++) CHECK(stack_empty(&back.bag.slot[i]) || back.bag.slot[i].item < C.item_count);
         if (kind == K_CRAFT) for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.craft.q[i].count || back.craft.q[i].recipe < C.recipe_count);
         if (kind == K_KNOW) for (int i = 0; i < MAX_RESEARCH; i++) CHECK(back.know.known[i] < 3);
         if (kind == K_SKILL) for (int i = 0; i < SKILL_COUNT; i++) CHECK(back.skill[i] >= 0 && back.skill[i] <= 100);
         if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
         if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
-        if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PLAYERS))); }
-        if (kind == K_CMD) CHECK(back.cmd.kind <= CMD_SLEEP && isfinite(back.cmd.pos.x + back.cmd.pos.y + back.cmd.pos.z + back.cmd.yaw));
+        if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PEOPLE))); }
+        if (kind == K_PERSON) CHECK((back.person.person == NONE16 || back.person.person < MAX_PEOPLE) && back.person.crew <= MAX_CREWS && back.person.invite <= MAX_CREWS && back.person.grace_crew <= MAX_CREWS && back.person.grace_person <= MAX_PEOPLE);
+        if (kind == K_MATES) { CHECK(back.mates.count <= CREW_SIZE); for (u32 i = 0; i < back.mates.count; i++) CHECK(back.mates.slot[i] < MAX_PLAYERS && fabsf(back.mates.pos[i].x) <= WORLD_HALF && fabsf(back.mates.pos[i].z) <= WORLD_HALF); }
+        if (kind == K_FOLK) CHECK(back.folk.kind < FK_COUNT && back.folk.count <= PROTO_FOLK);
+        if (kind == K_WHO) { CHECK(back.who.index < MAX_PEOPLE && back.who.crew <= MAX_CREWS && (back.who.here ? back.who.slot < MAX_PLAYERS : back.who.slot == NOBODY) && !back.who.name[NAME_SIZE - 1]); for (int i = 0; i < NAME_SIZE; i++) CHECK(!back.who.name[i] || (back.who.name[i] >= 32 && back.who.name[i] < 127), "a name is printable ASCII"); }
+        if (kind == K_CREW) { const crew *const k = &back.crew_.c; CHECK(back.crew_.index < MAX_CREWS && k->count <= CREW_SIZE && k->founder < MAX_PEOPLE && !k->name[NAME_SIZE - 1]); for (int i = 0; i < CREW_SIZE; i++) CHECK(k->member[i] < MAX_PEOPLE); }
+        if (kind == K_BASE) CHECK(back.base.index < MAX_BASES && back.base.holder <= MAX_PEOPLE && back.base.pieces <= 7);
+        if (kind == K_BANS) { CHECK(back.bans.count <= PROTO_BANS); for (u32 i = 0; i < back.bans.count; i++) CHECK(memchr(back.bans.ban[i].name, 0, PROTO_NAME) != 0); }
+        if (kind == K_CASE) CHECK(memchr(back.case_.json, 0, sizeof back.case_.json) != 0);
+        if (kind == K_CMD) CHECK(back.cmd.kind < CMD_COUNT && isfinite(back.cmd.pos.x + back.cmd.pos.y + back.cmd.pos.z + back.cmd.yaw));
         if (kind == K_EVENT) CHECK(back.event.kind < EV_COUNT && memchr(back.event.text, 0, sizeof back.event.text) && isfinite(back.event.pos.x + back.event.value) && (back.event.who < MAX_PLAYERS || back.event.who == NOBODY));
         if (g_fails > 20) return;
     }

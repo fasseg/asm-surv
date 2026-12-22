@@ -38,9 +38,14 @@ static int cmp_stack(const item_stack *a, const item_stack *b) {
             case TK_PIECE: {
                 const piece *a = &t->pieces[i], *b = &c->pieces[i];
                 if (a->def != b->def || memcmp(&a->pos, &b->pos, sizeof a->pos) || a->yaw != b->yaw || a->hp != b->hp || fabsf(a->stability - b->stability) > 1.0f / 255 + 1e-5f || a->open != b->open || a->on != b->on
-                    || a->device != b->device || a->owner != b->owner || a->room_sides != b->room_sides)
+                    || a->device != b->device || a->owner != b->owner || a->lock != b->lock || a->base != b->base || a->room_sides != b->room_sides)
                     CMP_DIFF("piece %d (%s): hp %g/%g, stability %g/%g, open %d/%d, on %d/%d, device %d/%d, owner %d/%d, sides %d/%d", i, t->c->pieces[a->def].id, (double)a->hp, (double)b->hp,
                              (double)a->stability, (double)b->stability, a->open, b->open, a->on, b->on, a->device, b->device, a->owner, b->owner, a->room_sides, b->room_sides);
+                /* whose it is in effect follows from who is who: the copy must come to the server's answer by the same rules */
+                for (int r = 0; r <= RIGHT_LOCK; r++) if (sim_may(t, me, (u32)i, (right_kind)r) != sim_may(c, me, (u32)i, (right_kind)r))
+                    CMP_DIFF("piece %d (%s) of person %d, lock %d/%d, base %d/%d: right %d is %d there and %d here", i, t->c->pieces[a->def].id, a->owner, a->lock, b->lock, a->base, b->base, r, sim_may(t, me, (u32)i, (right_kind)r), sim_may(c, me, (u32)i, (right_kind)r));
+                if (a->owner < MAX_PEOPLE && t->people[a->owner].used && (!c->people[a->owner].used || strcmp(c->people[a->owner].name, t->people[a->owner].name) || c->people[a->owner].crew != t->people[a->owner].crew))
+                    CMP_DIFF("piece %d is of person %d, \"%s\" of crew %d, here \"%s\" of crew %d", i, a->owner, t->people[a->owner].name, t->people[a->owner].crew, c->people[a->owner].name, c->people[a->owner].crew);
                 if ((a->body != PHYS_NONE) != (b->body != PHYS_NONE)) CMP_DIFF("piece %d (%s) has %s body here", i, t->c->pieces[a->def].id, a->body != PHYS_NONE ? "a" : "no");
                 break;
             }
@@ -103,6 +108,40 @@ static int cmp_stack(const item_stack *a, const item_stack *b) {
             for (int k = 0; k < 6; k++) in += cmp_stack(&dev->queue[i].inputs[k], &b->queue[i].inputs[k]);
             if (dev->queue[i].count != b->queue[i].count || dev->queue[i].recipe != b->queue[i].recipe || dev->queue[i].who != b->queue[i].who || in) CMP_DIFF("queue %d of the open device", i);
         }
+    }
+    /* who is who: everybody in the world, the crews, whose base is whose, and oneself in full */
+    const u32 self = person_of(t, me);
+    if (person_of(c, me) != self) CMP_DIFF("it is person %u, and thinks %u", self, person_of(c, me));
+    if (t->tick < c->tick || t->tick - c->tick > SIM_HZ) CMP_DIFF("tick %llu there, %llu here", (unsigned long long)t->tick, (unsigned long long)c->tick);
+    for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        const u32 p = player_active(t, i) ? person_of(t, i) : NOBODY;
+        if (p >= MAX_PEOPLE) continue;
+        const person *const a = &t->people[p], *const b = &c->people[p];
+        if (c->players[i].person != p || !b->used || b->slot != i || b->crew != a->crew || strcmp(a->name, b->name)) CMP_DIFF("player %u is person %u \"%s\" of crew %d; here person %u \"%s\" of crew %d in slot %d", i, p, a->name, a->crew, c->players[i].person, b->name, b->crew, b->slot);
+    }
+    for (int i = 0; i < MAX_CREWS; i++) if (t->crews[i].used != c->crews[i].used || (t->crews[i].used && memcmp(&t->crews[i], &c->crews[i], sizeof(crew)))) CMP_DIFF("crew %d \"%s\" with %d, here \"%s\" with %d", i, t->crews[i].name, t->crews[i].count, c->crews[i].name, c->crews[i].count);
+    for (int i = 0; i < maxi(t->base_top, c->base_top); i++) {
+        const base_state *const a = &t->bases[i], *const b = &c->bases[i];
+        if (a->used != b->used || (a->used && (a->holder != b->holder || mini((int)a->pieces, 7) != (int)b->pieces))) CMP_DIFF("base %d: used %d/%d, holder %d/%d, pieces %u/%u", i, a->used, b->used, a->holder, b->holder, a->pieces, b->pieces);
+    }
+    if (self < MAX_PEOPLE) {
+        const person *const a = &t->people[self], *const b = &c->people[self];
+        if (a->crew != b->crew || a->invite != b->invite || a->invited != b->invited || a->rights != b->rights || a->grace_crew != b->grace_crew || a->grace_person != b->grace_person || a->grace_until != b->grace_until
+            || a->pieces != b->pieces || a->devices != b->devices || a->joined != b->joined || a->unstuck != b->unstuck || tp->unstuck_at != cp->unstuck_at)
+            CMP_DIFF("its own person: crew %d/%d, invite %d/%d, pieces %u/%u, machines %u/%u, unstuck at %llu/%llu", a->crew, b->crew, a->invite, b->invite, a->pieces, b->pieces, a->devices, b->devices, (unsigned long long)tp->unstuck_at, (unsigned long long)cp->unstuck_at);
+        const crew *const k = a->crew ? &t->crews[a->crew - 1] : 0;
+        for (int m = 0; k && m < k->count; m++) {
+            const u32 p = k->member[m];
+            if (!c->people[p].used || strcmp(c->people[p].name, t->people[p].name) || c->people[p].crew != a->crew) CMP_DIFF("person %u of its crew is \"%s\", here \"%s\"", p, t->people[p].name, c->people[p].name);
+            if (p == k->founder && p != self && c->people[p].seen != t->people[p].seen) CMP_DIFF("its founder was last seen at %llu, here %llu", (unsigned long long)t->people[p].seen, (unsigned long long)c->people[p].seen);
+        }
+    }
+    /* and nothing of what is nobody else's business: who was asked into which crew, and what those away left where */
+    for (u32 p = 0; p < MAX_PEOPLE; p++) {
+        const person *const b = &c->people[p];
+        static const player none;
+        if (p == self || !b->used) continue;
+        if (b->invite || b->invited || b->grace_crew || b->grace_person || b->grace_until || b->rights || b->unstuck || b->joined || b->played || memcmp(&b->saved, &none, sizeof none)) CMP_DIFF("it knows more of person %u than it should", p);
     }
     return bad;
 }

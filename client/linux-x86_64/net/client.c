@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { CHAT_KEPT = 32 };
+enum { CHAT_KEPT = 32, CASES = 8 };
 enum { SAMPLES = 6, DELAY = 6 /* ticks the others are shown in the past: 100 ms */, DELAY_MAX = 14, AHEAD_MAX = 15 /* ticks a body is guessed ahead */,
        INBOX = 256, CLOCK_WINDOW = 4 * SIM_HZ };
 #define MOVING 0.3f                 /* m/s */
@@ -27,6 +27,12 @@ struct client {
     sim_rules rules;
     u32 me, tick;
     u8 attached, clocked, any_snap, any_body, any_world, own_parts, god, settled;
+    u64 entered;                            /* the server's tick when we came in, in full */
+    own_person self;                        /* what PM_OWN last said of us */
+    u32 hush;                               /* tenths of a second the server wants silence for, until somebody asked */
+    proto_mates mates; u32 mates_tick;      /* where the crew is, and when that was said */
+    struct { u64 id; char name[PROTO_NAME]; } ban[CLIENT_BANS]; int ban_count;     /* admins only */
+    char (*cases)[PROTO_CASE]; u32 case_in, case_out;
     i32 offset, offset_old, offset_new;     /* server tick minus ours, by the fastest packet of late */
     i32 late, late_old, late_new;           /* and how much later than that the slowest came */
     u32 clock_turn, snap_tick, body_tick, world_tick;
@@ -54,6 +60,22 @@ int client_chat_next(client *cl, proto_chat *out) {
     if (cl->said_out == cl->said_in) return 0;
     *out = cl->said[cl->said_out++ % CHAT_KEPT];
     return 1;
+}
+int client_bans(const client *cl, u64 *ids, char (*names)[PROTO_NAME], int max) {
+    const int n = mini(cl->ban_count, max);
+    for (int i = 0; i < n; i++) { ids[i] = cl->ban[i].id; memcpy(names[i], cl->ban[i].name, PROTO_NAME); }
+    return n;
+}
+int client_case_next(client *cl, char out[PROTO_CASE]) {
+    if (cl->case_in == cl->case_out) return 0;
+    memcpy(out, cl->cases[cl->case_out++ % CASES], PROTO_CASE);
+    return 1;
+}
+u32 client_hushed(client *cl) { const u32 t = cl->hush; cl->hush = 0; return t; }
+int client_mate(const client *cl, u32 who, vec3 *pos) {
+    if (cl->tick - cl->mates_tick > 5 * SIM_HZ) return 0;          /* no news for seconds: we are in no crew any more, or they are gone */
+    for (u32 i = 0; i < cl->mates.count; i++) if (cl->mates.slot[i] == who) { *pos = cl->mates.pos[i]; return 1; }
+    return 0;
 }
 int client_word_next(client *cl, proto_chat *out) {
     if (cl->said_in - cl->said_word > CHAT_KEPT) cl->said_word = cl->said_in - CHAT_KEPT;
@@ -131,7 +153,11 @@ void client_attach_bare(client *cl, u64 land, u64 layout) { cl->terrain = land; 
 void client_attach(client *cl, sim *s) {
     cl->s = s;
     sim_go_online(s);
-    s->rules.pvp = cl->rules.pvp; s->rules.raze = cl->rules.raze;
+    s->rules.pvp = cl->rules.pvp; s->rules.raze = cl->rules.raze; s->rules.decay = cl->rules.decay;
+    /* who is who is the server's to say: the world was made with somebody in it, and that is nobody here */
+    memset(&s->people[0], 0, sizeof s->people[0]);
+    s->people_top = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++) s->players[i].person = NOBODY;
     /* What a body nobody told us much about starts from */
     player *const b = &cl->blank;
     *b = s->players[0];
@@ -209,7 +235,7 @@ static void show(client *cl) {
         if (!s) continue;
         player *const p = &s->players[i];
         if (!here) { p->used = p->online = 0; continue; }
-        if (!p->used) { *p = cl->blank; a->health = 100; a->hurt = a->now.anim; }
+        if (!p->used) { const u16 who = p->person; *p = cl->blank; p->person = who; a->health = 100; a->hurt = a->now.anim; }      /* who it is may have been told before it came into sight */
         p->used = p->online = 1;
         p->body.pos = a->pos; p->body.vel = a->vel; p->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
         p->yaw = a->yaw; p->pitch = a->pitch;
@@ -309,6 +335,7 @@ static void thing_apply(client *cl, int kind, const net_thing *m) {
         const u32 body = p->body;
         const int moved = !p->used || !m->used || p->def != m->piece.def || p->open != m->piece.open || memcmp(&p->pos, &m->piece.pos, sizeof p->pos) || p->yaw != m->piece.yaw;
         cl->n.pieces++;
+        free(s->base_cells); s->base_cells = 0;         /* which base stands in which square follows from the pieces: asked for, it is made again */
         if (m->used) { *p = m->piece; p->body = body; }
         else *p = (piece){ .def = NONE16, .device = NONE16, .owner = NONE16, .base = NONE16, .body = body };
         if (moved) piece_body(s, i);                    /* a blow that only took health leaves the body alone */
@@ -323,6 +350,9 @@ static void thing_apply(client *cl, int kind, const net_thing *m) {
         if (!d->used || d->kind != n->kind || d->piece != n->piece) device_blank(d);
         d->used = 1; d->kind = n->kind; d->active = n->active; d->starved = n->starved; d->piece = n->piece; d->container = n->container; d->filter = n->filter;
         d->aim_yaw = n->aim_yaw; d->aim_pitch = n->aim_pitch; d->target = n->target;
+        /* whose work is in it or was a moment ago: sim_may_open asks. Not while we look into it ourselves: the panel says more */
+        d->user = n->user; d->held = (u32)s->tick + n->held;
+        if (s->players[cl->me].open_device != i) d->queue[0].who = n->queue[0].who;
         cl->dev_out[i] = (u8)((u32)(clampf(n->satisfied, 0, 1) * 8) | (n->fuel > 0 ? 16u : 0) | (n->queue[0].count ? 32u : 0));
         device_outside(cl, i);
         s->device_top = maxi(s->device_top, (int)i + 1);
@@ -448,12 +478,61 @@ static void shots_move(client *cl) {
 
 /* --- what is ours alone --- */
 
+/* When our crew's founder was last here: told with what is ours, kept where the rules look for it. The crew itself
+ * comes in another message, so this is done after either */
+static void founder_seen(client *cl) {
+    sim *const s = cl->s;
+    const u32 me = cl->self.person;
+    if (!s || me >= MAX_PEOPLE || !s->people[me].used || !s->people[me].crew) return;
+    const crew *const mine = &s->crews[s->people[me].crew - 1];
+    if (mine->used && mine->founder < MAX_PEOPLE && mine->founder != me && s->people[mine->founder].used) s->people[mine->founder].seen = cl->self.founder_seen;
+}
+
+/* Who is who: people, crews, bases. What is ours alone of our own record came with PM_OWN and stays */
+static int folk_in(client *cl, bitio *b) {
+    sim *const s = cl->s;
+    proto_folk head = { 0 };
+    proto_folk_x(b, &head);
+    for (u32 k = 0; k < head.count && !b->bad; k++) {
+        if (head.kind == FK_PERSON) {
+            net_person m = { 0 };
+            proto_person_x(b, &m);
+            if (b->bad || !s) continue;
+            person *const q = &s->people[m.index];
+            /* the slot it had is nobody's now, unless the same message says whose */
+            if (q->used && q->slot < MAX_PLAYERS && s->players[q->slot].person == m.index && !(m.used && m.here && m.slot == q->slot)) s->players[q->slot].person = NOBODY;
+            if (!m.used) { memset(q, 0, sizeof *q); while (s->people_top > 0 && !s->people[s->people_top - 1].used) s->people_top--; continue; }
+            q->used = 1; q->slot = m.here ? m.slot : NOBODY; q->crew = m.crew;
+            memcpy(q->name, m.name, NAME_SIZE);
+            if (m.here) s->players[m.slot].person = (u16)m.index;
+            s->people_top = maxi(s->people_top, (int)m.index + 1);
+        } else if (head.kind == FK_CREW) {
+            net_crew m = { 0 };
+            proto_crew_x(b, &m);
+            if (!b->bad && s) s->crews[m.index] = m.c;
+        } else {
+            net_base m = { 0 };
+            proto_base_x(b, &m);
+            if (b->bad || !s) continue;
+            base_state *const at = &s->bases[m.index];
+            /* only what the rules ask of a base: that it is there, whose it is, whether it is more than a hut */
+            if (!m.used) { *at = (base_state){ 0 }; while (s->base_top > 0 && !s->bases[s->base_top - 1].used) s->base_top--; continue; }
+            if (!at->used) *at = (base_state){ .who = NOBODY };
+            at->used = 1; at->holder = m.holder; at->pieces = m.pieces;
+            s->base_top = maxi(s->base_top, (int)m.index + 1);
+        }
+    }
+    cl->n.folk += head.count;
+    founder_seen(cl);
+    return b->bad || bits_left(b) >= 1 ? -1 : 0;
+}
+
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
-    bits_uint(b, &parts, 1, 127);
+    bits_uint(b, &parts, 1, 255);
     memset(&m, 0, sizeof m);
     if (parts & OWN_BAG) proto_own_bag_x(b, &m.bag, c);
     if (parts & OWN_CRAFT) proto_own_craft_x(b, &m.craft, c);
@@ -462,6 +541,7 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_MISC) proto_own_misc_x(b, &m.misc);
     if (parts & OWN_BOX) proto_own_box_x(b, &m.box, c);
     if (parts & OWN_PANEL) proto_own_panel_x(b, &m.panel, c);
+    if (parts & OWN_PERSON) proto_own_person_x(b, &m.self);
     if (b->bad || bits_left(b) >= 1) return -1;
     cl->n.own++;
     cl->own_parts |= (u8)parts;
@@ -495,6 +575,19 @@ static int own_in(client *cl, bitio *b) {
         for (int i = 0; i < QUEUE_LEN; i++) {
             d->queue[i].recipe = m.panel.q[i].count ? m.panel.q[i].recipe : NONE16; d->queue[i].count = m.panel.q[i].count; d->queue[i].who = m.panel.q[i].who;
             memcpy(d->queue[i].inputs, m.panel.q[i].inputs, sizeof d->queue[i].inputs);
+        }
+    }
+    if (parts & OWN_PERSON) {
+        p->person = m.self.person; p->unstuck_at = m.self.unstuck_at; p->fight_until = m.self.fight_until;
+        if (m.self.person < MAX_PEOPLE) {
+            /* name, crew and slot come with everybody's (PM_FOLK); this is what is ours alone */
+            person *const q = &s->people[m.self.person];
+            q->used = 1; q->slot = (u16)cl->me; q->crew = m.self.crew; q->invite = m.self.invite; q->grace_crew = m.self.grace_crew; q->grace_person = m.self.grace_person;
+            q->rights = m.self.rights; q->pieces = m.self.pieces; q->devices = m.self.devices;
+            q->joined = m.self.joined; q->invited = m.self.invited; q->grace_until = m.self.grace_until; q->unstuck = m.self.unstuck;
+            s->people_top = maxi(s->people_top, (int)m.self.person + 1);
+            cl->self = m.self;
+            founder_seen(cl);
         }
     }
     return 0;
@@ -596,6 +689,7 @@ static void message(client *cl, const host_event *e) {
     if (e->stream == CHAN_UNRELIABLE) {
         if (type == PM_SNAPSHOT && cl->state == CL_PLAYING) { cl->n.snapshot_bytes += e->len; snapshot(cl, &b); }
         else if (type == PM_SHOTS && cl->state == CL_PLAYING) shots_in(cl, &b);
+        else if (type == PM_MATES && cl->state == CL_PLAYING) { proto_mates m = { 0 }; proto_mates_x(&b, &m); if (!b.bad) { cl->mates = m; cl->mates_tick = cl->tick; } }
         return;
     }
     switch (type) {
@@ -612,7 +706,7 @@ static void message(client *cl, const host_event *e) {
         proto_enter m = { 0 };
         proto_enter_x(&b, &m);
         if (b.bad || cl->state != CL_ENTERING) break;
-        cl->me = m.slot;
+        cl->me = m.slot; cl->entered = m.tick;
         if (cl->s) {
             /* The world was made with a character in place 0. Ours may have another number. */
             sim *const s = cl->s;
@@ -622,7 +716,7 @@ static void message(client *cl, const host_event *e) {
             mine.cheats.god = 1;            /* what hurts is the server's to say: nothing the prediction does may take health */
             s->players[m.slot] = mine;
             s->player_top = (int)m.slot + 1;
-            s->time = m.time;
+            s->time = m.time; s->tick = m.tick;
         }
         cl->state = CL_PLAYING;
         return;
@@ -675,6 +769,34 @@ static void message(client *cl, const host_event *e) {
     case PM_OWN:
         if (!own_in(cl, &b)) return;
         break;
+    case PM_FOLK:
+        if (!folk_in(cl, &b)) return;
+        break;
+    case PM_HUSH: {
+        proto_hush m = { 0 };
+        proto_hush_x(&b, &m);
+        if (b.bad) break;
+        cl->hush = m.tenths ? m.tenths : 1;
+        return;
+    }
+    case PM_BANS: {
+        static _Thread_local proto_bans m;
+        proto_bans_x(&b, &m);
+        if (b.bad) break;
+        if (m.first) cl->ban_count = 0;
+        for (u32 i = 0; i < m.count && cl->ban_count < CLIENT_BANS; i++) { cl->ban[cl->ban_count].id = m.ban[i].id; memcpy(cl->ban[cl->ban_count++].name, m.ban[i].name, PROTO_NAME); }
+        return;
+    }
+    case PM_CASE: {
+        static _Thread_local proto_case m;
+        proto_case_x(&b, &m);
+        if (b.bad) break;
+        /* the last few unread are kept */
+        if (!cl->cases && !(cl->cases = calloc(CASES, PROTO_CASE))) return;
+        if (cl->case_in - cl->case_out == CASES) cl->case_out++;
+        memcpy(cl->cases[cl->case_in++ % CASES], m.json, PROTO_CASE);
+        return;
+    }
     case PM_SETTLED:
         cl->settled = 1;
         return;
@@ -736,7 +858,12 @@ void client_tick(client *cl, const sim_input *held, const sim_cmd *cmds, int cou
         shots_move(cl);
         for (int i = 0; i < cl->inbox_count && s->event_count < MAX_EVENTS; i++) s->events[s->event_count++] = cl->inbox[i];
         s->time += (double)SIM_DT;
-        s->tick++;
+        /* the server's count, as far as we have heard of it: the times in people and crews are told in it */
+        if (cl->clocked) {
+            /* snapshots count in 32 bits; the rest is from when we came in, one more once the low half has gone round */
+            const u32 low = cl->tick + (u32)cl->offset;
+            s->tick = ((cl->entered >> 32) + (low < (u32)cl->entered && (u32)cl->entered - low > 1u << 31)) << 32 | low;
+        } else s->tick++;
     }
     cl->inbox_count = 0;
     host_flush(cl->h);
@@ -746,6 +873,7 @@ client *client_create(const client_config *cfg) {
     client *const cl = calloc(1, sizeof *cl);
     if (!cl) die("out of memory");
     cl->cfg = *cfg;
+    cl->self.person = NONE16;
     snprintf(cl->name, sizeof cl->name, "%s", cfg->name ? cfg->name : "");      /* the caller's texts are not ours to keep */
     cl->cfg.name = cl->cfg.address = cl->cfg.password = 0;
     cl->cfg.host.listen = 0;
@@ -760,5 +888,6 @@ client *client_create(const client_config *cfg) {
 void client_destroy(client *cl) {
     if (!cl) return;
     host_destroy(cl->h);
+    free(cl->cases);
     free(cl);
 }

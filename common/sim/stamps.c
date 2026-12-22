@@ -42,7 +42,7 @@ static u64 of_device(const device *d) {
     const u64 lit = (u64)(clampf(d->satisfied, 0, 1) * 8), burns = d->fuel > 0, works = d->queue[0].count != 0;
     return mark((u64)d->kind | (u64)d->active << 8 | (u64)d->starved << 16 | (u64)d->piece << 24,
                 (u64)d->container | (u64)d->filter << 16 | lit << 32 | burns << 40 | works << 41 | turn(d->aim_yaw) << 48 | turn(d->aim_pitch) << 56,
-                d->target, 0, 0);
+                d->target, (u64)d->user | (u64)d->queue[0].who << 16, 0);     /* whose work is in it: sim_may_open asks */
 }
 /* A container from outside; what is in it only while somebody has it open (`inside`) */
 static u64 of_container(const container *c, u64 inside) {

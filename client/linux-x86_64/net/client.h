@@ -23,8 +23,9 @@ typedef struct client_config {
     const char *name;
 } client_config;
 
+enum { CLIENT_BANS = 256 };
 typedef struct client_stats {
-    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces, things, own, shots;
+    u64 ticks, snapshots, snapshot_bytes, stale, malformed, events, pieces, things, own, shots, folk;
     u64 shown_ticks;                /* moving players shown, summed over ticks ... */
     u64 gap_ticks;                  /* ... of which had to be guessed ahead of the newest state */
     u64 frozen_ticks;               /* ... and of which stood still because the guess had run out */
@@ -55,6 +56,10 @@ const proto_roster *client_player(const client *cl, u32 player);   /* 0 when nob
 const proto_info *client_info(const client *cl);                   /* name "" until it came */
 int client_say(client *cl, int kind, const char *text);            /* CHAT_ALL or CHAT_CREW. 0 sent; the server limits how often */
 int client_chat_next(client *cl, proto_chat *out);                 /* 1: a line was taken out. The last 32 unread are kept */
+int client_bans(const client *cl, u64 *ids, char (*names)[PROTO_NAME], int max);   /* what the server told us as its admin */
+int client_case_next(client *cl, char out[PROTO_CASE]);            /* 1: a case of the guard, one line of JSON; admins and wardens get them */
+u32 client_hushed(client *cl);                                     /* tenths of a second the server asked us to keep quiet for after our last line, once; 0 none */
+int client_mate(const client *cl, u32 who, vec3 *pos);              /* 1: that player is of our crew, and there to the metre, wherever that is */
 int client_word_next(client *cl, proto_chat *out);                 /* the server's own lines once more, for the console: a second reader of the same lines */
 int client_admin(client *cl, const char *line);                    /* a console line for the server; the answer comes as chat of kind CHAT_SERVER */
 host *client_host(client *cl);

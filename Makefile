@@ -23,7 +23,7 @@ APP_SRC := $(wildcard $(CLIENT)/ui/*.c $(CLIENT)/app/*.c)
 NET_ONLY := $(addprefix common/net/,bits.c channel.c host.c secure.c socket.c)
 NET_SRC := $(NET_ONLY) common/core/base.c
 # The game on top of it: messages, snapshots, server and client. Needs the simulation.
-ONLINE_SRC := $(addprefix common/net/,proto.c) $(addprefix server/net/,interest.c snapshot.c things.c own.c admin.c server.c) $(addprefix $(CLIENT)/net/,client.c predict.c)
+ONLINE_SRC := $(addprefix common/net/,proto.c) $(addprefix server/net/,interest.c snapshot.c things.c own.c admin.c folk.c server.c) $(addprefix $(CLIENT)/net/,client.c predict.c)
 ASM_OBJ  = $(1:%.asm=$(BUILD)/%.o)
 OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)

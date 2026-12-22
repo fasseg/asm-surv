@@ -64,6 +64,9 @@ static void play_start(u64 seed) {
     sec_identity_from_seed(&N.cid, key);
     host_defaults(&sc.host, 1);
     sc.host.identity = &N.sid; sc.host.sim = N.net; sc.host.sim_addr = ADDRESS;
+    /* the world's own character is the bot's: test_play.c plays player 0. A record without a key is handed to nobody */
+    sc.world = sim_create(C, seed);
+    memcpy(sc.world->players[0].id, N.cid.pk, sizeof N.cid.pk);
     N.sv = server_create(&sc);
     host_defaults(&cc.host, 0);
     cc.host.identity = &N.cid; cc.host.sim = N.net; cc.host.sim_addr = "10.1.0.1:5000";

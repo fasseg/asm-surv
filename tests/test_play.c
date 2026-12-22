@@ -116,11 +116,13 @@ static void after_tick(void) {
     }
 }
 #ifdef PLAY_ONLINE
+enum { HALL_FROM = 70 };                                /* on a server nothing is built within 40 m of where people arrive (people.c): the hall stands clear of it */
 static void play_start(u64 seed);                       /* sets S */
 static void play_tick(const sim_cmd *cmds, int n);      /* returns after the tick that carried out the last of them, with IN held */
 static void play_stage(int parts);
 static void play_end(void);
 #else
+enum { HALL_FROM = 6 };
 static void play_start(u64 seed) { S = sim_create(C, seed); }
 static void play_tick(const sim_cmd *cmds, int n) { sim_tick(S, &IN, 1, cmds, n); }
 static void play_stage(int parts) { (void)parts; }
@@ -870,7 +872,7 @@ static void plan_hall(void) {
     const vec3 from = S->players[0].spawn;
     int found = 0;
     for (int i = 0; i < 20000 && !found; i++) {
-        const float r = 6 + 3 * sqrtf((float)i), a = (float)i * 2.399963f;
+        const float r = HALL_FROM + 3 * sqrtf((float)i), a = (float)i * 2.399963f;
         const vec3 at = land(from.x + r * cosf(a), from.z + r * sinf(a));
         if (fabsf(at.x) > WORLD_HALF - 60 || fabsf(at.z) > WORLD_HALF - 60) continue;
         if (site_ok(at.x, at.z)) { base = v3(at.x, site_y, at.z); found = 1; }

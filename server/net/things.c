@@ -117,6 +117,7 @@ typedef struct teller {
     const sim *s; things_send send; void *ctx;
     u8 buf[PROTO_THINGS_BYTES + 2048];
     bitio b; u64 count_at; u32 count; int kind, cell, sent, failed;
+    things_seen *seen;
 } teller;
 static void open_(teller *w, int kind, int cell, int reset) {
     u32 type = PM_THINGS;
@@ -132,13 +133,25 @@ static void close_(teller *w) {
     w->b.at = w->count_at; bits_uint(&w->b, &w->count, 0, 65535); w->b.at = end.at;
     if (w->b.bad || w->send(w->ctx, w->buf, (u32)bits_size(&w->b))) w->failed = 1; else w->sent += (int)bits_size(&w->b);
 }
+static void owner(teller *w, u32 whose) {
+    things_seen *const seen = w->seen;
+    if (whose >= MAX_PEOPLE || seen->owners[whose >> 3] >> (whose & 7) & 1) return;
+    seen->owners[whose >> 3] |= (u8)(1 << (whose & 7)); seen->owners_fresh[whose >> 3] |= (u8)(1 << (whose & 7)); seen->owners_any = 1;
+}
 static void entry(teller *w, int kind, u32 i, int there) {
     net_thing m = { .index = i, .used = (u8)there };
     if (there) switch (kind) {
-        case TK_PIECE: m.piece = w->s->pieces[i]; break;
-        case TK_DEVICE: m.device = w->s->devices[i]; break;
+        case TK_PIECE: m.piece = w->s->pieces[i]; owner(w, m.piece.owner); owner(w, base_holder(w->s, m.piece.base)); break;
+        case TK_DEVICE: {
+            /* how long it is still its user's: the ticks that are left, the clocks of the two sides being what they are */
+            const i32 left = (i32)(w->s->devices[i].held - (u32)w->s->tick);
+            m.device = w->s->devices[i];
+            if (m.device.kind == DEVICE_BED || !m.device.user || left <= 0) { m.device.user = m.device.kind == DEVICE_BED ? m.device.user : 0; m.device.held = 0; }
+            else m.device.held = (u32)mini(left, STATION_HOLD);
+            break;
+        }
         case TK_LINK: m.link = w->s->links[i]; break;
-        case TK_BOX: m.box = w->s->containers[i]; { vec3 pos; proto_thing_at(w->s, kind, i, &pos); m.box.pos = pos; } break;
+        case TK_BOX: m.box = w->s->containers[i]; { vec3 pos; proto_thing_at(w->s, kind, i, &pos); m.box.pos = pos; } if (m.box.kind == 2) owner(w, m.box.player); break;
         case TK_DROP: m.drop = w->s->drops[i]; break;
         default: m.node = w->s->nodes[i]; break;
     }
@@ -165,7 +178,7 @@ static void full_go(things *t, things_seen *seen, teller *w, int budget) {
 
 int things_tell(things *t, const sim *s, things_seen *seen, vec3 pos, int budget, things_send send, void *ctx, int *more) {
     static _Thread_local teller w;
-    w.s = s; w.send = send; w.ctx = ctx; w.sent = 0; w.failed = 0;
+    w.s = s; w.send = send; w.ctx = ctx; w.sent = 0; w.failed = 0; w.seen = seen;
     *more = 0;
     if (seen->full.active) full_go(t, seen, &w, budget);
     const float size = 2 * WORLD_HALF / THING_GRID;

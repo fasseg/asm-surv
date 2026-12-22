@@ -10,6 +10,8 @@ typedef struct things things;
 typedef struct things_seen {
     u32 told[TK_COUNT][THING_CELLS];        /* the stamp (tick + 1) up to which this client knows the square. 0: nothing */
     struct { u8 active, kind, first; u16 cell; u32 next, told; } full;   /* a whole square on its way, slot by slot */
+    /* whose things it was shown: folk.c tells it their names. fresh: since it was last told */
+    u8 owners[MAX_PEOPLE / 8], owners_fresh[MAX_PEOPLE / 8]; int owners_any;
 } things_seen;
 typedef int (*things_send)(void *ctx, const u8 *data, u32 len);          /* 0: taken */
 

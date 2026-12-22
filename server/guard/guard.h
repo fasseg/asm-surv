@@ -71,6 +71,7 @@ void guard_leave(guard *g, u32 slot);
 /* --- limits: these prevent, whether or not anybody is watching --- */
 int guard_take_inputs(guard *g, u32 slot, int wanted);  /* how many input ticks may be simulated now */
 int guard_take_command(guard *g, u32 slot, rate_class k);
+float guard_wait(const guard *g, u32 slot, rate_class k);  /* seconds until one more of that class is taken */
 /* How far back a shot may look: what the client claims, but never more than the delay the server measured itself */
 float guard_rewind_ms(float claimed_ms, float rtt_ms, float jitter_ms, float interpolation_ms);
 
@@ -89,6 +90,7 @@ verdict guard_verdict(const guard *g, u32 slot);
 int guard_must_kick(const guard *g, u32 slot);
 int guard_poll(guard *g, guard_notice *out);            /* changed verdicts, for the log, admins and wardens */
 const guard_record *guard_find(const guard *g, u32 id);
+int guard_list(const guard *g, verdict at_least, u32 *ids, int max);   /* the worst first. Returns how many */
 void guard_clear(guard *g, u32 id);                     /* an admin says: innocent */
 float guard_score(const guard_record *r);
 const char *evidence_name(evidence kind);

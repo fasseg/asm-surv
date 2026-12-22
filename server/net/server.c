@@ -1,11 +1,13 @@
 #include "net/server.h"
 #include "net/admin.h"
+#include "net/folk.h"
 #include <stdio.h>
 #include <stdlib.h>
 
 /* What one client may be sent in a second, with everything: 25 kB with IP and UDP in front (docs/net_protocol.md) */
 enum { DOWN_BYTES = 22000, PACKET_COST = 70 /* sealing, channel header, IPv4, UDP */, SMALL_SOUNDS = 2 /* of others, per tick */ };
 enum { JOIN_TICKS = SERVER_JOIN_SECONDS * SIM_HZ, JOIN_ERRORS = 3 };
+enum { SV_BANS = 1024, SV_FRESH = 1024 };
 enum { SV_SESSIONS = MAX_PLAYERS + 32, SV_QUEUE = 32, SV_HISTORY = 16, SV_CMDS = 1024, SILENT_TICKS = 15, RAY_TARGETS = 12,
        S_FREE = 0, S_NEW, S_WELCOMED, S_PLAYING };
 static_assert(SV_HISTORY * 1000 / SIM_HZ >= GUARD_REWIND_MS, "the past kept must cover the furthest look back");
@@ -26,6 +28,8 @@ typedef struct session {
     snap_client snap;
     interest see;
     things_seen things;             /* up to where it knows each square of the map */
+    folk_seen folk;                 /* and whom it knows */
+    u16 crew_told; u8 thrown;       /* thrown: the server put it out, the body does not stay */
     own_seen own;                   /* what it was told of its own bag and the like */
     u8 catching, settled;           /* a square new to it is on its way; it was told once that all is there */
     u8 shots_after; u32 shots_turn;
@@ -42,6 +46,11 @@ struct server {
     server_config cfg;
     host *h; sim *s; guard *g;
     int case_lost;
+    folk *folk;
+    u8 id_key[16];                  /* makes the numbers players are known by to each other: the same for a key as long as the server's own key stays */
+    struct { u8 listed, role, away; u64 id; char name[PROTO_NAME]; } body[MAX_PLAYERS];   /* whose body stands in a slot: connected, or left a moment ago */
+    struct { u8 key[SEC_KEY]; char name[PROTO_NAME]; } ban[SV_BANS]; int ban_count;
+    struct { u64 from; u64 since; u32 count; } fresh[SV_FRESH];       /* new keys by address: since in ticks */
     u64 content_hash, terrain_hash, layout_hash;
     session *sess;
     u16 by_host[4096];
@@ -80,14 +89,18 @@ static int out(server *sv, session *x, int stream, const void *data, u32 len, u3
 static void say(server *sv, session *x, int stream, const bitio *b) { if (!b->bad) out(sv, x, stream, b->data, (u32)bits_size(b), 0); }
 
 /* N6 brings crews into the simulation; until then nobody has one */
-static u16 crew_of(const server *sv, u32 slot) { (void)sv; (void)slot; return 0; }
+static u16 crew_of(const server *sv, u32 slot) { const u32 p = person_of(sv->s, slot); return p < MAX_PEOPLE ? sv->s->people[p].crew : 0; }
+static u64 id_of(const server *sv, const u8 key[SEC_KEY]) { const u64 id = sec_hash64(sv->id_key, key, SEC_KEY); return id ? id : 1; }
 
-static void roster(server *sv, session *to, const session *about, int here) {
-    u8 buf[64];
+/* The list's line for a slot: whoever is connected to it, or whose body still stands there, or nobody */
+static void roster(server *sv, session *to, u32 slot) {
+    u8 buf[80];
     bitio b = bits_writer(buf, sizeof buf);
     u32 type = PM_ROSTER;
-    proto_roster m = { .slot = about->slot, .here = (u8)here, .role = about->role, .crew = crew_of(sv, about->slot), .ping_ms = (u16)clampf(about->rtt_ms, 0, 4095) };
-    snprintf(m.name, sizeof m.name, "%s", about->name);
+    const session *const about = of(sv, slot);
+    proto_roster m = { .slot = slot, .here = sv->body[slot].listed, .role = sv->body[slot].role, .away = sv->body[slot].away, .crew = crew_of(sv, slot), .ping_ms = about ? (u16)clampf(about->rtt_ms, 0, 4095) : 0,
+                       .person = (u16)person_of(sv->s, slot), .id = sv->body[slot].id };
+    snprintf(m.name, sizeof m.name, "%s", sv->body[slot].name);
     bits_uint(&b, &type, 0, 255);
     proto_roster_x(&b, &m);
     say(sv, to, PS_CONTROL, &b);
@@ -113,6 +126,7 @@ static void info_to(server *sv, session *to) {
     u32 type = PM_INFO;
     proto_info m = { .slots = (u16)mini(sv->cfg.host.max_conns, MAX_PLAYERS), .rules = sv->s->rules, .locked = sv->cfg.host.password && sv->cfg.host.password[0], .role = to->role };
     for (int i = 0; i < MAX_PLAYERS; i++) m.players += sv->of_player[i] >= 0;
+    m.stay = 30; m.stay_fight = 300;        /* people.c: LINGER and FIGHT */
     snprintf(m.name, sizeof m.name, "%s", sv->cfg.host.name ? sv->cfg.host.name : "");
     snprintf(m.note, sizeof m.note, "%s", sv->note);
     bits_uint(&b, &type, 0, 255);
@@ -137,16 +151,101 @@ static void pings(server *sv) {
     for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING) say(sv, &sv->sess[i], PS_CONTROL, &b);
 }
 
+/* --- who may not come --- */
+
+static int banned(const server *sv, const u8 key[SEC_KEY]) {
+    for (int i = 0; i < sv->ban_count; i++) if (!memcmp(sv->ban[i].key, key, SEC_KEY)) return i;
+    return -1;
+}
+/* One per line: the key, then the name it went by, which is for the reader and may say anything */
+static void bans_load(server *sv) {
+    FILE *const f = sv->cfg.ban_file ? fopen(sv->cfg.ban_file, "r") : 0;
+    char line[160];
+    while (f && fgets(line, sizeof line, f) && sv->ban_count < SV_BANS) {
+        char hex[65] = { 0 }, name[PROTO_NAME] = { 0 };
+        if (sscanf(line, "%64s %23[^\n]", hex, name) < 1 || strlen(hex) != 64 || sec_key_parse(hex, sv->ban[sv->ban_count].key)) continue;
+        if (banned(sv, sv->ban[sv->ban_count].key) >= 0) continue;
+        snprintf(sv->ban[sv->ban_count++].name, PROTO_NAME, "%s", name);
+    }
+    if (f) fclose(f);
+}
+static void bans_save(server *sv) {
+    char temp[700];
+    if (!sv->cfg.ban_file || snprintf(temp, sizeof temp, "%s.tmp", sv->cfg.ban_file) >= (int)sizeof temp) return;
+    FILE *const f = fopen(temp, "w");
+    if (!f) { log_msg("server: %s cannot be written", temp); return; }
+    for (int i = 0; i < sv->ban_count; i++) {
+        char hex[65], name[PROTO_NAME];
+        sec_key_text(sv->ban[i].key, hex);
+        snprintf(name, sizeof name, "%s", sv->ban[i].name);
+        for (char *c = name; *c; c++) if ((u8)*c < 32) *c = ' ';
+        fprintf(f, "%s %s\n", hex, name);
+    }
+    if (fclose(f) || rename(temp, sv->cfg.ban_file)) log_msg("server: %s cannot be written", sv->cfg.ban_file);
+}
+static void bans_to(server *sv, session *to) {
+    for (int at = 0; at == 0 || at < sv->ban_count; at += PROTO_BANS) {
+        u8 buf[PROTO_BANS * (PROTO_NAME + 10) + 16];
+        bitio b = bits_writer(buf, sizeof buf);
+        u32 type = PM_BANS;
+        proto_bans m = { .first = !at, .count = (u32)mini(sv->ban_count - at, PROTO_BANS) };
+        for (u32 i = 0; i < m.count; i++) { m.ban[i].id = id_of(sv, sv->ban[at + (int)i].key); snprintf(m.ban[i].name, PROTO_NAME, "%s", sv->ban[at + (int)i].name); }
+        bits_uint(&b, &type, 0, 255);
+        proto_bans_x(&b, &m);
+        say(sv, to, PS_CONTROL, &b);
+    }
+}
+static void bans_changed(server *sv) {
+    bans_save(sv);
+    for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && sv->sess[i].role == ROLE_ADMIN) bans_to(sv, &sv->sess[i]);
+}
+/* Keys cost nothing, and each that builds something takes one of the world's 4,096 records of people for good. So one
+ * address brings in only so many strangers a day. Whoever was here before is no stranger. */
+static int newcomer_ok(server *sv, const session *x) {
+    const net_addr *const a = host_addr(sv->h, x->conn);
+    u8 where[8] = { 0 };
+    if (sv->cfg.newcomers <= 0 || !a) return 1;
+    const u64 from = sec_hash64(sv->id_key, where, (size_t)net_addr_host(a, where)) | 1, day = 24ull * 3600 * SIM_HZ, now = sv->s->tick;
+    int at = -1, spare = 0;
+    for (int i = 0; i < SV_FRESH && at < 0; i++) {
+        if (sv->fresh[i].from == from && now - sv->fresh[i].since < day) at = i;
+        /* an empty line, else the one whose day began first */
+        else if (sv->fresh[spare].from && (!sv->fresh[i].from || sv->fresh[i].since < sv->fresh[spare].since)) spare = i;
+    }
+    if (at < 0) { at = spare; sv->fresh[at] = (typeof(sv->fresh[at])){ .from = from, .since = now }; }
+    if (sv->fresh[at].count >= (u32)sv->cfg.newcomers) { sv->n.newcomers_refused++; return 0; }
+    sv->fresh[at].count++;
+    return 1;
+}
+
 /* --- coming and going --- */
 
+static int is_admin_key(const server *sv, const u8 key[SEC_KEY]) {
+    if (sv->cfg.owner && !memcmp(sv->cfg.owner, key, SEC_KEY)) return 1;
+    for (int i = 0; i < sv->cfg.admin_count; i++) if (!memcmp(sv->cfg.admins[i], key, SEC_KEY)) return 1;
+    return 0;
+}
+
+static void roster_all(server *sv, u32 slot, const session *but) {
+    for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && &sv->sess[i] != but) roster(sv, &sv->sess[i], slot);
+}
+/* Put out by the server: no body stays behind to be poked at, and none to come back to within the minute */
+static void throw_out(server *sv, session *x, int reason, const char *text) {
+    x->thrown = 1;
+    host_kick(sv->h, x->conn, reason, text);
+}
 static void leave(server *sv, session *x) {
     if (x->state == S_PLAYING) {
-        /* N6 decides how long a body stays after its owner pulled the plug; until then it goes at once */
-        sim_player_leave(sv->s, x->slot);
-        guard_leave(sv->g, x->slot);
-        sv->of_player[x->slot] = -1;
-        sv->s->hold[x->slot] = 0;
-        for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && &sv->sess[i] != x) roster(sv, &sv->sess[i], x, 0);
+        sim *const s = sv->s;
+        const u32 slot = x->slot;
+        /* Whoever pulls the plug leaves the body standing for a while (people.c), so that leaving is no way out of a fight */
+        if (x->thrown) sim_player_leave(s, slot); else sim_player_logout(s, slot);
+        guard_leave(sv->g, slot);
+        sv->of_player[slot] = -1;
+        s->hold[slot] = 0;                       /* the simulation moves what stands there: it falls, it can be pushed */
+        sv->body[slot].away = 1;
+        if (!player_active(s, slot)) sv->body[slot].listed = 0;
+        roster_all(sv, slot, x);
         if (!sv->cfg.quiet) log_msg("server: %s left", x->name);
     }
     sv->by_host[x->conn & 4095] = 0;
@@ -155,49 +254,181 @@ static void leave(server *sv, session *x) {
 
 static void enter(server *sv, session *x) {
     sim *const s = sv->s;
-    static const u8 nobody[SEC_KEY];
-    int slot = -1;
-    for (int i = 0; i < MAX_PLAYERS && slot < 0; i++) if (s->players[i].used && !memcmp(s->players[i].id, x->key, SEC_KEY)) slot = i;
-    /* The character a new world starts with belongs to the first who comes, unless the owner said whose it is */
-    if (slot < 0 && s->players[0].used && !s->players[0].online && !memcmp(s->players[0].id, nobody, SEC_KEY)) slot = 0;
-    if (slot >= 0 && (s->players[slot].online || !sim_player_return(s, (u32)slot))) { host_kick(sv->h, x->conn, NET_BUSY, "this character is still in the world"); return; }
-    if (slot < 0) slot = sim_player_add(s);
-    if (slot < 0) { host_kick(sv->h, x->conn, NET_FULL, ""); return; }
-    memcpy(s->players[slot].id, x->key, SEC_KEY);
+    if (banned(sv, x->key) >= 0) { host_kick(sv->h, x->conn, NET_BANNED, ""); return; }
+    /* Known: back as they left, or into the body that still stands. New: a newcomer at the shore (people.c) */
+    int known = 0;
+    for (int p = 0; p < s->people_top && !known; p++) known = s->people[p].used && !memcmp(person_state(s, (u32)p)->id, x->key, SEC_KEY);
+    if (!known && !newcomer_ok(sv, x)) { host_kick(sv->h, x->conn, NET_FULL, "too many new players from your address today"); return; }
+    const int slot = sim_player_join(s, x->key, x->name);
+    if (slot < 0) {
+        int twice = 0;
+        for (int i = 0; i < s->player_top && !twice; i++) twice = player_active(s, (u32)i) && !memcmp(s->players[i].id, x->key, SEC_KEY);
+        host_kick(sv->h, x->conn, twice ? NET_BUSY : NET_FULL, twice ? "this character is still in the world" : "");
+        return;
+    }
     x->slot = (u32)slot;
     x->state = S_PLAYING;
     sv->of_player[slot] = (i16)(x - sv->sess);
     s->hold[slot] = 1;                       /* from now on this body moves when its owner's inputs say so */
     const int role = host_role(sv->h, x->conn);
     x->role = role == ROLE_ADMIN || role == ROLE_WARDEN ? (u8)role : ROLE_PLAYER;
-    if (sv->cfg.owner && !memcmp(sv->cfg.owner, x->key, SEC_KEY)) x->role = ROLE_ADMIN;      /* whoever hosts is admin of it */
-    for (int i = 0; i < sv->cfg.admin_count; i++) if (!memcmp(sv->cfg.admins[i], x->key, SEC_KEY)) x->role = ROLE_ADMIN;
+    for (int i = 0; i < sv->cfg.warden_count; i++) if (!memcmp(sv->cfg.wardens[i], x->key, SEC_KEY)) x->role = ROLE_WARDEN;
+    if (is_admin_key(sv, x->key)) x->role = ROLE_ADMIN;                         /* also whoever hosts it */
     guard_join(sv->g, (u32)slot, x->key, (guard_role)x->role);
+    sv->body[slot] = (typeof(sv->body[slot])){ .listed = 1, .role = x->role, .id = id_of(sv, x->key) };
+    snprintf(sv->body[slot].name, sizeof sv->body[slot].name, "%s", x->name);
+    x->crew_told = crew_of(sv, (u32)slot);
 
     u8 buf[64];
     bitio b = bits_writer(buf, sizeof buf);
     u32 type = PM_ENTER;
-    proto_enter m = { .slot = (u32)slot, .tick = (u32)s->tick, .time = s->time };
+    proto_enter m = { .slot = (u32)slot, .tick = s->tick, .time = s->time };
     bits_uint(&b, &type, 0, 255);
     proto_enter_x(&b, &m);
     say(sv, x, PS_CONTROL, &b);
     info_to(sv, x);
-    for (int i = 0; i < SV_SESSIONS; i++) {
-        session *o = &sv->sess[i];
-        if (o->state != S_PLAYING) continue;
-        roster(sv, x, o, 1);
-        if (o != x) roster(sv, o, x, 1);
-    }
+    for (u32 i = 0; i < MAX_PLAYERS; i++) if (sv->body[i].listed) roster(sv, x, i);
+    roster_all(sv, (u32)slot, x);
+    if (x->role == ROLE_ADMIN) bans_to(sv, x);
     if (!sv->cfg.quiet) log_msg("server: %s joined as player %d", x->name, slot);
+}
+
+/* --- putting people out --- */
+
+int server_kick(server *sv, u32 who, const char *why) {
+    session *const x = of(sv, who);
+    if (!x) return -1;
+    throw_out(sv, x, NET_KICKED, why ? why : "");
+    return 0;
+}
+/* 0 done, 1 was banned already, -1 no room or one of the admins */
+static int ban_key(server *sv, const u8 key[SEC_KEY], const char *name) {
+    sim *const s = sv->s;
+    if (banned(sv, key) >= 0) return 1;
+    if (sv->ban_count == SV_BANS || is_admin_key(sv, key)) return -1;
+    memcpy(sv->ban[sv->ban_count].key, key, SEC_KEY);
+    snprintf(sv->ban[sv->ban_count++].name, PROTO_NAME, "%s", name);
+    for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        if (!player_active(s, i) || memcmp(s->players[i].id, key, SEC_KEY)) continue;
+        session *const x = of(sv, i);
+        if (x) { throw_out(sv, x, NET_BANNED, ""); continue; }
+        /* the body they left standing a moment ago */
+        sim_player_leave(s, i);
+        sv->body[i].listed = 0;
+        roster_all(sv, i, 0);
+    }
+    sv->n.bans++;
+    bans_changed(sv);
+    return 0;
+}
+/* The key behind a number players are known by: whoever is here, then whoever ever was */
+static int key_of_id(server *sv, u64 id, u8 key[SEC_KEY], char name[PROTO_NAME]) {
+    sim *const s = sv->s;
+    for (u32 i = 0; i < MAX_PLAYERS; i++) if (player_active(s, i) && id_of(sv, s->players[i].id) == id) { memcpy(key, s->players[i].id, SEC_KEY); snprintf(name, PROTO_NAME, "%s", sv->body[i].name); return 1; }
+    for (int p = 0; p < s->people_top; p++) {
+        const player *const q = s->people[p].used ? person_state(s, (u32)p) : 0;
+        if (q && id_of(sv, q->id) == id) { memcpy(key, q->id, SEC_KEY); snprintf(name, PROTO_NAME, "%s", s->people[p].name); return 1; }
+    }
+    return 0;
+}
+int server_ban(server *sv, u32 who) {
+    if (who >= MAX_PLAYERS || !player_active(sv->s, who)) return -1;
+    u8 key[SEC_KEY];
+    memcpy(key, sv->s->players[who].id, SEC_KEY);
+    return ban_key(sv, key, sv->body[who].name) < 0 ? -1 : 0;
+}
+int server_unban(server *sv, u64 id) {
+    for (int i = 0; i < sv->ban_count; i++) if (id_of(sv, sv->ban[i].key) == id) {
+        sv->ban[i] = sv->ban[--sv->ban_count];
+        bans_changed(sv);
+        return 0;
+    }
+    return -1;
+}
+int server_bans(const server *sv, u64 *ids, char (*names)[PROTO_NAME], int max) {
+    const int n = mini(sv->ban_count, max);
+    for (int i = 0; i < n; i++) { ids[i] = id_of(sv, sv->ban[i].key); memcpy(names[i], sv->ban[i].name, PROTO_NAME); }
+    return n;
+}
+/* A case as the guard wrote it: numbers and fixed words only, whoever reads it may be a program that takes text for
+ * orders (docs/cheating.md) */
+static void case_to(server *sv, session *to, u32 id) {
+    static _Thread_local proto_case m;
+    u8 buf[PROTO_CASE + 16];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_CASE;
+    if (!guard_case_json(sv->g, id, m.json, sizeof m.json)) return;
+    bits_uint(&b, &type, 0, 255);
+    proto_case_x(&b, &m);
+    say(sv, to, PS_CONTROL, &b);
+}
+
+/* The lines that are about people, not about the world. 1: it was one of them, and `reply` says how it went.
+ * Wardens may read the cases and nothing else. */
+static int people_line(server *sv, session *x, const char *line, char *reply, size_t size) {
+    char word[4][72] = { 0 };
+    u8 key[SEC_KEY];
+    char name[PROTO_NAME] = "";
+    const int n = sscanf(line, "%71s %71s %71[^\n]", word[0], word[1], word[2]);
+    const int admin = x->role == ROLE_ADMIN;
+    char *end = word[1];
+    const unsigned long long num = n >= 2 ? strtoull(word[1], &end, 10) : 0;
+    const int numbered = n >= 2 && end != word[1] && !*end;
+    if (n < 1) return 0;
+    if (!strcmp(word[0], "cases")) {
+        u32 ids[24];
+        static const char *const words[] = { "clear", "suspect", "case", "proven" };
+        const int count = guard_list(sv->g, VERDICT_SUSPECT, ids, COUNT(ids));
+        int at = snprintf(reply, size, count ? "%d:" : "The guard has nobody in its books", count);
+        for (int i = 0; i < count && at < (int)size - 24; i++) at += snprintf(reply + at, size - (size_t)at, " %u %s", ids[i], words[guard_find(sv->g, ids[i])->verdict & 3]);
+        return 1;
+    }
+    if (!strcmp(word[0], "case")) {
+        if (!numbered || !guard_find(sv->g, (u32)num)) snprintf(reply, size, "case NUMBER: one of those `cases` lists");
+        else { case_to(sv, x, (u32)num); snprintf(reply, size, "Case %u sent", (u32)num); }
+        return 1;
+    }
+    if (strcmp(word[0], "kick") && strcmp(word[0], "ban") && strcmp(word[0], "unban") && strcmp(word[0], "bans") && strcmp(word[0], "clear")) return 0;
+    if (!admin) { snprintf(reply, size, "Only the server's admins can do that."); return 1; }
+    if (!strcmp(word[0], "bans")) {
+        int at = snprintf(reply, size, sv->ban_count ? "%d banned:" : "Nobody is banned", sv->ban_count);
+        for (int i = 0; i < sv->ban_count && at < (int)size - 20; i++) at += snprintf(reply + at, size - (size_t)at, " %016llx", (unsigned long long)id_of(sv, sv->ban[i].key));
+        return 1;
+    }
+    if (!strcmp(word[0], "clear")) {
+        if (!numbered || !guard_find(sv->g, (u32)num)) snprintf(reply, size, "clear NUMBER: one of those `cases` lists");
+        else { guard_clear(sv->g, (u32)num); snprintf(reply, size, "Case %u cleared", (u32)num); }
+        return 1;
+    }
+    if (!strcmp(word[0], "kick")) {
+        if (!numbered || num >= MAX_PLAYERS || !of(sv, (u32)num)) snprintf(reply, size, "kick PLACE [why]: nobody is connected in that place");
+        else if (of(sv, (u32)num) == x) snprintf(reply, size, "That is you");
+        else { server_kick(sv, (u32)num, word[2]); snprintf(reply, size, "Place %u was put out", (u32)num); }
+        return 1;
+    }
+    /* whom: a place, the number players are known by (16 hex digits), or the key itself (64) */
+    int found = 0;
+    const size_t len = strlen(word[1]);
+    if (numbered && len < 4) { if (num < MAX_PLAYERS && player_active(sv->s, (u32)num)) { memcpy(key, sv->s->players[num].id, SEC_KEY); snprintf(name, sizeof name, "%s", sv->body[num].name); found = 1; } }
+    else if (len == 64) found = !sec_key_parse(word[1], key);
+    else if (len == 16) { char *stop; const u64 id = strtoull(word[1], &stop, 16); found = !*stop && key_of_id(sv, id, key, name); if (!found && !*stop && !strcmp(word[0], "unban")) { snprintf(reply, size, server_unban(sv, id) ? "Nobody with that number is banned" : "Unbanned"); return 1; } }
+    if (!found) { snprintf(reply, size, "%s PLACE, NUMBER (16 digits) or KEY (64 digits): nobody found", word[0]); return 1; }
+    if (!strcmp(word[0], "ban")) {
+        const int r = !memcmp(key, x->key, SEC_KEY) ? 2 : ban_key(sv, key, name);
+        if (r) snprintf(reply, size, r == 2 ? "That is you" : r == 1 ? "Banned already" : "Admins are not banned, and the list holds %d", SV_BANS);
+        else snprintf(reply, size, "Banned as %016llx", (unsigned long long)id_of(sv, key));
+    } else snprintf(reply, size, server_unban(sv, id_of(sv, key)) ? "Not banned" : "Unbanned");
+    return 1;
 }
 
 /* --- what clients say --- */
 
 /* An admin's console line, carried out here on the real world */
 static void admin_line(server *sv, session *x, const char *line) {
-    char reply[PROTO_CHAT];
+    char reply[PROTO_CHAT] = "";
     sim_cmd cmd;
-    const int done = admin_run(sv->s, x->slot, line, reply, sizeof reply, &cmd);
+    const int done = people_line(sv, x, line, reply, sizeof reply) ? 1 : x->role == ROLE_ADMIN ? admin_run(sv->s, x->slot, line, reply, sizeof reply, &cmd) : -1;
+    if (done < 0) { snprintf(reply, sizeof reply, "Only the server's admins can do that."); sv->n.admin_refused++; }
     if (!done) snprintf(reply, sizeof reply, "The server does not know '%.60s'", line);
     if (done == 2) { if (sv->cmd_count < SV_CMDS) sv->cmds[sv->cmd_count++] = cmd; else snprintf(reply, sizeof reply, "Too much at once"); }
     line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, reply);
@@ -207,7 +438,7 @@ static void admin_line(server *sv, session *x, const char *line) {
 
 static rate_class class_of(u32 kind) {
     switch (kind) {
-    case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: case CMD_LINK: case CMD_UNLINK: return RATE_BUILD;
+    case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: case CMD_LINK: case CMD_UNLINK: case CMD_LOCK: return RATE_BUILD;
     case CMD_MOVE_STACK: case CMD_DROP_STACK: case CMD_SELECT_HOTBAR: case CMD_QUICK_MOVE: case CMD_SORT_BAG: case CMD_ATTACH_PART: case CMD_DETACH_PART: return RATE_BAG;
     default: return RATE_ACT;
     }
@@ -266,12 +497,22 @@ static int message(server *sv, session *x, const host_event *e) {
         if (b.bad || x->state != S_PLAYING || e->stream != PS_CONTROL || m.kind > CHAT_CREW) return 0;
         /* talk is rationed like everything else; a line too many is dropped, and said so */
         if (!m.text[0]) return 1;
-        if (!guard_take_command(sv->g, x->slot, RATE_CHAT)) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Not so fast."); return 1; }
-        const u16 crew = crew_of(sv, x->slot);
+        if (!guard_take_command(sv->g, x->slot, RATE_CHAT)) {
+            /* not passed on, and said so with how long to wait */
+            u8 buf[8];
+            bitio w = bits_writer(buf, sizeof buf);
+            u32 back = PM_HUSH;
+            proto_hush hush = { .tenths = (u32)clampf(guard_wait(sv->g, x->slot, RATE_CHAT) * 10 + 1, 1, 6000) };
+            bits_uint(&w, &back, 0, 255);
+            proto_hush_x(&w, &hush);
+            say(sv, x, PS_CONTROL, &w);
+            return 1;
+        }
+        const u16 mine = crew_of(sv, x->slot);
         for (int i = 0; i < SV_SESSIONS; i++) {
             session *const o = &sv->sess[i];
             if (o->state != S_PLAYING) continue;
-            if (m.kind == CHAT_CREW && o != x && (!crew || crew_of(sv, o->slot) != crew)) continue;
+            if (m.kind == CHAT_CREW && o != x && (!mine || crew_of(sv, o->slot) != mine)) continue;
             line_to(sv, o, x->slot, m.kind, m.text);
         }
         sv->n.chat++;
@@ -284,7 +525,7 @@ static int message(server *sv, session *x, const host_event *e) {
         if (b.bad || x->state != S_PLAYING || e->stream != PS_CONTROL) return 0;
         /* an admin's console may run a script; anybody else is answered as often as he may talk */
         if (x->role != ROLE_ADMIN && !guard_take_command(sv->g, x->slot, RATE_CHAT)) return 1;
-        if (x->role != ROLE_ADMIN) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Only the server's admins can do that."); sv->n.admin_refused++; return 1; }
+        if (x->role == ROLE_PLAYER) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Only the server's admins can do that."); sv->n.admin_refused++; return 1; }
         admin_line(sv, x, m.line);
         return 1;
     }
@@ -481,7 +722,7 @@ static void watch(server *sv) {
             guard_aim(sv->g, x->slot, &v);
         }
         guard_decoy_tick(sv->g, x->slot, eye, sight, sv);
-        if (guard_must_kick(sv->g, x->slot)) host_kick(sv->h, x->conn, NET_KICKED, "");
+        if (guard_must_kick(sv->g, x->slot)) throw_out(sv, x, NET_KICKED, "");
     }
     guard_notice note;
     while (guard_poll(sv->g, &note)) {
@@ -498,7 +739,7 @@ static void watch(server *sv) {
             else if (!sv->case_lost++) log_msg("guard: %s cannot be written", sv->cfg.case_file);
         }
         snprintf(text, sizeof text, "guard: player id %u in place %u is %s", note.id, note.slot, words[note.verdict & 3]);
-        for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && sv->sess[i].role != ROLE_PLAYER) line_to(sv, &sv->sess[i], MAX_PLAYERS, CHAT_SERVER, text);
+        for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && sv->sess[i].role != ROLE_PLAYER) { line_to(sv, &sv->sess[i], MAX_PLAYERS, CHAT_SERVER, text); case_to(sv, &sv->sess[i], note.id); }
     }
     if (sv->cfg.guard_file && s->tick % (5 * 60 * SIM_HZ) == 5 * 60 * SIM_HZ - 1) guard_save(sv->g, sv->cfg.guard_file);
 }
@@ -603,6 +844,25 @@ static int thing_send(void *ctx, const u8 *data, u32 len) {
     return refused;
 }
 
+static int folk_send_(void *ctx, const u8 *data, u32 len) { const thing_out *const o = ctx; return out(o->sv, o->x, PS_STATE, data, len, 0); }
+/* Where the people of one's crew are, wherever that is: a crew shares its map */
+static void mates_to(server *sv, session *x) {
+    const sim *const s = sv->s;
+    const crew *const c = x->crew_told <= MAX_CREWS && s->crews[x->crew_told - 1].used ? &s->crews[x->crew_told - 1] : 0;
+    proto_mates m = { 0 };
+    for (int i = 0; c && i < c->count && m.count < CREW_SIZE; i++) {
+        const u32 slot = person_slot(s, c->member[i]);
+        if (slot >= MAX_PLAYERS || slot == x->slot) continue;
+        m.slot[m.count] = (u8)slot; m.pos[m.count++] = s->players[slot].body.pos;
+    }
+    u8 buf[16 + CREW_SIZE * 6];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_MATES;
+    bits_uint(&b, &type, 0, 255);
+    proto_mates_x(&b, &m);
+    if (!b.bad) out(sv, x, CHAN_UNRELIABLE, b.data, (u32)bits_size(&b), 0);
+}
+
 static void tell(server *sv) {
     sim *const s = sv->s;
     const u32 now = (u32)s->tick;
@@ -634,9 +894,15 @@ static void tell(server *sv) {
             static own_seen next;
             u8 msg[8192];
             const u32 len = own_make(s, x->slot, &x->own, &next, msg, sizeof msg);
-            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < 7; k++) sv->n.own_parts[k] += ((msg[1] & 127u) + 1) >> k & 1; }
+            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (msg[1] + 1u) >> k & 1; }
             else if (!len) x->own = next;
         }
+        if ((now + x->slot) % 20 == 3) {
+            /* who is who, and the list's line of whoever changed crew */
+            sv->n.folk_bytes += (u64)folk_tell(sv->folk, s, &x->folk, x->slot, x->things.owners, x->things.owners_fresh, &x->things.owners_any, folk_send_, &(thing_out){ sv, x });
+            if (crew_of(sv, x->slot) != x->crew_told) { x->crew_told = crew_of(sv, x->slot); roster_all(sv, x->slot, 0); }
+        }
+        if ((now + x->slot) % SIM_HZ == 7 && x->crew_told) mates_to(sv, x);
         if (x->catching || (now + x->slot * 7) % 6 == 0) {
             int more = 0, budget = 6000;
             thing_out o = { sv, x };
@@ -694,7 +960,15 @@ void server_tick(server *sv) {
     guard_tick(sv->g);
     if (sv->s->tick % (5 * SIM_HZ) == 0) pings(sv);
     sim_tick(s, 0, 0, sv->cmds, sv->cmd_count);
+    /* a body that stood there after its owner left is gone: the place is free, the list loses the line */
+    for (int k = 0; k < s->event_count; k++) {
+        const u32 slot = s->events[k].who;
+        if (s->events[k].kind != EV_PLAYER_GONE || slot >= MAX_PLAYERS || sv->of_player[slot] >= 0 || !sv->body[slot].listed) continue;
+        sv->body[slot].listed = 0;
+        roster_all(sv, slot, 0);
+    }
     things_tick(sv->th, s);
+    folk_tick(sv->folk, s);
     sv->cmd_count = 0;
     inputs(sv);
     const u32 now = (u32)s->tick;
@@ -729,6 +1003,10 @@ server *server_create(const server_config *cfg) {
     sv->g = guard_create(secret[1], cfg->guard);
     if (sv->g && cfg->guard_file) guard_load(sv->g, cfg->guard_file);
     sv->th = things_create(s);
+    sv->folk = folk_create();
+    sec_random(sv->id_key, sizeof sv->id_key);
+    if (cfg->host.identity) { const u64 a = sec_hash64(cfg->host.identity->sk, "player ids 1", 12), c = sec_hash64(cfg->host.identity->sk + 16, "player ids 2", 12); memcpy(sv->id_key, &a, 8); memcpy(sv->id_key + 8, &c, 8); }
+    bans_load(sv);
     /* The character the world was made with waits for its owner */
     if (cfg->owner) memcpy(s->players[0].id, cfg->owner, SEC_KEY);
     for (u32 i = 0; i < MAX_PLAYERS; i++) { sim_player_leave(s, i); sv->of_player[i] = -1; }
@@ -746,6 +1024,7 @@ void server_destroy(server *sv) {
     if (!sv) return;
     if (sv->cfg.guard_file) guard_save(sv->g, sv->cfg.guard_file);
     things_destroy(sv->th);
+    folk_destroy(sv->folk);
     host_destroy(sv->h);
     guard_destroy(sv->g);
     sim_destroy(sv->s);

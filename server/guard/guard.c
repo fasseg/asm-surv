@@ -175,6 +175,16 @@ int guard_take_command(guard *g, u32 slot, rate_class k) {
     w->rate[k] -= 1;
     return 1;
 }
+int guard_list(const guard *g, verdict at_least, u32 *ids, int max) {
+    int n = 0;
+    for (int v = VERDICT_PROVEN; v >= (int)at_least; v--)
+        for (u32 i = 0; i < GUARD_RECORDS && n < max; i++) if (g->record[i].used && g->record[i].verdict == v) ids[n++] = g->record[i].id;
+    return n;
+}
+float guard_wait(const guard *g, u32 slot, rate_class k) {
+    if (slot >= GUARD_SLOTS || (unsigned)k >= RATE_COUNT || !g->slot[slot].used) return 0;
+    return maxf(1 - g->slot[slot].rate[k], 0) / rates[k].per_second;
+}
 float guard_rewind_ms(float claimed, float rtt, float jitter, float interpolation) {
     if (!isfinite(claimed) || !isfinite(rtt) || !isfinite(jitter) || !isfinite(interpolation)) return 0;
     const float most = minf(maxf(rtt, 0) + 2 * maxf(jitter, 0) + maxf(interpolation, 0) + 1000.0f / GUARD_HZ, GUARD_REWIND_MS);

@@ -97,11 +97,25 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
         next->panel_open = 1;
         if (differs || (drifts && tick - seen->panel_tick >= 6)) { parts |= OWN_PANEL; next->panel = panel; next->panel_tick = tick; }
     }
+    /* Who one is among the people (people.c). Alone in a world of one's own there is nothing to tell */
+    own_person self = { .person = NONE16 };
+    const u32 me = person_of(s, who);
+    if (me < MAX_PEOPLE && s->people[me].used) {
+        const person *const q = &s->people[me];
+        const crew *const c = q->crew && q->crew <= MAX_CREWS && s->crews[q->crew - 1].used ? &s->crews[q->crew - 1] : 0;
+        self = (own_person){ .person = (u16)me, .crew = q->crew, .invite = q->invite, .grace_crew = q->grace_crew, .grace_person = q->grace_person, .rights = q->rights, .pieces = q->pieces, .devices = q->devices,
+                             .joined = q->joined, .invited = q->invited, .grace_until = q->grace_until, .unstuck = q->unstuck, .unstuck_at = p->unstuck_at, .fight_until = p->fight_until,
+                             .founder_seen = c && c->founder < MAX_PEOPLE ? s->people[c->founder].seen : 0 };
+    }
+    const own_person *const o = &seen->person;
+    if (!seen->any || self.person != o->person || self.crew != o->crew || self.invite != o->invite || self.grace_crew != o->grace_crew || self.grace_person != o->grace_person || self.rights != o->rights
+        || self.pieces != o->pieces || self.devices != o->devices || self.joined != o->joined || self.invited != o->invited || self.grace_until != o->grace_until || self.unstuck != o->unstuck
+        || self.unstuck_at != o->unstuck_at || self.fight_until != o->fight_until || self.founder_seen != o->founder_seen) { parts |= OWN_PERSON; next->person = self; }
     if (!parts) return 0;
 
     bitio b = bits_writer(buf, cap);
     bits_uint(&b, &type, 0, 255);
-    bits_uint(&b, &parts, 1, 127);
+    bits_uint(&b, &parts, 1, 255);
     if (parts & OWN_BAG) proto_own_bag_x(&b, &bag, 0);
     if (parts & OWN_CRAFT) proto_own_craft_x(&b, &craft, s->c);
     if (parts & OWN_KNOW) proto_own_know_x(&b, &know, s->c);
@@ -109,5 +123,6 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
     if (parts & OWN_MISC) proto_own_misc_x(&b, &misc);
     if (parts & OWN_BOX) proto_own_box_x(&b, &open, 0);
     if (parts & OWN_PANEL) proto_own_panel_x(&b, &panel, s->c);
+    if (parts & OWN_PERSON) proto_own_person_x(&b, &self);
     return b.bad ? 0 : (u32)bits_size(&b);
 }

@@ -6,7 +6,7 @@
 #include "sim/sim.h"
 
 enum {
-    PROTO_VERSION = 3,
+    PROTO_VERSION = 4,
     PROTO_PORT = 24642,             /* UDP, unless the server's owner says otherwise */
     PROTO_NAME = 24,
     PROTO_CHAT = 200,               /* bytes of one line, with its end */
@@ -41,20 +41,35 @@ typedef enum proto_msg {
     PM_THINGS,       /* down, bulk: what stands and lies in one square of the map: pieces, devices, links, containers, drops, nodes */
     PM_SETTLED,      /* down, bulk: nothing more: all that is near you has been told. After joining, and after every larger load */
     PM_SHOTS,        /* down, unreliable: what flies near you right now, with every snapshot while there is anything */
+    PM_FOLK,         /* down, state: who is who: people, crews, and whose base is whose */
+    PM_HUSH,         /* down, control: your last line was not passed on, wait so long */
+    PM_MATES,        /* down, unreliable: where the people of your crew are, once a second */
+    PM_BANS,         /* down, control, to admins: who is banned. The whole list, in pieces, whenever it changes */
+    PM_CASE,         /* down, control, to admins and wardens: one case of the guard as a line of JSON. Numbers and fixed words only */
     PM_COUNT
 } proto_msg;
 
 typedef struct proto_hello { u32 version; u64 content; char name[PROTO_NAME]; } proto_hello;
 typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; } proto_welcome;
 typedef struct proto_ready { u64 terrain, layout; } proto_ready;
-typedef struct proto_enter { u32 slot, tick; double time; } proto_enter;
-/* One player of the list. crew: 0 for none (N6). role: 0 player, 1 admin, 2 warden. Sent again when any of it changes. */
-typedef struct proto_roster { u32 slot; u8 here, role; u16 crew, ping_ms; char name[PROTO_NAME]; } proto_roster;
+typedef struct proto_enter { u32 slot; u64 tick; double time; } proto_enter;   /* tick: the server's count in full; snapshots carry its low half */
+/* One player of the list. crew: 0 for none, else the crew's number + 1. role: 0 player, 1 admin, 2 warden. person: their record
+ * in sim.people. id: the same in every session on this server and nowhere else; it says nothing of their key. away: they
+ * pulled the plug and the body still stands. Sent again when any of it changes. */
+typedef struct proto_roster { u32 slot; u8 here, role, away; u16 crew, ping_ms, person; u64 id; char name[PROTO_NAME]; } proto_roster;
 enum { CHAT_ALL, CHAT_CREW, CHAT_SERVER /* from the server itself, to this client or to all: `from` is MAX_PLAYERS */, CHAT_KINDS };
 typedef struct proto_chat { u32 from; u8 kind; char text[PROTO_CHAT]; } proto_chat;          /* from: the speaker's slot. Up it is not looked at */
-typedef struct proto_info { char name[PROTO_TITLE], note[PROTO_NOTE]; u16 slots, players; sim_rules rules; u8 locked /* asks a password */, role /* the receiver's */; } proto_info;
+typedef struct proto_info {
+    char name[PROTO_TITLE], note[PROTO_NOTE]; u16 slots, players; sim_rules rules; u8 locked /* asks a password */, role /* the receiver's */;
+    u16 stay, stay_fight;           /* seconds a body stands after its owner left: in peace, and at most after a fight */
+} proto_info;
 typedef struct proto_pings { u32 count; u8 slot[MAX_PLAYERS]; u16 ms[MAX_PLAYERS]; } proto_pings;
 typedef struct proto_admin { char line[PROTO_CHAT]; } proto_admin;
+enum { PROTO_BANS = 16, PROTO_CASE = 2048 };
+typedef struct proto_bans { u8 first; u32 count; struct { u64 id; char name[PROTO_NAME]; } ban[PROTO_BANS]; } proto_bans;   /* first: forget what you had */
+typedef struct proto_case { char json[PROTO_CASE]; } proto_case;
+typedef struct proto_hush { u32 tenths; } proto_hush;                                         /* of a second */
+typedef struct proto_mates { u32 count; u8 slot[CREW_SIZE]; vec3 pos[CREW_SIZE]; } proto_mates;  /* to the metre */
 
 /* in[0] belongs to tick `seq` of the client's own count, in[1] to the one before. view: the server tick the picture
  * showed when in[0] was sampled, so that the server can look at its world as the player saw it. */
@@ -111,18 +126,34 @@ u32 proto_thing_limit(int kind);                        /* slots there are of th
  * seed: they count only while they are not as the seed made them. Both sides ask this, so that they mean the same square. */
 int proto_thing_at(const sim *s, int kind, u32 i, vec3 *pos);
 
+/* --- who is who. A person: name, crew, and the slot while they are in the world. Never where somebody who is away left
+ * anything, never an invitation that is another's. A base: who holds it, and whether it is more than a few pieces. --- */
+typedef enum folk_kind { FK_PERSON, FK_CREW, FK_BASE, FK_COUNT } folk_kind;
+enum { PROTO_FOLK = 96 };       /* entries per message */
+typedef struct net_person { u32 index; u8 used, here; u16 slot, crew; char name[NAME_SIZE]; } net_person;
+typedef struct net_crew { u32 index; crew c; } net_crew;
+typedef struct net_base { u32 index; u8 used, pieces /* 7: or more */; u16 holder /* person + 1 */; } net_base;
+typedef struct proto_folk { u32 kind, count; } proto_folk;
+
 /* What flies, burns or lies armed: enough to draw it and to move it on until the next message. Nothing of what it
  * will do when it lands. A message with `all` lists everything near; otherwise those that lie still are left out. */
 typedef struct net_shot { u32 index; u8 kind, from_player; u16 owner, item /* a thrown weapon, else NONE16 */; vec3 pos, vel; float gravity; } net_shot;
 typedef struct proto_shots { u32 tick, all, count; net_shot shot[PROTO_SHOTS]; } proto_shots;
 
 /* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
-enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64 };
+enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_PARTS = 8 };
 enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
 typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
 typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
 typedef struct own_know { u8 known[MAX_RESEARCH], studied[MAX_ITEMS]; u32 insight; } own_know;
 typedef struct own_misc { u32 bed_piece, open_container, open_device; player_cheats cheats; sim_stats stats; } own_misc;
+/* Who one is among the people, and what of that is nobody else's business: who asked one into a crew, whose doors still
+ * open after parting, how much one has built, when one may leave a trap. founder_seen: when the crew's founder was last here. */
+typedef struct own_person {
+    u16 person, crew, invite, grace_crew, grace_person;
+    u32 rights, pieces, devices;
+    u64 joined, invited, grace_until, unstuck, founder_seen, unstuck_at, fight_until;
+} own_person;
 typedef struct own_box { u32 index, slots, mask; item_stack slot[CONTAINER_SLOTS]; } own_box;   /* the open container, or the open device's */
 typedef struct own_panel {                                                                      /* the open device, inside */
     u32 index;
@@ -141,6 +172,14 @@ void proto_chat_x(bitio *b, proto_chat *m);
 void proto_info_x(bitio *b, proto_info *m);
 void proto_pings_x(bitio *b, proto_pings *m);
 void proto_admin_x(bitio *b, proto_admin *m);
+void proto_bans_x(bitio *b, proto_bans *m);
+void proto_case_x(bitio *b, proto_case *m);
+void proto_hush_x(bitio *b, proto_hush *m);
+void proto_mates_x(bitio *b, proto_mates *m);
+void proto_folk_x(bitio *b, proto_folk *m);                          /* the head; count entries of that kind follow */
+void proto_person_x(bitio *b, net_person *m);
+void proto_crew_x(bitio *b, net_crew *m);
+void proto_base_x(bitio *b, net_base *m);
 void proto_input_x(bitio *b, proto_input *m);
 void proto_self_x(bitio *b, proto_self *m);
 void proto_body_x(bitio *b, proto_body *m, const content *c);
@@ -157,6 +196,7 @@ void proto_own_craft_x(bitio *b, own_craft *m, const content *c);
 void proto_own_know_x(bitio *b, own_know *m, const content *c);
 void proto_own_skill_x(bitio *b, float skill[SKILL_COUNT]);
 void proto_own_misc_x(bitio *b, own_misc *m);
+void proto_own_person_x(bitio *b, own_person *m);
 void proto_own_box_x(bitio *b, own_box *m, const content *c);
 void proto_own_panel_x(bitio *b, own_panel *m, const content *c);
 
