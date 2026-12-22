@@ -48,6 +48,7 @@ void rig_free(rig *r);
    With motion.walk set, idle, walk and run are one blend by motion.speed whose feet keep up with the ground. */
 enum { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE, CLIP_JUMP, CLIP_SWING, CLIP_AIM, CLIP_SHOOT, CLIP_CROUCH, CLIP_COUNT };
 void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose);
+void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale);   /* a pose made by the caller */
 void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale);   /* clothes */
 int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, vec3 *out_pos, quat *out_rot); /* world space */
 

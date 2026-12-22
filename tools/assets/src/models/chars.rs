@@ -1,4 +1,4 @@
-//! Two-legged characters and the first person arms.
+//! Two-legged characters.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -25,7 +25,7 @@ pub struct Cast {
 pub const BIPED: usize = 0;
 const HEAVY: usize = 1;
 const MUTANT: usize = 2;
-const ARMS: usize = 3;
+pub const ARMS: usize = 3;
 pub const COUNT: usize = 4;
 
 const CALM: Style = Style { hunch: 0.0, crouch: 0.0, stance: 0.03, claws: false, armed: false, slow: 1.0, walk: 1.6, run: 5.0 };
@@ -88,11 +88,8 @@ fn deformity(h: &Human) -> Vec<Lump> {
 }
 
 pub fn skeletons() -> Vec<Skeleton> {
-    let mut arms = CAST.survivor.skeleton.clone();
-    arms.name = "arms".into();
-    arms.clips = Animator::new(&CAST.survivor, CALM).first_person();
     let mut all: Vec<Skeleton> = [&CAST.survivor, &CAST.heavy, &CAST.mutant].map(|h| h.skeleton.clone()).into();
-    all.push(arms);
+    all.push(super::arms::skeleton());
     all
 }
 
@@ -286,7 +283,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
             dress::put(b, "growths", 3600);
             dress::fangs(b, h);
         }
-        "arms_first_person" => arms(b),
         _ => return false,
     }
     true
@@ -304,30 +300,4 @@ fn torn(m: &MeshData, lo: f32, hi: f32) -> MeshData {
         }
     }
     out
-}
-
-fn arms(b: &mut B) {
-    b.skeleton = Some(ARMS);
-    let h = &CAST.survivor;
-    let bone = |n: &str| h.skeleton.find(n);
-    let bare: Vec<usize> = ["hand", "fingers_a", "fingers_b", "thumb", "lower_arm"]
-        .iter()
-        .flat_map(|n| [bone(&format!("{n}_l")), bone(&format!("{n}_r"))])
-        .collect();
-    let (sleeves, hidden) = h
-        .wear(&format!("{SYSTEM}/clothes/male_casualsuit01/male_casualsuit01.mhclo"))
-        .expect("checked by the survivor");
-    b.mat_id(skin_light());
-    b.add_raw(h.part("body", &hidden, &|_, i| bare.contains(&i)));
-    let elbow = h.skeleton.world(&h.skeleton.bind())[bone("lower_arm_r")].translation.x;
-    let mut cut = sleeves.clone();
-    cut.idx.clear();
-    for tri in sleeves.idx.as_chunks::<3>().0 {
-        // Up to the middle of the upper arm
-        if tri.iter().all(|&i| sleeves.pos[i as usize].x.abs() > elbow * 0.72 && sleeves.pos[i as usize].y > 0.9) {
-            cut.idx.extend(tri);
-        }
-    }
-    b.mat_id(shirt());
-    b.add_raw(simplify(&cut, usize::MAX));
 }

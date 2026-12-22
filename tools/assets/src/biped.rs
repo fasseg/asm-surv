@@ -612,26 +612,6 @@ impl<'a> Animator<'a> {
         })
     }
 
-    /// Poses for the arms-only model: the right grip is upright, the eye would be at head height.
-    pub fn first_person(&self) -> Vec<Clip> {
-        let chest = self.bind[self.s.find("chest")];
-        let eye = vec3(0.0, self.bind[self.s.find("head")].y + 0.09, -0.08) - chest;
-        let pose = |both: bool, t: f32| {
-            let mut p = self.rest();
-            (p.hips, p.hips_rot, p.spine, p.chest) = (Vec3::ZERO, Quat::IDENTITY, Quat::IDENTITY, Quat::IDENTITY);
-            let breath = 0.003 * (t * TAU).sin();
-            let grip = eye + vec3(0.2, -0.21, -0.42);
-            p.hands[1] = HandPose { at: grip, aim: Quat::IDENTITY, elbow: vec3(0.7, -1.0, 0.2), curl: 1.0 };
-            p.hands[0] = if both {
-                HandPose { at: grip + vec3(-0.012, -0.012, -0.27), aim: euler(6.0, -30.0, 40.0), elbow: vec3(-0.6, -1.0, 0.1), curl: 0.72 }
-            } else {
-                HandPose { at: eye + vec3(-0.21, -0.29 + breath, -0.36), aim: euler(24.0, -28.0, -12.0), elbow: vec3(-0.7, -1.0, 0.2), curl: 0.62 }
-            };
-            p
-        };
-        vec![self.frames("idle", true, 90, |t| pose(false, t)), self.frames("aim", true, 90, |t| pose(true, t))]
-    }
-
     pub fn clips(&self) -> Vec<Clip> {
         let attack = if self.style.claws {
             self.claw()

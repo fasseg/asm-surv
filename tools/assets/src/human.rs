@@ -23,6 +23,8 @@ struct Obj {
 struct Base {
     obj: Obj,
     weights: Vec<Weights>,
+    /// The same for the first person arms, by index into `arm_bones`.
+    arm_weights: Vec<Weights>,
     /// Vertices whose centre is a joint, by name.
     joints: BTreeMap<String, Vec<usize>>,
     targets: BTreeMap<&'static str, Vec<(usize, Vec3)>>,
@@ -127,6 +129,51 @@ fn bone_names() -> Vec<(String, String, String)> {
     out
 }
 
+const FINGERS: [&str; 5] = ["thumb", "index", "middle", "ring", "little"];
+
+/// The first person arms have every finger joint. (name, parent, joint), parents first.
+fn arm_bones() -> Vec<(String, String, String)> {
+    let mut out = vec![("root".to_string(), String::new(), String::new())];
+    for (s, mh) in [("_l", "L"), ("_r", "R")] {
+        let mut add = |name: &str, parent: &str, joint: &str| {
+            let parent = if parent == "root" { parent.into() } else { format!("{parent}{s}") };
+            out.push((format!("{name}{s}"), parent, if joint.is_empty() { String::new() } else { format!("{joint}.{mh}____head") }));
+        };
+        add("upper_arm", "root", "upperarm01");
+        add("lower_arm", "upper_arm", "lowerarm01");
+        add("twist", "lower_arm", "lowerarm02");
+        add("hand", "twist", "wrist");
+        for (i, f) in FINGERS.iter().enumerate() {
+            for k in 1..=3 {
+                let parent = if k == 1 { "hand".into() } else { format!("{f}{}", k - 1) };
+                add(&format!("{f}{k}"), &parent, &format!("finger{}-{k}", i + 1));
+            }
+        }
+        add("grip", "hand", "");
+    }
+    out
+}
+
+fn arm_target(source: &str) -> String {
+    let Some((name, side)) = source.rsplit_once('.') else { return "root".into() };
+    let s = if side == "L" { "_l" } else { "_r" };
+    if let Some(rest) = name.strip_prefix("finger") {
+        let mut n = rest.split('-').filter_map(|v| v.parse::<usize>().ok());
+        if let (Some(f), Some(k)) = (n.next(), n.next()) {
+            return format!("{}{k}{s}", FINGERS[f - 1]);
+        }
+    }
+    let bone = match name {
+        "upperarm01" | "upperarm02" => "upper_arm",
+        "lowerarm01" => "lower_arm",
+        "lowerarm02" => "twist",
+        "wrist" => "hand",
+        _ if name.starts_with("metacarpal") => "hand",
+        _ => return "root".into(),
+    };
+    format!("{bone}{s}")
+}
+
 fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path)
         .map_err(|e| Error::new(format!("{}: {e}, run assets/fetch.sh", path.display())))
@@ -176,22 +223,27 @@ fn load_base() -> Result<Base> {
     let json = |name: &str| -> Result<serde_json::Value> {
         serde_json::from_str(&read(&dir.join(name))?).map_err(|e| Error::new(format!("{name}: {e}")))
     };
-    let index: BTreeMap<String, usize> =
-        bone_names().into_iter().enumerate().map(|(i, b)| (b.0, i)).collect();
     let file = json("default_weights.mhw")?;
-    let mut weights: Vec<Weights> = vec![Vec::new(); obj.pos.len()];
-    for (name, list) in file["weights"].as_object().ok_or_else(|| bad("weights"))? {
-        let bone = index[&target_bone(name)];
-        for entry in list.as_array().ok_or_else(|| bad("weights"))? {
-            let (v, w) = (entry[0].as_u64(), entry[1].as_f64());
-            let (Some(v), Some(w)) = (v, w) else { return Err(bad("weight")) };
-            let of = weights.get_mut(v as usize).ok_or_else(|| bad("weight index"))?;
-            match of.iter_mut().find(|e| e.0 == bone) {
-                Some(e) => e.1 += w as f32,
-                None => of.push((bone, w as f32)),
+    let list = file["weights"].as_object().ok_or_else(|| bad("weights"))?;
+    let load = |names: Vec<(String, String, String)>, target: &dyn Fn(&str) -> String| -> Result<Vec<Weights>> {
+        let index: BTreeMap<String, usize> = names.into_iter().enumerate().map(|(i, b)| (b.0, i)).collect();
+        let mut weights: Vec<Weights> = vec![Vec::new(); obj.pos.len()];
+        for (name, list) in list {
+            let bone = index[&target(name)];
+            for entry in list.as_array().ok_or_else(|| bad("weights"))? {
+                let (v, w) = (entry[0].as_u64(), entry[1].as_f64());
+                let (Some(v), Some(w)) = (v, w) else { return Err(bad("weight")) };
+                let of = weights.get_mut(v as usize).ok_or_else(|| bad("weight index"))?;
+                match of.iter_mut().find(|e| e.0 == bone) {
+                    Some(e) => e.1 += w as f32,
+                    None => of.push((bone, w as f32)),
+                }
             }
         }
-    }
+        Ok(weights)
+    };
+    let weights = load(bone_names(), &target_bone)?;
+    let arm_weights = load(arm_bones(), &arm_target)?;
     let file = json("default.mhskel")?;
     let mut joints = BTreeMap::new();
     for (name, list) in file["joints"].as_object().ok_or_else(|| bad("joints"))? {
@@ -215,7 +267,7 @@ fn load_base() -> Result<Base> {
         }
         targets.insert(name, moves);
     }
-    Ok(Base { obj, weights, joints, targets })
+    Ok(Base { obj, weights, arm_weights, joints, targets })
 }
 
 pub fn init() -> Result<()> {
@@ -368,6 +420,60 @@ impl Human {
         let grip_up = glam::Mat3::from_cols(if right { -palm } else { palm }, up, -forward);
         let grip = Quat::from_mat3(&grip_up) * Quat::from_rotation_x(tilt);
         Hand { wrist, knuckles, up, forward, palm, grip, centre: knuckles + palm * 0.034 - forward * 0.012 }
+    }
+
+    /// Bind pose of the first person arms, unturned except for the grips.
+    pub fn arm_skeleton(&self) -> Skeleton {
+        let mut world: Vec<Vec3> = Vec::new();
+        let mut bones: Vec<Bone> = Vec::new();
+        for (name, parent, joint) in arm_bones() {
+            let grip = name.starts_with("grip").then(|| self.hand(name.ends_with("_r")));
+            let pos = match &grip {
+                Some(h) => h.centre,
+                None if joint.is_empty() => Vec3::ZERO,
+                None => self.joint(&joint),
+            };
+            let parent = bones.iter().position(|b| b.name == parent);
+            bones.push(Bone { name, parent, pos: parent.map_or(pos, |p| pos - world[p]), rot: grip.map_or(Quat::IDENTITY, |h| h.grip) });
+            world.push(pos);
+        }
+        Skeleton { name: "arms".into(), bones, clips: Vec::new() }
+    }
+
+    /// Joints of a finger from its root to its tip, 0 is the thumb.
+    pub fn finger(&self, right: bool, finger: usize) -> [Vec3; 4] {
+        let s = if right { "R" } else { "L" };
+        let j = |k: usize, end: &str| self.joint(&format!("finger{}-{k}.{s}____{end}", finger + 1));
+        [j(1, "head"), j(2, "head"), j(3, "head"), j(3, "tail")]
+    }
+
+    /// Smoothly subdivided skin of the arms, weighted for `arm_skeleton`.
+    pub fn arm_skin(&self, rounds: usize, keep: &dyn Fn(Vec3) -> bool) -> MeshData {
+        let base = base();
+        let faces = base.obj.faces.iter().filter(|(g, f)| {
+            g == "body"
+                && f.iter().all(|c| base.arm_weights[c.0].iter().any(|w| w.0 != 0))
+                && keep(f.iter().map(|c| self.pos[c.0]).sum::<Vec3>() / f.len() as f32)
+        });
+        // Only what is used, so that the rim is known
+        let mut ids: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut m = Smooth::default();
+        for (_, f) in faces {
+            let face = f.iter().map(|&(v, t)| {
+                let id = *ids.entry(v).or_insert_with(|| {
+                    m.pos.push(self.pos[v]);
+                    m.weights.push(base.arm_weights[v].iter().copied().collect());
+                    m.pos.len() - 1
+                });
+                (id, base.obj.uv[t])
+            });
+            let face = face.collect();
+            m.faces.push(face);
+        }
+        for _ in 0..rounds {
+            m = m.subdivide();
+        }
+        m.mesh()
     }
 
     /// Triangles of a base mesh group. `keep` sees the face's centre and its strongest bone.
@@ -590,6 +696,121 @@ fn weld<'a>(
         }
     }
     m
+}
+
+/// A polygon mesh for Catmull-Clark subdivision with a uv per corner.
+#[derive(Default)]
+struct Smooth {
+    pos: Vec<Vec3>,
+    weights: Vec<BTreeMap<usize, f32>>,
+    faces: Vec<Vec<(usize, Vec2)>>,
+}
+
+impl Smooth {
+    fn mix(&self, of: &[(usize, f32)]) -> (Vec3, BTreeMap<usize, f32>) {
+        let mut w: BTreeMap<usize, f32> = BTreeMap::new();
+        for &(v, a) in of {
+            self.weights[v].iter().for_each(|(b, x)| *w.entry(*b).or_default() += x * a);
+        }
+        (of.iter().map(|&(v, a)| self.pos[v] * a).sum(), w)
+    }
+
+    fn subdivide(&self) -> Self {
+        let mut out = Self::default();
+        let mut push = |(p, w): (Vec3, BTreeMap<usize, f32>)| {
+            out.pos.push(p);
+            out.weights.push(w);
+            out.pos.len() - 1
+        };
+        let count = self.pos.len();
+        for v in 0..count {
+            push(self.mix(&[(v, 1.0)]));
+        }
+        let centre = |f: &[(usize, Vec2)]| f.iter().map(|c| (c.0, 1.0 / f.len() as f32)).collect::<Vec<_>>();
+        let faces: Vec<usize> = self.faces.iter().map(|f| push(self.mix(&centre(f)))).collect();
+        let mut edges: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+        for (i, f) in self.faces.iter().enumerate() {
+            for k in 0..f.len() {
+                let (a, b) = (f[k].0, f[(k + 1) % f.len()].0);
+                edges.entry((a.min(b), a.max(b))).or_default().push(i);
+            }
+        }
+        let mut mid: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for (&(a, b), of) in &edges {
+            let mut e = vec![(a, 0.5), (b, 0.5)];
+            if let [f, g] = of[..] {
+                e = vec![(a, 0.25), (b, 0.25)];
+                for h in [f, g] {
+                    e.extend(centre(&self.faces[h]).iter().map(|c| (c.0, c.1 * 0.25)));
+                }
+            }
+            mid.insert((a, b), push(self.mix(&e)));
+        }
+        // Old vertices: (faces + 2 edges + (n - 3) own) / n, on the rim from the rim only
+        let mut sums = vec![(Vec3::ZERO, Vec3::ZERO, 0.0f32); count];
+        let mut rim: BTreeMap<usize, Vec<Vec3>> = BTreeMap::new();
+        for (&(a, b), of) in &edges {
+            let m = (self.pos[a] + self.pos[b]) * 0.5;
+            for v in [a, b] {
+                sums[v].1 += m;
+                sums[v].2 += 1.0;
+                if of.len() == 1 {
+                    rim.entry(v).or_default().push(m);
+                }
+            }
+        }
+        for (f, c) in self.faces.iter().zip(&faces) {
+            f.iter().for_each(|v| sums[v.0].0 += out.pos[*c]);
+        }
+        for v in 0..count {
+            let (f, e, n) = sums[v];
+            out.pos[v] = match rim.get(&v) {
+                Some(m) => self.pos[v] * 0.5 + m.iter().sum::<Vec3>() / m.len() as f32 * 0.5,
+                None if n > 0.0 => (f / n + e / n * 2.0 + self.pos[v] * (n - 3.0)) / n,
+                None => self.pos[v],
+            };
+        }
+        for (f, c) in self.faces.iter().zip(&faces) {
+            let n = f.len();
+            let mean = f.iter().map(|c| c.1).sum::<Vec2>() / n as f32;
+            let half = |k: usize| {
+                let ((a, s), (b, t)) = (f[k % n], f[(k + 1) % n]);
+                (mid[&(a.min(b), a.max(b))], (s + t) * 0.5)
+            };
+            for k in 0..n {
+                out.faces.push(vec![f[k], half(k), (*c, mean), half(k + n - 1)]);
+            }
+        }
+        out
+    }
+
+    fn mesh(&self) -> MeshData {
+        let mut n = vec![Vec3::ZERO; self.pos.len()];
+        for f in &self.faces {
+            for i in 1..f.len() - 1 {
+                let t = [f[0].0, f[i].0, f[i + 1].0];
+                let c = (self.pos[t[1]] - self.pos[t[0]]).cross(self.pos[t[2]] - self.pos[t[0]]);
+                t.iter().for_each(|&v| n[v] += c);
+            }
+        }
+        let mut m = MeshData::default();
+        let mut seen = BTreeMap::new();
+        for f in &self.faces {
+            let ids: Vec<u32> = f
+                .iter()
+                .map(|&(v, uv)| {
+                    *seen.entry((v, uv.to_array().map(f32::to_bits))).or_insert_with(|| {
+                        m.skin.push(skin_from(&self.weights[v].iter().map(|(b, w)| (*b, *w)).collect::<Vec<_>>()));
+                        m.push(self.pos[v], n[v].normalize_or(Vec3::Y), uv)
+                    })
+                })
+                .collect();
+            for i in 1..ids.len() - 1 {
+                m.idx.extend([ids[0], ids[i], ids[i + 1]]);
+            }
+        }
+        m
+    }
 }
 
 type Anchor = ([usize; 3], [f32; 3], Vec3);

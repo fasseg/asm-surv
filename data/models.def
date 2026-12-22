@@ -768,6 +768,12 @@ model char_crawler {}
 model drone_scout {}
 model drone_assault {}
 model arms_first_person {}
+model arms_gloves {}
+model arms_gauntlets {}
+model arms_sleeve_shirt {}
+model arms_sleeve_coat {}
+model arms_sleeve_hazmat {}
+model arms_sleeve_exo {}
 model sea_buoy {}
 
 # outcrops, props

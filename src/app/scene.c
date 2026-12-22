@@ -1,7 +1,7 @@
 /* What the simulation looks and sounds like: camera, instances, weather, lights, particles, sounds. */
 #include <stdio.h>
-#include "app/app.h"
 #include "app/human.h"
+#include "app/hands.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
@@ -22,9 +22,9 @@ static vec3 shot_prev[MAX_PROJECTILES];
 static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
-static human self; static rig arms; static vis held; static u16 held_item = NONE16;
+static human self;
 static vis ghost; static int ghost_model = -1;
-static float bob_phase, bob_amount, swing_t = 1, kick, land_dip, sway_x, sway_y, zoom = 1, shake;
+static float bob_phase, bob_amount, swing_t = 1, swing_time = 1, kick, land_dip, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
 static sim *attached;
 
@@ -137,15 +137,14 @@ void scene_init(void) {
 
 void scene_attach(sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
-    human_free(&self); rig_free(&arms);
+    human_free(&self); hands_hide();
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
-    held = ghost = (vis){ 0 };
-    held_item = NONE16;
+    ghost = (vis){ 0 };
     ghost_model = -1;
     for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
-    arms.slot = -1;
+    hands_reset();
     fx_reset();
     danger = 0;
     attached = s;
@@ -220,6 +219,7 @@ static void on_event(sim *s, const sim_event *e) {
     const content *c = s->c;
     const vec3 up = { 0, 1, 0 }, back = v3_mul(look_dir(g.yaw, g.pitch), -1);
     const float near = v3_dist(e->pos, g.eye);
+    hands_event(s, e);
     switch ((event_kind)e->kind) {
     case EV_PICKUP: sound("pickup", BUS_SFX, 0.7f); break;
     case EV_CRAFTED: sound("craft_done", BUS_UI, 0.8f); break;
@@ -227,7 +227,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_RESEARCHED: sound("research_done", BUS_UI, 1); break;
     case EV_SKILL_UP: sound("skill_up", BUS_UI, 0.7f); break;
     case EV_ITEM_BROKE: sound("item_break", BUS_SFX, 1); break;
-    case EV_SWING: swing_t = 0; sound("swing", BUS_SFX, 0.7f); break;
+    case EV_SWING: swing_t = 0; swing_time = maxf(s->player.swing, 0.2f); sound("swing", BUS_SFX, 0.7f); break;
     case EV_HIT_NODE: {
         const node_def *d = &c->nodes[e->id];
         const int chop = d->tool == TOOL_CHOP, mine = d->tool == TOOL_MINE;
@@ -262,7 +262,8 @@ static void on_event(sim *s, const sim_event *e) {
         if (e->index == NONE32) { sound(name, BUS_SFX, 1); kick = 1; } else sound_at(e->id < c->item_count ? name : "turret", e->pos, 1, 160);
         if (gun) {
             const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
-            const vec3 at = e->index == NONE32 ? v3_add(v3_mad(e->pos, dir, 0.9f), v3(cosf(g.yaw) * 0.14f, -0.12f, -sinf(g.yaw) * 0.14f)) : e->pos;
+            vec3 at = e->pos, tip;
+            if (e->index == NONE32) at = hands_tip(&tip) ? v3_mad(tip, dir, 0.04f) : v3_mad(e->pos, dir, 0.9f);
             const float f[3] = { 26, 17, 8 };
             fx_flash(at, 11, f, 0.06f);
             fx_burst(BURST_SPARKS, at, dir, 0.4f, 0xff70c8ff);
@@ -275,7 +276,7 @@ static void on_event(sim *s, const sim_event *e) {
         const int tesla = e->id < c->item_count && strstr(c->items[e->id].id, "tesla");
         const u32 color = tesla ? 0xffffb0a0 : 0xff4060ff;
         vec3 from = e->pos;
-        if (e->index == NONE32) { from = v3_add(v3_mad(e->pos, look_dir(g.yaw, g.pitch), 0.8f), v3(cosf(g.yaw) * 0.16f, -0.13f, -sinf(g.yaw) * 0.16f)); kick = maxf(kick, 0.3f); }
+        if (e->index == NONE32) { if (!hands_tip(&from)) from = v3_mad(e->pos, look_dir(g.yaw, g.pitch), 0.8f); kick = maxf(kick, 0.3f); }
         if (tesla) {                                           /* jagged */
             vec3 a = from;
             static rng jag = { 99 };
@@ -583,61 +584,27 @@ static human_state human_of(const player *p, vec3 feet) {
 
 static void self_frame(const sim *s, vec3 feet, float dt) {
     const player *p = &s->player;
-    const int third = g.third_person || p->life.dead;
     const item_stack *h = &p->bag[p->hotbar];
-    const int item = stack_empty(h) || (g.building && !third) ? NONE16 : h->item;     /* hands free while building */
-    swing_t = minf(1, swing_t + dt * 3);
+    const int item = stack_empty(h) ? NONE16 : h->item;
+    swing_t = minf(1, swing_t + dt / swing_time);
     kick = maxf(0, kick - dt * 7);
     land_dip = maxf(0, land_dip - dt * 0.5f);
-    const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
-    if (third) {
-        if (arms.v.count) rig_free(&arms);
-        vis_free(&held);
-        held_item = NONE16;
+    if (g.third_person || p->life.dead) {
+        const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
         human_state st = human_of(p, feet);
         st.yaw = g.yaw;
         st.pitch = g.pitch;
         st.swinging = swing_t < 1;
         st.shooting = kick > 0;
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
+        hands_hide();
         human_show(&self, s->c, &st, dt, 1);
         return;
     }
-    if (self.shown) { human_free(&self); held_item = NONE16; }
-    if (held_item != item) {
-        vis_free(&held);
-        held_item = (u16)item;
-        if (item != NONE16) held = vis_create_content(s->c->items[item].model, feet, 0, 1, TINT_DEFAULT);
-        swing_t = 1;
-    }
-    if (!arms.v.count) rig_create(&arms, assets_model("arms_first_person"), TINT_INDOOR);
-    /* Hands live in camera space, shrunk towards the eye so they don't poke through walls */
-    const float near = 0.5f, aim = p->draw > 0 || zoom > 1.05f ? 1 : 0;
-    static float raise;
-    raise += (aim - raise) * minf(dt * 12, 1);
-    const float bobx = sinf(bob_phase) * 0.012f * bob_amount, boby = -fabsf(cosf(bob_phase)) * 0.014f * bob_amount;
-    vec3 off = v3(lerpf(0.25f, 0.0f, raise) + bobx - sway_x, lerpf(-0.27f, -0.13f, raise) + boby + sway_y - land_dip * 0.4f, -0.5f + kick * 0.06f + maxf(p->draw, 0) * 0.05f);
-    quat tilt = quat_axis(v3(1, 0, 0), kick * 0.12f);
-    if (swing_t < 1) {
-        const float a = sinf(swing_t * PI_F), b = swing_t < 0.35f ? swing_t / 0.35f : 1 - (swing_t - 0.35f) / 0.65f;
-        const int stab = d && d->damage_type == DMG_PIERCE && d->kind == ITEM_WEAPON;
-        if (stab) off = v3_add(off, v3(-0.08f * a, 0.05f * a, -0.35f * a));
-        else { off = v3_add(off, v3(-0.16f * a, 0.12f * b - 0.1f * swing_t, -0.14f * a)); tilt = quat_mul(quat_axis(v3(0, 0, 1), 0.5f * a), quat_axis(v3(1, 0, 0), 0.7f * (1 - swing_t) * b - 1.5f * a)); }
-    }
-    if (p->reload > 0) { off.y -= 0.1f; tilt = quat_mul(quat_axis(v3(0, 0, 1), 0.5f), quat_axis(v3(1, 0, 0), 0.5f)); }
-    if (p->life.sleeping || g.building) off.y -= g.building ? 0.12f : 1;
-    const quat view = quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), q = quat_mul(view, tilt);
-    vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
-    /* Upright tools are modelled pointing to -z, melee ones look better raised */
-    const int melee = d && (d->attack == ATTACK_MELEE || d->kind == ITEM_TOOL);
-    vis_move(&held, in_hand(&held, grip, q, d, near), melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
-    /* The arms model has its right grip at grip_r in the bind pose */
-    rig_update(&arms, CLIP_IDLE, 0, dt, v3(0, 0, 0), quat_yaw(0), 1, 1);
-    /* The fist closes around a gun a little lower, or the thumb goes through it */
-    if (d && (d->attack == ATTACK_GUN || d->attack == ATTACK_BEAM)) grip = v3_mad(grip, quat_rotate(q, v3(0, -1, 0.35f)), 0.055f * near);
-    vec3 gp; quat gq;
-    if (!rig_bone(&arms, "grip_r", v3(0, 0, 0), quat_yaw(0), 1, &gp, &gq)) rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, gp), near)), q, near, 0);
-    else rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, v3(0.17f, -0.02f, -0.42f)), near)), q, near, 0);
+    if (self.shown) human_free(&self);
+    const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
+    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building };
+    hands_frame(s, &v, dt);
 }
 
 static void ghost_frame(const sim *s) {
@@ -823,10 +790,6 @@ void scene_frame(sim *s, float alpha, float dt) {
         bob_phase += dt * (5 + speed * 1.1f);
         shake = maxf(0, shake - dt * 1.6f);
         const float bob = set.head_bob * bob_amount;
-        static float last_yaw, last_pitch;
-        sway_x += (clampf((last_yaw - g.yaw) * 0.6f, -0.05f, 0.05f) - sway_x) * minf(dt * 10, 1);
-        sway_y += (clampf((g.pitch - last_pitch) * -0.6f, -0.05f, 0.05f) - sway_y) * minf(dt * 10, 1);
-        last_yaw = g.yaw; last_pitch = g.pitch;
         g.eye = v3_add(feet, v3(sinf(bob_phase * 0.5f) * 0.02f * bob * cosf(g.yaw), lerpf(eye_prev, eye_now, alpha) + sinf(bob_phase) * 0.026f * bob - land_dip, -sinf(bob_phase * 0.5f) * 0.02f * bob * sinf(g.yaw)));
         g.eye_yaw = g.yaw + shake * shake * sinf(g.time * 47) * 0.04f;
         g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);

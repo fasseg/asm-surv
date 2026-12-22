@@ -2,6 +2,7 @@
 
 pub mod animals;
 mod buildings;
+mod arms;
 pub mod chars;
 mod devices;
 mod dress;
@@ -34,13 +35,16 @@ pub struct Set {
 type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
-const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build];
+const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build];
 /// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
 const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
 /// Models with a texture set of their own.
 fn painted(name: &str) -> Option<Options> {
-    // Scans bring their own textures.
+    if let Some(paint) = arms::paint(name) {
+        let size = if name == "arms_first_person" { 2048 } else { 1024 };
+        return Some(Options { near: false, paint: Some(paint), ..Options::new(size, 0.6) });
+    }
     let (size, wear) = match name {
         "wpn_rifle_auto" | "wpn_plasma_rifle" => (2048, 0.7),
         "tool_torch" | "tool_hatchet_stone" => (1024, 0.8),
