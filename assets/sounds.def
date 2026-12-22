@@ -1,0 +1,601 @@
+# How every sound of the game is cut from CC0 recordings. "assets sounds" builds them, CREDITS.md names the sources.
+#
+#   src KEY PATH                     a recording under assets/download/
+#   one|loop|music NAME [option value]...
+#     KEY START LENGTH [option value]... | KEY START LENGTH ...
+#
+# Every indented line is one take of a one-shot (NAME_1, NAME_2, ...); " | " puts layers on top of each other. Seconds, Hz and dB.
+# Sound: loud = level of the loudest 0.1 s (one) or of all (loop, music), K-weighted; hp lp = filters; fade = default fade-out;
+#   sat = drive into tape-like saturation; peak = ceiling; ch rate = channels and sample rate; len cross = loop length and crossfade.
+# Layer: gain, at = delay, pitch = speed, hp lp, dn nf = noise reduction and its floor, in out = fades, tau = extra decay,
+#   pan -1..1, wide = the right ear hears the recording this many seconds later, rev 1 = backwards, notch dip = bell cut.
+
+src boots audio/usc/Red_Footsteps_3_R11-14-Walking_Up_Close_with_Boots.flac
+src deepdirt audio/usc/Red_Footsteps_4_R19-19-Slow_Footsteps_Deep_Dirt.flac
+src outdoor audio/usc/Red_Footsteps_2_R10-45-Footsteps_in_Snow_or_Outdoor_Terrain.flac
+src stonestep audio/usc/Red_Footsteps_2_R10-50-Footsteps_On_Hard_Stone.flac
+src snowstep audio/usc/Red_Footsteps_2_R10-35-Footsteps_in_Deep_Snow.flac
+src mudstep audio/usc/Red_Footsteps_4_R25-21-Muddy_Footsteps_with_Bridle_Rattles.flac
+src stairs audio/usc/Red_Footsteps_2_R10-56-Footsteps_on_Metal_Staircase.flac
+src floorboards audio/usc/Red_Footsteps_1_R10-09-Heavy_Boots_on_Wooden_Floor.flac
+src wading audio/usc/Red_Footsteps_2_R10-31-Walking_in_Water.flac
+src jumpwater audio/usc/Red_Water_2_R23-45-Jumping_Into_Water.flac
+src swimming audio/usc/GOLD_53_54_Water_G54-26-Person_Swimming.flac
+src whoosh audio/usc/Red_Weapons_Swords_R26-28-Sword_Whooshes.flac
+src cloth audio/usc/Red_Foley_Props_3_R26-10-Shaking_Heavy_Cloth.flac
+src leather audio/usc/Red_Foley_Props_1_R12-62-Bridle_and_Leather_Foley.flac
+src axes audio/usc/SSE_WOOD_WOODImpt_Two_people_chopping_a_tree_with_axes.wav
+src axethud audio/usc/Red_Tools_R15-11-Axe_Thuds.flac
+src handtools audio/usc/Red_Tools_R26-21-Metal_Hand_Tools_on_Stone.flac
+src pick audio/usc/Red_Tools_R29-01-Dig_Tunnel_with_Pick_and_Shovel.wav
+src shovel audio/usc/Red_Tools_R08-57-Digging_with_Shovel.flac
+src metalwood audio/usc/Red_Metal_R19-46-Wood_Hitting_Metal_Clang.flac
+src barrel audio/usc/SSE_METAL_METLImpt_Metal_barrel_being_hit_with_wooden_hammer_.flac
+src bigmetal audio/usc/GOLD_16_17_18_Ambience_G17-14-Several_Big_Metal_Hits.flac
+src punches audio/usc/Red_Fights_R19-27-Big_Fight_Punches.flac
+src bodyfall audio/usc/SSE_FIGHT_FGHTBf_Body_falls_on_dirt_grunts.wav
+src treefall audio/usc/Red_Nature_Rain_R22-33-Tree_Falls_and_Hits_Ground.flac
+src treefall2 audio/usc/Red_Nature_Rain_R22-44-Tree_Falls_and_Hits_Ground.flac
+src treegroan audio/usc/SSE_CREATURES_CREAMisc-TREE_Giant_tree_groans.wav
+src stonefall audio/usc/SSE_ROCKS_ROCKCrsh_Heavy_stone_falling_onto_stone.wav
+src cement audio/usc/GOLD_26_Crashes_G26-06-Cement_Crashes.flac
+src rockslide audio/usc/SSE_NATURAL_DISASTER_NATDAval_Rocks_falling.flac
+src timber audio/usc/Red_Foley_Props_3_R26-06-Large_Wood_Object_Put_onto_Wood_Floor.flac
+src sticks audio/usc/Red_Foley_Props_4_R04-32-Wood_Sticks_Break.flac
+src limb audio/usc/Red_Foley_Props_4_R27-08-Snap_and_Break_Large_Stick_or_Limb.wav
+src collapse1 audio/usc/SSE_DESTRUCTION_DESTRClpse_Wooden_building_collapses_quickly.wav
+src collapse2 audio/usc/Red_Crashes_R29-04-Crashing_Collapse_of_Wood_Building.wav
+src collapse3 audio/usc/SSE_DESTRUCTION_DESTRClpse_Wall_falls_down_from_fire_damage.wav
+src door1 audio/usc/SSE_DOORS_DOORWood_Wooden_door_opens_and_closes.wav
+src door2 audio/usc/SSE_DOORS_DOORWood_Wooden_door_opens_and_closes_with_extra_movement.wav
+src handle audio/usc/Red_Doors_R09-83-Door_Handle.flac
+src latches audio/usc/Red_Machines_2_R18-26-Open_and_Close_Latches_on_Wooden_Case.flac
+src lightswitch audio/usc/SSE_MECHANICAL_MECHSwtch_Footsteps_turning_off_several_light_switches.wav
+src table audio/usc/Red_Foley_Props_2_R19-09-Putting_Objects_onto_Wooden_Table.flac
+src pages audio/usc/Red_Foley_Props_2_R17-54-Turning_Magazine_Pages.flac
+src paper audio/usc/Red_Foley_Props_2_R19-10-Sheet_of_Paper_Movement_and_Crumple.flac
+src chewing audio/usc/Red_Voices_Mixed_R15-28-Chewing_Sounds.flac
+src bottle audio/usc/Red_Water_1_R17-57-Water_Bottle_Pouring.flac
+src whittle audio/usc/Red_Foley_Props_3_R22-41-Whittle_Wood_with_Knife.flac
+src woodwork audio/usc/Red_Foley_Props_3_R22-42-Moving_Wood_Objects_in_Room.flac
+src plucked audio/usc/Red_Foley_Props_3_R25-12-Large_Plucked_Bow_on_Wood.flac
+src arrowwood audio/usc/SSE_WEAPONS_WEAPArro_Arrow_being_shot_into_hard_wood.wav
+src rifle audio/usc/SSE_GUNS_GUNRif_Rifle_shots_with_good_reverb.flac
+src pistolfar audio/usc/SSE_GUNS_GUNPis_Exterior_pistol_shots_with_long_reverb.wav
+src clip audio/usc/SSE_GUNS_GUNMech_Loading_a_clip_into_a_rifle.wav
+src dryfire audio/usc/SSE_GUNS_GUNMech_Cock_and_fire_empty_rifle_many_takes.wav
+src ricochets audio/usc/SSE_BULLETS_BLLTRico_Rifle_ricochets.wav
+src crisp audio/usc/Red_Explosions_R30-06-Big_Crisp_Explosions.flac
+src debris audio/usc/GOLD_33_Explosions_and_War_G33-18-Explosion_with_Debris.flac
+src longboom audio/usc/Red_Explosions_R09-52-Huge_Explosion_with_Long_Decay.flac
+src lightning audio/usc/SSE_ELECTRICITY_ELECZap_Machine_made_electrical_lightning_explosions.flac
+src discharge audio/usc/GOLD_32_Electricity_G32-10-Massive_Electrical_Discharges.flac
+src hotsparks audio/usc/SSE_ELECTRICITY_ELECSprk_Huge_hissing_electric_sparks_nearby.wav
+src panel audio/usc/GOLD_32_Electricity_G32-11-Sparks_from_Panel.flac
+src buzz audio/usc/SSE_ELECTRICITY_ELECBuzz_Tesla_coil_hum.flac
+src flames audio/usc/SSE_FIRE_FIREBrst_Flame_thrower.flac
+src howls audio/usc/SSE_ANIMALS_ANMLWdog_Wolf_howls_with_reverb.flac
+src dog audio/usc/Red_Animals_Dogs_R11-45-Growling_Dog.flac
+src dogattack audio/usc/Red_Animals_Dogs_R01-63-Dog_Snarling_and_Attacking.flac
+src whimper audio/usc/Red_Animals_Dogs_R01-13-Dog_Whimpering.flac
+src pigs audio/usc/Red_Animals_Farm_R01-40-Pigs_Snorting_and_Squealing.flac
+src pigsnorts audio/usc/Red_Animals_Farm_R01-56-Pig_Snorts_and_Squeals.flac
+src pigsqueal audio/usc/Red_Animals_Farm_R01-69-Long_Pig_Squeals.flac
+src elkcalf audio/nps/yell-YELLMJ23ElkCalf20051116.mp3
+src bearroar audio/usc/Red_Animals_Misc_R19-13-Bear_Roaring.flac
+src grizzly audio/nps/yell-YELLgrizzlyC20160626SM303143.mp3
+src lion audio/usc/SSE_ANIMALS_ANMLWcat_Lion_growl_snarl.flac
+src bigcat audio/usc/SSE_CREATURES_CREAMnstr_Deep_throated_growls_of_a_big_cat_slowed.flac
+src rattle audio/usc/GOLD_12_Animals_G12-25-Rattlesnake_Hiss.flac
+src hiss audio/usc/SSE_CREATURES_CREADino_Large_alligator_hiss_twice.flac
+src werewolf audio/usc/SSE_CREATURES_CREAHmn-WEREWOLF_Werewolf_growls_grunts.flac
+src werewolf2 audio/usc/SSE_CREATURES_CREAHmn-WEREWOLF_Werewolf_heavy_breathing_and_growling.flac
+src mutant audio/usc/SSE_CREATURES_CREAHmn_Mutant_whispering_deep_growling.flac
+src moans audio/usc/Red_Voices_Men_1_R21-08-Man_Moans.wav
+src shouts audio/usc/Red_Voices_Men_2_R24-03-Several_Men_Shouting_Individually.flac
+src grunts audio/usc/Red_Voices_Men_2_R19-16-Male_Grunts.flac
+src grunts2 audio/usc/SSE_VOICES_VOXEfrt_Man_Grunts.flac
+src fighters audio/usc/Red_Voices_Men_1_R21-12-Two_Men_Fight_Grunts.flac
+src paingrunts audio/usc/Red_Fights_R15-29-Man_Grunting_in_Pain.flac
+src wheeze audio/usc/SSE_VOICES_VOXMale_Wheezing_of_dying_man_who_s_been_shot.flac
+src breathing audio/usc/Red_Voices_Men_1_R15-52-Man_Breathing_In_and_Out.wav
+src coughs audio/usc/Red_Voices_Men_1_R15-24-Man_Clearing_Throat_and_Coughing.flac
+src heart audio/usc/Red_Voices_Mixed_R15-45-Heart_Beat.flac
+src geigercounter audio/usc/Red_Machines_1_R11-44-Radiation_Geiger_Counter.flac
+src foghorn audio/usc/SSE_HORNS_HORNAir_Fog_horn_with_echo.wav
+src thunder1 audio/usc/SSE_WEATHER_THUN_Thunder_claps_with_long_ring_out_variation.flac
+src thunder2 audio/usc/SSE_WEATHER_THUN_Thunderclap_strong_distant_could_be_explo.wav
+src thunder3 audio/usc/GOLD_46_Thunderstorm_Rain_G46-11-Rolling_Thunder.flac
+src windtrees audio/nps/yell-040201LowerGeyserBasinWindInTreesBinaural01011.mp3
+src prairie audio/usc/SSE_WIND_WIND_Jim_Cook_s_wind_bluster_prairie_wind.flac
+src chill audio/usc/GOLD_55_56_Weather-Wind_G55-02-Chill_Wind.flac
+src desertwind audio/usc/SSE_WIND_WIND_Gusty_desert_wind.flac
+src sandstorm audio/usc/GOLD_55_56_Weather-Wind_G56-22-Sandstorm.flac
+src winter audio/usc/Red_Nature_Wind_R27-28-Big_Cold_Winter_Wind.flac
+src steadyrain audio/usc/Red_Nature_Rain_R30-25a-Steady_Heavy_Rain.flac
+src flatroof audio/usc/SSE_RAIN_RAINInt_Rain_on_a_flat_roof.flac
+src surf audio/usc/SSE_WATER_WATRSurf_Medium_surf_on_a_flat_beach.flac
+src crickets audio/usc/Red_Animals_Misc_R24-14-Cricket_Chirps_Outside.flac
+src dawn audio/nps/yell-YELLDawnChorus.mp3
+src toads audio/nps/yell-YELLSpadefootToads20150520T14ms.mp3
+src paintpot audio/nps/yell-FountainPaintPot.mp3
+src drips audio/usc/GOLD_53_54_Water_G53-16-Water_Drip.flac
+src hollow audio/usc/GOLD_16_17_18_Ambience_G17-18-Large_Hollow_Interior.flac
+src smallfire audio/usc/Red_Fire_R09-67-Small_Crackling_Fire.flac
+src largefire audio/usc/Red_Fire_R27-25-Large_Fire_Burning.flac
+src furnace audio/usc/Red_Ambience_3_R22-40-Factory_Ambience_-_Large_Furnace.flac
+src drum audio/usc/SSE_MACHINES_MACHInd_Large_machine_cycle_turning_drum_or_dryer.flac
+src diesel audio/usc/GOLD_40_Motors_G40-14-Diesel_Engine.flac
+src steadymotor audio/usc/Red_Machines_1_R12-51-Steady_Motor_Running.flac
+src windmill audio/usc/SSE_MACHINES_MACHAntq-WINDMILL_Windmill_turning_and_creaking.wav
+src waterpump audio/usc/GOLD_39_Miscellaneous_G39-12-Noisy_Water_Pump.flac
+src quietmotor audio/usc/GOLD_40_Motors_G40-09-Quiet_Motor.flac
+src siren audio/usc/SSE_ALARMS_ALRMSirn_Single_air_raid_siren.flac
+src silent audio/ogam/the_world_fell_silent.flac
+src outpost audio/ogam/outpost.flac
+src hopeful audio/ogam/ambientmain_0.ogg
+src contemplation audio/ogam/Contemplation.mp3
+src irradiated audio/ogam/irradiated_skies.ogg
+src dirtyrain audio/ogam/dirty_rain.flac
+src wastelands audio/ogam/wastelands.mp3
+src shadows audio/ogam/when_the_shadows_gather.flac
+
+# --- Steps ---
+one footstep_sand loud -25 hp 70 lp 4200 fade 0.14 peak -13
+  deepdirt 0.80 0.44
+  deepdirt 1.50 0.34
+  deepdirt 2.61 0.36
+  deepdirt 3.70 0.38
+  deepdirt 6.94 0.42
+  deepdirt 7.72 0.44
+one footstep_dirt loud -24 hp 60 lp 6000 fade 0.1 peak -13
+  boots 0.595 0.30
+  boots 7.145 0.30
+  boots 14.275 0.30
+  boots 14.79 0.30
+  boots 15.645 0.26
+  boots 7.775 0.22
+one footstep_grass loud -25 hp 90 lp 6500 fade 0.14 peak -13
+  outdoor 4.61 0.42
+  outdoor 6.62 0.42
+  outdoor 13.705 0.30
+  outdoor 29.035 0.32
+  outdoor 28.56 0.36
+  outdoor 23.30 0.40
+one footstep_rock loud -25 hp 70 lp 4500 fade 0.1 peak -13
+  stonestep 0.145 0.24 dn 8 nf -50
+  stonestep 4.325 0.26 dn 8 nf -50
+  stonestep 13.115 0.26 dn 8 nf -50
+  stonestep 13.842 0.24 dn 8 nf -50
+  stonestep 15.272 0.3 dn 8 nf -50
+  stonestep 30.97 0.30 dn 8 nf -50
+one footstep_snow loud -24 hp 80 lp 7000 fade 0.14 peak -13
+  snowstep 28.555 0.40
+  snowstep 39.88 0.44
+  snowstep 52.055 0.40
+  snowstep 56.725 0.46
+  snowstep 20.10 0.34
+  snowstep 38.81 0.34
+one footstep_mud loud -24 hp 60 lp 3200 fade 0.12 peak -13
+  mudstep 12.20 0.30 dn 8 nf -52
+  mudstep 12.79 0.30 dn 8 nf -52
+  mudstep 17.64 0.30 dn 8 nf -52
+  mudstep 22.975 0.38 dn 8 nf -52
+  mudstep 29.58 0.30 dn 8 nf -52
+  mudstep 30.16 0.40 dn 8 nf -52
+one footstep_metal loud -24 hp 60 lp 4500 fade 0.18 peak -13
+  stairs 1.195 0.38
+  stairs 1.725 0.38
+  stairs 2.245 0.38
+  stairs 2.77 0.38
+  stairs 3.85 0.38
+  stairs 5.43 0.34
+one footstep_wood loud -24 hp 50 lp 5000 fade 0.1 peak -13
+  floorboards 0.34 0.26
+  floorboards 1.22 0.26
+  floorboards 3.71 0.26
+  floorboards 4.47 0.26
+  floorboards 7.295 0.26
+  floorboards 11.715 0.26
+one footstep_water loud -23 hp 90 lp 8000 fade 0.18 peak -13
+  wading 1.915 0.40
+  wading 3.655 0.40
+  wading 6.475 0.42
+  wading 7.89 0.42
+  wading 12.765 0.40
+  wading 21.15 0.42
+one jump loud -30 hp 80 lp 5000 fade 0.12 peak -20
+  cloth 11.44 0.28 | boots 0.595 0.22 gain -4
+  cloth 19.02 0.32 | boots 14.275 0.24 gain -4
+  cloth 68.625 0.30 | boots 15.645 0.24 gain -4
+one land loud -21 hp 40 lp 5500 fade 0.15
+  bodyfall 1.68 0.40 | boots 0.595 0.30 gain 4 | cloth 7.82 0.24 gain -12
+  bodyfall 6.42 0.36 | boots 7.145 0.30 gain 4 | cloth 86.815 0.30 gain -12
+  bodyfall 8.18 0.42 | boots 14.79 0.30 gain 4 | cloth 25.72 0.36 gain -12
+one splash loud -20 hp 60 lp 9000 fade 0.6
+  jumpwater 0.95 1.5
+  jumpwater 4.55 1.45
+  jumpwater 7.02 1.2
+one swim loud -27 hp 110 lp 7000 fade 0.4  peak -17
+  swimming 2.45 0.95 in 0.08
+  swimming 6.55 0.95 in 0.08
+  swimming 15.2 1.0 in 0.08
+  swimming 24.5 0.9 in 0.08
+one swing loud -27 hp 90 lp 5000 fade 0.1
+  whoosh 2.46 0.24 pitch 0.8
+  whoosh 8.885 0.26 pitch 0.8
+  whoosh 14.455 0.26 pitch 0.8
+  whoosh 17.23 0.28 pitch 0.8
+  whoosh 19.97 0.26 pitch 0.8
+
+# --- Blows ---
+one hit_wood loud -18 hp 45 lp 7500 fade 0.12 peak -10
+  axethud 1.525 0.38 pitch 0.9 | timber 18.905 0.26 gain -4 pitch 0.8
+  axethud 4.78 0.34 pitch 0.9 | timber 20.635 0.26 gain -4 pitch 0.8
+  axethud 9.26 0.34 pitch 0.9 | timber 30.405 0.26 gain -4 pitch 0.8
+  axethud 10.84 0.32 pitch 0.9 | timber 54.37 0.22 gain -4 pitch 0.8
+one hit_stone loud -18 hp 60 lp 8000 fade 0.15
+  handtools 2.215 0.36 pitch 0.85 | cement 0.98 0.3 gain -8 lp 2500
+  handtools 4.62 0.36 pitch 0.85 | cement 7.32 0.3 gain -8 lp 2500
+  handtools 7.54 0.36 pitch 0.85 | cement 8.66 0.3 gain -8 lp 2500
+  handtools 20.14 0.34 pitch 0.85 | cement 11.21 0.3 gain -8 lp 2500
+one hit_metal loud -19 hp 50 lp 4500 fade 0.3
+  metalwood 10.01 0.7 pitch 0.8 | timber 18.905 0.2 gain -5
+  metalwood 11.38 0.7 pitch 0.8 | timber 20.635 0.2 gain -5
+  metalwood 17.46 0.7 pitch 0.8 | timber 30.405 0.2 gain -5
+  metalwood 6.405 0.5 pitch 0.8 | timber 54.37 0.2 gain -5
+one hit_flesh loud -18 hp 45 lp 4500 fade 0.15 peak -8
+  punches 0.775 0.34 pitch 0.9
+  punches 3.105 0.34 pitch 0.9
+  punches 5.505 0.34 pitch 0.9
+  punches 7.97 0.32 pitch 0.9
+one hit_dirt loud -20 hp 50 lp 6000 fade 0.15
+  shovel 3.08 0.34 pitch 0.9
+  shovel 7.915 0.32 pitch 0.9
+  shovel 20.005 0.30 pitch 0.9
+  shovel 0.77 0.40 pitch 0.9
+one chop loud -17 hp 45 lp 8000 fade 0.18 peak -7
+  axes 1.77 0.40 pitch 0.92 | timber 18.905 0.24 gain -6 pitch 0.75
+  axes 5.605 0.40 pitch 0.92 | timber 20.635 0.24 gain -6 pitch 0.75
+  axes 9.045 0.22 pitch 0.92 | timber 30.405 0.24 gain -6 pitch 0.75
+  axes 12.885 0.34 pitch 0.92 | timber 54.37 0.24 gain -6 pitch 0.75
+  axes 13.96 0.40 pitch 0.92 | timber 18.905 0.24 gain -6 pitch 0.7
+  axes 14.635 0.40 pitch 0.92 | timber 20.635 0.24 gain -6 pitch 0.7
+one mine loud -18 hp 50 lp 7000 fade 0.2 peak -9
+  pick 1.265 0.45 pitch 0.9 | cement 0.98 0.45 gain -7 lp 3000
+  pick 3.73 0.45 pitch 0.9 | cement 4.21 0.45 gain -7 lp 3000
+  pick 5.91 0.45 pitch 0.9 | cement 7.32 0.45 gain -7 lp 3000
+  pick 7.82 0.45 pitch 0.9 | cement 8.66 0.45 gain -7 lp 3000
+  pick 10.065 0.40 pitch 0.9 | cement 13.25 0.45 gain -7 lp 3000
+one tree_fall loud -14 hp 30 lp 9000 fade 1.2
+  treefall 5.3 5.0 in 0.05 | treegroan 14.0 1.9 gain -10 in 0.2 out 0.8 | timber 18.905 0.3 at 3.4 gain 0 pitch 0.45
+  treefall2 7.8 5.4 in 0.05 | treegroan 0.9 2.6 gain -10 in 0.2 out 0.8 | timber 20.635 0.3 at 3.6 gain 0 pitch 0.45
+one rock_break loud -16 hp 40 lp 8000 fade 0.5
+  stonefall 0.225 1.2 pitch 0.85 | cement 0.98 1.1 gain -4 | rockslide 12.0 1.6 gain -14 out 1.2
+  stonefall 4.53 1.1 pitch 0.85 | cement 7.32 1.1 gain -4 | rockslide 20.0 1.6 gain -14 out 1.2
+  stonefall 2.63 1.2 pitch 0.85 | cement 13.25 1.1 gain -4 | rockslide 28.0 1.6 gain -14 out 1.2
+
+# --- Hands, building ---
+one pickup loud -29 hp 90 lp 4500 fade 0.1 peak -20
+  cloth 4.91 0.28 pitch 0.9 | table 7.69 0.2 gain -10 lp 2500
+  cloth 7.82 0.28 pitch 0.9 | table 11.085 0.2 gain -10 lp 2500
+  cloth 86.815 0.32 pitch 0.9 | table 19.395 0.2 gain -10 lp 2500
+one drop loud -26 hp 60 lp 4500 fade 0.12 peak -17
+  table 7.69 0.26 pitch 0.85 | cloth 4.91 0.24 gain -10
+  table 11.085 0.28 pitch 0.85 | cloth 7.82 0.24 gain -10
+  table 19.395 0.26 pitch 0.85 | cloth 86.815 0.24 gain -10
+one equip loud -28 hp 80 lp 5000 fade 0.12 peak -20
+  leather 2.40 0.38 | cloth 19.02 0.32 gain -4
+  leather 12.24 0.38 | cloth 68.625 0.32 gain -4
+  leather 31.24 0.40 | cloth 25.72 0.38 gain -4
+one item_break loud -20 hp 50 lp 4500 fade 0.2 peak -10
+  limb 3.28 0.34 | metalwood 10.01 0.35 gain -12
+  limb 9.79 0.36 | metalwood 11.38 0.35 gain -12
+one craft_done loud -25 hp 50 lp 5000 fade 0.2 peak -17
+  table 26.35 0.4 pitch 0.9 | cloth 4.91 0.3 at 0.28 gain -8 | table 7.69 0.3 at 0.42 pitch 0.75 gain -2
+one craft_fail loud -26 hp 50 lp 1800 fade 0.1
+  timber 54.37 0.2 | timber 58.895 0.24 at 0.17 gain -3
+one build_place loud -17 hp 35 lp 7000 fade 0.2
+  timber 18.905 0.34 pitch 0.8 | cement 0.98 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.5
+  timber 20.635 0.34 pitch 0.8 | cement 7.32 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.48
+  timber 30.405 0.36 pitch 0.8 | cement 8.66 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.52
+  timber 80.915 0.38 pitch 0.8 | cement 11.21 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.46
+one build_remove loud -19 hp 45 lp 7000 fade 0.2
+  sticks 2.225 0.36 pitch 0.85 | timber 67.235 0.32 at 0.2 pitch 0.8 gain -1 | cement 4.21 0.5 at 0.12 gain -12
+  sticks 0.38 0.32 pitch 0.85 | timber 72.915 0.34 at 0.2 pitch 0.8 gain -1 | cement 9.21 0.5 at 0.12 gain -12
+  sticks 3.92 0.44 pitch 0.85 | timber 78.99 0.32 at 0.2 pitch 0.8 gain -1 | cement 13.25 0.5 at 0.12 gain -12
+one build_collapse loud -13 hp 30 lp 9000 fade 1.5
+  collapse1 0.05 4.6 | cement 0.98 1.1 gain -4 | cement 7.32 1.1 at 1.1 gain -6
+  collapse2 0.02 5.6 | cement 13.25 1.1 at 0.1 gain -4 | collapse1 0.05 3 gain -8 pitch 0.7
+  collapse3 2.95 5.0 | cement 4.21 1.1 gain -4 | cement 11.21 1.1 at 0.9 gain -6
+one door_open loud -23 hp 45 lp 6000 fade 0.2 peak -14
+  door1 0.50 0.9
+  handle 1.40 0.62 gain -8 | door1 0.98 0.4 at 0.6
+one door_close loud -20 hp 40 lp 6000 fade 0.2 peak -11
+  door1 3.46 0.75
+  door2 6.97 0.6
+one switch loud -26 hp 90 lp 3500 fade 0.05 peak -16
+  lightswitch 1.54 0.16 pitch 0.8 | table 7.69 0.14 gain -8
+  lightswitch 3.09 0.16 pitch 0.8 | table 11.085 0.14 gain -8
+one link loud -26 hp 60 lp 4000 fade 0.12
+  latches 10.84 0.38 pitch 0.9
+
+# --- Body ---
+one eat loud -27 hp 120 lp 6500 fade 0.15 peak -19
+  chewing 5.60 1.0 dn 10 nf -48
+  chewing 7.42 0.95 dn 10 nf -48
+  chewing 8.75 1.0 dn 10 nf -48
+one drink loud -27 hp 150 lp 7000 fade 0.25 peak -19
+  bottle 16.25 1.3 dn 10 nf -48
+  bottle 6.75 1.2 dn 10 nf -48
+one heal loud -29 hp 90 lp 5000 fade 0.4
+  cloth 25.72 0.4 pitch 0.9 | cloth 68.625 0.35 at 0.38 pitch 0.9 | cloth 11.44 0.32 at 0.72 | breathing 2.75 1.1 at 0.6 gain -9 in 0.15
+one hurt loud -21 hp 90 lp 6500 fade 0.1
+  grunts2 1.525 0.34 pitch 0.96
+  grunts2 14.03 0.38 pitch 0.96
+  grunts2 4.19 0.32 pitch 0.96
+  paingrunts 5.685 0.38
+  paingrunts 13.535 0.45
+one death loud -19 hp 60 lp 6500 fade 0.4
+  moans 9.55 1.0 | bodyfall 1.57 0.5 at 0.85 gain -2 | cloth 25.72 0.4 at 0.8 gain -12
+one breath_cold loud -31 hp 150 lp 6000 fade 0.4
+  breathing 2.75 1.25 in 0.15
+  breathing 6.10 1.1 in 0.15
+one cough loud -23 hp 90 lp 6500 fade 0.12
+  coughs 2.03 0.48
+  coughs 0.37 0.62
+one heartbeat loud -24 hp 28 lp 260 fade 0.1
+  heart 8.57 0.25 dn 10 nf -45 | heart 9.66 0.25 at 0.27 gain -4 dn 10 nf -45
+one geiger loud -29 hp 200 lp 5000 fade 0.04
+  geigercounter 1.10 0.22
+  geigercounter 1.39 0.18
+  geigercounter 1.75 0.16
+  geigercounter 2.01 0.24
+  geigercounter 2.30 0.14
+  geigercounter 6.93 0.10
+
+# --- Interface: cloth, paper, wood ---
+one ui_hover loud -40 hp 120 lp 1800 fade 0.05
+  cloth 4.93 0.07 pitch 0.9 in 0.012
+one ui_click loud -33 hp 70 lp 1800 fade 0.05
+  table 11.085 0.13 pitch 0.9 in 0.003
+one ui_open loud -31 hp 80 lp 3800 fade 0.15 peak -24
+  pages 2.57 0.36 | leather 2.40 0.3 gain -8
+one ui_close loud -31 hp 80 lp 3200 fade 0.12 peak -24
+  pages 7.75 0.32 | table 7.69 0.2 at 0.14 gain -8
+one ui_error loud -28 hp 45 lp 900 fade 0.08
+  timber 54.37 0.16 | timber 54.37 0.18 at 0.14 gain -2 pitch 0.92
+one message loud -30 hp 100 lp 4200 fade 0.2 peak -22
+  paper 14.21 0.36 | paper 6.10 0.32 at 0.3 gain -4
+one research_done loud -25 hp 45 lp 2600 fade 1.5 ch 2
+  pages 2.57 0.36 gain -8 | bigmetal 6.90 3.2 pitch 0.5 lp 700 out 2.4 in 0.03 pan -0.2 | bigmetal 3.50 3.0 at 0.35 pitch 0.75 lp 700 gain -4 out 2.4 in 0.03 pan 0.25
+one skill_up loud -26 hp 45 lp 2200 fade 1.2 ch 2
+  leather 2.40 0.38 gain -10 | bigmetal 3.50 2.6 pitch 0.667 lp 800 out 2 in 0.02 | timber 54.37 0.22 gain -8 pitch 0.6
+
+# --- Weapons ---
+one bow_draw loud -29 hp 80 lp 4500 fade 0.15
+  woodwork 10.6 0.8 gain -4 lp 2500 in 0.1 pitch 0.7 | leather 31.24 0.5 gain -4 in 0.05
+  woodwork 13.7 0.8 gain -4 lp 2500 in 0.1 pitch 0.7 | leather 2.40 0.5 gain -4 in 0.05
+one bow_release loud -20 hp 55 lp 7000 fade 0.15 peak -11
+  plucked 9.665 0.30 pitch 0.8 | whoosh 8.885 0.24 gain -6
+  plucked 13.38 0.30 pitch 0.8 | whoosh 14.455 0.24 gain -6
+  plucked 38.63 0.30 pitch 0.8 | whoosh 17.23 0.24 gain -6
+one arrow_hit loud -20 hp 50 lp 7000 fade 0.25
+  arrowwood 5.93 0.5
+  arrowwood 7.955 0.5
+  arrowwood 10.04 0.5
+one dry_fire loud -25 hp 90 lp 5000 fade 0.08 peak -13
+  dryfire 4.045 0.2
+one reload loud -23 hp 70 lp 6500 fade 0.15 peak -13
+  clip 4.56 0.55 | clip 5.70 0.4 at 0.62
+one ricochet loud -23 hp 150 lp 6000 fade 0.4
+  ricochets 1.78 1.1
+  ricochets 5.19 0.9
+  ricochets 9.66 1.1
+  ricochets 11.49 1.1
+one shot_pistol loud -9 hp 45 lp 11000 sat 7 fade 0.8
+  rifle 0.13 1.3 pitch 1.18 tau 0.45 | crisp 9.77 0.3 gain -4 pitch 1.7 tau 0.05
+  rifle 4.30 1.3 pitch 1.18 tau 0.45 | crisp 24.72 0.3 gain -4 pitch 1.7 tau 0.05
+  rifle 12.84 1.3 pitch 1.18 tau 0.45 | crisp 3.17 0.3 gain -4 pitch 1.7 tau 0.05
+one shot_rifle loud -8 hp 38 lp 11000 sat 8 fade 1.2
+  rifle 8.69 2.2 | crisp 9.77 0.5 gain 0 pitch 1.3 tau 0.09
+  rifle 17.03 2.2 | crisp 24.72 0.5 gain 0 pitch 1.3 tau 0.09
+  rifle 20.52 2.2 | crisp 3.17 0.5 gain 0 pitch 1.3 tau 0.09
+one shot_shotgun loud -7.5 hp 34 lp 9000 sat 9 fade 1.2
+  crisp 9.77 1.6 pitch 1.05 tau 0.22 | rifle 8.69 2.2 pitch 0.75 gain -1
+  crisp 24.72 1.6 pitch 1.05 tau 0.22 | rifle 17.03 2.2 pitch 0.75 gain -1
+  crisp 3.17 1.6 pitch 1.05 tau 0.22 | rifle 20.52 2.2 pitch 0.75 gain -1
+one shot_sniper loud -7 hp 32 lp 12000 sat 9 fade 2
+  rifle 8.69 2.4 pitch 0.88 gain 2 | crisp 9.77 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
+  rifle 17.03 2.4 pitch 0.88 gain 2 | crisp 24.72 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
+  rifle 20.52 2.4 pitch 0.88 gain 2 | crisp 3.17 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
+one turret loud -11 hp 45 lp 9000 sat 8 fade 0.4
+  rifle 8.69 0.8 pitch 1.05 tau 0.16 | barrel 2.68 0.4 gain -12 lp 3000
+  rifle 17.03 0.8 pitch 1.05 tau 0.16 | barrel 5.44 0.4 gain -12 lp 3000
+  rifle 20.52 0.8 pitch 1.05 tau 0.16 | barrel 8.2 0.4 gain -12 lp 3000
+one explosion loud -6 hp 26 lp 10000 sat 8 fade 2.5
+  crisp 3.17 3.8 pitch 0.8 | debris 8.26 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+  crisp 9.77 3.8 pitch 0.75 | debris 25.4 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+  crisp 24.72 3.8 pitch 0.8 | debris 1.71 5.2 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+
+# Energy: real sparks and arcs over a dull blow
+one laser loud -14 hp 60 lp 6500 sat 4 fade 0.25
+  hotsparks 0.15 0.6 tau 0.12 | lightning 7.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 9.77 0.3 gain -8 pitch 1.3 tau 0.05
+  hotsparks 2.86 0.6 tau 0.12 | lightning 0.1 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 24.72 0.3 gain -8 pitch 1.3 tau 0.05
+  hotsparks 0.15 0.6 tau 0.12 pitch 0.9 | lightning 13.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 3.17 0.3 gain -8 pitch 1.3 tau 0.05
+one plasma loud -12 hp 40 lp 5500 sat 5 fade 0.5
+  flames 6.6 1.2 tau 0.35 | crisp 9.77 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.6
+  flames 17.7 1.2 tau 0.35 | crisp 24.72 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 14.6 0.8 gain -8 tau 0.2 pitch 0.6
+  flames 0.7 1.2 tau 0.35 | crisp 3.17 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.65
+one coilgun loud -8.5 hp 32 lp 9000 sat 8 fade 1
+  rifle 8.69 1.8 pitch 0.8 | lightning 0.05 1.5 tau 0.3 gain -3 | crisp 9.77 0.8 pitch 0.9 tau 0.1
+  rifle 17.03 1.8 pitch 0.8 | lightning 7.0 1.5 tau 0.3 gain -3 | crisp 24.72 0.8 pitch 0.9 tau 0.1
+  rifle 20.52 1.8 pitch 0.8 | lightning 0.05 1.5 tau 0.3 gain -3 pitch 0.9 | crisp 3.17 0.8 pitch 0.9 tau 0.1
+one tesla loud -13 hp 60 lp 7000 sat 5 fade 0.4
+  lightning 0.05 0.9 tau 0.3 | panel 3.0 0.8 gain -4
+  lightning 7.0 0.9 tau 0.3 | panel 5.0 0.8 gain -4
+  discharge 14.6 0.9 tau 0.3 | panel 9.0 0.8 gain -4
+
+# --- Creatures ---
+one wolf_howl loud -19 hp 110 lp 6000 fade 1.2
+  howls 1.1 5.3 in 0.06
+  howls 7.1 5.0 in 0.06
+  howls 12.6 4.3 in 0.06
+  howls 17.2 4.8 in 0.06
+one wolf_growl loud -21 hp 70 lp 5000 fade 0.4
+  dog 10.6 1.7 pitch 0.8 in 0.1
+  dog 14.6 1.7 pitch 0.8 in 0.1
+  dog 24.6 1.7 pitch 0.8 in 0.1
+one wolf_attack loud -17 hp 80 lp 6500 fade 0.15
+  dogattack 13.0 0.75 pitch 0.82 in 0.01
+  dogattack 38.12 0.75 pitch 0.82 in 0.01
+  dogattack 58.79 0.7 pitch 0.82 in 0.01
+one wolf_die loud -20 hp 100 lp 5500 fade 0.4
+  whimper 2.39 0.62 pitch 0.72 in 0.01
+  whimper 6.95 0.66 pitch 0.72 in 0.01
+one boar_grunt loud -22 hp 70 lp 5000 fade 0.15
+  pigs 8.47 0.5 pitch 0.75
+  pigs 13.505 0.5 pitch 0.75
+  pigs 22.375 0.5 pitch 0.75
+  pigs 28.30 0.5 pitch 0.75
+one boar_attack loud -18 hp 80 lp 6000 fade 0.2
+  pigsnorts 0.90 1.1 pitch 0.8 in 0.02
+  pigsnorts 2.60 1.1 pitch 0.8 in 0.02
+  pigsqueal 1.22 0.6 pitch 0.72 in 0.02
+one boar_die loud -19 hp 80 lp 5500 fade 0.6
+  pigsqueal 2.20 1.4 pitch 0.7 in 0.04
+  pigsqueal 6.05 1.2 pitch 0.7 in 0.04
+one deer_call loud -23 hp 150 lp 7000 fade 0.4
+  elkcalf 0.22 1.8 pitch 0.9 in 0.03
+  elkcalf 3.5 2.0 pitch 0.9 in 0.03
+  elkcalf 6.85 2.2 pitch 0.9 in 0.03
+one deer_die loud -21 hp 130 lp 6000 fade 0.6
+  elkcalf 0.22 1.1 pitch 0.75 in 0.02
+  elkcalf 3.5 0.9 pitch 0.72 in 0.02
+one bear_roar loud -14 hp 45 lp 6000 fade 0.7
+  bearroar 0.25 1.8 pitch 0.72 in 0.05 | grizzly 9.2 2.6 gain -8 in 0.1
+  bearroar 3.25 2.6 pitch 0.72 in 0.05 | grizzly 24.7 3.0 gain -8 in 0.1
+  bearroar 6.95 2.2 pitch 0.72 in 0.05 | grizzly 29.4 2.6 gain -8 in 0.1
+one bear_attack loud -14 hp 50 lp 6500 fade 0.25
+  lion 5.55 0.9 pitch 0.82 in 0.01
+  lion 19.29 0.8 pitch 0.82 in 0.01
+  lion 28.54 0.9 pitch 0.82 in 0.01
+one bear_die loud -16 hp 45 lp 5000 fade 1.2
+  bigcat 10.9 3.0 in 0.1
+  bigcat 33.0 3.0 in 0.1
+one crawler_hiss loud -23 hp 120 lp 6500 fade 0.3
+  rattle 8.73 0.9 pitch 0.7 dn 8 nf -50 in 0.03
+  rattle 11.18 1.0 pitch 0.7 dn 8 nf -50 in 0.03
+  rattle 31.17 0.9 pitch 0.7 dn 8 nf -50 in 0.03
+one crawler_attack loud -19 hp 70 lp 6500 fade 0.12
+  hiss 3.5 0.4 pitch 0.9 in 0.03 | sticks 2.225 0.3 at 0.12 gain -3 pitch 1.2
+  hiss 4.5 0.4 pitch 0.9 in 0.03 | sticks 0.38 0.3 at 0.12 gain -3 pitch 1.2
+  hiss 16.5 0.4 pitch 0.9 in 0.03 | sticks 3.92 0.3 at 0.12 gain -3 pitch 1.2
+one crawler_die loud -20 hp 70 lp 5500 fade 0.6
+  hiss 4.6 1.5 pitch 0.7 in 0.02 | sticks 2.225 0.4 at 0.3 gain -4 pitch 0.8
+  hiss 17.6 1.5 pitch 0.7 in 0.02 | sticks 3.92 0.4 at 0.3 gain -4 pitch 0.8
+one mutant_moan loud -20 hp 60 lp 5000 fade 0.6
+  werewolf2 6.28 1.5 pitch 0.8 in 0.05
+  werewolf2 22.60 1.4 pitch 0.8 in 0.05
+  moans 3.0 1.4 pitch 0.68 in 0.05
+  werewolf2 33.78 1.4 pitch 0.8 in 0.05
+one mutant_attack loud -16 hp 60 lp 6000 fade 0.2
+  werewolf 22.96 1.0 pitch 0.85 in 0.01
+  werewolf 1.35 1.0 pitch 0.85 in 0.01
+  mutant 19.77 0.7 pitch 0.85 in 0.01
+one mutant_die loud -18 hp 55 lp 5000 fade 1
+  moans 9.55 1.5 pitch 0.6 in 0.02 | bodyfall 1.57 0.5 at 1.3 gain -4
+  wheeze 7.05 1.9 pitch 0.75 in 0.05 | bodyfall 6.36 0.5 at 1.5 gain -4
+one human_shout loud -18 hp 100 lp 6000 fade 0.25
+  shouts 1.98 1.2 pitch 0.95 in 0.01
+  shouts 3.28 1.2 pitch 0.95 in 0.01
+  shouts 6.03 1.2 pitch 0.95 in 0.01
+  shouts 7.60 1.3 pitch 0.95 in 0.01
+one human_attack loud -20 hp 90 lp 6500 fade 0.1
+  fighters 7.41 0.28
+  fighters 10.605 0.32
+  grunts 3.485 0.28
+  grunts 7.145 0.28
+one human_die loud -19 hp 80 lp 6000 fade 0.4
+  paingrunts 13.535 0.5 | bodyfall 1.57 0.5 at 0.55 gain -3
+  grunts 2.0 0.75 | bodyfall 6.36 0.45 at 0.7 gain -3
+  moans 9.55 0.95 pitch 1.05 | bodyfall 8.08 0.5 at 0.8 gain -3
+one drone_alert loud -23 hp 90 lp 3500 fade 0.3
+  steadymotor 1.9 1.6 pitch 2 in 0.1 | lightswitch 1.54 0.14 gain -4 | lightswitch 3.09 0.14 at 0.5 gain -4
+one drone_shoot loud -15 hp 55 lp 7500 sat 6 fade 0.25
+  rifle 8.69 0.6 pitch 1.3 tau 0.1 | panel 3.0 0.4 gain -8
+  rifle 17.03 0.6 pitch 1.3 tau 0.1 | panel 5.0 0.4 gain -8
+  rifle 20.52 0.6 pitch 1.3 tau 0.1 | panel 9.0 0.4 gain -8
+one drone_die loud -14 hp 40 lp 7000 sat 5 fade 0.9
+  crisp 9.77 1.6 pitch 1.2 tau 0.3 | panel 11.0 1.8 gain -8 out 1 | metalwood 10.01 0.8 at 0.5 gain -8 lp 3500
+  crisp 24.72 1.6 pitch 1.2 tau 0.3 | panel 17.0 1.8 gain -8 out 1 | metalwood 11.38 0.8 at 0.45 gain -8 lp 3500
+
+# --- Signals, thunder ---
+one raid_horn loud -16 hp 45 lp 3500 fade 1.5
+  foghorn 0.08 6.6 pitch 0.8 in 0.05
+one thunder loud -13 hp 26 lp 8000 fade 4 ch 2
+  thunder1 0.05 13
+  thunder2 0.02 9.5
+  thunder3 0.72 11
+
+# --- Music: played from disk, a piece at a time ---
+music music_menu loud -25
+  silent 0 170 in 1.5 out 10
+music music_day loud -26
+  outpost 0 155 in 4 out 14
+  hopeful 0 98 in 2 out 6
+  contemplation 0 119.5 in 3 out 12
+music music_night loud -26 peak -5
+  irradiated 0 109 in 5 out 8
+  dirtyrain 0 153 in 5 out 10
+  wastelands 0 122 in 5 out 10
+music music_danger loud -26 hp 38
+  shadows 1.2 151.5 in 2 out 6
+
+# --- Air ---
+loop wind loud -31 hp 45 lp 6000 len 42 cross 5 ch 2 rate 32000
+  windtrees 20 47 gain 0 | prairie 32 40 wide -4 gain -9
+loop storm loud -25 hp 40 lp 7500 len 42 cross 5 ch 2 rate 32000
+  chill 4 47 wide 50 | prairie 5 28 wide 2 gain -2
+loop dust loud -25 hp 45 lp 6500 len 40 cross 4 ch 2 rate 32000
+  sandstorm 4 46 wide 9 gain -4 | desertwind 0.3 19 wide 1.5
+loop blizzard loud -25 hp 45 lp 6500 len 42 cross 5 ch 2 rate 32000
+  winter 3 47 wide 14 gain -2 | chill 40 47 wide 25 gain -3
+loop rain loud -28 hp 90 lp 9000 len 38 cross 3 ch 2 rate 32000
+  steadyrain 1 40 wide 2.7
+loop rain_roof loud -30 hp 50 lp 5000 len 36 cross 3 ch 2 rate 32000
+  flatroof 0.2 21 wide 3.4
+loop sea loud -30 hp 40 lp 7000 len 42 cross 5 ch 2 rate 32000
+  surf 1 47 wide 36
+loop night loud -33 hp 90 lp 7000 len 44 cross 4 ch 2 rate 32000
+  crickets 4 48 wide 8 gain -7 lp 6000 | windtrees 5 48 gain 0 lp 2200
+loop day loud -32 hp 90 lp 9000 len 44 cross 5 ch 2 rate 32000
+  dawn 2 49 gain -4 hp 900 | windtrees 230 49 gain -2 lp 4000
+loop marsh loud -31 hp 70 lp 7500 len 44 cross 4 ch 2 rate 32000 peak -12
+  toads 3 48 gain -9 | paintpot 20 48 gain -5 | windtrees 150 48 gain -6 lp 2500
+loop cave loud -31 hp 35 lp 6000 len 32 cross 4 ch 2 rate 32000
+  hollow 2 37 wide 1.4 lp 700 | drips 3.2 46 gain -2 hp 500 dn 14 nf -48 pan 0.4
+
+# --- Fires and machines: mono, they stand in the world ---
+loop campfire loud -30 hp 60 lp 9000 len 25 cross 2 rate 32000 peak -9
+  smallfire 1.2 26.3
+loop forge loud -28 hp 40 lp 8000 len 40 cross 3 rate 32000 peak -6
+  largefire 3 44 | furnace 0.6 21.8 gain -4
+loop flame loud -21 hp 40 lp 8000 len 30 cross 3 rate 32000 peak -5
+  flames 42 34
+loop machine loud -28 hp 40 lp 5000 len 26 cross 2 rate 32000 peak -7
+  drum 0.6 29
+loop generator loud -27 hp 38 lp 4500 len 34 cross 3 rate 32000 peak -6
+  diesel 12 38
+loop wind_turbine loud -29 hp 35 lp 2200 len 24 cross 2 rate 32000
+  steadymotor 6 11 pitch 0.5 | windmill 0.3 13.7 gain -8
+loop pump loud -29 hp 45 lp 4500 len 18 cross 2 rate 32000 peak -8
+  waterpump 0.9 20.5
+loop electric_hum loud -35 hp 40 lp 1400 len 29 cross 3 rate 32000
+  buzz 6 34
+loop drone_hum loud -26 hp 60 lp 5000 len 14 cross 1.5 rate 32000
+  quietmotor 1.5 25 pitch 1.55 | steadymotor 6 11 pitch 1.3 gain -6
+loop alarm loud -24 hp 120 lp 2500 len 26 cross 3 rate 32000
+  siren 5 34
+loop craft loud -28 hp 80 lp 5000 len 14 cross 0.8 rate 32000 peak -10
+  woodwork 7.6 15.6 dn 8 nf -50 | whittle 3.2 15.6 gain -4 dn 8 nf -50

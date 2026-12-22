@@ -15,6 +15,7 @@ mod pack;
 mod preview;
 mod rig;
 mod scan;
+mod sounds;
 mod tex;
 mod texgen;
 mod tuft;
@@ -30,6 +31,7 @@ pub use cooker::error::{Error, Result};
 const USAGE: &str = "usage: assets build <out.pak>
        assets preview <model|prefix*|model@clip:seconds>... <out.pak> [--yaw DEGREES] [--real] [--origin]
        assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
+       assets sounds <out dir> [name prefix...]
        assets stats";
 
 fn main() -> ExitCode {
@@ -61,6 +63,7 @@ fn run() -> Result<()> {
             println!("done in {:.1?}", start.elapsed());
             Ok(())
         }
+        ["sounds", out, only @ ..] => sounds::build(Path::new(out), only),
         ["preview", rest @ .., _] if !rest.is_empty() => {
             init()?;
             let (out, bytes) = preview::build(&args[1..])?;

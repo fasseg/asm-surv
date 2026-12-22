@@ -10,5 +10,11 @@ Exact files, URLs and checksums are in `sources.txt`. Everything not listed here
 | MakeHuman system assets: skins, clothes, shoes, hair, `makehuman_system.zip` | Data Collection AB, Joel Palmius, Jonas Hauquier | https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html | CC0 1.0 (stated in the pack and in its files) |
 | Fonts "ui" and "head": Barlow Medium, Barlow Condensed SemiBold | The Barlow Project Authors | https://github.com/jpt/barlow | SIL Open Font License 1.1 (`fonts/Barlow-OFL.txt`) |
 | Font "mono": JetBrains Mono Regular | The JetBrains Mono Project Authors | https://github.com/JetBrains/JetBrainsMono | SIL Open Font License 1.1 (`fonts/JetBrainsMono-OFL.txt`) |
+| Sound effects `audio/usc/`: Gold and Red libraries and Sunset Editorial collection | University of Southern California cinema and Sunset Editorial, tapes provided by Craig Smith | `https://archive.org/details/<item>`, item names in `sources.txt` | CC0 1.0 (stated per item) |
+| Animals, wind, mud pots `audio/nps/` | National Park Service, Yellowstone sound library | https://www.nps.gov/yell/learn/photosmultimedia/soundlibrary.htm | Public domain (US government work) |
+| Music `the_world_fell_silent`, `outpost`, `dirty_rain`, `irradiated_skies`, `wastelands`, `when_the_shadows_gather` | Tsorthan Grove | https://opengameart.org/content/the-world-fell-silent, irradiated-skies, wastelands, when-the-shadows-gather | CC0 1.0 |
+| Music `ambientmain_0` ("Tragic ambient main menu") | HaelDB | https://opengameart.org/content/tragic-ambient-main-menu | CC0 1.0 (chosen from CC0 / OGA-BY 3.0) |
+| Music `Contemplation` | Joth | https://opengameart.org/content/contemplation-0 | CC0 1.0 |
 
+The game ships edited cuts of the recordings, made by `sounds.def`.
 Only distance fields rendered from the fonts are shipped, not the font files.
