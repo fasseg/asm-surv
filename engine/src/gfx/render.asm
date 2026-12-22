@@ -89,6 +89,7 @@ endvk
 ; The previous frame may still be reading commands, or culling
 membar bar_reset, INDIRECT | VS | FS | CS, SWRITE, VK_PIPELINE_STAGE_2_COPY_BIT | CS, VK_ACCESS_2_TRANSFER_WRITE_BIT | SREAD | SWRITE
 membar bar_copied, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, CS, SREAD | SWRITE
+membar bar_counted, CS, SWRITE, CS, SREAD | SWRITE
 membar bar_culled, CS, SWRITE, INDIRECT | VS | CS, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | SREAD | SWRITE
 membar bar_level, CS, SWRITE, CS, SREAD | SAMPLED
 imgbar bar_depth_new, ASPECT_D, DEPTH_STAGES | FS | CS, DWRITE, DEPTH_STAGES, DREAD | DWRITE, L_UNDEF, L_DEPTH
@@ -134,8 +135,9 @@ proc bind_sets, 32
 endproc
 
 ; cull(cmd, phase)
-proc cull, 0, rbx
+proc cull, 0, rbx, r12
   mov rbx, rdi
+  mov r12d, esi
   xor edx, edx
   call push_constants
   mov rdi, rbx
@@ -149,25 +151,47 @@ proc cull, 0, rbx
   mov edx, 1
   mov ecx, 1
   vkcall vkCmdDispatch
+  barrier rbx, bar_counted
+  ; Most draws got no instance: gather those that did
+  mov rdi, rbx
+  mov esi, r12d
+  xor edx, edx
+  call push_constants
+  mov rdi, rbx
+  mov esi, VK_PIPELINE_BIND_POINT_COMPUTE
+  mov rdx, [rel g_pipe_pack]
+  vkcall vkCmdBindPipeline
+  mov rdi, rbx
+  mov esi, [rel g_bin_count]
+  add esi, 64 * 16 - 1                 ; an invocation for every 64 bins, 16 in a group
+  shr esi, 10
+  mov edx, 1
+  mov ecx, 1
+  vkcall vkCmdDispatch
   barrier rbx, bar_culled
   return
 endproc
 
 ; draw_phase(cmd, const VkPipeline[2], phase). The shaders get g_draw_param as pc.param.
-proc draw_phase, 0, rbx, r12, r13, r14
+; Draws what cull gathered: the opaque ones from the start, the rest from where they would start
+; if every bin had instances. Their numbers follow the commands.
+proc draw_phase, 16, rbx, r12, r13, r14
   mov rbx, rdi
   mov r12, rsi
   mov r13d, edx
   mov esi, edx
   mov edx, [rel g_draw_param]
   call push_constants
-  mov r14d, [rel g_bin_count]
+  mov r14d, [rel g_bin_stride]
+  add r13d, PHASES
   imul r14, r13
   imul r14, r14, COMMAND_SIZE
   add r14, [rel g_commands_offset]
-  mov r13d, [rel g_dyn_bin]            ; the slots skinned copies have not taken yet are left out
-  test r13d, r13d
-  jz .masked
+  mov r13d, [rel g_bin_count]
+  imul r13, r13, COMMAND_SIZE
+  add r13, r14                         ; the two numbers
+  cmp dword [rel g_dyn_bin], 0         ; the slots skinned copies have not taken yet cannot have any
+  je .masked
   mov rdi, rbx
   xor esi, esi                         ; VK_PIPELINE_BIND_POINT_GRAPHICS
   mov rdx, [r12]
@@ -175,17 +199,17 @@ proc draw_phase, 0, rbx, r12, r13, r14
   mov rdi, rbx
   mov rsi, [rel g_cull_buffer + gpu_buffer.buffer]
   mov rdx, r14
-  mov ecx, r13d
-  mov r8d, COMMAND_SIZE
-  vkcall vkCmdDrawIndexedIndirect
+  mov rcx, rsi
+  mov r8, r13
+  mov r9d, [rel g_dyn_bin]
+  mov dword [rsp], COMMAND_SIZE
+  vkcall vkCmdDrawIndexedIndirectCount
 .masked:
-  mov r13d, [rel g_opaque_bins]
-  mov eax, [rel g_dyn_bin + 4]
-  sub eax, r13d
-  jz .done
-  imul r13, r13, COMMAND_SIZE
-  add r14, r13
-  mov r13d, eax
+  mov eax, [rel g_opaque_bins]
+  cmp eax, [rel g_dyn_bin + 4]
+  je .done
+  imul rax, rax, COMMAND_SIZE
+  add r14, rax
   mov rdi, rbx
   xor esi, esi
   mov rdx, [r12 + 8]
@@ -193,9 +217,12 @@ proc draw_phase, 0, rbx, r12, r13, r14
   mov rdi, rbx
   mov rsi, [rel g_cull_buffer + gpu_buffer.buffer]
   mov rdx, r14
-  mov ecx, r13d
-  mov r8d, COMMAND_SIZE
-  vkcall vkCmdDrawIndexedIndirect
+  mov rcx, rsi
+  lea r8, [r13 + 4]
+  mov r9d, [rel g_dyn_bin + 4]
+  sub r9d, [rel g_opaque_bins]
+  mov dword [rsp], COMMAND_SIZE
+  vkcall vkCmdDrawIndexedIndirectCount
 .done:
   return
 endproc
@@ -332,7 +359,7 @@ proc render_scene, 0, rbx, r12, r13, r14
   ; Blank draw commands for both phases
   barrier rbx, bar_reset
   mov rax, [rel g_template_offset]
-  mov ecx, [rel g_bin_count]
+  mov ecx, [rel g_bin_stride]
   imul rcx, rcx, COMMAND_SIZE
   mov rdx, [rel g_commands_offset]
   lea r8, [rel copies]

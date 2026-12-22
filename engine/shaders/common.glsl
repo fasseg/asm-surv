@@ -78,6 +78,8 @@ layout(buffer_reference, scalar) readonly buffer Globals {
     Uints text;             // overlay glyphs, TEXT_COLS * TEXT_ROWS
     uint overlay;
     uint staticMeshes;      // meshes from here on are skinned copies
+    uint binStride;         // commands a phase takes, see binBits
+    uint opaqueBins;        // the first bins, drawn without the alpha test
 };
 
 layout(push_constant, scalar) uniform Push {
@@ -85,6 +87,13 @@ layout(push_constant, scalar) uniform Push {
     uint phase;
     uint param;
 } pc;
+
+// Behind a phase's binCount commands lie bits for the bins that got instances, then for each 1024 bins how many
+// of them did, opaque and other. Behind all phases the same again: there the commands with instances are gathered
+// for drawing, and where the bits were their number is, first of the opaque ones, then of the rest.
+uint binBits(Globals g, uint phase) { return (phase * g.binStride + g.binCount) * 5; }   // index into RwUints(g.commands)
+uint binSums(Globals g, uint phase) { return binBits(g, phase) + (g.binCount + 63) / 64 * 2; }
+const uint PHASES = 3 + CASCADES;
 
 mat4 phaseMatrix(Globals g) { return g.matrices[pc.phase < 2 ? 0 : pc.phase - 1]; }
 

@@ -87,6 +87,8 @@ struc globals            ; matches Globals in shaders/common.glsl
   .text            resq 1
   .overlay         resd 1
   .static_meshes   resd 1                  ; meshes from here on are skinned copies
+  .bin_stride      resd 1
+  .opaque_bins     resd 1
 endstruc
 %define FX_LINK 1016              ; fx_params address, behind the globals
 %if globals_size > FX_LINK
@@ -135,9 +137,9 @@ extern g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit
 extern g_frames, g_depth, g_globals, g_scene, g_scene_loaded, g_scene_buffer, g_index_offset
 extern g_set, g_set_layout, g_target_set, g_target_layout, g_layout
 extern g_pipe_depth, g_pipe_color, g_pipe_shadow, g_pipe_tonemap
-extern g_pipe_cull, g_pipe_pyramid, g_pipe_clusters
+extern g_pipe_cull, g_pipe_pack, g_pipe_pyramid, g_pipe_clusters
 extern g_hdr, g_shadow, g_shadow_views, g_image_layers, g_props, g_mem_kind, g_has_budget, mem_budget
 extern g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels
-extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins, g_dyn_bin
+extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins, g_dyn_bin, g_bin_stride
 extern buffer_create, buffer_destroy, image_create, image_destroy
 %endif

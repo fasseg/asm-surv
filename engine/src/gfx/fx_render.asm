@@ -300,7 +300,7 @@ proc render_fx, 8, rbx, r12, r13, r14
   ; Blank draw commands
   barrier rbx, bar_all
   mov rax, [rel g_template_offset]
-  mov ecx, [rel g_bin_count]
+  mov ecx, [rel g_bin_stride]
   imul rcx, rcx, COMMAND_SIZE
   mov rdx, [rel g_commands_offset]
   lea r8, [rel copies]

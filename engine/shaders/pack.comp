@@ -1,0 +1,47 @@
+#version 460
+// Gathers the draws of a phase that have instances, in the order of their bins: the others are most of them
+// and cost time even empty. One invocation for every 64 bins.
+#include "common.glsl"
+layout(local_size_x = 16) in;
+
+// The bins of one word of bits that are opaque, as bits
+uint opaqueOf(Globals g, uint word) {
+    const uint first = word * 32;
+    return first + 32 <= g.opaqueBins ? ~0u : first >= g.opaqueBins ? 0u : (1u << (g.opaqueBins - first)) - 1u;
+}
+
+void main() {
+    Globals g = pc.g;
+    RwUints bits = RwUints(g.commands);
+    const uint at = binBits(g, pc.phase), group = gl_GlobalInvocationID.x, groups = (g.binCount + 63) / 64;
+    if (group >= groups) return;
+    const uint own[2] = uint[](bits.v[at + group * 2], bits.v[at + group * 2 + 1]);
+    const bool last = group == groups - 1;
+    if ((own[0] | own[1]) == 0 && !last) return;
+    // Gathered ahead of these, opaque and other: whole thousands by their sums, the rest by its bits.
+    // Few reads, one after the other they are what this pass costs.
+    uint opaque = 0, rest = 0;
+    const uint sums = binSums(g, pc.phase);
+    for (uint k = 0; k < group / 16; k++) {
+        opaque += bits.v[sums + k * 2];
+        rest += bits.v[sums + k * 2 + 1];
+    }
+    for (uint w = group / 16 * 32; w < group * 2; w++) {
+        const uint b = bits.v[at + w], o = opaqueOf(g, w);
+        opaque += bitCount(b & o);
+        rest += bitCount(b & ~o);
+    }
+    for (uint w = 0; w < 2; w++) {
+        const uint o = opaqueOf(g, group * 2 + w);
+        for (uint left = own[w]; left != 0; left &= left - 1) {
+            const uint b = uint(findLSB(left));
+            const uint to = (o >> b & 1u) != 0 ? opaque++ : g.opaqueBins + rest++;
+            g.commands.v[(PHASES + pc.phase) * g.binStride + to] = g.commands.v[pc.phase * g.binStride + group * 64 + w * 32 + b];
+        }
+    }
+    if (last) {
+        const uint counts = binBits(g, PHASES + pc.phase);
+        bits.v[counts] = opaque;
+        bits.v[counts + 1] = rest;
+    }
+}

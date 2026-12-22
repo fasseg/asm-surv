@@ -12,13 +12,14 @@
 section .bss
 alignb 8
 global g_layout, g_pipe_depth, g_pipe_color, g_pipe_shadow, g_pipe_tonemap
-global g_pipe_cull, g_pipe_pyramid, g_pipe_clusters
+global g_pipe_cull, g_pipe_pack, g_pipe_pyramid, g_pipe_clusters
 g_layout:         resq 1
 g_pipe_depth:     resq 2               ; opaque, then masked or double-sided
 g_pipe_color:     resq 2
 g_pipe_shadow:    resq 2
 g_pipe_tonemap:   resq 1
 g_pipe_cull:      resq 1
+g_pipe_pack:      resq 1
 g_pipe_pyramid:   resq 1
 g_pipe_clusters:  resq 1
 modules:                               ; same order as module_table
@@ -27,6 +28,7 @@ m_mesh_vert:      resq 1
 m_masked_frag:    resq 1
 m_mesh_frag:      resq 1
 m_cull:           resq 1
+m_pack:           resq 1
 m_pyramid:        resq 1
 m_clusters:       resq 1
 m_fullscreen:     resq 1
@@ -39,6 +41,7 @@ shader spv_mesh_vert, "mesh.vert.spv"
 shader spv_masked_frag, "masked.frag.spv"
 shader spv_mesh_frag, "mesh.frag.spv"
 shader spv_cull, "cull.comp.spv"
+shader spv_pack, "pack.comp.spv"
 shader spv_pyramid, "pyramid.comp.spv"
 shader spv_clusters, "clusters.comp.spv"
 shader spv_fullscreen, "fullscreen.vert.spv"
@@ -60,6 +63,7 @@ module spv_mesh_vert
 module spv_masked_frag
 module spv_mesh_frag
 module spv_cull
+module spv_pack
 module spv_pyramid
 module spv_clusters
 module spv_fullscreen
@@ -278,6 +282,9 @@ proc pipelines_init, 0, rbx, r12
   gfx_pipe m_fullscreen, m_tonemap, VK_CULL_MODE_NONE, PASS_SCREEN, g_pipe_tonemap
   mov rdi, [rel m_cull]
   lea rsi, [rel g_pipe_cull]
+  call compute_pipeline
+  mov rdi, [rel m_pack]
+  lea rsi, [rel g_pipe_pack]
   call compute_pipeline
   mov rdi, [rel m_pyramid]
   lea rsi, [rel g_pipe_pyramid]

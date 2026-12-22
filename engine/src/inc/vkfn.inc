@@ -72,6 +72,7 @@
   %1 vkCmdBindDescriptorSets
   %1 vkCmdBindIndexBuffer
   %1 vkCmdDrawIndexedIndirect
+  %1 vkCmdDrawIndexedIndirectCount
   %1 vkCmdDispatch
   %1 vkCmdDraw
   %1 vkCmdDrawIndirect

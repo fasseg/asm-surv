@@ -47,7 +47,7 @@ extern g_camera, g_sun, cmd_create, upload_begin, upload_end, g_scene_arena, g_d
 section .bss
 alignb 32
 global g_globals, g_scene_buffer, g_index_offset, g_set, g_set_layout
-global g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins
+global g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins, g_bin_stride
 g_globals:       resb globals_size     ; CPU copy, uploaded every frame
 alignb 8
 g_scene_buffer:  resb gpu_buffer_size  ; vertices, indices, meshes, materials
@@ -72,6 +72,7 @@ alignb 8
 counts:          resq 1                ; u32 instances per mesh
 g_bin_count:     resd 1                ; meshes * LODS
 g_opaque_bins:   resd 1                ; these come first
+g_bin_stride:    resd 1                ; commands a phase takes: its bins, then one bit each for those with instances
 alignb 8
 textures:        resb MAX_TEXTURES * gpu_image_size
 texture_count:   resd 1
@@ -387,9 +388,24 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   mov r12, [rel g_scene + eng_scene.capacity]
   mov ecx, [rel g_bin_count]
   mov [rel g_globals + globals.bin_count], ecx
+  ; Behind a phase's commands: 64 bits for each 64 of them and two numbers for each 1024, in whole commands
+  mov eax, [rel g_opaque_bins]
+  mov [rel g_globals + globals.opaque_bins], eax
+  lea eax, [rcx + 63]
+  shr eax, 6
+  lea edx, [rcx + 1023]
+  shr edx, 10
+  add eax, edx
+  lea eax, [rax * 8 + COMMAND_SIZE - 1]
+  xor edx, edx
+  mov esi, COMMAND_SIZE
+  div esi
+  add ecx, eax
+  mov [rel g_bin_stride], ecx
+  mov [rel g_globals + globals.bin_stride], ecx
   lea rsi, [r12 * 4]                   ; visibility, capacity is a multiple of 16
   mov [rel g_commands_offset], rsi
-  imul r13, rcx, PHASES * COMMAND_SIZE
+  imul r13, rcx, 2 * PHASES * COMMAND_SIZE   ; as culled, then those with instances gathered
   lea r13, [rsi + r13 + 63]
   and r13, -64                         ; remap offset
   imul rsi, r12, LODS * 4 * PHASES
@@ -413,7 +429,7 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   imul r13, r12, 48 + 4 + 4            ; tints last
   add r13, FRAME_GLOBALS_SPACE
   mov [rel g_template_offset], r13
-  mov eax, [rel g_bin_count]
+  mov eax, [rel g_bin_stride]
   imul rax, rax, COMMAND_SIZE
   lea r13, [r13 + rax + 63]
   and r13, -64
@@ -435,7 +451,7 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   mov qword [rbx + frame_ctx.stale], STALE_MOVED | STALE_MESHES
   mov rdi, [rbx + frame_ctx.data + gpu_buffer.mapped]
   add rdi, [rel g_template_offset]
-  mov ecx, [rel g_bin_count]
+  mov ecx, [rel g_bin_stride]
   imul rcx, rcx, COMMAND_SIZE
   xor eax, eax
   rep stosb                            ; slots without a mesh stay blank

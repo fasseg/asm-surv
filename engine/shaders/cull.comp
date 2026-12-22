@@ -85,7 +85,11 @@ void main() {
         const float error = max(dist / g.lodScale, allowed) / scale;
         while (lod + 1 < mesh.lodCount && mesh.lods[lod + 1].error <= error) lod++;
     }
-    const uint bin = pc.phase * g.binCount + mesh.firstBin + lod;
+    const uint own = mesh.firstBin + lod, bin = pc.phase * g.binStride + own;
     const uint slot = atomicAdd(g.commands.v[bin].instanceCount, 1);
+    if (slot == 0) {   // the first one in says so, for pack.comp
+        atomicOr(RwUints(g.commands).v[binBits(g, pc.phase) + (own >> 5)], 1u << (own & 31u));
+        atomicAdd(RwUints(g.commands).v[binSums(g, pc.phase) + (own >> 10) * 2 + uint(own >= g.opaqueBins)], 1);
+    }
     g.remap.v[pc.phase * g.remapStride + g.commands.v[bin].firstInstance + slot] = id;
 }
