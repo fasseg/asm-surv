@@ -7,8 +7,8 @@ use crate::math::{Bounds, Placement, Vec3};
 use crate::mesh::distance;
 use crate::pak::{
     ALIGNMENT, FLAG_ALPHA_MASKED, FLAG_DOUBLE_SIDED, HEADER_SIZE, INSTANCE_ARRAYS, MAGIC,
-    MATERIAL_SIZE, MAX_LODS, MESH_SIZE, NO_TEXTURE, TEXTURE_SIZE, VERSION, VERTEX_SIZE,
-    mip_chain_bytes, mip_count,
+    MATERIAL_SIZE, MAX_LODS, MAX_TEXTURES, MESH_SIZE, NO_TEXTURE, TEXTURE_SIZE, VERSION,
+    VERSION_EXTRA, VERTEX_SIZE, mip_chain_bytes, mip_count,
 };
 
 struct Checker<'a> {
@@ -33,14 +33,19 @@ pub fn check(bytes: &[u8]) -> Result<String> {
     let magic = u32_at(bytes, 0);
     ensure!(magic == MAGIC, "bad magic {magic:#010x}");
     let version = u32_at(bytes, 4);
-    ensure!(version == VERSION, "unsupported version {version}");
+    ensure!([VERSION, VERSION_EXTRA].contains(&version), "unsupported version {version}");
     let file_size = u64_at(bytes, 80);
     ensure!(
         file_size == bytes.len() as u64,
         "header says {file_size} bytes, file has {}",
         bytes.len()
     );
-    ensure!(bytes[112..128].iter().all(|&b| b == 0), "reserved header bytes are not zero");
+    let (extra_off, extra_size) = (u64_at(bytes, 112), u64_at(bytes, 120));
+    if version == VERSION {
+        ensure!(extra_off == 0 && extra_size == 0, "reserved header bytes are not zero");
+    } else {
+        ensure!(extra_off != 0 && extra_size != 0, "version 2 without an extra section");
+    }
 
     let count = |i: usize| u32_at(bytes, 8 + i * 4);
     let padded_instances = u64::from(count(5)).next_multiple_of(8);
@@ -57,6 +62,9 @@ pub fn check(bytes: &[u8]) -> Result<String> {
         let range = section(bytes, u64_at(bytes, 32 + i * 8), size).context(name)?;
         ranges.push((name.to_string(), range));
     }
+
+    ranges.push(("extra".to_string(), section(bytes, extra_off, extra_size).context("extra")?));
+    ensure!(count(4) as usize <= MAX_TEXTURES, "{} textures are too many", count(4));
 
     let checker = Checker {
         bytes,
@@ -88,9 +96,10 @@ pub fn check(bytes: &[u8]) -> Result<String> {
     }
     let triangles = checker.check_instances()?;
 
+    let extra = if extra_size > 0 { format!("{extra_size} bytes extra, ") } else { String::new() };
     Ok(format!(
         "{} vertices, {} indices, {} meshes ({lods} LODs), {} materials, {} textures, \
-         {} instances ({triangles} triangles at LOD 0), {:.1} MiB",
+         {} instances ({triangles} triangles at LOD 0), {extra}{:.1} MiB",
         checker.vertex_count,
         checker.index_count,
         checker.mesh_count,
@@ -330,7 +339,7 @@ mod tests {
         let nan = f32::NAN.to_bits();
         let cases = [
             (0, 0, "magic"),
-            (4, 2, "version"),
+            (4, 3, "version"),
             (32, 129, "aligned"),
             (40, 0xffff_ffc0, "exceed"),
             (80, 1, "header says"),

@@ -128,6 +128,7 @@ impl Importer<'_> {
             normals: reader.read_normals().map(Iterator::collect),
             uvs: reader.read_tex_coords(uv_set).map(|uvs| uvs.into_f32().collect()),
             tangents: reader.read_tangents().map(Iterator::collect),
+            skin: None,
             positions,
             indices,
         })

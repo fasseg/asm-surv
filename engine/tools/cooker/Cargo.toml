@@ -3,6 +3,7 @@ name = "cooker"
 version = "0.1.0"
 edition = "2024"
 publish = false
+description = "Asset cooker for engine-asm, as a library and a command line tool"
 
 [dependencies]
 # "import" brings the PNG/JPEG decoders, so there is no direct `image` dependency.

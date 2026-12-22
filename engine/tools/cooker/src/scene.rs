@@ -2,6 +2,14 @@
 
 use crate::math::{Affine, Placement, Vec3};
 
+/// Up to four bones per vertex, weights sum to 255. All zero for rigid geometry.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Skin {
+    pub bones: [u8; 4],
+    pub weights: [u8; 4],
+}
+
 /// Indexed triangles. Missing attributes are generated during cooking.
 #[derive(Clone, Debug, Default)]
 pub struct Primitive {
@@ -9,6 +17,8 @@ pub struct Primitive {
     pub normals: Option<Vec<Vec3>>,
     pub uvs: Option<Vec<[f32; 2]>>,
     pub tangents: Option<Vec<[f32; 4]>>,
+    /// Not part of the pak vertices, returned next to them in the same order.
+    pub skin: Option<Vec<Skin>>,
     pub indices: Vec<u32>,
 }
 

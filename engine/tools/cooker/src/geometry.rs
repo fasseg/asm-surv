@@ -2,7 +2,7 @@
 
 use crate::error::{Result, ensure};
 use crate::math::{Affine, Vec3, add, cross, dot, normalize, perpendicular, scale, sub};
-use crate::scene::{Geometry, Primitive};
+use crate::scene::{Geometry, Primitive, Skin};
 
 /// Full precision vertex. `tangent[3]` is the handedness.
 #[repr(C)]
@@ -12,6 +12,7 @@ pub struct Corner {
     pub normal: Vec3,
     pub uv: [f32; 2],
     pub tangent: [f32; 4],
+    pub skin: Skin,
 }
 
 /// The result may be empty if every triangle is degenerate.
@@ -46,7 +47,8 @@ fn validate(p: &Primitive) -> Result<()> {
     ensure!(
         same(p.normals.as_ref().map(Vec::len))
             && same(p.uvs.as_ref().map(Vec::len))
-            && same(p.tangents.as_ref().map(Vec::len)),
+            && same(p.tangents.as_ref().map(Vec::len))
+            && same(p.skin.as_ref().map(Vec::len)),
         "vertex attributes differ in length"
     );
     ensure!(
@@ -75,6 +77,9 @@ fn corners(p: &Primitive) -> Vec<Corner> {
     }
     for (corner, &tangent) in corners.iter_mut().zip(p.tangents.iter().flatten()) {
         corner.tangent = tangent;
+    }
+    for (corner, &skin) in corners.iter_mut().zip(p.skin.iter().flatten()) {
+        corner.skin = skin;
     }
     corners
 }

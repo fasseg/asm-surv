@@ -6,7 +6,7 @@ use crate::error::{Context, Result};
 use crate::geometry::{self, Corner};
 use crate::math::{Bounds, Vec3, add, scale};
 use crate::pak::{Lod, MAX_LODS, Vertex, encode_octahedral};
-use crate::scene::Geometry;
+use crate::scene::{Geometry, Skin};
 
 /// Below this a coarser LOD saves nothing worth a switch.
 const MIN_TRIANGLES: usize = 64;
@@ -21,26 +21,41 @@ const OVERDRAW_THRESHOLD: f32 = 1.05;
 #[derive(Debug)]
 pub struct CookedGeometry {
     pub vertices: Vec<Vertex>,
+    /// One entry per vertex, empty for rigid geometry.
+    pub skin: Vec<Skin>,
     /// All LODs back to back, `Lod::first_index` is relative to this.
     pub indices: Vec<u32>,
     pub lods: Vec<Lod>,
     pub sphere: [f32; 4],
 }
 
+/// Weights travel with their vertex through welding and reordering.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct SkinnedVertex {
+    vertex: Vertex,
+    skin: Skin,
+}
+
 /// None when no triangle survives.
 pub fn cook(source: &Geometry) -> Result<Option<CookedGeometry>> {
     let (corners, indices) = geometry::build(source).context(&source.name)?;
-    let vertices: Vec<Vertex> = corners.iter().map(quantize).collect();
+    let vertices: Vec<_> =
+        corners.iter().map(|c| SkinnedVertex { vertex: quantize(c), skin: c.skin }).collect();
     let (vertices, indices) = geometry::weld(&vertices, &indices);
     if indices.is_empty() {
         return Ok(None);
     }
 
-    let (mut indices, lods) = build_lods(&vertices, &indices);
+    let unordered: Vec<Vertex> = vertices.iter().map(|v| v.vertex).collect();
+    let (mut indices, lods) = build_lods(&unordered, &indices);
     // LOD 0 comes first, so its order decides the vertex order.
     let vertices = meshopt::optimize_vertex_fetch(&mut indices, &vertices);
+    let skinned = source.primitive.skin.is_some();
+    let skin = if skinned { vertices.iter().map(|v| v.skin).collect() } else { Vec::new() };
+    let vertices: Vec<Vertex> = vertices.iter().map(|v| v.vertex).collect();
     let sphere = bounding_sphere(&vertices);
-    Ok(Some(CookedGeometry { vertices, indices, lods, sphere }))
+    Ok(Some(CookedGeometry { vertices, skin, indices, lods, sphere }))
 }
 
 fn quantize(corner: &Corner) -> Vertex {

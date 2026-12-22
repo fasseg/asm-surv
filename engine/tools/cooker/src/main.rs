@@ -1,23 +1,12 @@
 //! Offline asset cooker: glTF or a built-in procedural scene to .pak.
 
-mod check;
-mod cook;
-mod error;
-mod geometry;
-mod import;
-mod math;
-mod mesh;
-mod pak;
-mod procedural;
-mod scene;
-mod texture;
-
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use error::{Context, Error, Result};
-use scene::Scene;
+use cooker::error::{Context, Error, Result};
+use cooker::scene::Scene;
+use cooker::{check, cook, import, procedural};
 
 const USAGE: &str = "usage: cooker <input.gltf|.glb> <output.pak>
        cooker --procedural <output.pak>

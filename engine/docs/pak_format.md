@@ -1,4 +1,4 @@
-# .pak format, version 1
+# .pak format, versions 1 and 2
 
 Little-endian. The engine `mmap`s the file and uses it in place, so every section offset is
 64-byte aligned from the start of the file. World space is right-handed, y up (same as glTF).
@@ -8,13 +8,13 @@ Little-endian. The engine `mmap`s the file and uses it in place, so every sectio
 | off | type | field |
 |---|---|---|
 | 0 | u32 | magic `0x4B415045` ("EPAK") |
-| 4 | u32 | version = 1 |
+| 4 | u32 | version: 1 without, 2 with an extra section |
 | 8 | u32 | vertex_count |
 | 12 | u32 | index_count |
 | 16 | u32 | mesh_count |
 | 20 | u32 | material_count |
-| 24 | u32 | texture_count |
-| 28 | u32 | instance_count |
+| 24 | u32 | texture_count, at most 1024 |
+| 28 | u32 | instance_count, may be 0 |
 | 32 | u64 | vertices_off |
 | 40 | u64 | indices_off |
 | 48 | u64 | meshes_off |
@@ -24,7 +24,10 @@ Little-endian. The engine `mmap`s the file and uses it in place, so every sectio
 | 80 | u64 | file_size |
 | 88 | f32x3 | scene bounds min |
 | 100 | f32x3 | scene bounds max |
-| 112 | 16 bytes | zero |
+| 112 | u64 | extra_off, 0 = none (always in version 1) |
+| 120 | u64 | extra_size, 0 = none (always in version 1) |
+
+Without instances the scene bounds are zero.
 
 ## Vertex, 32 bytes
 | off | type | field |
@@ -83,3 +86,8 @@ texels, stored as `ceil(w/4) * ceil(h/4)` blocks of 16 bytes.
 Nine arrays of `N = align_up(instance_count, 8)` 4-byte elements, back to back:
 px, py, pz, qx, qy, qz, qw, scale (f32), mesh (u32). Padding elements are zero.
 Quaternions are unit length. Scale is uniform and positive.
+
+## Extra section
+`extra_size` bytes of opaque application data at `extra_off`, 64-byte aligned, not overlapping any
+other section. The engine only checks that it lies inside the file. Writers use version 2 exactly
+when it is present, so files without one stay version 1.

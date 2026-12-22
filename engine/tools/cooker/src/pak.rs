@@ -4,7 +4,12 @@ use crate::math::{Bounds, Placement, Vec3};
 use crate::scene::{Material, Role};
 
 pub const MAGIC: u32 = 0x4B41_5045;
+/// Written when there is no application blob.
 pub const VERSION: u32 = 1;
+/// Written when there is one.
+pub const VERSION_EXTRA: u32 = 2;
+/// Engine limit.
+pub const MAX_TEXTURES: usize = 1024;
 pub const HEADER_SIZE: usize = 128;
 pub const VERTEX_SIZE: usize = 32;
 pub const MESH_SIZE: usize = 96;
@@ -69,6 +74,8 @@ pub struct Pak {
     pub textures: Vec<Texture>,
     pub instances: Vec<Instance>,
     pub bounds: Bounds,
+    /// Opaque application data, may be empty.
+    pub extra: Vec<u8>,
 }
 
 pub fn vk_format(role: Role) -> u32 {
@@ -194,9 +201,15 @@ impl Pak {
             w.patch(textures_off + i * TEXTURE_SIZE, &entry.0);
         }
 
+        let mut extra_off = 0;
+        if !self.extra.is_empty() {
+            extra_off = w.align();
+            w.0.extend(&self.extra);
+        }
+
         let mut header = Writer::default();
         header.u32(MAGIC);
-        header.u32(VERSION);
+        header.u32(if self.extra.is_empty() { VERSION } else { VERSION_EXTRA });
         for count in [
             self.vertices.len(),
             self.indices.len(),
@@ -215,6 +228,8 @@ impl Pak {
         header.u64(w.0.len());
         header.f32s(&self.bounds.min);
         header.f32s(&self.bounds.max);
+        header.u64(extra_off);
+        header.u64(self.extra.len());
         w.patch(0, &header.0);
         w.0
     }
