@@ -91,6 +91,25 @@ void fx_fire(vec3 pos, float size, float dt) {
     }
     fx_smoke(v3_add(pos, v3(0, 0.7f * size, 0)), 0.7f * size, dt * 0.6f, 0x40404448);
 }
+/* A burning head in the hand: small tongues that lag behind when it moves */
+void fx_torch(vec3 pos, vec3 vel, float size, float dt) {
+    pos.y -= 0.05f * size;
+    for (int i = (int)(210 * dt + R(0, 1)); i > 0; i--) {
+        const int core = i % 3 == 0;
+        const vec3 from = v3_mad(v3_add(pos, v3_mul(sphere(), (core ? 0.03f : 0.06f) * size)), vel, -dt * R(0, 1));
+        particle *p = add(from, v3_mad(v3(R(-0.05f, 0.05f), R(0.5f, core ? 0.8f : 1.15f) * size, R(-0.05f, 0.05f)), vel, 0.82f),
+            R(0.10f, core ? 0.24f : 0.38f), (core ? R(0.03f, 0.05f) : R(0.035f, 0.07f)) * size, FLAME, core ? 0xff70c0ff : 0xff2a68ff);
+        p->glow = core ? 9 : 5.5f; p->grow = -0.12f * size; p->drag = 0.6f; p->stretch = 0.05f;
+    }
+    for (int i = number(3 * dt); i > 0; i--) {
+        particle *p = add(pos, v3_mad(v3(R(-0.25f, 0.25f), R(0.5f, 1.3f), R(-0.25f, 0.25f)), vel, 0.6f), R(0.4f, 1.1f), 0.004f * size, SPARK, 0xff4aa0ff);
+        p->glow = 14; p->gravity = -0.3f; p->stretch = 0.02f;
+    }
+    for (int i = number(5 * dt); i > 0; i--) {
+        particle *p = add(v3_add(pos, v3(0, 0.3f * size, 0)), v3_mad(v3(R(-0.08f, 0.08f), R(0.4f, 0.8f), R(-0.08f, 0.08f)), vel, 0.4f), R(0.8f, 1.8f), 0.05f * size, SMOKE, 0x1c383c40);
+        p->grow = 0.16f; p->drag = 0.5f; p->gravity = -0.15f;
+    }
+}
 void fx_smoke(vec3 pos, float size, float dt, u32 color) {
     for (int i = number(7 * dt); i > 0; i--) {
         particle *p = add(pos, v3(R(-0.15f, 0.15f), R(0.6f, 1.2f), R(-0.15f, 0.15f)), R(2.5f, 5), R(0.12f, 0.25f) * size, SMOKE, color);

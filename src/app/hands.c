@@ -71,6 +71,7 @@ typedef struct thing {
     reload_kind reload; vec3 port;                          /* where the second hand puts the ammunition */
     float travel;                                           /* of the bolt or slide, metres */
     const char *right;                                      /* instead of the style's */
+    vec3 tip, nock; float bend;                             /* the string's end and middle, how far the limbs go (radians) */
 } thing;
 #define FORE "grip_fore"
 #define HAFT "grip_haft"
@@ -84,8 +85,9 @@ static const thing things[] = {
     { "wpn_club", HOLD_HAFT }, { "wpn_mace", HOLD_HAFT }, { "wpn_sword", HOLD_BLADE }, { "wpn_machete", HOLD_BLADE }, { "wpn_arc_blade", HOLD_BLADE },
     { "wpn_spear_stone", HOLD_SPEAR, HAFT, { 0, 0, -0.36f } }, { "wpn_spear_metal", HOLD_SPEAR, HAFT, { 0, 0, -0.36f } },
     { "wpn_sling", HOLD_THROW, .right = HAFT }, { "wpn_grenade", HOLD_THROW, .right = HAFT }, { "wpn_molotov", HOLD_THROW }, { "wpn_mine", HOLD_THROW },
-    { "wpn_bow", HOLD_BOW, "grip_string", { 0, 0.03f, 0.17f } }, { "wpn_bow_compound", HOLD_BOW, "grip_string", { 0, 0.03f, 0.17f } },
-    { "wpn_crossbow", HOLD_LONG, FORE, { 0, 0.03f, -0.26f }, { 0, 0, 72 }, .sight = 0.13f, .kick = 0.6f, .reload = RELOAD_BREECH, .port = { 0, 0.09f, -0.14f } },
+    { "wpn_bow", HOLD_BOW, "grip_string", { 0, 0.03f, 0.176f }, .tip = { 0, 0.7f, 0.17212f }, .nock = { 0, 0, 0.17212f }, .bend = 0.3f },
+    { "wpn_bow_compound", HOLD_BOW, "grip_string", { 0, 0.03f, 0.165f }, .tip = { 0, 0.5f, 0.16f }, .nock = { 0, 0, 0.16f }, .bend = 0.14f },
+    { "wpn_crossbow", HOLD_LONG, FORE, { 0, 0.03f, -0.26f }, { 0, 0, 72 }, .sight = 0.13f, .kick = 0.6f, .reload = RELOAD_BREECH, .port = { 0, 0.09f, -0.14f }, .tip = { 0.312f, 0.026f, -0.236f }, .nock = { 0, 0.0462f, -0.06f } },
     { "wpn_pipe_pistol", HOLD_PISTOL, .sight = 0.075f, .kick = 1.5f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, 0.0f } },
     { "wpn_revolver", HOLD_PISTOL, .sight = 0.085f, .kick = 1.5f, .reload = RELOAD_ROUNDS, .port = { -0.02f, 0.04f, -0.05f } },
     { "wpn_pistol", HOLD_PISTOL, .sight = 0.075f, .kick = 0.9f, .port = { 0, -0.08f, 0.02f }, .travel = 0.035f },
@@ -117,6 +119,7 @@ static struct {
     thing thing; frame inside; float size;                  /* inside: the model within the grip */
     int skeleton, held_bones;
     float up;                                               /* 0 out of sight, 1 raised */
+    int shots;
     float swing, contact, period; int thrown;               /* seconds since the blow began */
     float fired, reload, spoon;                             /* seconds since the last shot; length of the reload; aim 0..1 */
     float aim, run, calm, draw, fetch, busy;
@@ -147,7 +150,7 @@ void hands_event(const sim *s, const sim_event *e) {
         break;
     case EV_SHOT: case EV_BEAM:
         if (e->index != NONE32) break;
-        h.fired = 0;
+        h.fired = 0; h.shots = (h.shots + 1) % 6;
         if (h.thing.style == HOLD_BOW) { h.fetch = 1; h.jolt.v += 1.2f; break; }
         h.recoil.v += 1.5f * h.thing.kick; h.climb.v += 95 * h.thing.kick;
         h.side.v += 40 * h.thing.kick * sinf(g.time * 57);
@@ -302,6 +305,13 @@ static place blow(void) {
     return mix_place(*after, none, ease((t - follow) / (end - follow)));
 }
 static place add_place(place a, place b, float t) { return (place){ v3_mad(a.p, b.p, t), v3_mad(a.r, b.r, t) }; }
+
+static quat quat_between(vec3 a, vec3 b) {
+    a = v3_norm(a); b = v3_norm(b);
+    const vec3 axis = v3_cross(a, b);
+    const float w = 1 + v3_dot(a, b), n = 1 / sqrtf(maxf(v3_dot(axis, axis) + w * w, 1e-9f));
+    return (quat){ axis.x * n, axis.y * n, axis.z * n, w * n };
+}
 
 /* A hand that goes for new ammunition: 0 at the port, 1 out of sight */
 static float trip(float t, float from, float to) {
@@ -476,18 +486,40 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
         pose_sample(m->skeleton, 0, 0, local);
         bone_shift(local, "mag", mag, at_port && away > 0.93f ? 0.001f : 1);
         bone_shift(local, "slide", v3(0, 0, k->travel * bolt), 1);
-        if (bow) {
-            bone_shift(local, "string", v3(0, 0, 0.42f * h.draw + sinf(h.fired * 95) * 0.012f * expf(-h.fired * 9)), 1);
-            bone_shift(local, "arrow", v3(0, 0, 0.42f * h.draw), h.fetch > 0.25f ? 0.001f : 1);
+        const int crossbow = k->port.y > 0 && k->reload == RELOAD_BREECH && skeleton_bone(m->skeleton, "string_u") >= 0 && !bow;
+        const u16 ammo = s->c->items[item].ammo;
+        const int no_arrows = bow && (ammo == NONE16 || !slots_count(p->bag, BAG_SLOTS, ammo));
+        const int empty = stack->charge == 0 || (r < 1 && r < 0.6f);
+        if (bow || crossbow) {
+            /* k->tip is the upper (right) end of the string at rest, k->nock its middle */
+            const float loose = sinf(h.fired * 95) * 0.012f * expf(-h.fired * 9);
+            const vec3 pull_to = bow ? v3(k->nock.x, k->nock.y, k->nock.z + 0.42f * h.draw + loose) : empty ? v3(0, k->nock.y, k->tip.z - 0.03f) : k->nock;
             for (int i = 0; i < 2; i++) {
-                const int limb = skeleton_bone(m->skeleton, i ? "limb_l" : "limb_u");
-                if (limb < 0) continue;
-                /* Limbs bend about where they leave the riser */
-                const vec3 pivot = { 0, i ? -0.12f : 0.12f, 0 };
-                const quat bend = quat_axis(v3(1, 0, 0), (i ? -0.3f : 0.3f) * h.draw);
-                local[limb].pos = v3_add(local[limb].pos, v3_sub(pivot, quat_rotate(bend, pivot)));
-                local[limb].rot = bend;
+                const float side = i ? -1 : 1;
+                const vec3 end = bow ? v3(0, side * k->tip.y, k->tip.z) : v3(side * k->tip.x, k->tip.y, k->tip.z);
+                vec3 now_end = end;
+                const int limb = skeleton_bone(m->skeleton, i ? "limb_l" : "limb_u"), half = skeleton_bone(m->skeleton, i ? "string_l" : "string_u");
+                if (bow && limb >= 0) {                        /* limbs bend about where they leave the riser */
+                    const vec3 pivot = { 0, side * 0.2f, 0 };
+                    const quat bend = quat_axis(v3(1, 0, 0), side * k->bend * h.draw);
+                    local[limb].pos = v3_add(local[limb].pos, v3_sub(pivot, quat_rotate(bend, pivot)));
+                    local[limb].rot = bend;
+                    now_end = v3_add(pivot, quat_rotate(bend, v3_sub(end, pivot)));
+                }
+                if (half < 0) continue;
+                const vec3 taut = v3_sub(k->nock, end), to = v3_sub(pull_to, now_end);
+                const float size = v3_len(to) / v3_len(taut);
+                const quat swing = quat_between(taut, to);
+                local[half].pos = v3_sub(now_end, v3_mul(quat_rotate(swing, end), size));
+                local[half].rot = swing; local[half].scale = size;
             }
+            bone_shift(local, "arrow", v3(0, 0, bow ? 0.42f * h.draw : 0), (bow ? h.fetch > 0.25f || no_arrows : empty) ? 0.001f : 1);
+        }
+        const int drum = skeleton_bone(m->skeleton, "drum");
+        if (drum >= 0) {                                       /* the cylinder turns by one chamber a shot */
+            const vec3 axis = { 0, 0.0345f, 0 };
+            const quat spin = quat_axis(v3(0, 0, 1), (h.shots + ease(clampf(h.fired / 0.12f, 0, 1)) + (r < 1 ? 6 * r : 0)) * PI_F / 3);
+            local[drum].pos = v3_add(local[drum].pos, v3_sub(axis, quat_rotate(spin, axis))); local[drum].rot = spin;
         }
         rig_apply(&h.held, local, pos, q, NEAR * h.size);
     } else rig_update(&h.held, CLIP_IDLE, 0, 0, pos, q, NEAR * h.size, 1);

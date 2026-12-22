@@ -153,7 +153,10 @@ fn load_all() -> Result<Library> {
                 alpha: foliage,
             };
             if HEROES.contains(&raw.id) {
-                let key = |f: &str| Some(format!("file:{}/{}", cell.dir, f.replace("_1k.", "_2k.")));
+                // The long ones fill the screen, the others only have 2k files because of that.
+                let large = ["service_pistol", "bolt_action_rifle_7_62", "wooden_axe_03", "machete", "wooden_handle_saber"].contains(&raw.id);
+                let key = |f: &str, ops: &str| Some(format!("file:{}/{}{ops}", cell.dir, f.replace("_1k.", "_2k.")));
+                let less = if large { "" } else { "#s1024" };
                 // Shop colours that have seen better days
                 let faded = match raw.id {
                     "Drill_01" => "#d62",
@@ -162,9 +165,9 @@ fn load_all() -> Result<Library> {
                 };
                 let id = Mat::register(Mat {
                     name: format!("hero_{}_{}", raw.id, mats.len()),
-                    base: key(&(cell.diff.clone() + faded)),
-                    mr: key(&cell.arm),
-                    normal: key(&cell.normal),
+                    base: key(&cell.diff, &format!("{faded}{less}")),
+                    mr: key(&cell.arm, "#s512"),
+                    normal: key(&cell.normal, "#s1024"),
                     ..Mat::default()
                 });
                 mats.push((id, None));

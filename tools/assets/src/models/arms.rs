@@ -42,7 +42,7 @@ const WRAP: [Option<[f32; 3]>; 4] = [None; 4];
 const HOLDS: &[Hold] = &[
     Hold { name: "grip_haft", radius: 0.0165, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb(0.004, 0.036, 0.012) },
     Hold { name: "grip_thick", radius: 0.023, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb(0.006, 0.042, 0.014) },
-    Hold { name: "grip_pistol", radius: 0.0175, lean: 12.0, turn: 108.0, shift: vec2(0.0, 0.03), fixed: [Some([38.0, 42.0, 22.0]), None, None, None], thumb: Thumb(0.034, 0.024, 0.052) },
+    Hold { name: "grip_pistol", radius: 0.0175, lean: 12.0, turn: 108.0, shift: vec2(0.0, 0.03), fixed: [Some([38.0, 42.0, 22.0]), None, None, None], thumb: Thumb(0.054, 0.022, 0.03) },
     Hold { name: "grip_fore", radius: 0.026, lean: 30.0, turn: 0.0, shift: vec2(0.004, 0.0), fixed: WRAP, thumb: Thumb(-0.004, 0.02, 0.05) },
     Hold { name: "grip_bow", radius: 0.0155, lean: 4.0, turn: 90.0, shift: vec2(-0.004, 0.0), fixed: WRAP, thumb: Thumb(0.02, 0.026, 0.02) },
     Hold { name: "grip_string", radius: 0.003, lean: 0.0, turn: 90.0, shift: vec2(0.052, 0.0), fixed: [Some([20.0, 78.0, 38.0]), Some([22.0, 80.0, 38.0]), Some([26.0, 80.0, 36.0]), Some([40.0, 85.0, 40.0])], thumb: Thumb(-0.03, 0.018, 0.02) },
@@ -116,7 +116,7 @@ fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
                     let mut a: f32 = if k == 0 { -8.0 } else { 4.0 };
                     while a < limit {
                         let end = from + turned(hinge, a + 1.5) * world * bone;
-                        if gap(from, end, centre, axis, if k == 0 { 0.45 } else { 0.2 }) < hold.radius + FINGER[k] - 0.002 {
+                        if gap(from, end, centre, axis, if k == 0 { 0.45 } else { 0.2 }) < hold.radius + FINGER[k] - 0.003 {
                             break;
                         }
                         a += 1.5;

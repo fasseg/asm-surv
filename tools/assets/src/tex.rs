@@ -194,6 +194,10 @@ pub fn load(key: &str) -> Result<Image> {
     };
     // Roughness needs less detail than colour.
     if !plain.starts_with("gen:") && !plain.starts_with("body:") && role_of(key) == Role::MetallicRoughness {
+        image = shrink(&image, if plain.starts_with("bake:") { image.width / 2 } else { 1024 });
+    }
+    // Relief of held things: the hands are always in view, half the size does for the rest.
+    if plain.starts_with("bake:") && !plain.contains("arms_first_person") && role_of(key) == Role::Normal {
         image = shrink(&image, 1024);
     }
     for op in parts {

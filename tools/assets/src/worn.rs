@@ -53,12 +53,8 @@ impl Options {
 pub enum Mark {
     /// Line through the points as seen from the side (z, y), on faces that look sideways.
     Side { path: Vec<Vec2>, width: f32, depth: f32 },
-    /// The same seen from above (z, x), on faces that look up or down.
-    Top { path: Vec<Vec2>, width: f32, depth: f32 },
     /// Little pyramids within a box.
     Checker { lo: Vec3, hi: Vec3, pitch: f32, depth: f32 },
-    /// Rings around an axis along z at height y.
-    Rings { y: f32, z0: f32, z1: f32, pitch: f32, depth: f32 },
 }
 
 impl Mark {
@@ -76,7 +72,6 @@ impl Mark {
         };
         match self {
             Self::Side { path, width, depth } if n.x.abs() > 0.6 => -depth * line(path, vec2(p.z, p.y), *width),
-            Self::Top { path, width, depth } if n.y.abs() > 0.6 => -depth * line(path, vec2(p.z, p.x), *width),
             Self::Checker { lo, hi, pitch, depth } => {
                 let m = (p - *lo).min(*hi - p).min_element();
                 if m <= 0.0 {
@@ -86,9 +81,6 @@ impl Mark {
                 let (u, v) = if n.x.abs() > 0.55 { (p.z, p.y) } else if n.y.abs() > 0.55 { (p.z, p.x) } else { (p.x, p.y) };
                 let saw = |t: f32| ((t / pitch).rem_euclid(1.0) - 0.5).abs() * 2.0;
                 -depth * saw(u * 0.8 + v * 0.6).max(saw(u * 0.8 - v * 0.6)).powi(2) * smooth(0.0, 0.0008, m)
-            }
-            Self::Rings { y, z0, z1, pitch, depth } if p.z < *z0 && p.z > *z1 && (p.y - y).hypot(p.x) < 0.08 => {
-                -depth * ((p.z / pitch * TAU).cos() * 0.5 + 0.5).powi(3)
             }
             _ => 0.0,
         }

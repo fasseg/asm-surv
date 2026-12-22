@@ -45,6 +45,7 @@ void scene_line(vec3 a, vec3 b, u32 color, float width);
 typedef enum burst { BURST_CHIPS, BURST_SPARKS, BURST_DUST, BURST_BLOOD, BURST_SMOKE, BURST_FIRE, BURST_EXPLOSION, BURST_SPLASH, BURST_ENERGY, BURST_LEAVES } burst;
 void fx_burst(burst kind, vec3 pos, vec3 normal, float amount, u32 color);
 void fx_fire(vec3 pos, float size, float dt);
+void fx_torch(vec3 pos, vec3 vel, float size, float dt);   /* flame of a torch in the hand */
 void fx_smoke(vec3 pos, float size, float dt, u32 color);
 void fx_flash(vec3 pos, float radius, const float rgb[3], float seconds);
 void fx_beam(vec3 a, vec3 b, u32 color, float width, float seconds);

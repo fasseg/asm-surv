@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
-use crate::worn::Mark;
+use crate::worn::{Mark, Touch};
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::rig::{Bone, Clip, Key, Skeleton};
 use crate::texgen::{label, screen};
@@ -145,7 +145,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             hold_parts(b, "service_pistol", &groups, 6500, gun, [0.5, 0.42, 0.75], 0.205);
         }
         "wpn_smg" => smg(b),
-        "wpn_rifle_bolt" => rifle(b, &["!scope", "!bulle", "!bolt"], 1.12),
+        "wpn_rifle_bolt" => rifle(b, &["!scope", "!bulle", "!62_bolt"], 1.12),
         "wpn_sniper" => sniper(b),
         "wpn_rifle_auto" => rifle_auto(b),
         "wpn_shotgun" => shotgun(b),
@@ -465,6 +465,19 @@ fn lashing(b: &mut B, z: f32, hx: f32, hz: f32) {
     }
 }
 
+/// Soot and char towards the top of a torch.
+pub fn charred(name: &str) -> Option<crate::worn::Paint> {
+    (name == "tool_torch").then(|| -> crate::worn::Paint {
+        std::sync::Arc::new(|p: Vec3, _| {
+            let edge = -0.43 + 0.05 * crate::noise::fbm(p * 38.0, 4, 0, 9);
+            let burnt = ((edge - p.z) / 0.05).clamp(0.0, 1.0);
+            let soot = ((-0.2 - p.z) / 0.25).clamp(0.0, 1.0) * 0.35;
+            let ash = burnt * (crate::noise::fbm(p * 90.0, 3, 0, 5) - 0.45).max(0.0);
+            Touch { height: burnt * 0.0012 * crate::noise::fbm(p * 210.0, 3, 0, 3), tint: Vec3::splat((1.0 - soot) * (1.0 - 0.93 * burnt) + ash * 0.5), rough: burnt * 0.2 }
+        })
+    })
+}
+
 /// Branch with tarred cloth, burnt at the top. The flame is an effect of the app.
 fn torch(b: &mut B) {
     haft(b, 0.13, -0.42, 0.0165, "wood");
@@ -482,9 +495,11 @@ fn torch(b: &mut B) {
     for _ in 0..26 {
         let a = b.rng.range(0.0, TAU);
         let z = -0.47 - 0.08 * b.rng.range(0.0, 1.0f32).sqrt();
-        let q = r(z) + 0.0062;
+        let q = r(z) + 0.0058;
         let size = b.rng.range(0.0018, 0.0048);
-        b.sphere(vec3(a.cos() * q, a.sin() * q, z), vec3(size, size * 0.8, size * 1.3), 7);
+        b.at(t(a.cos() * q, a.sin() * q, z) * rz(a.to_degrees()), |b| {
+            b.sphere(Vec3::ZERO, vec3(0.0011, size, size * 1.6), 7);
+        });
     }
 }
 
@@ -596,9 +611,9 @@ fn red_dot(b: &mut B, y: f32, z: f32) {
 }
 
 fn iron_sights(b: &mut B, y: f32, rear: f32, front: f32) {
-    b.mat("gunmetal");
+    b.mat("gunmetal").bx([-0.0088, y - 0.014, rear - 0.0055], [0.0088, y + 0.0015, rear + 0.0055], 0.001);
     for s in [1.0f32, -1.0] {
-        b.cube(vec3(s * 0.006, y + 0.006, rear), vec3(0.003, 0.007, 0.004), 0.001);
+        b.cube(vec3(s * 0.0062, y + 0.005, rear), vec3(0.0026, 0.0055, 0.0042), 0.001);
     }
     b.cube(vec3(0.0, y + 0.005, front), vec3(0.0018, 0.009, 0.005), 0.0008);
     b.cube(vec3(0.0, y - 0.002, front), vec3(0.006, 0.003, 0.009), 0.001);
@@ -1074,7 +1089,7 @@ fn smg(b: &mut B) {
 }
 
 fn sniper(b: &mut B) {
-    rifle(b, &["!bulle", "!bolt"], 1.18);
+    rifle(b, &["!bulle", "!62_bolt"], 1.18);
     // Suppressor and bipod set it apart from the plain rifle.
     let y = 0.062;
     b.mat("gunmetal").at(t(0.0, y, 0.0) * rx(-90.0), |b| {
@@ -1097,7 +1112,7 @@ fn sniper(b: &mut B) {
 
 fn rifle(b: &mut B, body: &[&str], length: f32) {
     b.skeleton = Some(held());
-    hold_parts(b, "bolt_action_rifle_7_62", &[(body, None, Vec3::ZERO), (&["bolt"], SLIDE, Vec3::ZERO)], 9000, ry(90.0), [0.5, 0.36, 0.73], length);
+    hold_parts(b, "bolt_action_rifle_7_62", &[(body, None, Vec3::ZERO), (&["62_bolt"], SLIDE, Vec3::ZERO)], 9000, ry(90.0), [0.5, 0.36, 0.73], length);
 }
 
 fn rifle_auto(b: &mut B) {

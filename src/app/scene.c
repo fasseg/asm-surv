@@ -605,6 +605,9 @@ static void self_frame(const sim *s, vec3 feet, float dt) {
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building };
     hands_frame(s, &v, dt);
+    const item_stack *held_now = &s->player.bag[s->player.hotbar];
+    vec3 tip;
+    if (!stack_empty(held_now) && strcmp(s->c->models[s->c->items[held_now->item].model].id, "tool_torch") == 0 && hands_tip(&tip)) fx_torch(tip, s->player.body.vel, 0.6f, dt);
 }
 
 static void ghost_frame(const sim *s) {
@@ -758,8 +761,10 @@ static void lights_frame(const sim *s) {
         if (!stack_empty(h)) { stack_stats(s->c, h, &st); shine = st.v[STAT_light]; }
         for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&s->player.worn[i])) { stack_stats(s->c, &s->player.worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
         if (shine > 0) {
-            const vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 0.7f), v3(0, 0.15f, 0));
+            vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 0.7f), v3(0, 0.15f, 0)), tip;
             const int torch = !stack_empty(h) && strstr(s->c->items[h->item].id, "torch");
+            /* Hands are drawn closer to the eye than they are, their light should not be */
+            if (torch && hands_tip(&tip)) at = v3_add(v3_mad(g.eye, v3_sub(tip, g.eye), 1.7f), v3(0, 0.12f, 0));
             const float k = torch ? 26 * (0.85f + 0.15f * sinf(g.time * 13) * sinf(g.time * 7)) : 26;
             light_add(at, shine * 1.5f, k, k * (torch ? 0.55f : 0.95f), k * (torch ? 0.22f : 0.85f));
         }

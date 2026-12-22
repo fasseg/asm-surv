@@ -53,7 +53,7 @@ fn painted(name: &str) -> Option<Options> {
         _ if name.starts_with("wpn_") || name.starts_with("tool_") => (1024, 0.75),
         _ => return None,
     };
-    Some(Options::new(size, wear))
+    Some(Options { paint: weapons::charred(name).map(|p| (p, 1)), ..Options::new(size, wear) })
 }
 
 pub fn build_all(names: &[&str]) -> Set {
