@@ -945,3 +945,8 @@ model deco_power_pole {
 model char_scavenger_b {}
 model char_scavenger_c {}
 model char_scavenger_heavy_b {}
+
+# other looks of the car
+model deco_car_estate {}
+model deco_car_burnt {}
+model deco_car_red {}

@@ -342,6 +342,7 @@ typedef struct spot { float x, z; } spot;
 typedef struct decor_cell { u8 loaded; u16 count; vis *v; spot *at; } decor_cell;
 static decor_cell decor_cells[DECOR_SETS][CELL_COUNT];
 static int decor_model[DECOR_COUNT], ivy_model;
+static int car_model = -1, car_looks[4];
 static u32 decor_used;                                         /* instances, bounded so that decoration never crowds out the game */
 static u32 *cell_first[STATIC_KINDS][RINGS];                   /* CELL_COUNT + 1 starts into cell_items */
 static u32 *cell_items[STATIC_KINDS][RINGS];
@@ -390,6 +391,9 @@ void stream_reset(const sim *s) {
     decor_used = 0;
     for (int i = 0; s && i < DECOR_COUNT; i++) decor_model[i] = content_find_model(s->c, decor_models[i]);
     ivy_model = s ? content_find_model(s->c, "deco_ivy") : -1;
+    static const char *const looks[COUNT(car_looks)] = { "car_wreck", "deco_car_estate", "deco_car_burnt", "deco_car_red" };
+    for (int i = 0; i < (int)COUNT(car_looks); i++) car_looks[i] = s ? content_find_model(s->c, looks[i]) : -1;
+    car_model = car_looks[0];
     if (!node_vis) {
         node_vis = calloc(MAX_NODES, sizeof *node_vis);
         prop_vis = calloc(MAX_PROPS, sizeof *prop_vis);
@@ -415,6 +419,13 @@ void stream_reset(const sim *s) {
     for (int r = 0; r < RINGS; r++) bucket(STATIC_PROP, r, (u32)l->prop_count, rings, cells);
 }
 
+/* Cars share a body to bump into, not their looks */
+static int prop_look(const prop *p, u32 n) {
+    if (p->model != car_model || car_model < 0) return p->model;
+    const int look = car_looks[hash_u32(n * 2654435761u + 77) % COUNT(car_looks)];
+    return look < 0 ? p->model : look;
+}
+
 static void cell_set(int ring, int cell, int on) {
     loaded[ring][cell] = (u8)on;
     const u32 *f = cell_first[STATIC_NODE][ring];
@@ -426,7 +437,7 @@ static void cell_set(int ring, int cell, int on) {
     for (u32 i = f[cell]; i < f[cell + 1]; i++) {
         const u32 n = cell_items[STATIC_PROP][ring][i];
         const prop *p = &world->layout->props[n];
-        if (on) prop_vis[n] = vis_create_content(p->model, p->pos, p->yaw, p->scale, TINT_DEFAULT); else vis_free(&prop_vis[n]);
+        if (on) prop_vis[n] = vis_create_content(prop_look(p, n), p->pos, p->yaw, p->scale, TINT_DEFAULT); else vis_free(&prop_vis[n]);
     }
 }
 

@@ -14,6 +14,7 @@ mod nature;
 mod ruins;
 mod shell;
 mod structures;
+mod vehicles;
 mod wear;
 mod weapons;
 

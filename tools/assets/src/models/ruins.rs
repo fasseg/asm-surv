@@ -9,6 +9,7 @@ use super::buildings::{self, layer, shell_floors};
 use super::nature::{crag, mound};
 use super::shell::{Fill, Hole, Wall, patch, rods, window};
 use super::structures::hazard_strip;
+use super::vehicles::{self, Kind};
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::texgen::{label, screen};
 
@@ -86,7 +87,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("concrete_road_barrier", &[], 1200, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(1.0, 0.45, 0.25));
         }
         "shipping_container" => container(b),
-        "car_wreck" => car(b),
+        "car_wreck" => vehicles::car(b, Kind::Saloon, "paint_blue"),
+        "deco_car_estate" => vehicles::car(b, Kind::Estate, "paint_cream"),
+        "deco_car_burnt" => vehicles::car(b, Kind::Burnt, "rust"),
+        "deco_car_red" => vehicles::car(b, Kind::Saloon, "paint_red"),
         "bus_wreck" => bus(b),
         "truck_wreck" => truck(b),
         "helicopter_wreck" => helicopter(b),
@@ -301,7 +305,7 @@ fn arches(list: &[(f32, f32, f32, f32)], axles: &[(f32, f32)], centre: f32) -> V
 }
 
 /// Wheel with its axis along x; flat ones sink.
-fn wheel(b: &mut B, c: Vec3, r: f32, w: f32, tyre: bool) {
+pub(super) fn wheel(b: &mut B, c: Vec3, r: f32, w: f32, tyre: bool) {
     b.at(Affine3A::from_translation(c) * rz(-90.0), |b| {
         if tyre {
             b.mat("rubber").lathe(&[(r * 0.6, -w * 0.42), (r * 0.72, -w * 0.5), (r * 0.93, -w * 0.48), (r, -w * 0.34), (r, w * 0.34), (r * 0.93, w * 0.48), (r * 0.72, w * 0.5), (r * 0.6, w * 0.42)], 28, TAU);
@@ -325,86 +329,13 @@ fn wheel(b: &mut B, c: Vec3, r: f32, w: f32, tyre: bool) {
     });
 }
 
-fn seat(b: &mut B, p: Vec3, w: f32, mat: &str) {
+pub(super) fn seat(b: &mut B, p: Vec3, w: f32, mat: &str) {
     b.at(Affine3A::from_translation(p), |b| {
         b.mat(mat).bx([-w, 0.0, -0.24], [w, 0.14, 0.24], 0.04);
         b.at(t(0.0, 0.08, 0.24) * rx(12.0), |b| {
             b.bx([-w, 0.0, -0.06], [w, 0.62, 0.06], 0.04);
         });
     });
-}
-
-fn car(b: &mut B) {
-    let body = [
-        (-2.16f32, 0.62f32, 0.38f32, 0.66f32), (-2.08, 0.78, 0.28, 0.74), (-1.9, 0.84, 0.24, 0.8), (-1.2, 0.865, 0.23, 0.87), (-0.75, 0.87, 0.23, 0.92),
-        (0.0, 0.88, 0.23, 0.92), (1.0, 0.875, 0.23, 0.93), (1.5, 0.86, 0.24, 0.94), (1.95, 0.83, 0.28, 0.92), (2.12, 0.78, 0.32, 0.84), (2.18, 0.68, 0.4, 0.74),
-    ];
-    let axles = [(-1.32f32, 0.36f32), (1.28, 0.36)];
-    b.mat("paint_blue");
-    hull(b, &arches(&body, &axles, 0.3), 0.12);
-    // Cabin: roof and pillars, the glass mostly gone
-    let roof = [(-0.32f32, 0.6f32, 1.385f32), (-0.2, 0.63, 1.42), (0.4, 0.645, 1.44), (0.95, 0.62, 1.42), (1.05, 0.59, 1.385)];
-    let rings: Vec<Vec<Vec3>> = roof
-        .iter()
-        .map(|&(z, w, y)| [(-w, y - 0.045), (w, y - 0.045), (w + 0.01, y - 0.015), (w - 0.09, y + 0.012), (0.0, y + 0.02), (-w + 0.09, y + 0.012), (-w - 0.01, y - 0.015)].iter().map(|&(x, y)| vec3(x, y, z)).collect())
-        .collect();
-    b.vary().loft(&rings, true, true, 35.0);
-    for s in [-1.0f32, 1.0] {
-        b.mat("paint_blue");
-        b.tube_r(&[vec3(s * 0.8, 0.9, -0.93), vec3(s * 0.62, 1.39, -0.28)], &[0.038, 0.03], 8);
-        b.tube_r(&[vec3(s * 0.82, 0.9, 0.28), vec3(s * 0.645, 1.4, 0.3)], &[0.045, 0.036], 8);
-        b.tube_r(&[vec3(s * 0.8, 0.91, 1.55), vec3(s * 0.61, 1.39, 1.0)], &[0.06, 0.042], 8);
-        b.mat("glass");
-        let q = |b: &mut B, p: [Vec3; 4]| {
-            b.loft(&[p[..2].to_vec(), p[2..].iter().rev().copied().collect()], false, false, 1.0);
-            b.loft(&[p[2..].iter().rev().copied().collect(), p[..2].to_vec()], false, false, 1.0);
-        };
-        q(b, [vec3(s * 0.81, 0.92, 0.35), vec3(s * 0.8, 0.92, 1.42), vec3(s * 0.63, 1.39, 0.98), vec3(s * 0.645, 1.4, 0.36)]);
-        if s > 0.0 {
-            q(b, [vec3(-0.76, 0.92, 1.56), vec3(0.76, 0.92, 1.56), vec3(0.57, 1.38, 1.05), vec3(-0.57, 1.38, 1.05)]);
-        }
-        b.mat("paint_blue");
-        // Mirror, handles, door gaps
-        b.cyl(vec3(s * 0.84, 0.95, -0.72), vec3(s * 0.96, 1.0, -0.7), 0.012, 0.012, 6);
-        b.cube(vec3(s * 0.99, 1.02, -0.7), vec3(0.07, 0.05, 0.035), 0.018);
-        b.mat("rust_dark");
-        for z in [-0.72f32, 0.3, 1.02] {
-            b.cube(vec3(s * 0.883, 0.62, z), vec3(0.004, 0.26, 0.006), 0.0);
-        }
-        b.cube(vec3(s * 0.88, 0.3, -0.02), vec3(0.012, 0.045, 0.92), 0.01);
-        b.mat("steel_dark").cube(vec3(s * 0.895, 0.78, 0.18), vec3(0.012, 0.014, 0.06), 0.005).cube(vec3(s * 0.892, 0.78, 0.92), vec3(0.012, 0.014, 0.06), 0.005);
-        // Lamps: one side smashed
-        b.mat(if s > 0.0 { "ceramic" } else { "rust_dark" }).sphere(vec3(s * 0.6, 0.64, -2.08), vec3(0.12, 0.08, 0.06), 14);
-        b.mat("plastic_red").cube(vec3(s * 0.66, 0.7, 2.13), vec3(0.12, 0.06, 0.03), 0.015);
-    }
-    b.mat("rust_dark").cube(vec3(0.0, 0.62, -2.15), vec3(0.4, 0.06, 0.02), 0.008);
-    for i in 0..6 {
-        b.mat("steel_dark").cube(vec3(-0.34 + 0.136 * i as f32, 0.62, -2.17), vec3(0.008, 0.055, 0.008), 0.0);
-    }
-    // Bumpers, the front one hangs
-    b.at(t(0.0, 0.4, -2.16) * rz(3.5), |b| {
-        b.mat("plastic_grey").cube(Vec3::ZERO, vec3(0.8, 0.07, 0.05), 0.03);
-    });
-    b.mat("plastic_grey").cube(vec3(0.0, 0.42, 2.17), vec3(0.8, 0.07, 0.05), 0.03);
-    b.mat("steel_dark").cube(vec3(0.0, 0.6, 2.185), vec3(0.24, 0.05, 0.008), 0.003);
-    // Hood ajar over a rusty engine bay edge
-    b.at(t(0.0, 0.93, -0.85) * rx(7.0), |b| {
-        b.mat("rust_light").bx([-0.72, -0.01, -1.05], [0.72, 0.014, 0.0], 0.006);
-    });
-    b.mat("rust_dark").cube(vec3(0.0, 0.2, 0.0), vec3(0.6, 0.05, 1.9), 0.02);
-    b.mat("leather_dark").bx([-0.76, 0.9, -0.8], [0.76, 0.98, -0.45], 0.03);
-    for s in [-1.0f32, 1.0] {
-        seat(b, vec3(s * 0.38, 0.72, 0.0), 0.25, "leather_dark");
-    }
-    seat(b, vec3(0.0, 0.72, 0.82), 0.62, "leather_dark");
-    b.mat("plastic_black").torus(vec3(-0.38, 1.04, -0.4), vec3(0.0, 0.5, 1.0), 0.17, 0.014, 20, 6);
-    for (i, &(z, _)) in axles.iter().enumerate() {
-        for s in [-1.0f32, 1.0] {
-            let flat = i == 0 && s < 0.0;
-            wheel(b, vec3(s * 0.77, if flat { 0.2 } else { 0.3 }, z), if flat { 0.24 } else { 0.31 }, 0.2, !flat);
-        }
-    }
-    debris_glass(b, vec3(0.6, 0.0, -1.9), 0.4, 12);
 }
 
 pub(super) fn debris_glass(b: &mut B, c: Vec3, r: f32, n: usize) {
