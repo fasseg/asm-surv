@@ -65,6 +65,7 @@ typedef struct net_sim net_sim;
 net_sim *net_sim_create(u64 seed);
 void net_sim_destroy(net_sim *w);                                          /* after its sockets are closed */
 net_socket *net_sim_open(net_sim *w, const char *addr, net_filter filter, void *filter_ctx);
+void net_sim_move(net_socket *s, const char *addr);                            /* a new address, as when a home router forgets its mapping */
 void net_sim_link(net_sim *w, const net_link *l);                          /* for everybody */
 void net_sim_link_of(net_socket *s, const net_link *l);                    /* for what this socket sends. 0 = back to the common one */
 void net_sim_tap(net_sim *w, net_tap tap, void *ctx);

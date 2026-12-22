@@ -64,7 +64,7 @@ int chan_send_unreliable(chan *c, const void *data, u32 len, u32 tag);    /* goe
 int chan_receive(chan *c, i64 now, const u8 *pkt, int len);               /* 0 genuine, -1 not ours, forged or seen before */
 int chan_pack(chan *c, i64 now, u8 *out);                                 /* next packet to put on the wire (up to 1200 bytes), 0 = none for now */
 void chan_ping(chan *c);                                                  /* the next packet asks for an answer */
-int chan_ack_due(const chan *c);                                          /* enough has arrived that an answer should leave right away */
+int chan_ack_due(const chan *c);                                          /* an answer should leave right away: call chan_pack before the next chan_receive */
 int chan_budget(const chan *c);                                           /* bytes the path is believed to take right now */
 void chan_close(chan *c, i64 now, int reason, const char *text);          /* says goodbye a few times, then CHAN_CLOSED */
 int chan_state(const chan *c);

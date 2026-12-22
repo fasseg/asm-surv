@@ -6,14 +6,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { F_PING = 1, F_CLOSE, F_CHALLENGE, F_RESPONSE, F_UNRELIABLE, F_STREAM = 0x10, F_LAST = 4, F_MANY = 8 };
+enum { F_PING = 1, F_CLOSE, F_CHALLENGE, F_RESPONSE, F_UNRELIABLE, F_ACK, F_STREAM = 0x10, F_LAST = 4, F_MANY = 8 };
 enum { FRAG_FREE, FRAG_WAIT, FRAG_AGAIN, FRAG_FLIGHT, FRAG_ACKED };   /* WAIT: never sent. AGAIN: its packet was lost */
 enum {
     MSS = 1200, MIN_CWND = 4 * MSS, START_CWND = 12 * MSS, QUEUE_TARGET = 4 * MSS,
     ACK_EVERY = 4,                 /* packets that may wait for an answer; with 32 bits of history every packet is named eight times */
     ACK_SHIFT = 9, ACK_TRUST = 127 << ACK_SHIFT,   /* the answering delay is told in steps of 512 us and believed up to 65 ms */
     MAX_REFS = 12, UQ_BYTES = 16384, UQ_HEAD = 6,
-    CLOSE_SENDS = 3, BURST_WINDOW = 100000, FIRST_PTO = 300000,
+    CLOSE_SENDS = 3, BURST_WINDOW = 100000, FIRST_PTO = 300000, SLACK = 20000, BASE_FLOOR = 10000,
 };
 
 typedef struct tx_msg { struct tx_msg *next; u8 *data; u32 len, cut, acked; u64 end; u8 owned; } tx_msg;
@@ -48,15 +48,17 @@ struct chan {
     chan_config cfg;
     sec_session s;
     u8 token_key[16];
-    i64 now, last_rx, last_eliciting, last_ping;
+    i64 now, arrival, last_rx, last_eliciting, last_ping;
     int state, reason, by_peer, close_sends;
     i64 close_next;
     char text[CHAN_TEXT];
     /* what we owe the other side */
     u32 ack_pending;
     i64 ack_since, rx_max_time;
-    u16 rx_max_token;
-    u8 ack_now;
+    u16 rx_max_token, late_token;
+    u8 ack_now, late_pending;
+    u64 late_pn; i64 late_time;    /* a packet so far from the newest that the usual acknowledgement can't name it gets one of its own */
+    u64 owed_low;                  /* the oldest packet we have not answered yet */
     /* what we sent */
     sent *ring;
     u32 ring_mask, in_flight, flight_count, pto_count;
@@ -72,7 +74,7 @@ struct chan {
     tx_stream tx[CHAN_STREAMS];
     rx_stream rx[CHAN_STREAMS];
     chan_stats n;
-    i64 gap_end;
+    i64 gap_end, gap_from;
 };
 
 static i64 max64(i64 a, i64 b) { return a > b ? a : b; }
@@ -128,9 +130,9 @@ const sec_session *chan_session(const chan *c) { return &c->s; }
 int chan_state(const chan *c) { return c->state; }
 int chan_reason(const chan *c, const char **text, int *by_peer) { if (text) *text = c->text; if (by_peer) *by_peer = c->by_peer; return c->reason; }
 int chan_budget(const chan *c) { return c->state == CHAN_OPEN && c->cwnd > c->in_flight ? (int)(c->cwnd - c->in_flight) : 0; }
-int chan_ack_due(const chan *c) { return c->state == CHAN_OPEN && (c->ack_pending >= ACK_EVERY || c->ack_now); }
+int chan_ack_due(const chan *c) { return c->state == CHAN_OPEN && (c->ack_pending >= ACK_EVERY || c->ack_now || c->late_pending); }
 void chan_malformed(chan *c) { c->n.malformed++; }
-void chan_gap_reset(chan *c) { c->n.gap_longest = 0; c->n.gap_burst = 0; c->gap_end = 0; }
+void chan_gap_reset(chan *c) { c->n.gap_longest = 0; c->n.gap_burst = 0; c->gap_end = 0; c->gap_from = c->now; }
 
 void chan_get_stats(const chan *c, chan_stats *out) {
     *out = c->n;
@@ -155,6 +157,9 @@ static void xfer_head(bitio *b, head *h) {
     bits_uint(b, &h->ack, 0, ~0u); bits_uint(b, &h->ack_token, 0, 65535); bits_uint(b, &h->bits, 0, ~0u);
 }
 static void xfer_type(bitio *b, u32 *type) { bits_uint(b, type, 0, 255); }
+static void xfer_ack(bitio *b, head *h) {       /* a second acknowledgement, as a frame */
+    bits_uint(b, &h->delay, 0, 255); bits_uint(b, &h->ack, 0, ~0u); bits_uint(b, &h->ack_token, 0, 65535); bits_uint(b, &h->bits, 0, ~0u);
+}
 static void xfer_frag(bitio *b, frag_head *f) {      /* after the type */
     bits_varint(b, &f->seq);
     if (f->type & F_MANY) bits_varint(b, &f->total);
@@ -271,19 +276,21 @@ static void rtt_sample(chan *c, i64 raw, i64 stated) {
 
 /* Once per round trip. Loss takes away half the share that was lost, so a few percent of random loss leave room to work.
  * Otherwise the window follows the rule of FAST TCP: it settles where QUEUE_TARGET bytes of ours wait in the path's queue,
- * which is seen as delay over the lowest round trip, long before a queue overflows. */
+ * which is seen as delay over the lowest round trip, long before a queue overflows. Delay below SLACK is not held against
+ * the path: that much comes from the two ends looking at their sockets only once per frame. */
 static void round_done(chan *c) {
     const u32 total = c->round_acked + c->round_lost, top = c->cfg.sent_ring / 2 * MSS;
     const float loss = total ? (float)c->round_lost / (float)total : 0;
     const int timed = c->round_min_rtt != INT64_MAX && c->min_rtt != INT64_MAX;
-    const int queueing = timed && c->round_min_rtt > c->min_rtt + max64(c->min_rtt / 4, 10000);
+    const i64 base = timed ? max64(c->min_rtt, BASE_FLOOR) : 1, seen = timed ? max64(c->round_min_rtt - SLACK, base) : 1;
+    const int queueing = seen > base + base / 4;
     double cwnd = c->cwnd;
     c->loss += (loss - c->loss) * 0.125f;
     cwnd -= cwnd * (double)loss / 2;
     if (queueing || loss >= 0.05f) c->slow_start = 0;
     if (c->slow_start) { if (c->cwnd_limited) cwnd *= 2; }
     else if (timed) {
-        const double target = cwnd * (double)c->min_rtt / (double)max64(c->round_min_rtt, c->min_rtt) + QUEUE_TARGET;
+        const double target = cwnd * (double)base / (double)seen + QUEUE_TARGET;
         if (target < cwnd || c->cwnd_limited) cwnd = (cwnd + target) / 2;
     }
     c->cwnd = cwnd < MIN_CWND ? MIN_CWND : cwnd > top ? top : (u32)cwnd;
@@ -317,12 +324,13 @@ static sent *find(chan *c, u64 pn) { sent *const r = &c->ring[pn & c->ring_mask]
 
 static void detect_loss(chan *c) {
     if (!c->any_acked) return;
-    /* Lost: a later packet was confirmed and this one has had its time, or it has dropped out of what an acknowledgement can name */
-    const i64 wait = max64(max64(9 * max64(c->srtt, c->latest_rtt) / 8, c->srtt + 4 * c->rttvar), 1000);
+    /* Lost: a later packet was confirmed and this one has had its time, which includes the time the other side may sit
+     * on an answer. How far behind it is does not matter: the other side names latecomers one by one. */
+    const i64 wait = max64(max64(5 * max64(c->srtt, c->latest_rtt) / 4, c->srtt + 4 * c->rttvar), 1000) + c->cfg.ack_delay;
     while (c->oldest < c->s.tx_pn && !find(c, c->oldest)) c->oldest++;
     for (u64 pn = c->oldest; pn < c->largest_acked; pn++) {
         sent *const r = find(c, pn);
-        if (r && (c->largest_acked - pn > 32 || c->now - r->time > wait)) retire(c, r, 0);
+        if (r && c->now - r->time > wait) retire(c, r, 0);
     }
     if (c->round_over) round_done(c);
 }
@@ -340,9 +348,8 @@ static int take_ack(chan *c, const head *h) {
     if (!c->any_acked || largest > c->largest_acked) { c->largest_acked = largest; c->any_acked = 1; }
     if (largest >= c->s.tx_gen_first) c->gen_confirmed = 1;
     sent *r = find(c, largest);
-    if (r) { rtt_sample(c, c->now - r->time, (i64)h->delay << ACK_SHIFT); retire(c, r, 1); }
+    if (r) { rtt_sample(c, c->arrival - r->time, (i64)h->delay << ACK_SHIFT); retire(c, r, 1); }
     for (u32 i = 0; i < 32 && i < largest; i++) if (h->bits >> i & 1 && (r = find(c, largest - 1 - i))) retire(c, r, 1);
-    detect_loss(c);
     return 0;
 }
 
@@ -423,6 +430,12 @@ static int take_frames(chan *c, bitio *b) {
         xfer_type(b, &type);
         if (type >= F_STREAM && type < F_STREAM + 16) { if (take_fragment(c, b, type)) return -1; eliciting = 1; continue; }
         switch (type) {
+        case F_ACK: {
+            head more = { 0 };
+            xfer_ack(b, &more);
+            if (b->bad || more.delay > 127 || take_ack(c, &more)) return -1;
+            break;
+        }
         case F_PING: eliciting = 1; c->ack_now = 1; break;          /* answered at once: that is the round trip measurement without any waiting in it */
         case F_CLOSE:
             xfer_close(b, &reason, text);
@@ -455,11 +468,16 @@ int chan_receive(chan *c, i64 now, const u8 *pkt, int len) {
     u8 plain[SEC_MAX_PLAIN];
     u64 pn = 0;
     if (c->state == CHAN_CLOSED) return -1;
+    const u64 expected = c->s.rx_any ? c->s.rx_max + 1 : 0;
+    const u32 owed = c->ack_pending;
+    const u16 newest_token = c->rx_max_token;
+    const i64 newest_time = c->rx_max_time;
     const int n = sec_open(&c->s, pkt, len, plain, &pn);
     if (n < 0) return -1;
     if (now > c->now) c->now = now;
+    c->arrival = now;                                            /* when it reached the socket, which may be before we last looked */
     /* The longest silence, and how much came right after it: a held-back connection lets go of everything at once */
-    const i64 gap = c->now - c->last_rx;
+    const i64 gap = c->now - max64(c->last_rx, c->gap_from);
     if (c->n.rx_packets && gap > c->n.gap_longest) { c->n.gap_longest = gap; c->n.gap_burst = 1; c->gap_end = c->now; }
     else if (c->gap_end && c->now - c->gap_end <= BURST_WINDOW) c->n.gap_burst++;
     c->last_rx = c->now;
@@ -474,7 +492,21 @@ int chan_receive(chan *c, i64 now, const u8 *pkt, int len) {
     if (h.has_ack && take_ack(c, &h)) { c->n.malformed++; return 0; }
     const int result = take_frames(c, &b);
     if (result < 0) c->n.malformed++;
-    if (result && c->state == CHAN_OPEN && !c->ack_pending++) c->ack_since = c->now;   /* what came before a broken frame was taken and wants its answer */
+    if (c->state == CHAN_OPEN) detect_loss(c);                   /* only now: everything this packet confirms has been taken in */
+    if (c->state != CHAN_OPEN) return 0;
+    /* An acknowledgement names the newest packet and the 32 before it. Whatever we owe an answer for must be named
+     * before it drops out of that reach, or the sender takes it for lost. */
+    if (owed && pn >= expected && pn - c->owed_low > 32 && !c->late_pending) {
+        /* a jump ahead: one more acknowledgement, counted from the newest before the jump */
+        c->late_pn = expected - 1; c->late_token = newest_token; c->late_time = newest_time; c->late_pending = 1;
+    }
+    if (result) {                                                /* what came before a broken frame was taken and wants its answer too */
+        if (!c->ack_pending++) { c->ack_since = c->now; c->owed_low = pn; }
+        else if (pn < c->owed_low) c->owed_low = pn;
+        if (pn != expected) c->ack_now = 1;                      /* out of turn: something is missing or came late, the sender should know at once */
+        if (c->s.rx_max - pn > 32) { c->late_pn = pn; c->late_token = (u16)h.token; c->late_time = c->now; c->late_pending = 1; }   /* a latecomer gets its own */
+    }
+    if (c->ack_pending && c->s.rx_max - c->owed_low >= 24) c->ack_now = 1;   /* drifting out of reach while we wait */
     return 0;
 }
 
@@ -482,8 +514,10 @@ int chan_receive(chan *c, i64 now, const u8 *pkt, int len) {
 
 static void write_head(chan *c, bitio *b, u64 pn, int with_ack) {
     head h = { .token = token_of(c, pn) };
-    if (with_ack && c->s.rx_any) {
-        const i64 held = (c->now - c->rx_max_time) >> ACK_SHIFT;
+    const i64 held = (c->now - c->rx_max_time) >> ACK_SHIFT;
+    /* An old acknowledgement repeated long after says nothing new, and its age no longer fits the field: the other side
+     * would take the wait for a slow path. So it is repeated only while its age can be told. */
+    if (with_ack && c->s.rx_any && (c->ack_pending || held < 127)) {
         h.has_ack = 1;
         h.delay = held > 127 ? 127 : held < 0 ? 0 : (u32)held;
         h.ack = (u32)c->s.rx_max;
@@ -536,8 +570,16 @@ int chan_pack(chan *c, i64 now, u8 *out) {
     }
 
     sent rec = { .pn = pn, .time = c->now, .used = 1 };
-    int frames = 0;
+    int frames = 0, extra = 0;
     write_head(c, &b, pn, 1);
+    if (c->late_pending) {
+        /* An acknowledgement of its own for that packet and the 32 before it, in the same packet as the usual one */
+        const i64 held = (c->now - c->late_time) >> ACK_SHIFT;
+        head h = { .delay = held > 127 ? 127 : held < 0 ? 0 : (u32)held, .ack = (u32)c->late_pn, .ack_token = c->late_token };
+        for (u32 i = 0; i < 32 && i < c->late_pn; i++) if (sec_received(&c->s, c->late_pn - 1 - i)) h.bits |= 1u << i;
+        type = F_ACK; xfer_type(&b, &type); xfer_ack(&b, &h);
+        c->late_pending = 0; extra = 1;
+    }
     if (c->response_pending) { type = F_RESPONSE; xfer_type(&b, &type); xfer_token(&b, &c->response_token); c->response_pending = 0; frames++; }
     const int probe = c->flight_count && c->now - c->last_eliciting >= patience(c);
     if (probe || c->ping_wanted || c->now - c->last_ping >= c->cfg.keepalive) {
@@ -582,7 +624,7 @@ int chan_pack(chan *c, i64 now, u8 *out) {
         }
         while (t->resend < t->next && !waiting(&t->ring[t->resend & t->mask])) t->resend++;
     }
-    if (!frames && !(c->ack_pending && (c->ack_now || c->ack_pending >= ACK_EVERY || c->now - c->ack_since >= c->cfg.ack_delay))) return 0;
+    if (!frames && !extra && !(c->ack_pending && (c->ack_now || c->ack_pending >= ACK_EVERY || c->now - c->ack_since >= c->cfg.ack_delay))) return 0;
 
     const int len = sec_seal(&c->s, plain, (int)bits_size(&b), out, 0);
     c->ack_pending = 0; c->ack_now = 0;
@@ -633,7 +675,7 @@ int chan_probe(chan *c, i64 now, u64 token, u8 *out) {
     if (now > c->now) c->now = now;
     if (c->state != CHAN_OPEN) return 0;
     bitio b = bits_writer(plain, sizeof plain);
-    write_head(c, &b, c->s.tx_pn, 1);
+    write_head(c, &b, c->s.tx_pn, 0);                    /* as small as it gets: it goes to an address that has proved nothing */
     xfer_type(&b, &type); xfer_token(&b, &token);
     return count_sent(c, sec_seal(&c->s, plain, (int)bits_size(&b), out, 0));
 }

@@ -538,6 +538,11 @@ net_socket *net_sim_open(net_sim *w, const char *addr, net_filter filter, void *
     return s;
 }
 
+void net_sim_move(net_socket *s, const char *addr) {
+    if (!s->sim || net_addr_parse(&s->addr, addr, 0)) die("net: can't move simulated socket to %s", addr);
+    sim_index(s->sim);
+}
+
 static void sim_forget(net_socket *s) {
     net_sim *const w = s->sim;
     for (; s->in_tail != s->in_head; s->in_tail++) free(s->inbox[s->in_tail % SIM_QUEUE].data);

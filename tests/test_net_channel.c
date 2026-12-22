@@ -136,10 +136,12 @@ static void test_basics(void) {
     net_send(g_a.sock, &g_a.peer, pkt, first);
     run(100);
     CHECK(g_b.got[1] == 1 && g_a.verdict[1] == 1);
+    CHECK(!send_numbered(&g_b, CHAN_UNRELIABLE, 9, 100));              /* in a running game there is always something fresh to acknowledge */
+    run(8);
     CHECK(!send_numbered(&g_a, CHAN_UNRELIABLE, 2, 100));
     const int later = chan_pack(g_a.c, net_now(g_a.sock), pkt);
     CHECK(later == 100 + SEC_OVERHEAD + CHAN_HEADER + 2);
-    printf("test_net_channel: a 100 byte message travels in %d bytes: %d protection, %d acknowledgement, 2 framing\n", later, SEC_OVERHEAD, CHAN_HEADER);
+    printf("test_net_channel: a 100 byte message travels in %d bytes: %d protection, %d acknowledgement and token, 2 framing\n", later, SEC_OVERHEAD, CHAN_HEADER);
     net_send(g_a.sock, &g_a.peer, pkt, later);
     /* Sizes at the edges */
     CHECK(!send_numbered(&g_a, CHAN_UNRELIABLE, 3, CHAN_MAX_UNRELIABLE) && send_numbered(&g_a, CHAN_UNRELIABLE, 4, CHAN_MAX_UNRELIABLE + 1) == -1);
@@ -148,14 +150,14 @@ static void test_basics(void) {
     CHECK(!chan_send(g_b.c, 1, "", 0) && !chan_send(g_b.c, 2, "chat", 4));
     CHECK(chan_send(g_b.c, 4, "x", 1) == -1 && chan_send(g_b.c, -1, "x", 1) == -1 && chan_send(g_b.c, 2, pkt, (300 << 10)) == -1);
     run(300);
-    CHECK(g_b.got[2] == 1 && g_b.got[3] == 1 && g_b.next[CHAN_STREAMS] == 4 && !g_b.broken);
+    CHECK(g_b.got[2] == 1 && g_b.got[3] == 1 && g_b.next[CHAN_STREAMS] == 4 && !g_b.broken && g_a.got[9] == 1);
     CHECK(g_a.next[0] == 4 && g_a.next[1] == 1 && g_a.next[2] == 1 && g_a.bytes[0] == 8 + CHAN_FRAGMENT * 2 + 1 + 60000 && !g_a.broken && g_a.progress_calls > 50 && !g_a.progress_broken);
     /* A quiet connection stays up and knows its round trip: 5 ms each way, measured in steps of 1 ms */
     run(20000);
     chan_get_stats(g_a.c, &st);
     if (getenv("NET_PRINT")) printf("rtt %f min %f raw %f loss %f mal %llu forged %llu\n", st.rtt_ms, st.rtt_min_ms, st.rtt_raw_ms, st.loss, (unsigned long long)st.malformed, (unsigned long long)st.forged);
     CHECK(chan_state(g_a.c) == CHAN_OPEN && chan_state(g_b.c) == CHAN_OPEN && st.rtt_ms >= 9 && st.rtt_ms <= 13 && st.rtt_min_ms >= 9 && st.rtt_raw_ms >= st.rtt_ms && st.loss == 0 && !st.malformed && !st.forged);
-    CHECK(st.tx_lost == 0 && st.messages_out == 4 && st.messages_in == 6 && st.in_flight == 0 && chan_budget(g_a.c) >= 4 * 1200);
+    CHECK(st.tx_lost == 0 && st.messages_out == 4 && st.messages_in == 7 && st.in_flight == 0 && chan_budget(g_a.c) >= 4 * 1200);
     /* Somebody else's packets and noise don't count */
     u8 noise[200] = { SEC_PKT_DATA, 0, 0, 0, 0, 0, 0, 1 };                     /* a packet number not seen before */
     CHECK(chan_receive(g_a.c, net_now(g_a.sock), noise, sizeof noise) == -1 && chan_receive(g_a.c, net_now(g_a.sock), noise, 3) == -1);
@@ -203,6 +205,7 @@ static void test_verdicts(void) {
     CHECK(wrong == 0 && g_a.double_verdicts == 0 && g_a.verdicts == 2666 && delivered > 1500 && lost > 500 && false_lost < arrived / 10);
     chan_stats st;
     chan_get_stats(g_a.c, &st);
+    if (getenv("NET_PRINT")) printf("verdicts: loss %f rtt %f min %f raw %f var %f\n", (double)st.loss, (double)st.rtt_ms, (double)st.rtt_min_ms, (double)st.rtt_raw_ms, (double)st.rtt_var_ms);
     CHECK(st.loss > 0.15f && st.loss < 0.5f && st.rtt_ms > 79 && st.rtt_ms < 130);
     printf("test_net_channel: 30%% loss: %u delivered, %u lost of which %u had arrived after all; loss estimate %.2f\n", delivered, lost, false_lost, (double)st.loss);
     stop();
@@ -213,7 +216,7 @@ static void test_rough(void) {
     chan_config cfg;
     chan_defaults(&cfg);
     cfg.max_message[3] = 8 << 20;
-    cfg.rekey_time = 2000000;                                         /* and the keys move on every two seconds meanwhile */
+    cfg.rekey_time = 500000;                                          /* and the keys move on every two seconds meanwhile */
     start(&cfg, &cfg, &rough, 4);
     enum { BIG = 3 << 20, ROUNDS = 400 };
     u8 *const big = malloc(BIG);
@@ -347,7 +350,7 @@ static void test_rogue(void) {
     u32 v;
     u64 w;
     for (u32 type = 0; type < 256; type++) {
-        if ((type >= 1 && type <= 5) || (type >= 0x10 && type < 0x20)) continue;
+        if ((type >= 1 && type <= 6) || (type >= 0x10 && type < 0x20)) continue;
         b = frame_start(buf, sizeof buf); bits_uint(&b, &type, 0, 255);
         BROKEN(rogue_send(buf, bits_size(&b)));
     }
