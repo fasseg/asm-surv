@@ -170,8 +170,8 @@ fn source_file(key: &str) -> Option<PathBuf> {
     }
     let (id, map) = plain.strip_prefix("ph:")?.split_once(':')?;
     let file = |res| download(&format!("polyhaven/tex/{id}_{map}_{res}.jpg"));
-    let big = file("2k");
-    Some(if big.exists() { big } else { file("1k") })
+    // The finest there is; 4k only for what is laid out over several metres
+    Some(["4k", "2k"].map(file).into_iter().find(|p| p.exists()).unwrap_or_else(|| file("1k")))
 }
 
 pub fn load(key: &str) -> Result<Image> {

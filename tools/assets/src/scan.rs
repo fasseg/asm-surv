@@ -269,7 +269,13 @@ pub fn atlas_image(key: &str) -> Result<Image> {
     let bad = || Error::new(format!("bad atlas '{key}'"));
     let (index, map) = key.split_once(':').ok_or_else(bad)?;
     let cells = library().atlases.get(index.parse::<usize>().map_err(|_| bad())?).ok_or_else(bad)?;
-    let side = 1024usize;
+    // Colour and relief from the 2k files where they are there, the rest needs no more than 1k
+    let find = |cell: &Cell, name: &str| {
+        let dir = download(&cell.dir);
+        Some(dir.join(name.replace("_1k.", "_2k."))).filter(|p| map != "arm" && p.exists()).unwrap_or_else(|| dir.join(name))
+    };
+    let fine = |c: &Cell| map != "arm" && find(c, if map == "nor" { &c.normal } else { &c.diff }).to_string_lossy().contains("_2k.");
+    let side = if cells.iter().any(fine) { 2048usize } else { 1024 };
     let fill = match map {
         "nor" => [128, 128, 255, 255],
         _ => [128, 128, 128, 255],
@@ -282,7 +288,8 @@ pub fn atlas_image(key: &str) -> Result<Image> {
             _ => &cell.arm,
         };
         let dir = download(&cell.dir);
-        let mut image = fit(read_image(&dir.join(file))?, side, &dir.join(file))?;
+        let path = find(cell, file);
+        let mut image = fit(read_image(&path)?, side, &path)?;
         if cell.alpha && map == "diff" {
             let path = dir.join("alpha.png");
             let alpha = fit(read_image(&path)?, side, &path)?;
@@ -296,6 +303,9 @@ pub fn atlas_image(key: &str) -> Result<Image> {
                 if map == "diff" {
                     let l = p[0] as f32 * 0.3 + p[1] as f32 * 0.55 + p[2] as f32 * 0.15;
                     (0..3).for_each(|k| p[k] = ((p[k] as f32 * 0.35 + l * 0.65) * gain).min(255.0) as u8);
+                } else if map == "arm" && cell.dir.ends_with("boulder_05") {
+                    // Its map was laid out for other texture coordinates
+                    *p = [255, 215, 0, 255];
                 } else if map == "arm" {
                     p[1] = 150 + (p[1] as u32 * 105 / 255) as u8;
                 }
@@ -314,7 +324,7 @@ pub fn atlas_image(key: &str) -> Result<Image> {
     Ok(Image { width: 2 * side as u32, height: 2 * side as u32, pixels })
 }
 
-/// Nearest-neighbour resize to the square cell; almost all sources already match.
+/// Resize to the square cell, smooth when it grows; almost all sources already match.
 fn fit(image: Image, side: usize, path: &Path) -> Result<Image> {
     let (w, h) = (image.width as usize, image.height as usize);
     if w == side && h == side {
@@ -322,6 +332,21 @@ fn fit(image: Image, side: usize, path: &Path) -> Result<Image> {
     }
     if w == 0 || h == 0 {
         return Err(Error::new(format!("{}: empty image", path.display())));
+    }
+    if w < side || h < side {
+        let at = |x: usize, y: usize, k: usize| f32::from(image.pixels[(y.min(h - 1) * w + x.min(w - 1)) * 4 + k]);
+        let mut pixels = Vec::with_capacity(side * side * 4);
+        for i in 0..side * side {
+            let x = ((i % side) as f32 + 0.5) * w as f32 / side as f32 - 0.5;
+            let y = ((i / side) as f32 + 0.5) * h as f32 / side as f32 - 0.5;
+            let (x, y) = (x.max(0.0), y.max(0.0));
+            let (u, v, x, y) = (x.fract(), y.fract(), x as usize, y as usize);
+            pixels.extend((0..4).map(|k| {
+                let (top, low) = (at(x, y, k) * (1.0 - u) + at(x + 1, y, k) * u, at(x, y + 1, k) * (1.0 - u) + at(x + 1, y + 1, k) * u);
+                (top * (1.0 - v) + low * v + 0.5) as u8
+            }));
+        }
+        return Ok(Image { width: side as u32, height: side as u32, pixels });
     }
     let pixels = (0..side * side)
         .flat_map(|i| {
