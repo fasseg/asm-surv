@@ -62,7 +62,7 @@
     vkf oldLayout, %7
     vkf newLayout, %8
     vkf_at subresourceRange
-    dd %2, 0, VK_REMAINING_MIP_LEVELS, 0, 1
+    dd %2, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS
   endvk
   vkstruct %1, VkDependencyInfo, VK_STRUCTURE_TYPE_DEPENDENCY_INFO
     vkf imageMemoryBarrierCount, 1

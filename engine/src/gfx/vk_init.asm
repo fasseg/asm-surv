@@ -82,6 +82,7 @@ endvk
 
 vkstruct features13, VkPhysicalDeviceVulkan13Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
   vkf pNext, features11
+  vkf shaderDemoteToHelperInvocation, 1
   vkf synchronization2, 1
   vkf dynamicRendering, 1
 endvk

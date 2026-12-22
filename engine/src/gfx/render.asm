@@ -304,6 +304,7 @@ proc render_scene, 0, rbx, r12, r13, r14
   mov ecx, PHASES
   vkcall vkCmdCopyBuffer
   barrier rbx, bar_copied
+  barrier rbx, bar_pyramid             ; every cull pass has it bound, so before the first
 
   mov rdi, rbx
   xor esi, esi
@@ -317,7 +318,6 @@ proc render_scene, 0, rbx, r12, r13, r14
 
   ; Depth pyramid, one dispatch per level
   barrier rbx, bar_depth_read
-  barrier rbx, bar_pyramid
   mov rdi, rbx
   mov esi, VK_PIPELINE_BIND_POINT_COMPUTE
   mov rdx, [rel g_pipe_pyramid]
