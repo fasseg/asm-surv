@@ -1,9 +1,10 @@
 //! Every model by name.
 
-mod animals;
+pub mod animals;
 mod buildings;
 pub mod chars;
 mod devices;
+mod drones;
 mod furniture;
 mod items;
 mod nature;

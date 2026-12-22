@@ -478,7 +478,7 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
     let side = size as f32;
     // Which triangle owns a texel; a border of half a texel is included.
     let mut owner = vec![u32::MAX; n * n];
-    let mut inside = vec![-1.0f32; n * n];
+    let mut inside = vec![-9.0f32; n * n];
     for (i, t) in m.idx.as_chunks::<3>().0.iter().enumerate() {
         let p = t.map(|v| m.uv[v as usize] * side - 0.5);
         let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
@@ -494,16 +494,11 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
                 let w0 = (p[1] - q).perp_dot(p[2] - q) / area;
                 let w1 = (p[2] - q).perp_dot(p[0] - q) / area;
                 let least = w0.min(w1).min(1.0 - w0 - w1);
-                let depth = least * area.abs() / longest;
-                if depth > -1.5 && (least >= 0.0 || inside[y * n + x] < 0.0) && depth > inside[y * n + x].min(0.0) - 1.5 {
-                    if inside[y * n + x] >= 0.0 && least < 0.0 {
-                        continue;
-                    }
-                    if owner[y * n + x] != u32::MAX && inside[y * n + x] >= depth.min(0.0) && least < 0.0 {
-                        continue;
-                    }
-                    owner[y * n + x] = i as u32;
-                    inside[y * n + x] = depth;
+                let k = y * n + x;
+                // Inside wins, then whoever is closest.
+                let near = if least >= 0.0 { 0.0 } else { least * area.abs() / longest };
+                if near > -1.5 && near > inside[k] {
+                    (owner[k], inside[k]) = (i as u32, near);
                 }
             }
         }
@@ -608,4 +603,10 @@ fn fill_gaps(a: &mut [[f32; 4]], n: usize) {
         }
     }
     a.copy_from_slice(&levels[0].1);
+}
+
+/// An opaque pixel from a linear colour.
+pub fn srgb(c: Vec3) -> [u8; 4] {
+    let b = |v: f32| (linear_to_srgb(v) * 255.0 + 0.5) as u8;
+    [b(c.x), b(c.y), b(c.z), 255]
 }

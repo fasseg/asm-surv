@@ -34,16 +34,24 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     let out = words.pop().ok_or_else(|| Error::new("no output file"))?;
     let defs = defs::load()?;
     let mut names: Vec<(&str, Option<(&str, f32)>)> = Vec::new();
+    // `model^40` turns this one by 40 degrees more.
+    let mut turns: Vec<f32> = Vec::new();
     for w in &words {
+        let (w, turn) = match w.rsplit_once('^') {
+            Some((w, t)) => (w, t.parse().map_err(|_| Error::new("bad angle"))?),
+            None => (*w, 0.0),
+        };
+        turns.resize(names.len(), 0.0);
         let (pattern, pose) = match w.split_once('@') {
             Some((name, clip)) => {
                 let (clip, time) = clip.split_once(':').unwrap_or((clip, "0"));
                 (name, Some((clip, time.parse().map_err(|_| Error::new("bad time"))?)))
             }
-            None => (*w, None),
+            None => (w, None),
         };
         if pattern.starts_with("scan:") || pattern.contains('+') {
             names.push((pattern, pose));
+            turns.push(turn);
             continue;
         }
         let before = names.len();
@@ -56,6 +64,8 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
                 names.push((&d.name, pose));
             }
         }
+        turns.resize(before, 0.0);
+        turns.resize(names.len(), turn);
         if names.len() == before {
             return Err(Error::new(format!("no model matches '{pattern}'")));
         }
@@ -94,7 +104,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         }
     }
     let bounds: Vec<_> = set.models.iter().map(crate::mb::Model::bounds).collect();
-    let mut places = layout(&bounds, yaw, tilt, real);
+    let mut places = layout(&bounds, &turns, yaw, tilt, real);
     if origin {
         for (_, p) in &mut places {
             (p.translation, p.scale, p.rotation) = ([0.0; 3], 1.0, [0.0, 0.0, 0.0, 1.0]);
@@ -103,7 +113,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     Ok((out.to_string(), crate::pack::placed(&set, &places)?))
 }
 
-fn layout(bounds: &[(Vec3, Vec3)], yaw: f32, tilt: f32, real: bool) -> Vec<(usize, Placement)> {
+fn layout(bounds: &[(Vec3, Vec3)], turns: &[f32], yaw: f32, tilt: f32, real: bool) -> Vec<(usize, Placement)> {
     let n = bounds.len();
     // The grid with the largest cells.
     let cell = |cols: usize| (WALL.0 / cols as f32).min(WALL.1 / n.div_ceil(cols) as f32);
@@ -118,7 +128,7 @@ fn layout(bounds: &[(Vec3, Vec3)], yaw: f32, tilt: f32, real: bool) -> Vec<(usiz
             // Lean each row towards the camera's height, so all are seen at the same angle.
             let height = ((rows as f32 - 1.0) / 2.0 - r as f32) * size;
             let rot = Quat::from_rotation_x(tilt.to_radians() + (height / 14.0).atan())
-                * Quat::from_rotation_y(yaw.to_radians());
+                * Quat::from_rotation_y((yaw + turns[i]).to_radians());
             let extent = if real { largest } else { turned_extent(*hi - *lo, rot) };
             let scale = size * 0.92 / extent;
             let at = vec3(

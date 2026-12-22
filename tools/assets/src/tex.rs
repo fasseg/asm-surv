@@ -1,7 +1,7 @@
 //! Textures by key, with a cache of compressed results.
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
-//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
+//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
 
 use std::fs;
@@ -138,11 +138,13 @@ pub fn load(key: &str) -> Result<Image> {
         if let Some(map) = rest.strip_prefix("tuft:") { tuft::image(map)? } else { flora::image(rest)? }
     } else if let Some(rest) = plain.strip_prefix("gen:") {
         texgen::generate(rest)?
+    } else if let Some(rest) = plain.strip_prefix("body:") {
+        crate::models::animals::baked(rest)?
     } else {
         return Err(Error::new(format!("bad texture key '{key}'")));
     };
     // Roughness needs less detail than colour.
-    if !plain.starts_with("gen:") && role_of(key) == Role::MetallicRoughness {
+    if !plain.starts_with("gen:") && !plain.starts_with("body:") && role_of(key) == Role::MetallicRoughness {
         image = shrink(&image, 1024);
     }
     for op in parts {
