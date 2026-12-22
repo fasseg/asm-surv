@@ -1,0 +1,93 @@
+; Calls a function with sentinels in every callee-saved register.
+%include "abi.inc"
+%include "engine.inc"
+
+; int abi_check(void *fn, a, b, c, u64 *result). 0 = registers and stack intact.
+global abi_check:function
+abi_check:
+  push rbp
+  push rbx
+  push r12
+  push r13
+  push r14
+  push r15
+  sub rsp, 24
+  mov [rsp], r8
+  mov rax, rdi
+  mov rdi, rsi
+  mov rsi, rdx
+  mov rdx, rcx
+  mov rbx, 0x1111111111111111
+  mov r12, 0x2222222222222222
+  mov r13, 0x3333333333333333
+  mov r14, 0x4444444444444444
+  mov r15, 0x5555555555555555
+  mov rbp, 0x6666666666666666
+  mov [rsp + 8], rsp
+  call rax
+  mov ecx, 1
+  cmp [rsp + 8], rsp
+  jne .out
+  mov rdx, 0x1111111111111111
+  cmp rbx, rdx
+  jne .out
+  mov rdx, 0x2222222222222222
+  cmp r12, rdx
+  jne .out
+  mov rdx, 0x3333333333333333
+  cmp r13, rdx
+  jne .out
+  mov rdx, 0x4444444444444444
+  cmp r14, rdx
+  jne .out
+  mov rdx, 0x5555555555555555
+  cmp r15, rdx
+  jne .out
+  mov rdx, 0x6666666666666666
+  cmp rbp, rdx
+  jne .out
+  xor ecx, ecx
+.out:
+  mov rdx, [rsp]
+  mov [rdx], rax
+  mov eax, ecx
+  add rsp, 24
+  pop r15
+  pop r14
+  pop r13
+  pop r12
+  pop rbx
+  pop rbp
+  ret
+
+; Reports rsp inside bodies of differently shaped procs
+proc align_probe_0
+  mov rax, rsp
+  return
+endproc
+proc align_probe_1, 8, rbx
+  mov rax, rsp
+  return
+endproc
+proc align_probe_2, 40, rbx, r12
+  mov rax, rsp
+  return
+endproc
+proc align_probe_5, 1, rbx, r12, r13, r14, r15
+  mov rax, rsp
+  return
+endproc
+
+; engine.inc layout as seen by NASM, compared against engine.h
+section .rodata
+global asm_layout
+asm_layout:
+  dd eng_desc_size, eng_desc.title, eng_desc.width, eng_desc.height, eng_desc.flags
+  dd eng_desc.max_frames, eng_desc.init, eng_desc.update, eng_desc.shutdown, eng_desc.user
+  dd eng_frame_size, eng_frame.index, eng_frame.time, eng_frame.dt, eng_frame.width, eng_frame.height
+  dd eng_input_size, eng_input.keys_down, eng_input.keys_pressed, eng_input.mouse_x, eng_input.mouse_y
+  dd eng_input.mouse_dx, eng_input.mouse_dy, eng_input.wheel, eng_input.buttons, eng_input.focused
+  dd eng_arena_size, eng_arena.base, eng_arena.cap, eng_arena.used
+  dd ENG_VALIDATION, ENG_VSYNC
+global asm_layout_count
+asm_layout_count: dd ($ - asm_layout) / 4

@@ -1,0 +1,62 @@
+; Public API for assembly games. Keep in sync with engine.h (checked by make test).
+%ifndef ENGINE_INC
+%define ENGINE_INC
+
+struc eng_desc
+  .title       resq 1
+  .width       resd 1
+  .height      resd 1
+  .flags       resd 1
+  .reserved    resd 1
+  .max_frames  resq 1      ; 0 = run until closed
+  .init        resq 1      ; void (void *user), may be 0
+  .update      resq 1      ; void (void *user, const eng_frame *), may be 0
+  .shutdown    resq 1      ; void (void *user), may be 0
+  .user        resq 1
+endstruc
+
+%define ENG_VALIDATION 1   ; Vulkan validation layer, eng_run returns 3 on any error
+%define ENG_VSYNC      2
+
+struc eng_frame
+  .index       resq 1
+  .time        resq 1      ; f64 seconds since start
+  .dt          resd 1      ; f32 seconds
+  .width       resd 1
+  .height      resd 1
+  .reserved    resd 1
+endstruc
+
+struc eng_input
+  .keys_down     resq 4    ; bitset by evdev keycode
+  .keys_pressed  resq 4    ; went down this frame
+  .mouse_x       resd 1
+  .mouse_y       resd 1
+  .mouse_dx      resd 1    ; raw, unaccelerated
+  .mouse_dy      resd 1
+  .wheel         resd 1
+  .buttons       resd 1    ; bit 0 left, 1 right, 2 middle
+  .focused       resd 1
+  .reserved      resd 1
+endstruc
+
+struc eng_arena
+  .base   resq 1
+  .cap    resq 1
+  .used   resq 1
+endstruc
+
+%define KEY_ESC 1
+%define KEY_W 17
+%define KEY_A 30
+%define KEY_S 31
+%define KEY_D 32
+%define KEY_F 33
+%define KEY_M 50
+
+%ifndef ENGINE_IMPL
+extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
+extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
+extern eng_arena_init, eng_arena_alloc, eng_arena_reset, eng_arena_free
+%endif
+%endif

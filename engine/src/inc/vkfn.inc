@@ -1,0 +1,69 @@
+; Vulkan entry points as X-macro lists. Pointers live in p_<name>.
+%ifndef VKFN_INC
+%define VKFN_INC
+
+%macro VK_INSTANCE_FNS 1
+  %1 vkDestroyInstance
+  %1 vkEnumeratePhysicalDevices
+  %1 vkGetPhysicalDeviceProperties
+  %1 vkGetPhysicalDeviceQueueFamilyProperties
+  %1 vkGetPhysicalDeviceFeatures2
+  %1 vkGetPhysicalDeviceSurfaceSupportKHR
+  %1 vkGetPhysicalDeviceSurfaceCapabilitiesKHR
+  %1 vkGetPhysicalDeviceSurfaceFormatsKHR
+  %1 vkGetPhysicalDeviceSurfacePresentModesKHR
+  %1 vkCreateWaylandSurfaceKHR
+  %1 vkDestroySurfaceKHR
+  %1 vkCreateDevice
+  %1 vkGetDeviceProcAddr
+%endmacro
+
+%macro VK_DEBUG_FNS 1
+  %1 vkCreateDebugUtilsMessengerEXT
+  %1 vkDestroyDebugUtilsMessengerEXT
+%endmacro
+
+%macro VK_DEVICE_FNS 1
+  %1 vkDestroyDevice
+  %1 vkGetDeviceQueue
+  %1 vkDeviceWaitIdle
+  %1 vkCreateSwapchainKHR
+  %1 vkDestroySwapchainKHR
+  %1 vkGetSwapchainImagesKHR
+  %1 vkAcquireNextImageKHR
+  %1 vkQueuePresentKHR
+  %1 vkQueueSubmit2
+  %1 vkCreateImageView
+  %1 vkDestroyImageView
+  %1 vkCreateSemaphore
+  %1 vkDestroySemaphore
+  %1 vkWaitSemaphores
+  %1 vkCreateCommandPool
+  %1 vkDestroyCommandPool
+  %1 vkResetCommandPool
+  %1 vkAllocateCommandBuffers
+  %1 vkBeginCommandBuffer
+  %1 vkEndCommandBuffer
+  %1 vkCreateShaderModule
+  %1 vkDestroyShaderModule
+  %1 vkCreatePipelineLayout
+  %1 vkDestroyPipelineLayout
+  %1 vkCreateGraphicsPipelines
+  %1 vkDestroyPipeline
+  %1 vkCmdPipelineBarrier2
+  %1 vkCmdBeginRendering
+  %1 vkCmdEndRendering
+  %1 vkCmdBindPipeline
+  %1 vkCmdSetViewport
+  %1 vkCmdSetScissor
+  %1 vkCmdPushConstants
+  %1 vkCmdDraw
+%endmacro
+
+%macro VKFN_EXTERN 1
+  extern p_%1
+%endmacro
+VK_INSTANCE_FNS VKFN_EXTERN
+VK_DEBUG_FNS VKFN_EXTERN
+VK_DEVICE_FNS VKFN_EXTERN
+%endif
