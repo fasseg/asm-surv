@@ -213,6 +213,7 @@ float online_ticks(sim_input *held, float dt) {
         g.cmd_count = 0;
         for (int i = 0; i < s->event_count; i++) hud_event(s, &s->events[i]);
         scene_after_tick(s);
+        app_follow_opened();
     }
     return (float)(o.left / (double)SIM_DT);
 }

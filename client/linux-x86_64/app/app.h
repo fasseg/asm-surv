@@ -38,6 +38,7 @@ static inline player *me(void) { return &g.s->players[g.me]; }
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n);
 void app_command(const sim_cmd *cmd);
 void app_open(window w);
+void app_follow_opened(void);          /* after every tick: a chest or station that opened gets its window */
 
 /* scene.c */
 void scene_init(void);

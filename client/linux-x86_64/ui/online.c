@@ -42,10 +42,12 @@ static void book_write(void) {
 /* --- pieces of the pages --- */
 
 /* A field of a page. While a dialog is open the page's fields rest */
+static dialog_id dialog_drawn;                       /* the one of the frame before */
 static int field(rect r, char *text, int size, field_id id, const char *placeholder, u32 flags) {
     int on = focus == id;
     if (dialog && id != F_DIALOG) { on = 0; (void)ui_field_as(r, text, size, &on, placeholder, flags); return 0; }
     const int before = on, enter = ui_field_as(r, text, size, &on, placeholder, flags);
+    if (id == F_DIALOG && dialog != dialog_drawn) return 0;   /* the click that opened the dialog is no click beside its field */
     if (on) focus = id; else if (before && focus == id) focus = F_NONE;
     return enter;
 }
@@ -552,7 +554,7 @@ static void person_dialog(void) {
     if (ui_button((rect){ r.x + r.w - 196, by, 160, 42 }, "Cancel", 1)) dialog = DLG_NONE;
 }
 
-static void dialogs(void) {
+static void dialogs_draw(void) {
     switch (dialog) {
     case DLG_PASSWORD: password_dialog(); break;
     case DLG_KEY: key_dialog(); break;
@@ -562,6 +564,11 @@ static void dialogs(void) {
     case DLG_NONE: break;
     }
 }
+static void dialogs(void) {
+    const dialog_id now = dialog;
+    dialogs_draw();
+    dialog_drawn = now;
+}
 int online_escape(void) {
     if (g.mode == MODE_TITLE && g.win != WIN_ONLINE) return 0;
     if (dialog) { if (dialog == DLG_PASSWORD || dialog == DLG_KEY || dialog == DLG_FAIL) forget_password(); dialog = DLG_NONE; focus = F_NONE; return 1; }
@@ -570,7 +577,11 @@ int online_escape(void) {
 }
 
 void online_page(rect r) {
-    if (!book_open && !book_failed) online_open();
+    if (!book_open && !book_failed) {                    /* came here straight from --connect: what went wrong stays on the screen */
+        const dialog_id shown = dialog;
+        online_open();
+        if (shown) { dialog = shown; focus = F_NONE; }
+    }
     if (dialog) ui_modal(0);                         /* the page lies below and rests */
     const float x = r.x + 40, w = r.w - 80;
     static const char *const tabs[] = { "JOIN", "HOST A GAME" };

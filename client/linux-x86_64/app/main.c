@@ -33,10 +33,13 @@ void app_shot(const char *path) { snprintf(next_shot, sizeof next_shot, "%s", pa
 void app_command(const sim_cmd *cmd) { if (g.s && g.cmd_count < (int)COUNT(g.cmds)) { g.cmds[g.cmd_count] = *cmd; g.cmds[g.cmd_count++].who = (u8)g.me; } }
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n) { const sim_cmd c = { .kind = kind, .a = a, .b = b, .n = n, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } }; app_command(&c); }
 
+static u32 box_seen = NONE32, dev_seen = NONE32; static int unseen;
+static int shows_box;                                  /* the window was opened by app_follow_opened */
 void app_open(window w) {
     if (g.win == w) return;
     if (g.win == WIN_NONE || w == WIN_NONE) ui_beep(w ? 3 : 4);
     if (w == WIN_NONE && g.s && (me()->open_container != NONE32 || me()->open_device != NONE32)) app_cmd(CMD_CLOSE, 0, 0, 0);
+    if (w == WIN_NONE) shows_box = 0;
     g.win = w;
 }
 
@@ -448,11 +451,25 @@ void app_enter_world(sim *s, u32 who) {
     left_over = 0;
     save_timer = 0;
     hud_reset();
+    box_seen = dev_seen = NONE32; unseen = shows_box = 0;
     scene_attach(g.s);
 }
 void app_leave_world(void) {
     drop_world();
     g.me = 0; g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0;
+}
+
+/* The window of a chest or a station follows the world, which says what is open. Online that is the server's word, a moment
+ * after the key; so a window closed meanwhile stays closed, and one opened by hand is not taken away */
+void app_follow_opened(void) {
+    const u32 crate = me()->open_container, dev = me()->open_device, box_before = box_seen, dev_before = dev_seen;
+    box_seen = crate; dev_seen = dev;
+    /* closed and opened again faster than the line: open for a second, and nobody shows it */
+    unseen = (crate != NONE32 || dev != NONE32) && !g.win ? unseen + 1 : 0;
+    if (unseen > SIM_HZ || (dev != dev_before && dev != NONE32) || (crate != box_before && crate != NONE32)) {
+        const int bench_open = dev != NONE32 && dev < MAX_DEVICES && g.s->devices[dev].kind == DEVICE_STATION;
+        if (!g.win) { app_open(bench_open ? WIN_CRAFT : WIN_INVENTORY); shows_box = 1; }
+    } else if (box_before != NONE32 && crate == NONE32 && dev == NONE32 && g.win == WIN_INVENTORY && shows_box) app_open(WIN_NONE);   /* walked away */
 }
 
 static void run_ticks(sim_input *held, double dt) {
@@ -466,7 +483,6 @@ static void run_ticks(sim_input *held, double dt) {
     while (left_over >= (double)SIM_DT) {
         left_over -= (double)SIM_DT;
         const u64 t0 = eng_time_ns();
-        const u32 box_before = me()->open_container, dev_before = me()->open_device;
         scene_before_tick(s);
         sim_tick(s, held, 1, g.cmds, g.cmd_count);              /* a game of one's own: the local player is number 0 */
         g.cmd_count = 0;
@@ -474,11 +490,7 @@ static void run_ticks(sim_input *held, double dt) {
         scene_after_tick(s);
         const float up = me()->recoil_pitch, side = me()->recoil_yaw;
         (void)up; (void)side;
-        if ((me()->open_device != dev_before && me()->open_device != NONE32) || (me()->open_container != box_before && me()->open_container != NONE32)) {
-            const int bench_open = me()->open_device != NONE32 && s->devices[me()->open_device].kind == DEVICE_STATION;
-            if (!g.win) app_open(bench_open ? WIN_CRAFT : WIN_INVENTORY);
-        }
-        if (box_before != NONE32 && me()->open_container == NONE32 && me()->open_device == NONE32 && g.win == WIN_INVENTORY) app_open(WIN_NONE);   /* walked away */
+        app_follow_opened();
         tick_ms += ((double)(eng_time_ns() - t0) / 1e6 - tick_ms) * 0.05;
     }
 }

@@ -13,6 +13,9 @@ static char new_name[NAME_SIZE];
 static int typing;
 static enum { ASK_NOTHING, ASK_LEAVE, ASK_REMOVE, ASK_HAND_OVER, ASK_UNSTUCK } ask;
 static u32 ask_who;
+/* Whom this founder has asked: the server tells nobody of invitations but the invited */
+static struct { u32 person; u64 tick; } invited[CREW_SIZE];
+static int invited_next;
 
 static u32 my_person(void) { return me()->person; }
 static const person *person_at(const sim *s, u32 i) { return i < MAX_PEOPLE && s->people[i].used ? &s->people[i] : 0; }
@@ -21,6 +24,11 @@ static const crew *crew_of(const sim *s, const person *p) { return p && p->crew 
 static const char *name_at(const sim *s, u32 i) { const person *p = person_at(s, i); return p && p->name[0] ? p->name : i == my_person() ? online_player_name() : "Somebody"; }
 
 static void order(crew_act act, u32 b) { app_cmd(CMD_CREW, act, b, 0); }
+
+static int was_invited(const sim *s, u32 who) {
+    for (int i = 0; i < CREW_SIZE; i++) if (invited[i].tick && invited[i].person == who && s->tick >= invited[i].tick && s->tick < invited[i].tick + 60 * SIM_HZ) return 1;
+    return 0;
+}
 
 /* --- the window --- */
 
@@ -102,8 +110,12 @@ static void others(sim *s, const crew *c, float x, float y, float w, float botto
         const rect q = { x, ry, w - 14, ROW - 4 };
         ui_box(q, RGBA(255, 255, 255, ui_hover(q) ? 18 : n++ & 1 ? 8 : 4), 2);
         ui_fit(x + 14, ry + 10, q.w - 130, 18, C_TEXT, name_at(s, who));
-        if (lead && p->invite == s->people[my_person()].crew) ui_text(q.x + q.w - 14, ry + 12, 15, C_DIM, RIGHT, "asked");
-        else if (lead && ui_button((rect){ q.x + q.w - 100, ry + 5, 94, 32 }, "Invite", spare)) order(CREW_INVITE, who);
+        if (lead && (p->invite == s->people[my_person()].crew || was_invited(s, who))) ui_text(q.x + q.w - 14, ry + 12, 15, C_DIM, RIGHT, "asked");
+        else if (lead && ui_button((rect){ q.x + q.w - 100, ry + 5, 94, 32 }, "Invite", spare)) {
+            order(CREW_INVITE, who);
+            invited[invited_next].person = who; invited[invited_next].tick = s->tick;
+            invited_next = (invited_next + 1) % CREW_SIZE;
+        }
         ry += ROW;
     }
     ui_scroll_end();
