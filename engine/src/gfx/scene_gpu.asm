@@ -285,11 +285,100 @@ proc scene_gpu_load, 8, rbx, r12, r13, r14, r15
   return
 endproc
 
+; check_tables(const pak_header *)
+; Nothing the GPU follows may point outside the file's tables: LODs, indices, textures.
+proc check_tables, 0, rbx
+  mov rdx, [rdi + pak_header.meshes_off]
+  add rdx, rdi
+  mov r8d, [rdi + pak_header.mesh_count]
+.mesh:
+  mov eax, [rdx + pak_mesh.lod_count]
+  dec eax
+  cmp eax, LODS
+  jae .bad_mesh
+  mov r11d, [rdi + pak_header.vertex_count]
+  mov eax, [rdx + pak_mesh.vertex_offset]
+  sub r11, rax                         ; vertices left for this mesh
+  jbe .bad_mesh
+  xor r9d, r9d
+.lod:
+  mov ecx, r9d
+  shl ecx, 4
+  mov esi, [rdx + pak_mesh.lods + rcx + pak_lod.first_index]
+  mov ecx, [rdx + pak_mesh.lods + rcx + pak_lod.index_count]
+  lea rax, [rsi + rcx]
+  mov ebx, [rdi + pak_header.index_count]
+  cmp rax, rbx
+  ja .bad_mesh
+  shl rsi, 2
+  add rsi, rdi
+  add rsi, [rdi + pak_header.indices_off]
+  vpxor xmm0, xmm0, xmm0               ; largest index so far
+.eight:
+  cmp ecx, 8
+  jb .rest
+  vpmaxud ymm0, ymm0, [rsi]
+  add rsi, 32
+  sub ecx, 8
+  jmp .eight
+.rest:
+  vextracti128 xmm1, ymm0, 1
+  vpmaxud xmm0, xmm0, xmm1
+.one:
+  test ecx, ecx
+  jz .reduce
+  vmovd xmm1, [rsi]
+  vpmaxud xmm0, xmm0, xmm1
+  add rsi, 4
+  dec ecx
+  jmp .one
+.reduce:
+  vpshufd xmm1, xmm0, 0x4e
+  vpmaxud xmm0, xmm0, xmm1
+  vpshufd xmm1, xmm0, 0xb1
+  vpmaxud xmm0, xmm0, xmm1
+  vmovd eax, xmm0
+  cmp rax, r11
+  jae .bad_mesh
+  inc r9d
+  cmp r9d, LODS
+  jb .lod
+  add rdx, pak_mesh_size
+  dec r8d
+  jnz .mesh
+  vzeroupper
+
+  mov rdx, [rdi + pak_header.materials_off]
+  add rdx, rdi
+  mov r8d, [rdi + pak_header.material_count]
+  mov ecx, [rdi + pak_header.texture_count]
+.material:
+  %assign i 0
+  %rep 4
+    mov eax, [rdx + PAK_MATERIAL_TEXTURES + i * 4]
+    cmp eax, NO_TEXTURE
+    je .texture_ok_%[i]
+    cmp eax, ecx
+    jae .bad_material
+  .texture_ok_%[i]:
+    %assign i i + 1
+  %endrep
+  add rdx, PAK_MATERIAL_SIZE
+  dec r8d
+  jnz .material
+  return
+.bad_mesh:
+  panic "corrupt mesh table in pak"
+.bad_material:
+  panic "corrupt material table in pak"
+endproc
+
 ; assign_bins(const pak_header *)
 ; Copies the mesh table and gives each mesh LODS consecutive draw slots. Plain opaque
 ; meshes come first so each material class is one contiguous indirect draw.
 proc assign_bins, 8, rbx, r12, r13
   mov rbx, rdi
+  call check_tables
   mov r12d, [rbx + pak_header.mesh_count]
   lea rdi, [rel g_scene_arena]
   imul rsi, r12, pak_mesh_size
@@ -448,6 +537,25 @@ proc load_textures, 24, rbx, r12, r13, r14, r15
   lea eax, [r9 - 1]
   cmp eax, MAX_MIPS
   jae .corrupt
+  lea eax, [rcx - 1]
+  cmp eax, MAX_TEXTURE_SIZE
+  jae .corrupt
+  lea eax, [r8 - 1]
+  cmp eax, MAX_TEXTURE_SIZE
+  jae .corrupt
+  mov eax, ecx
+  or eax, r8d
+  bsr eax, eax                         ; same top bit as the larger side
+  inc eax
+  cmp r9d, eax
+  ja .corrupt                          ; more mips than the size allows
+  cmp esi, VK_FORMAT_BC7_SRGB_BLOCK
+  je .format_ok
+  cmp esi, VK_FORMAT_BC7_UNORM_BLOCK
+  je .format_ok
+  cmp esi, VK_FORMAT_BC5_UNORM_BLOCK
+  jne .corrupt
+.format_ok:
   call image_create
 
   ; One region per mip, checking the sizes add up

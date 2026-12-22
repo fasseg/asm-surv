@@ -14,7 +14,7 @@ SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
 SUITES  := core math jobs
-.PHONY: all assets test test-window test-render test-demos test-validate $(SUITES:%=test-%) bench shaders run run-debug vk clean
+.PHONY: all assets test test-window test-render test-demos test-validate test-pak $(SUITES:%=test-%) bench shaders run run-debug vk clean
 all: $(BUILD)/bin/demo $(BUILD)/bin/demo_c
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
@@ -86,6 +86,10 @@ $(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
 # The assembly and C demos must render identical frames.
 test-demos: $(BUILD)/bin/demo $(BUILD)/bin/demo_c $(BUILD)/assets/demo.pak
 	tests/same_frames.sh $(BUILD)/shots
+
+# Damaged scene files must be refused
+test-pak: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
+	tests/bad_paks.sh $(BUILD)/assets/demo.pak $(BUILD)/bad_paks
 
 # Must report no Vulkan errors. Needs vulkan-validation-layers.
 test-validate: all $(BUILD)/assets/demo.pak

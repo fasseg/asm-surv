@@ -54,4 +54,6 @@ endstruc
 %define PAK_VERTEX_SIZE    32
 %define PAK_MATERIAL_SIZE  64
 %define PAK_MATERIAL_FLAGS 44
+%define PAK_MATERIAL_TEXTURES 48       ; four texture indices
+%define MAX_TEXTURE_SIZE   16384
 %endif

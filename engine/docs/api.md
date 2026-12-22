@@ -41,6 +41,7 @@ Setup errors the engine cannot recover from print a line and exit with 1.
 | `make test` | kernels against C references, ABI, jobs | no |
 | `make test-render` | culling never changes the image | no |
 | `make test-demos` | C and assembly demos draw identical frames | no |
+| `make test-pak` | damaged scene files are refused | no |
 | `make test-validate` | no Vulkan validation errors | no |
 | `make test-window` | window, fullscreen, mouse capture | yes |
 | `make bench` | kernels against `gcc -O3 -march=x86-64-v3` | no |
