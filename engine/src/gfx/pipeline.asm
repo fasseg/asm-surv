@@ -4,27 +4,29 @@
 
 section .bss
 alignb 8
-global g_tri_layout, g_tri_pipeline
-g_tri_layout:    resq 1
-g_tri_pipeline:  resq 1
+global g_layout, g_mesh_pipeline
+g_layout:         resq 1
+g_mesh_pipeline:  resq 1
 
 section .rodata
 align 4
-spv_vert:        incbin "tri.vert.spv"
+spv_vert:        incbin "mesh.vert.spv"
 spv_vert_end:
 align 4
-spv_frag:        incbin "tri.frag.spv"
+spv_frag:        incbin "mesh.frag.spv"
 spv_frag_end:
 s_main:          db "main", 0
 align 4
 dynamic_states:  dd VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR
-push_range:      dd VK_SHADER_STAGE_VERTEX_BIT, 0, 8
+push_range:      dd PUSH_STAGES, 0, PUSH_SIZE
 
 section .data
 vkstruct module_ci, VkShaderModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO
 endvk
 
 vkstruct layout_ci, VkPipelineLayoutCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO
+  vkf setLayoutCount, 1
+  vkf pSetLayouts, g_set_layout
   vkf pushConstantRangeCount, 1
   vkf pPushConstantRanges, push_range
 endvk
@@ -56,6 +58,11 @@ endvk
 vkstruct multisample, VkPipelineMultisampleStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO
   vkf rasterizationSamples, VK_SAMPLE_COUNT_1_BIT
 endvk
+vkstruct depth_state, VkPipelineDepthStencilStateCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
+  vkf depthTestEnable, 1
+  vkf depthWriteEnable, 1
+  vkf depthCompareOp, VK_COMPARE_OP_GREATER_OR_EQUAL   ; reverse-Z
+endvk
 vkstruct blend_attachment, VkPipelineColorBlendAttachmentState
   vkf colorWriteMask, 0xf
 endvk
@@ -70,6 +77,7 @@ endvk
 vkstruct rendering_ci, VkPipelineRenderingCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO
   vkf colorAttachmentCount, 1
   vkf pColorAttachmentFormats, g_sc_format
+  vkf depthAttachmentFormat, DEPTH_FORMAT
 endvk
 
 vkstruct pipeline_ci, VkGraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO
@@ -81,6 +89,7 @@ vkstruct pipeline_ci, VkGraphicsPipelineCreateInfo, VK_STRUCTURE_TYPE_GRAPHICS_P
   vkf pViewportState, viewport_state
   vkf pRasterizationState, raster_state
   vkf pMultisampleState, multisample
+  vkf pDepthStencilState, depth_state
   vkf pColorBlendState, blend_state
   vkf pDynamicState, dynamic_state
 endvk
@@ -113,10 +122,10 @@ proc pipelines_init
   mov rdi, [rel g_dev]
   lea rsi, [rel layout_ci]
   xor edx, edx
-  lea rcx, [rel g_tri_layout]
+  lea rcx, [rel g_layout]
   vkcall vkCreatePipelineLayout
   vkcheck "vkCreatePipelineLayout"
-  mov rax, [rel g_tri_layout]
+  mov rax, [rel g_layout]
   mov [rel pipeline_ci + VkGraphicsPipelineCreateInfo.layout], rax
 
   mov rdi, [rel g_dev]
@@ -124,7 +133,7 @@ proc pipelines_init
   mov edx, 1
   lea rcx, [rel pipeline_ci]
   xor r8d, r8d
-  lea r9, [rel g_tri_pipeline]
+  lea r9, [rel g_mesh_pipeline]
   vkcall vkCreateGraphicsPipelines
   vkcheck "vkCreateGraphicsPipelines"
 
@@ -141,11 +150,11 @@ endproc
 
 proc pipelines_shutdown
   mov rdi, [rel g_dev]
-  mov rsi, [rel g_tri_pipeline]
+  mov rsi, [rel g_mesh_pipeline]
   xor edx, edx
   vkcall vkDestroyPipeline
   mov rdi, [rel g_dev]
-  mov rsi, [rel g_tri_layout]
+  mov rsi, [rel g_layout]
   xor edx, edx
   vkcall vkDestroyPipelineLayout
   return

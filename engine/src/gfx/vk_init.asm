@@ -64,13 +64,31 @@ endvk
 vkstruct surface_ci, VkWaylandSurfaceCreateInfoKHR, VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
 endvk
 
+vkstruct features11, VkPhysicalDeviceVulkan11Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES
+  vkf shaderDrawParameters, 1
+endvk
+
+vkstruct features10, VkPhysicalDeviceFeatures
+  vkf multiDrawIndirect, 1
+  vkf drawIndirectFirstInstance, 1
+  vkf samplerAnisotropy, 1
+  vkf textureCompressionBC, 1
+endvk
+
 vkstruct features13, VkPhysicalDeviceVulkan13Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES
+  vkf pNext, features11
   vkf synchronization2, 1
   vkf dynamicRendering, 1
 endvk
 
 vkstruct features12, VkPhysicalDeviceVulkan12Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
   vkf pNext, features13
+  vkf drawIndirectCount, 1
+  vkf shaderSampledImageArrayNonUniformIndexing, 1
+  vkf descriptorBindingPartiallyBound, 1
+  vkf runtimeDescriptorArray, 1
+  vkf samplerFilterMinmax, 1
+  vkf scalarBlockLayout, 1
   vkf timelineSemaphore, 1
   vkf bufferDeviceAddress, 1
 endvk
@@ -86,6 +104,7 @@ vkstruct device_ci, VkDeviceCreateInfo, VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
   vkf pQueueCreateInfos, queue_ci
   vkf enabledExtensionCount, 1
   vkf ppEnabledExtensionNames, device_exts
+  vkf pEnabledFeatures, features10
 endvk
 
 section .text

@@ -1,0 +1,209 @@
+; CPU side of the scene: pak loading, instance arrays, camera and sun.
+%include "abi.inc"
+%include "engine.inc"
+%include "pak.inc"
+
+%define SYS_open       2
+%define SYS_fstat      5
+%define STAT_SIZE      144
+%define STAT_ST_SIZE   48
+%define PROT_READ      1
+%define MAP_PRIVATE_POPULATE 0x8002
+
+extern scene_gpu_load, scene_gpu_changed
+
+section .bss
+alignb 32
+global g_scene, g_scene_loaded, g_camera
+g_scene:         resb eng_scene_size
+alignb 8
+arena:           resb eng_arena_size
+g_camera:        resb eng_camera_size
+g_scene_loaded:  resd 1
+
+section .data
+align 4
+global g_sun
+g_sun:           dd 0.4082483, 0.8164966, 0.4082483
+
+section .text
+
+; int check_section(u64 off, u64 count, u64 stride, u64 file_size). 1 = in bounds and aligned.
+check_section:
+  xor eax, eax
+  imul rsi, rdx                        ; both fit in 32 bits, no overflow
+  test edi, 63
+  jnz .bad
+  cmp rdi, rcx
+  ja .bad
+  sub rcx, rdi
+  cmp rsi, rcx
+  ja .bad
+  mov eax, 1
+.bad:
+  ret
+
+%macro section_ok 3                    ; count field, offset field, stride
+  mov rdi, [rbx + pak_header.%2]
+  mov esi, [rbx + pak_header.%1]
+  mov edx, %3
+  mov rcx, r12
+  call check_section
+  test eax, eax
+  jz .bad
+%endmacro
+
+; int pak_valid(const pak_header *, u64 file_size)
+; Guards against truncated or foreign files. Deep checks live in `cooker --check`.
+proc pak_valid, 0, rbx, r12
+  mov rbx, rdi
+  mov r12, rsi
+  cmp r12, pak_header_size
+  jb .bad
+  cmp dword [rbx + pak_header.magic], PAK_MAGIC
+  jne .bad
+  cmp dword [rbx + pak_header.version], PAK_VERSION
+  jne .bad
+  cmp [rbx + pak_header.file_size], r12
+  jne .bad
+  cmp dword [rbx + pak_header.mesh_count], 0
+  je .bad
+  section_ok vertex_count, vertices_off, PAK_VERTEX_SIZE
+  section_ok index_count, indices_off, 4
+  section_ok mesh_count, meshes_off, pak_mesh_size
+  section_ok material_count, materials_off, PAK_MATERIAL_SIZE
+  section_ok texture_count, textures_off, pak_texture_size
+  mov rdi, [rbx + pak_header.instances_off]
+  mov esi, [rbx + pak_header.instance_count]
+  add rsi, 7
+  and rsi, -8
+  mov edx, 9 * 4
+  mov rcx, r12
+  call check_section
+  return
+.bad:
+  xor eax, eax
+  return
+endproc
+
+; int eng_scene_load(const char *path, u64 extra)
+proc eng_scene_load, STAT_SIZE, rbx, r12, r13, r14
+  cmp dword [rel g_scene_loaded], 0
+  jne .fail
+  mov r14, rsi
+  xor esi, esi
+  syscall3 SYS_open
+  test eax, eax
+  js .fail
+  mov r13d, eax
+  mov edi, eax
+  mov rsi, rsp
+  syscall3 SYS_fstat
+  mov r12, [rsp + STAT_ST_SIZE]
+  xor edi, edi
+  mov rsi, r12
+  mov edx, PROT_READ
+  mov r10d, MAP_PRIVATE_POPULATE
+  mov r8d, r13d
+  xor r9d, r9d
+  syscall3 SYS_mmap                    ; fails cleanly on empty files
+  mov rbx, rax
+  mov edi, r13d
+  syscall3 SYS_close
+  cmp rbx, -4096
+  ja .fail
+  mov rdi, rbx
+  mov rsi, r12
+  call pak_valid
+  test eax, eax
+  jz .unmap_fail
+
+  ; Instance arrays: 9 streams of `capacity` elements, each 64-byte aligned
+  mov ecx, [rbx + pak_header.instance_count]
+  mov [rel g_scene + eng_scene.count], rcx
+  add r14, rcx
+  add r14, 15
+  and r14, -16
+  mov [rel g_scene + eng_scene.capacity], r14
+  lea rdi, [rel arena]
+  imul rsi, r14, 9 * 4
+  call eng_arena_init
+  test eax, eax
+  js .unmap_fail
+  xor r13d, r13d
+.array:
+  lea rdi, [rel arena]
+  lea rsi, [r14 * 4]
+  mov edx, 64
+  call eng_arena_alloc
+  lea rcx, [rel g_scene]
+  mov [rcx + r13 * 8], rax             ; eight transform streams, then mesh ids
+  mov rdi, rax
+  mov eax, [rbx + pak_header.instance_count]
+  mov ecx, eax
+  add rax, 7
+  and rax, -8
+  imul rax, r13
+  lea rsi, [rbx + rax * 4]
+  add rsi, [rbx + pak_header.instances_off]
+  rep movsd
+  inc r13d
+  cmp r13d, 9
+  jb .array
+
+  mov eax, [rbx + pak_header.mesh_count]
+  mov [rel g_scene + eng_scene.mesh_count], eax
+  lea rsi, [rbx + pak_header.bounds_min]
+  lea rdi, [rel g_scene + eng_scene.bounds_min]
+  mov ecx, 6
+  rep movsd
+  mov rdi, rbx
+  mov rsi, r12
+  call scene_gpu_load
+  mov dword [rel g_scene_loaded], 1
+  mov rdi, rbx
+  mov rsi, r12
+  syscall3 SYS_munmap
+  xor eax, eax
+  return
+.unmap_fail:
+  mov rdi, rbx
+  mov rsi, r12
+  syscall3 SYS_munmap
+.fail:
+  mov eax, -1
+  return
+endproc
+
+proc eng_scene_get
+  lea rax, [rel g_scene]
+  return
+endproc
+
+proc eng_scene_changed
+  mov rax, [rel g_scene + eng_scene.count]
+  cmp rax, [rel g_scene + eng_scene.capacity]
+  ja .too_many
+  call scene_gpu_changed
+  return
+.too_many:
+  panic "eng_scene.count is larger than its capacity"
+endproc
+
+; void eng_camera_set(const eng_camera *c)
+proc eng_camera_set
+  vmovups xmm0, [rdi]
+  vmovups xmm1, [rdi + eng_camera_size - 16]
+  vmovups [rel g_camera], xmm0
+  vmovups [rel g_camera + eng_camera_size - 16], xmm1
+  return
+endproc
+
+; void eng_sun_set(const float to_sun[3])
+proc eng_sun_set
+  mov rax, [rdi]
+  mov ecx, [rdi + 8]
+  mov [rel g_sun], rax
+  mov [rel g_sun + 8], ecx
+  return
+endproc

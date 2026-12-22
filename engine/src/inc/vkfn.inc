@@ -13,6 +13,7 @@
   %1 vkGetPhysicalDeviceSurfacePresentModesKHR
   %1 vkCreateWaylandSurfaceKHR
   %1 vkDestroySurfaceKHR
+  %1 vkGetPhysicalDeviceMemoryProperties
   %1 vkCreateDevice
   %1 vkGetDeviceProcAddr
 %endmacro
@@ -56,7 +57,30 @@
   %1 vkCmdSetViewport
   %1 vkCmdSetScissor
   %1 vkCmdPushConstants
-  %1 vkCmdDraw
+  %1 vkCmdBindDescriptorSets
+  %1 vkCmdBindIndexBuffer
+  %1 vkCmdDrawIndexed
+  %1 vkCmdCopyBufferToImage
+  %1 vkCreateBuffer
+  %1 vkDestroyBuffer
+  %1 vkGetBufferMemoryRequirements
+  %1 vkBindBufferMemory
+  %1 vkGetBufferDeviceAddress
+  %1 vkCreateImage
+  %1 vkDestroyImage
+  %1 vkGetImageMemoryRequirements
+  %1 vkBindImageMemory
+  %1 vkAllocateMemory
+  %1 vkFreeMemory
+  %1 vkMapMemory
+  %1 vkCreateSampler
+  %1 vkDestroySampler
+  %1 vkCreateDescriptorSetLayout
+  %1 vkDestroyDescriptorSetLayout
+  %1 vkCreateDescriptorPool
+  %1 vkDestroyDescriptorPool
+  %1 vkAllocateDescriptorSets
+  %1 vkUpdateDescriptorSets
 %endmacro
 
 %macro VKFN_EXTERN 1

@@ -1,0 +1,85 @@
+# .pak format, version 1
+
+Little-endian. The engine `mmap`s the file and uses it in place, so every section offset is
+64-byte aligned from the start of the file. World space is right-handed, y up (same as glTF).
+`src/inc/pak.inc` holds the NASM structs and must match.
+
+## Header, 128 bytes
+| off | type | field |
+|---|---|---|
+| 0 | u32 | magic `0x4B415045` ("EPAK") |
+| 4 | u32 | version = 1 |
+| 8 | u32 | vertex_count |
+| 12 | u32 | index_count |
+| 16 | u32 | mesh_count |
+| 20 | u32 | material_count |
+| 24 | u32 | texture_count |
+| 28 | u32 | instance_count |
+| 32 | u64 | vertices_off |
+| 40 | u64 | indices_off |
+| 48 | u64 | meshes_off |
+| 56 | u64 | materials_off |
+| 64 | u64 | textures_off |
+| 72 | u64 | instances_off |
+| 80 | u64 | file_size |
+| 88 | f32x3 | scene bounds min |
+| 100 | f32x3 | scene bounds max |
+| 112 | 16 bytes | zero |
+
+## Vertex, 32 bytes
+| off | type | field |
+|---|---|---|
+| 0 | f32x3 | position |
+| 12 | snorm16x2 | normal, octahedral |
+| 16 | f32x2 | uv |
+| 24 | snorm16x2 | tangent, octahedral |
+| 28 | f32 | tangent handedness, +1 or -1. bitangent = cross(n, t) * sign |
+
+Octahedral encode: `p = n.xy / (|n.x| + |n.y| + |n.z|)`; if `n.z < 0`:
+`p = (1 - |p.yx|) * (p.x >= 0 ? 1 : -1, p.y >= 0 ? 1 : -1)`. snorm16 = round(clamp(p, -1, 1) * 32767).
+
+## Indices
+u32 triangle list, counter-clockwise front faces. Relative to the mesh's `vertex_offset`.
+
+## Mesh, 96 bytes
+| off | type | field |
+|---|---|---|
+| 0 | f32x4 | bounding sphere in mesh space: centre, radius. Contains every vertex. |
+| 16 | u32 | vertex_offset |
+| 20 | u32 | material |
+| 24 | u32 | lod_count, 1..4 |
+| 28 | u32 | zero |
+| 32 | 4 x { u32 first_index, u32 index_count, f32 error, u32 zero } | LOD 0 is full detail with error 0. Error is the absolute geometric error in mesh units, increasing. Unused entries repeat the last valid LOD. |
+
+## Material, 64 bytes
+| off | type | field |
+|---|---|---|
+| 0 | f32x4 | base colour factor, linear |
+| 16 | f32x3 | emissive factor, linear |
+| 28 | f32 | metallic factor |
+| 32 | f32 | roughness factor |
+| 36 | f32 | normal scale |
+| 40 | f32 | alpha cutoff, 0 = opaque |
+| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked |
+| 48 | u32 | base colour texture, 0xffffffff = none |
+| 52 | u32 | metallic-roughness texture (g = roughness, b = metallic) |
+| 56 | u32 | normal texture (rg only, z is reconstructed) |
+| 60 | u32 | emissive texture |
+
+## Texture, 32 bytes
+| off | type | field |
+|---|---|---|
+| 0 | u32 | width |
+| 4 | u32 | height |
+| 8 | u32 | mip_count, full chain down to 1x1 |
+| 12 | u32 | VkFormat: 146 BC7_SRGB, 145 BC7_UNORM, 141 BC5_UNORM |
+| 16 | u64 | data_off, from file start |
+| 24 | u64 | data_size |
+
+Mips follow each other without padding, mip 0 first. Mip n is `max(1, w >> n)` by `max(1, h >> n)`
+texels, stored as `ceil(w/4) * ceil(h/4)` blocks of 16 bytes.
+
+## Instances
+Nine arrays of `N = align_up(instance_count, 8)` 4-byte elements, back to back:
+px, py, pz, qx, qy, qz, qw, scale (f32), mesh (u32). Padding elements are zero.
+Quaternions are unit length. Scale is uniform and positive.

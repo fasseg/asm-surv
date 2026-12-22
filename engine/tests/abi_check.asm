@@ -92,6 +92,7 @@ asm_layout:
   dd eng_transforms_size, eng_transforms.px, eng_transforms.qx, eng_transforms.qw, eng_transforms.scale
   dd eng_spheres_size, eng_spheres.x, eng_spheres.r
   dd eng_camera_size, eng_camera.pos, eng_camera.yaw, eng_camera.pitch, eng_camera.fov_y, eng_camera.near
+  dd eng_scene_size, eng_scene.mesh, eng_scene.count, eng_scene.capacity, eng_scene.mesh_count, eng_scene.bounds_min, eng_scene.bounds_max
   dd ENG_VALIDATION, ENG_VSYNC
 global asm_layout_count
 asm_layout_count: dd ($ - asm_layout) / 4

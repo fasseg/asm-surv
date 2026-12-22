@@ -62,6 +62,18 @@ typedef struct eng_camera {
     float near;
 } eng_camera;
 
+/* Instance arrays are writable. Call eng_scene_changed after touching them or count. */
+typedef struct eng_scene {
+    float *px, *py, *pz;
+    float *qx, *qy, *qz, *qw; /* unit quaternions */
+    float *scale;             /* uniform, positive */
+    uint32_t *mesh;
+    uint64_t count, capacity;
+    uint32_t mesh_count;
+    float bounds_min[3], bounds_max[3];
+    uint32_t reserved;
+} eng_scene;
+
 /* Call once per process. 0 = ok, 3 = validation errors. Fatal setup errors exit(1). */
 int eng_run(const eng_desc *desc);
 void eng_quit(void);
@@ -74,6 +86,14 @@ void eng_log(const char *line);
 _Noreturn void eng_panic(const char *msg);
 int eng_streq(const char *a, const char *b);
 uint64_t eng_parse_u64(const char *s);
+
+/* Scene. Load once, from the init callback. extra = room for instances beyond the file's.
+ * Returns 0, or -1 if the file is missing or not a valid pak. */
+int eng_scene_load(const char *path, uint64_t extra);
+eng_scene *eng_scene_get(void);
+void eng_scene_changed(void);
+void eng_camera_set(const eng_camera *c);
+void eng_sun_set(const float to_sun[3]); /* unit vector */
 
 /* Jobs. eng_run starts and stops them itself. Workers: performance + efficiency cores. */
 typedef void (*eng_job_fn)(void *ctx, uint64_t begin, uint64_t end, uint32_t worker);

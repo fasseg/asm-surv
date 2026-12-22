@@ -72,8 +72,22 @@ struc eng_camera
   .near    resd 1
 endstruc
 
+struc eng_scene             ; starts like eng_transforms
+  .transforms  resb eng_transforms_size
+  .mesh        resq 1       ; u32 per instance
+  .count       resq 1       ; may be changed, up to capacity
+  .capacity    resq 1
+  .mesh_count  resd 1
+  .bounds_min  resd 3
+  .bounds_max  resd 3
+  .reserved    resd 1
+endstruc
+
 %define KEY_ESC 1
+%define KEY_Q 16
 %define KEY_W 17
+%define KEY_E 18
+%define KEY_SHIFT 42
 %define KEY_A 30
 %define KEY_S 31
 %define KEY_D 32
@@ -83,6 +97,7 @@ endstruc
 %ifndef ENGINE_IMPL
 extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
 extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
+extern eng_scene_load, eng_scene_get, eng_scene_changed, eng_camera_set, eng_sun_set
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes

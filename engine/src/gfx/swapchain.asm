@@ -7,6 +7,8 @@
 
 section .bss
 alignb 8
+global g_depth
+g_depth:       resb gpu_image_size
 global g_swapchain, g_sc_images, g_sc_w, g_sc_h, g_sc_format, g_sc_dirty
 g_swapchain:   resq 1
 g_sc_images:   resb MAX_SC_IMAGES * sc_image_size
@@ -192,6 +194,13 @@ proc swapchain_create, 0, rbx, r12, r13
   inc ebx
   cmp ebx, [rel image_count]
   jb .image
+  lea rdi, [rel g_depth]
+  mov esi, DEPTH_FORMAT
+  mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+  mov ecx, [rel g_sc_w]
+  mov r8d, [rel g_sc_h]
+  mov r9d, 1
+  call image_create
   mov dword [rel g_sc_dirty], 0
   return
 endproc
@@ -211,6 +220,8 @@ proc destroy_images, 0, rbx, r12
   add rbx, sc_image_size
   dec r12d
   jnz .next
+  lea rdi, [rel g_depth]
+  call image_destroy
   return
 endproc
 

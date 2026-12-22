@@ -23,7 +23,7 @@ vk:
 
 shaders: $(SPV)
 
-$(BUILD)/shaders/%.spv: shaders/%
+$(BUILD)/shaders/%.spv: shaders/% $(wildcard shaders/*.glsl)
 	@mkdir -p $(@D)
 	glslc --target-env=vulkan1.3 -O -o $@ $<
 	spirv-val --target-env vulkan1.3 $@
