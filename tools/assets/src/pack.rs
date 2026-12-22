@@ -58,6 +58,7 @@ fn material(m: &Mat, t: &mut Textures) -> Material {
         normal_scale: m.normal_scale,
         alpha_cutoff: m.cutoff,
         double_sided: m.double,
+        plant: 0,
         base_color_texture: t.opt(&m.base),
         metallic_roughness_texture: t.opt(&m.mr),
         normal_texture: t.opt(&m.normal),
@@ -89,6 +90,8 @@ fn geometry(name: &str, m: &crate::mb::MeshData) -> Geometry {
             indices: m.idx.clone(),
         },
         bake: None,
+        lods: Vec::new(),
+        sphere: None,
     }
 }
 
