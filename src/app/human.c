@@ -28,6 +28,8 @@ static void dress(human *h, const content *c, const human_state *st) {
         h->draw = h->pulled = h->full = h->fetch = h->whirl = h->spin = 0; h->fired = 10; h->cocked = !st->empty;
         const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
         if (model != NONE16) { rig_create(&h->held, model, TINT_DEFAULT); h->thing = held_find(model, &h->inside, &h->size); }
+        /* From outside a pistol is aimed with the other hand around the first */
+        if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.02f, -0.012f); }
     }
     for (int i = 0; i < WEAR_COUNT; i++) {
         const u16 w = st->worn[i];
@@ -142,7 +144,7 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
     const int hanging = st->dead || !(gun ? armed || two_hands : h->swing < 0.5f && k->style != HOLD_NOTHING);
     h->placed += ((placed ? 1.0f : 0.0f) - h->placed) * ease;
     h->natural += ((hanging ? 1.0f : 0.0f) - h->natural) * ease;
-    const int second = bow ? armed : k->left && !st->dead && (gun ? two_hands : placed || h->swing < 0.5f) && !(k->style == HOLD_SPEAR && (st->draw > 0 || h->draw > 0.05f));
+    const int second = bow ? armed : k->left && !st->dead && (gun ? two_hands || armed : placed || h->swing < 0.5f) && !(k->style == HOLD_SPEAR && (st->draw > 0 || h->draw > 0.05f));
     h->second += ((second ? 1.0f : 0.0f) - h->second) * ease;
 
     /* The held thing: as the hand hangs, as the clip wants it or at a place of its own */
@@ -269,7 +271,6 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     const float ease = 1 - expf(-dt * 12);
     m->crouch = lerpf(m->crouch, st->crouching && !st->dead, ease);
     m->arms = lerpf(m->arms, two_hands && !armed ? -0.6f : 0, ease);
-    m->off_arm = lerpf(m->off_arm, armed && k == HOLD_PISTOL ? -1.4f : 0, ease);
     m->aim = lerpf(m->aim, armed ? st->pitch : 0, ease);
     m->look_pitch = lerpf(m->look_pitch, armed ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);
     const quat q = quat_yaw(st->yaw);

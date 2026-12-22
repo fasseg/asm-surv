@@ -201,7 +201,13 @@ fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
 
 fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, tint: [f32; 3]) {
     let mat = file_mat(&format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), "", None, tint, 0.7, 0.35);
-    o.add(b, &format!("hair/short0{n}/short0{n}"), mat, 1800);
+    let (mut mesh, hidden) = o.human.wear(&format!("{SYSTEM}/hair/short0{n}/short0{n}.mhclo")).unwrap_or_else(|e| panic!("hair {n}: {e}"));
+    o.hidden.extend(hidden);
+    // A little off the scalp, which the thinned out mesh would cut
+    let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
+    mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
+    b.mat_id(mat);
+    b.add_raw(simplify(&mesh, 2600));
 }
 
 fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str) {

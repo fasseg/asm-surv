@@ -270,9 +270,9 @@ static int rig_turns(const rig *r, int skeleton, quat *turns) {
     const int neck = skeleton_bone(skeleton, "neck"), head = skeleton_bone(skeleton, "head"), gun = skeleton_bone(skeleton, "gun");
     if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading); }
     if (chest >= 0) turns[chest] = quat_euler(m->flinch.x + m->aim, m->bend + m->flinch.y, m->flinch.z);
-    if (m->arms != 0 || m->off_arm != 0) {
+    if (m->arms != 0) {
         const int left = skeleton_bone(skeleton, "upper_arm_l"), right = skeleton_bone(skeleton, "upper_arm_r");
-        if (left >= 0) turns[left] = quat_euler(m->arms + m->off_arm, 0, 0);
+        if (left >= 0) turns[left] = quat_euler(m->arms, 0, 0);
         if (right >= 0) turns[right] = quat_euler(m->arms, 0, 0);
     }
     /* What the chest adds, the head takes back */

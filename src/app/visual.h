@@ -25,7 +25,6 @@ typedef struct rig_motion {
     float look_yaw, look_pitch;                             /* head and neck */
     float bend;                                             /* chest into the curve */
     float aim;                                              /* chest and arms up or down */
-    float off_arm;                                          /* the left one alone, for one-handed guns */
     float arms;                                             /* both arms at the shoulders, on top of aim */
     float crouch;                                           /* 0..1, only for bodies with that clip */
     vec3 flinch;                                            /* jolt of the chest: pitch, yaw, roll */

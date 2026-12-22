@@ -534,7 +534,10 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (shots[i].count) {
             const float flat = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
             const quat q = flat + fabsf(p->vel.y) > 0.1f ? quat_mul(quat_yaw(atan2f(-p->vel.x, -p->vel.z)), quat_axis(v3(1, 0, 0), atan2f(p->vel.y, flat))) : quat_yaw((float)i);
-            vis_move(&shots[i], pos, q, 1);
+            /* What leaves the own hand must not fill the view */
+            const int thrown = p->kind == PROJ_GRENADE || p->kind == PROJ_MOLOTOV || p->kind == PROJ_MINE;
+            const float near = thrown && !g.third_person && p->from_player && flat > 0.1f ? smoothf(0.4f, 1.5f, v3_dist(pos, player_eye(s))) : 1;
+            vis_move(&shots[i], pos, q, maxf(near, 0.01f));
         }
         const vec3 tail = v3_mad(pos, v3_norm(p->vel), -1.6f);
         if (p->kind == PROJ_BULLET) scene_line(tail, pos, 0xc080d0ff, 0.012f);

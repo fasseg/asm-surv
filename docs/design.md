@@ -79,4 +79,4 @@ A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each.
 ## Models
 `data/models.def` lists every model name and its collision boxes. The game pak has a mesh set for each name.
 Handheld models have the grip at the origin and point to -z. Creatures stand on the origin and face -z.
-Rig clip names: `idle walk run attack hit die`, and for `char_survivor` also `jump swing aim shoot crouch`.
+Rig clip names: `idle walk run attack hit die`, and for `char_survivor` also `jump swing aim shoot crouch` and the `grip_*` ways to hold something.

@@ -236,7 +236,7 @@ fn below(h: &Human, p: Vec3) -> f32 {
 /// At least `gap` above the clothes below, otherwise `out` above the skin.
 fn over(h: &Human, p: Vec3, out: f32, gap: f32) -> f32 {
     // Sleeves shift against each other when the arms move.
-    let shoulder = 0.012 * smooth(0.12, 0.05, p.with_x(p.x.abs()).distance(joint(h, "upper_arm_r")));
+    let shoulder = 0.018 * smooth(0.17, 0.07, p.with_x(p.x.abs()).distance(joint(h, "upper_arm_r")));
     out.max(below(h, p) + gap) + shoulder
 }
 
@@ -701,14 +701,17 @@ pub fn coat_skeleton() -> Skeleton {
 fn hang(h: &Human, m: &mut MeshData) {
     let first = h.skeleton.bones.len();
     let hip = joint(h, "upper_leg_r");
+    h.attach(m);                                               // at the waist it moves like jacket and belt
     m.skin = m
         .pos
         .iter()
-        .map(|p| {
+        .zip(&m.skin)
+        .map(|(p, waist)| {
             let free = smooth(hip.y + 0.07, hip.y - 0.07, p.y);
             let low = smooth(hip.y - SKIRT_FOLD + 0.1, hip.y - SKIRT_FOLD - 0.1, p.y);
             let (right, back) = (smooth(-0.05, 0.05, p.x), smooth(hip.z - 0.06, hip.z + 0.06, p.z));
-            let mut w = vec![(0, 1.0 - free)];
+            let mut w: Vec<(usize, f32)> =
+                waist.bones.iter().zip(waist.weights).map(|(b, x)| (*b as usize, x as f32 / 255.0 * (1.0 - free))).collect();
             for i in 0..4 {
                 let side = if i % 2 == 1 { right } else { 1.0 - right } * if i > 1 { back } else { 1.0 - back } * free;
                 w.push((first + i * 2, side * (1.0 - low)));
@@ -726,20 +729,23 @@ fn coat(b: &mut B, h: &Human) {
     let wrist = joint(h, "hand_r");
     let bones = all(&[TORSO, ARMS]);
     let keep = keep_in(h, &bones, move |p| {
-        p.y > hips + 0.05 && (p.y < neck - 0.01 || p.x.abs() > 0.085) && p.x.abs() < wrist.x - 0.025
+        p.y > hips - 0.01 && (p.y < neck - 0.01 || p.x.abs() > 0.085) && p.x.abs() < wrist.x - 0.025
     });
     let mat = "leather_tan";
-    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| over(h, p, 0.026, 0.01) + folds(p, 0.01), 4));
-    let skirt = h.shell("helper-skirt", &|p, _| p.y > knee + 0.02, &|p| over(h, p, 0.032, 0.012) + (hips - p.y).max(0.0) * 0.05 + folds(p, 0.02), 2);
+    // Clear of the trousers' belt. The jacket goes on inside the skirt, so that bending opens no gap.
+    let belt = |p: Vec3| 0.012 * smooth(hips + 0.2, hips + 0.12, p.y) * smooth(0.26, 0.22, p.x.abs());
+    let inside = |p: Vec3| belt(p) * smooth(hips + 0.05, hips + 0.09, p.y);
+    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| over(h, p, 0.026, 0.01) + inside(p) + folds(p, 0.01), 4));
+    let skirt = h.shell("helper-skirt", &|p, _| p.y > knee + 0.02, &|p| over(h, p, 0.036, 0.018) + belt(p) + (hips - p.y).max(0.0) * 0.05 + folds(p, 0.012), 2);
     let mut skirt = two_sided(&skirt, 0.004);
     hang(h, &mut skirt);
     b.mat(mat).add(skirt);
     b.skeleton = Some(coat_index());
-    fitted(b, h, "leather_dark", waist_band(h, hips + 0.085, 0.047, 0.045));
-    let z = torso_z(h, 0.0, hips + 0.085, -1.0);
+    fitted(b, h, "leather_dark", waist_band(h, hips + 0.08, 0.065, 0.055));
+    let z = torso_z(h, 0.0, hips + 0.08, -1.0);
     let chest = joint(h, "chest").y;
     on_bone(b, h, "spine", |b| {
-        b.mat("brass").at(t(0.0, hips + 0.085, z - 0.057), |b| {
+        b.mat("brass").at(t(0.0, hips + 0.08, z - 0.076), |b| {
             b.cube(Vec3::ZERO, vec3(0.026, 0.028, 0.004), 0.002);
             b.mat("leather_dark").cube(vec3(0.0, 0.0, -0.002), vec3(0.016, 0.017, 0.0035), 0.0);
         });
@@ -1009,7 +1015,7 @@ fn trousers(b: &mut B, h: &Human) {
         let wide = smooth(0.2, 0.42, p.y);
         over(h, p, 0.01 + 0.01 * wide, 0.003 + 0.005 * wide) + folds(p, 0.008) * wide
     }, 3));
-    fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.028, 0.04));
+    fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.024, 0.036));
     let z = torso_z(h, 0.0, hips + 0.06, -1.0);
     on_bone(b, h, "hips", |b| {
         b.mat("steel").cube(vec3(0.0, hips + 0.06, z - 0.036), vec3(0.024, 0.024, 0.004), 0.002);

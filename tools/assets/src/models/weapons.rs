@@ -161,11 +161,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.skeleton = Some(held());
             b.bone(POUCH).mat("leather").at(t(0.0, -0.42, 0.0), |b| {
                 b.sheet(10, 6, vec2(0.16, 0.08), |u, v| {
-                    let (x, z) = ((u - 0.5) * 0.15, (v - 0.5) * 0.075 * (u * PI).sin().max(0.15));
+                    let (x, z) = ((0.5 - u) * 0.15, (v - 0.5) * 0.075 * (u * PI).sin().max(0.15));
                     vec3(x, x * x * 6.0 + z * z * 8.0 - 0.02, z)
                 });
                 b.sheet(10, 6, vec2(0.16, 0.08), |u, v| {
-                    let (x, z) = ((0.5 - u) * 0.15, (v - 0.5) * 0.075 * (u * PI).sin().max(0.15));
+                    let (x, z) = ((u - 0.5) * 0.15, (v - 0.5) * 0.075 * (u * PI).sin().max(0.15));
                     vec3(x, x * x * 6.0 + z * z * 8.0 - 0.023, z)
                 });
             });

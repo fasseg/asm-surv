@@ -612,8 +612,24 @@ impl Human {
             });
             at = next.collect();
         }
-        // Nor does it follow the cleft between the legs.
         let world = self.skeleton.world(&self.skeleton.bind());
+        // Pushed outwards it crumples in the armpits,
+        let shoulders = ["upper_arm_l", "upper_arm_r"].map(|b| Vec3::from(world[self.skeleton.find(b)].translation));
+        for _ in 0..if smooth > 2 { 8 } else { 0 } {
+            let next = order.iter().map(|v| {
+                let d = shoulders.iter().map(|s| s.distance(self.pos[*v])).fold(f32::INFINITY, f32::min);
+                let mean = around[v].iter().map(|n| at[n]).sum::<Vec3>() / around[v].len().max(1) as f32;
+                let share = ((0.16 - d) / 0.06).clamp(0.0, 1.0);
+                if rim.contains(v) || share <= 0.0 {
+                    return (*v, at[v]);
+                }
+                // but stays clear of the sleeve below
+                let (p, q, dir) = (at[v].lerp(mean, 0.5 * share), self.pos[*v], self.nrm[*v].normalize_or(Vec3::Y));
+                (*v, p + dir * (offset(q) - 0.01 - (p - q).dot(dir)).clamp(0.0, 0.03) * share)
+            });
+            at = next.collect();
+        }
+        // Nor does it follow the cleft between the legs.
         let (hips, middle) = (world[self.skeleton.find("hips")].translation.y, world[self.skeleton.find("hips")].translation.z);
         for _ in 0..if smooth > 2 { 30 } else { 0 } {
             let next = order.iter().map(|v| {
