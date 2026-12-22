@@ -212,6 +212,7 @@ typedef struct sim {
                                               needed, thrown away by sim_rebuild */
     struct rooms_work *rooms_work;
     struct near_work *near_work;
+    struct sim_stamps *stamps;             /* 0 until sim_stamps_on: when each thing last changed for others to see (stamps.c) */
     int creature_top, drop_top, projectile_top;   /* one past the highest slot that may be used: loops stop here. Whoever fills
                                               a slot by hand (tests) raises them or calls sim_tops */
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
@@ -248,7 +249,7 @@ void sim_destroy(sim *s);
 void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *cmds, int cmd_count);
 /* Where a tick's time goes: while sim_lap points somewhere, sim_tick adds the nanoseconds of each part there (bench_sim) */
 typedef enum tick_part { PART_COMMANDS, PART_PLAYERS, PART_SURVIVAL, PART_CRAFT, PART_NETWORK, PART_BUILD, PART_ROOMS, PART_NODES, PART_CREATURES, PART_COMBAT,
-                         PART_ITEMS, PART_COUNT } tick_part;
+                         PART_ITEMS, PART_STAMPS, PART_COUNT } tick_part;
 extern u64 *sim_lap;
 u64 sim_hash(const sim *s);                                /* of the saved state */
 sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value);            /* to whoever is near. Never null */
@@ -361,6 +362,25 @@ const room *room_at(const sim *s, vec3 pos);                                 /* 
 int is_sheltered(const sim *s, vec3 pos);                                    /* solid roof overhead */
 int roof_above(const sim *s, vec3 pos, u32 ignore_body);
 u32 sim_key(sim *s);                                                         /* derived_key, set on first use */
+
+/* --- stamps.c --- */
+/* The tick in which each thing last changed in a way that others can see: for whoever sends the world to clients. A stamp
+ * is the value s->tick had after that tick, so whoever sent the world when s->tick was T sends next what has a stamp above T
+ * (changes made between two ticks get the stamp of the tick that follows). A slot that was emptied has the stamp of the tick
+ * in which it was. Taken once a tick in stamps.c from the things themselves, which also says what counts as showing:
+ * pieces everything; devices what one sees from outside, not what their panel shows; containers their outside, and what is
+ * in them only while somebody has them open; drops where and what; nodes whether they stand and how whole; creatures
+ * where they are, where they look, what they do and their health; links all. Not saved: after loading everything is new. */
+typedef enum stamp_kind { STAMP_PIECE, STAMP_DEVICE, STAMP_CONTAINER, STAMP_DROP, STAMP_NODE, STAMP_CREATURE, STAMP_LINK, STAMP_KINDS } stamp_kind;
+typedef struct sim_stamps {
+    u64 piece[MAX_PIECES], device[MAX_DEVICES], container[MAX_CONTAINERS], drop[MAX_DROPS], node[MAX_NODES], creature[MAX_CREATURES], link[MAX_LINKS];
+    u64 newest[STAMP_KINDS];               /* the highest stamp of each kind: nothing above it, nothing to look for */
+    int changed[STAMP_KINDS];              /* how many of each kind got a stamp in the last tick */
+} sim_stamps;
+const sim_stamps *sim_stamps_on(sim *s);   /* from now on, at the end of every tick; everything there is counts as changed now */
+void stamps_tick(sim *s);
+void stamps_all(sim *s);                   /* everything may be something else: after loading */
+void stamps_forget(sim *s);
 
 /* --- near.c --- */
 /* Slots of the creatures or drops that may be within `radius` (16 m at most) of pos on the ground plan, in rising order;

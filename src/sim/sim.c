@@ -170,6 +170,7 @@ void sim_rebuild(sim *s) {
     build_forget(s);
     rooms_forget(s);
     near_forget(s);
+    stamps_all(s);
     s->event_count = s->refusal_count = 0;
 }
 
@@ -337,6 +338,7 @@ void sim_destroy(sim *s) {
     build_forget(s);
     rooms_forget(s);
     near_forget(s);
+    stamps_forget(s);
     free(s->layout);
     free(s->ground);
     free(s);
@@ -436,6 +438,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     items_tick(s); LAP(PART_ITEMS);
     s->time += (double)dt;
     s->tick++;
+    stamps_tick(s); LAP(PART_STAMPS);
 }
 
 /* --- hash --- */

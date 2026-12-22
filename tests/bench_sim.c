@@ -11,7 +11,7 @@ enum { TOWN_PIECES = 30000, TOWN_CREATURES = 500, BIG = 30, BIG_STOREYS = 7, BIG
 
 /* --- measuring --- */
 
-static const char *const part_names[PART_COUNT] = { "orders", "players", "survival", "craft", "network", "build", "rooms", "nodes", "creatures", "combat", "items" };
+static const char *const part_names[PART_COUNT] = { "orders", "players", "survival", "craft", "network", "build", "rooms", "nodes", "creatures", "combat", "items", "stamps" };
 typedef struct meter { int n, cap; double sum, worst; u64 part[PART_COUNT], worst_part[PART_COUNT], most[PART_COUNT]; u64 worst_tick; float *each; } meter;
 static u64 lap[PART_COUNT];
 static int missed;
@@ -290,6 +290,7 @@ static sim *town_copy(double *load_ms) {
     const double t0 = wall_ms();
     if (sim_load(s, SAVE, error, sizeof error)) { printf("can't load the town: %s\n", error); exit(1); }
     if (load_ms) *load_ms = wall_ms() - t0;
+    sim_stamps_on(s);                            /* as a server has them */
     return s;
 }
 
@@ -396,6 +397,7 @@ static void scene_giant(void) {
     build_town(&giant, MAX_PIECES - 200, MAX_PLAYERS);
     big_cells = BIG; big_storeys = BIG_STOREYS; big_only = 0; site_slope = 10;
     sim *s = giant.s;
+    sim_stamps_on(s);
     if (!giant.big) { printf("  no place for it\n"); sim_destroy(s); return; }
     static driver d;
     walkers(&d, 60);
@@ -518,6 +520,7 @@ static void scene_full(void) {
     static town full;
     build_town(&full, MAX_PIECES, MAX_PLAYERS);
     sim *s = full.s;
+    sim_stamps_on(s);
     wildlife(&full, 880);
     rng r = rng_seed(3);
     for (int i = 0; i < MAX_DROPS; i++) {
