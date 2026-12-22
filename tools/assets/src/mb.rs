@@ -427,10 +427,10 @@ impl B {
     /// Corrugated iron in the xy plane, centred, ribs along y, seen from both sides.
     pub fn corrugated(&mut self, w: f32, h: f32, pitch: f32, amp: f32) -> &mut Self {
         let waves = (w / pitch).round().max(1.0);
-        let nu = (waves as u32) * 6;
+        let nu = (waves as u32) * if pitch < 0.12 { 4 } else { 6 };
         for side in [1.0f32, -1.0] {
             let bend = self.rng.range(-0.004, 0.004);
-            let mut m = sheet_mesh(nu, 2, vec2(w, h), |u, v| {
+            let mut m = sheet_mesh(nu, 1, vec2(w, h), |u, v| {
                 let z = (u * waves * TAU).sin() * amp + side * 0.0015 + bend * (v * PI).sin();
                 vec3((u - 0.5) * w, (v - 0.5) * h, z)
             });

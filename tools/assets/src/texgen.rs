@@ -119,9 +119,9 @@ fn grime() -> Image {
         let smudge = fbm(q * 4.0, 6, 4, 61) * 0.5 + 0.5;
         let dirt = (fbm(q * 7.0, 6, 7, 73) * 2.2 - 0.25).clamp(0.0, 1.0);
         let streak = fbm(vec3(p.x * 40.0, p.y * 4.0, 0.0) , 3, 0, 5) * 0.06;
-        let v = 0.72 + smudge * 0.35 + streak * (PI * p.x).sin() * (PI * p.y).sin();
+        let v = 0.8 + smudge * 0.2 + streak * (PI * p.x).sin() * (PI * p.y).sin();
         let c = Vec3::splat(v) * (1.0 - scratches(p, 90, 5) * 0.12);
-        srgb(c.lerp(vec3(0.34, 0.28, 0.21), dirt * 0.55))
+        srgb(c.lerp(vec3(0.42, 0.37, 0.3), dirt * 0.22))
     })
 }
 

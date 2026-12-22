@@ -31,8 +31,8 @@ type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
 const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build];
-/// Structures, ruins and devices
-const WEATHERED: [usize; 3] = [0, 6, 7];
+/// Structures, ruins and devices, with the share of triangles that shading may add. Bases repeat their pieces often.
+const WEATHERED: [(usize, f32); 3] = [(0, 0.5), (6, 1.0), (7, 0.7)];
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
@@ -48,7 +48,7 @@ pub fn build_all(names: &[&str]) -> Set {
                 return (b.finish(name), true);
             }
             let builder = (0..BUILDERS.len()).find(|i| {
-                b.wear = if WEATHERED.contains(i) { 0.8 } else { 0.0 };
+                b.wear = if WEATHERED.iter().any(|w| w.0 == *i) { 0.8 } else { 0.0 };
                 BUILDERS[*i](&mut b, name)
             });
             if builder.is_none() {
@@ -62,8 +62,8 @@ pub fn build_all(names: &[&str]) -> Set {
                 eprintln!("{name}: {} before weathering: {}", model.triangles(), list.join(", "));
             }
             // Built things gather dirt and shade themselves
-            if builder.is_some_and(|i| WEATHERED.contains(&i)) {
-                crate::bake::weather(&mut model);
+            if let Some(&(_, spend)) = WEATHERED.iter().find(|w| Some(w.0) == builder) {
+                crate::bake::weather(&mut model, spend);
             }
             (model, builder.is_some())
         })

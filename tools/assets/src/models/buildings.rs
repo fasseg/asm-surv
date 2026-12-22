@@ -715,7 +715,7 @@ pub fn apartments(b: &mut B) {
     let solid = |p: Vec3| {
         let q = (p.x - 1.2).max(0.0) * 0.72 + (p.z + 1.5).max(0.0) * 0.6;
         // A height over the ground plan, so that nothing floats
-        let limit = 21.5 - q * 1.9 + 1.7 * patch(vec2(p.x, p.z), 2.6, 5) + 0.7 * patch(vec2(p.x, p.z), 0.8, 9);
+        let limit = 20.6 - q * 1.95 + 1.7 * patch(vec2(p.x, p.z), 2.6, 5) + 0.7 * patch(vec2(p.x, p.z), 0.8, 9);
         (limit - p.y) * 0.5
     };
     b.mat("concrete_moss").bx([-hx - 0.1, -2.0, -hz - 0.1], [hx + 0.1, 0.0, hz + 0.1], 0.05);
@@ -724,7 +724,8 @@ pub fn apartments(b: &mut B) {
     for f in 1..=floors {
         let y = f as f32 * fh;
         let holes: &[Hole] = if f < floors { &stairs } else { &[] };
-        let field = |p: Vec2| solid(vec3(p.x, y - 0.4, -p.y)) + 0.35;
+        // The roof went further than the floors under it
+        let field = |p: Vec2| solid(vec3(p.x, y - 0.4, -p.y)) + if f == floors { -0.45 } else { 0.3 };
         b.at(t(0.0, y, 0.0) * rx(-90.0), |b| {
             b.mat("concrete_old");
             let breaks = Crust { lo: vec2(-hx + 0.05, -hz + 0.05), hi: vec2(hx - 0.05, hz - 0.05), holes, step: 1.0, back: -0.2, front: 0.0, solid: &field, both: true, hidden: None }.build(b);

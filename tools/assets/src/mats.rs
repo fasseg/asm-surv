@@ -194,9 +194,9 @@ fn library() -> Vec<Mat> {
     let w = [1.0; 3];
     vec![
         // wood
-        ph("wood", "rough_wood", "", 0.8, w, 1.0),
+        ph("wood", "rough_wood", "", 0.8, [1.45, 1.4, 1.32], 1.0),
         ph("wood_fresh", "rough_wood", "#d30#m.34,.22,.12", 0.8, w, 1.0),
-        ph("wood_dark", "rough_wood", "", 0.8, [0.45, 0.4, 0.36], 1.0),
+        ph("wood_dark", "rough_wood", "", 0.8, [0.72, 0.65, 0.58], 1.0),
         ph("wood_handle", "fine_grained_wood", "#m.2,.105,.05", 0.4, w, 0.8),
         ph("wood_white", "rough_wood", "#d80#m.45,.42,.36", 0.8, w, 1.0),
         ph("planks", "weathered_planks", "", 2.0, [1.5, 1.45, 1.4], 1.0),
@@ -234,6 +234,7 @@ fn library() -> Vec<Mat> {
         ph("concrete", "concrete_wall_008", "#d85#m.3,.295,.28", 2.0, w, 1.0),
         ph("concrete_dark", "concrete_wall_008", "#d85#m.3,.295,.28", 2.4, [0.5, 0.49, 0.47], 1.0),
         ph("concrete_moss", "worn_mossy_plasterwall", "#d60", 3.0, [0.42, 0.42, 0.38], 1.0),
+        ph("concrete_worn", "concrete_wall_008", "#d85#m.3,.295,.28", 2.0, [0.84, 0.83, 0.79], 1.0),
         ph("concrete_old", "concrete_wall_008", "#d85#m.3,.295,.28", 2.6, [0.62, 0.6, 0.55], 1.0),
         ph("concrete_floor", "concrete_floor_worn_001", "#d20", 2.5, [1.6, 1.58, 1.52], 1.0),
         ph("concrete_cracked", "concrete_wall_008", "#d85#m.3,.295,.28", 2.0, [0.8, 0.79, 0.76], 1.0),

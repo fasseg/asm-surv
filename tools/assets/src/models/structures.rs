@@ -68,38 +68,44 @@ fn panel(b: &mut B, tier: Tier, x0: f32, x1: f32, y0: f32, y1: f32) {
     let c = vec3((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0);
     match tier {
         Wood => {
-            let n = (w / 0.19).round().max(1.0) as i32;
-            let step = w / n as f32;
-            for side in [1.0f32, -1.0] {
-                for i in 0..n {
-                    let x = x0 + step * (i as f32 + 0.5);
-                    let inset = b.rng.range(0.0, 0.012);
-                    let trim = b.rng.range(0.0, 0.02);
-                    let m = ["wood", "wood", "wood_dark"][b.rng.below(3)];
-                    b.mat(m).rough_plank(
-                        vec3(x, c.y - trim * 0.5, side * (0.066 - inset)),
-                        vec3(step * 0.5 - 0.003, h * 0.5 - trim * 0.5, 0.017),
-                        0.25,
-                    );
+            // Frame: sill, head, studs. Keeps light from shining through the gaps too.
+            b.mat("wood_dark").cube(c, vec3(w * 0.5 - 0.004, h * 0.5 - 0.004, 0.012), 0.0);
+            for y in [y0 + 0.05, y1 - 0.05] {
+                b.plank(vec3(c.x, y, -0.02), vec3(w * 0.5, 0.05, 0.06));
+            }
+            let studs = (w / 0.75).round().max(1.0) as i32;
+            let stud = |k: i32| x0 + 0.045 + (w - 0.09) * k as f32 / studs as f32;
+            for k in 0..=studs {
+                b.plank(vec3(stud(k), c.y, -0.022), vec3(0.045, h * 0.5 - 0.1, 0.055));
+            }
+            // Weatherboards outside, lapped and butted over the studs
+            let rows = (h / 0.2).round().max(1.0) as i32;
+            let step = h / rows as f32;
+            for i in 0..rows {
+                let y = y0 + step * (i as f32 + 0.5);
+                let joint = if studs > 1 { stud(1 + b.rng.below(studs as usize - 1) as i32) } else { x1 };
+                for (a, e) in [(x0, joint), (joint, x1)] {
+                    if e - a < 0.1 {
+                        continue;
+                    }
+                    let m = ["wood", "wood", "planks", "wood_dark"][b.rng.below(4)];
+                    let droop = b.rng.range(-0.25, 0.25);
+                    b.at(t((a + e) * 0.5, y, 0.066) * rx(-7.0) * rz(droop), |b| {
+                        b.mat(m).plank(Vec3::ZERO, vec3((e - a) * 0.5 - 0.002, step * 0.5 + 0.012, 0.0115));
+                    });
                 }
             }
-            // Keeps light from shining through the gaps
-            b.mat("wood_dark").cube(c, vec3(w * 0.5 - 0.01, h * 0.5 - 0.01, 0.012), 0.0);
-            for y in [y0 + 0.07, y1 - 0.07] {
-                b.plank(vec3(c.x, y, 0.0), vec3(w * 0.5, 0.07, 0.047));
-                for side in [1.0, -1.0] {
-                    b.plank(vec3(c.x, y, side * 0.09), vec3(w * 0.5, 0.055, 0.01));
-                }
-            }
-            for x in [x0 + 0.05, x1 - 0.05] {
-                b.plank(vec3(x, c.y, 0.0), vec3(0.05, h * 0.5 - 0.14, 0.047));
-            }
+            // Vertical boards inside, between them the studs show
             if w > 2.0 && h > 2.0 {
-                for side in [1.0f32, -1.0] {
-                    b.plank(vec3(c.x, c.y, side * 0.09), vec3(w * 0.5, 0.055, 0.01));
-                }
-                nails(b, x0, x1, &[y0 + 0.07, c.y, y1 - 0.07], step, n);
+                let lean = b.rng.below(2) as f32 * 2.0 - 1.0;
+                b.mat("wood").at(t(c.x, c.y, -0.088) * rz(lean * 44.0), |b| {
+                    b.plank(Vec3::ZERO, vec3(1.9, 0.06, 0.011));
+                });
+                b.mat("wood_dark").plank(vec3(c.x, y0 + 0.1, -0.088), vec3(w * 0.5, 0.09, 0.011));
+            } else {
+                b.mat("wood").plank(vec3(c.x, y1 - 0.09, -0.088), vec3(w * 0.5, 0.07, 0.011));
             }
+            nails(b, (0..=studs).map(stud).collect(), y0, step, rows);
         }
         Scrap => {
             b.mat("rust_dark");
@@ -168,7 +174,8 @@ fn panel(b: &mut B, tier: Tier, x0: f32, x1: f32, y0: f32, y1: f32) {
             for i in 0..(nx * ny) as i32 {
                 let x = x0 + sx * ((i % nx as i32) as f32 + 0.5);
                 let y = y0 + sy * ((i / nx as i32) as f32 + 0.5);
-                b.mat("concrete").vary();
+                let shade = ["concrete", "concrete", "concrete_worn"][b.rng.below(3)];
+                b.mat(shade).vary();
                 b.cube(vec3(x, y, 0.0), vec3(sx * 0.5 - 0.006, sy * 0.5 - 0.006, 0.1), 0.012);
                 if sx > 0.6 && sy > 0.6 {
                     // Formwork tie holes
@@ -221,14 +228,12 @@ fn panel(b: &mut B, tier: Tier, x0: f32, x1: f32, y0: f32, y1: f32) {
     }
 }
 
-fn nails(b: &mut B, x0: f32, _x1: f32, rows: &[f32], step: f32, n: i32) {
+fn nails(b: &mut B, studs: Vec<f32>, y0: f32, step: f32, rows: i32) {
     b.mat("iron_raw");
-    for &y in rows {
-        for i in 0..n {
-            for side in [1.0f32, -1.0] {
-                let p = vec3(x0 + step * (i as f32 + 0.5), y + if i % 2 == 0 { 0.02 } else { -0.02 }, side * 0.1);
-                b.cyl(p - Vec3::Z * side * 0.002, p + Vec3::Z * side * 0.002, 0.007, 0.005, 5);
-            }
+    for x in studs {
+        for i in 0..rows {
+            let y = y0 + step * (i as f32 + 0.3) + b.rng.range(-0.01, 0.01);
+            b.cube(vec3(x, y, 0.083), vec3(0.006, 0.006, 0.002), 0.0);
         }
     }
 }

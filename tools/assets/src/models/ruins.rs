@@ -177,11 +177,6 @@ pub(super) fn ivy(b: &mut B, x: f32, h: f32, spread: f32, n: usize) {
     }
 }
 
-/// Whole wall in two materials.
-pub(super) fn wall(b: &mut B, out: &str, inn: &str, len: f32, h: f32, thick: f32, holes: &[Hole]) {
-    Wall { len, h, thick, holes, out, inn, ..Wall::default() }.build(b);
-}
-
 /// Runs `f` for the four walls of a `w` by `d` room: outside is local +z. 0 is the front.
 pub(super) fn sides(b: &mut B, w: f32, d: f32, mut f: impl FnMut(&mut B, usize, f32)) {
     for (i, (len, off)) in [(w, d), (d, w), (w, d), (d, w)].into_iter().enumerate() {
@@ -1327,6 +1322,7 @@ fn station(b: &mut B) {
 
 fn radio_tower(b: &mut B) {
     let h = 27.0f32;
+    b.wear = 0.0;
     let r = |y: f32| 1.12 - 0.72 * (y / h).powf(0.9);
     b.mat("concrete");
     for (x, z) in [(1.0f32, 1.0f32), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
@@ -1341,10 +1337,13 @@ fn radio_tower(b: &mut B) {
         let (y0, y1) = (h * i as f32 / n as f32 + 0.1, h * (i + 1) as f32 / n as f32 + 0.1);
         b.mat(if i / 2 % 2 == 0 { "paint_red" } else { "paint_white" });
         for k in 0..4 {
-            let s = 0.05 - 0.02 * i as f32 / n as f32;
-            b.cyl(corner(k, y0), corner(k, y1), s, s, 6);
-            b.cyl(corner(k, y1), corner(k + 1, y1), s * 0.5, s * 0.5, 5);
-            b.cyl(corner(k, y0), corner(k + 1, y1), s * 0.45, s * 0.45, 5).cyl(corner(k + 1, y0), corner(k, y1), s * 0.45, s * 0.45, 5);
+            let s = 0.085 - 0.035 * i as f32 / n as f32;
+            b.tube(&[corner(k, y0), corner(k, y1)], s, 6);
+            b.tube(&[corner(k, y1), corner(k + 1, y1)], s * 0.5, 4);
+            b.tube(&[corner(k, y0), corner(k + 1, y1)], s * 0.45, 4).tube(&[corner(k + 1, y0), corner(k, y1)], s * 0.45, 4);
+            // Gusset plates
+            let p = corner(k, y1);
+            b.bx([p.x - s * 1.5, p.y - 0.1, p.z - s * 1.5], [p.x + s * 1.5, p.y + 0.1, p.z + s * 1.5], 0.0);
         }
     }
     // Ladder
@@ -1388,7 +1387,11 @@ fn radio_tower(b: &mut B) {
         b.mat("glow_red").sphere(vec3(0.0, y, if y < 20.0 { r(y) + 0.36 } else { 0.0 }), Vec3::splat(0.075), 12);
     }
     b.mat("rubber").tube(&(0..=26).map(|i| vec3(0.25 + 0.02 * (i as f32 * 1.7).sin(), 0.2 + i as f32, r(i as f32) - 0.08)).collect::<Vec<_>>(), 0.022, 5);
-    b.mat("paint_grey").bx([-0.45, 0.0, -0.75], [0.45, 1.5, -0.3], 0.02);
+    b.scan_in("power_box_01", &[], 1500, ry(0.0), vec3(0.0, 0.85, -0.55), vec3(0.45, 0.8, 0.25));
+    // Dead lines hang from the upper platform
+    for (k, e) in [vec3(0.9, 9.0, 0.6), vec3(-0.7, 14.5, 0.9)].into_iter().enumerate() {
+        b.mat("rubber").tube(&[vec3(0.6 - 1.1 * k as f32, 22.0, 0.75), vec3(0.8 - 1.3 * k as f32, 18.0, 0.9), e + Vec3::Y * 1.5, e], 0.02, 4);
+    }
     text(b, t(0.0, 1.05, -0.295), 0.2, 0.1, "danger");
 }
 

@@ -8,11 +8,13 @@ use rayon::prelude::*;
 use crate::mats::Mat;
 use crate::mb::{MeshData, Model};
 
-/// Triangles a model may have afterwards.
+/// Triangles a model may have afterwards, and how far the cutting goes.
 const LIMIT: usize = 56_000;
 const RAYS: usize = 72;
 
-pub fn weather(model: &mut Model) {
+/// `spend` limits what the cutting may add, as a share of the triangles there are.
+pub fn weather(model: &mut Model, spend: f32) {
+    let limit = LIMIT.min((model.triangles() as f32 * (1.0 + spend)) as usize + 600);
     let (lo, hi) = model.bounds();
     let size = (hi - lo).max_element();
     // How far things shade each other, and the light a room gets through its openings
@@ -28,7 +30,7 @@ pub fn weather(model: &mut Model) {
                 cut(&mut part.mesh, |a, b, _| a.distance(b) > longest);
             }
         }
-        if model.triangles() < LIMIT * 3 / 4 || longest > 6.0 {
+        if model.triangles() < limit * 3 / 4 || longest > 6.0 {
             break;
         }
         longest *= 1.3;
@@ -37,7 +39,7 @@ pub fn weather(model: &mut Model) {
     let floor = if lo.y < -0.45 { lo.y + 0.4 } else { lo.y.min(0.0) };
     let dirs = directions();
     let shade = |p: Vec3, n: Vec3| tree.occlusion(p, n, &dirs, near, far, floor);
-    let mut left = LIMIT.saturating_sub(model.triangles());
+    let mut left = limit.saturating_sub(model.triangles());
     for (part, _) in model.parts.iter_mut().zip(&is_painted).filter(|(_, p)| **p) {
         let mesh = &mut part.mesh;
         mesh.paint.resize(mesh.pos.len(), Vec3::ZERO);
