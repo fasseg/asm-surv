@@ -61,14 +61,14 @@ layout(buffer_reference, scalar) readonly buffer Fx {
     Quads quads;
     Blades blades;
     RwUints blocks;      // visible terrain blocks, TERRAIN_BLOCKS for each view
-    DrawCommands fxDraws; // terrain per view, then grass
+    DrawCommands fxDraws; // terrain per view, blades, tufts
     SkinVertices skinVertices;
     SkinJobs skinJobs;
     Transforms bones;
     uint spriteCount, lineCount, quadCount, skinCount;
     float prevTime;
     uint reset;          // history is useless: first frame, resize or camera cut
-    uint noiseTex, bladeTex;
+    uint grassTex, grassNormalTex;   // tufts, NO_TEXTURE for blades alone
     Floats roof;   // 32x32 wrapping cells of 0.75 m: height below which it stays dry
 };
 

@@ -198,6 +198,9 @@ void eng_gfx_reset_history(void);    /* after a camera cut */
 /* n x n samples, rows along z, centred on the origin. splat: eight 4-bit layer weights. Copied.
  * May be called again with the same n, which waits for the GPU. */
 void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, float step, const eng_ground ground[8]);
+/* Tufts between the blades of grass, 8 columns of variants in rows: dry, green, undergrowth, wet ground.
+ * Alpha masked, roots at the bottom. UINT32_MAX for none, the default. */
+void eng_grass_set(uint32_t texture, uint32_t normal_texture);
 /* These keep the pointer: the arrays must stay valid until the next frame has been drawn. */
 void eng_sprites_set(const eng_sprite *s, uint32_t count);  /* sort back to front */
 void eng_lines_set(const eng_line *l, uint32_t count);

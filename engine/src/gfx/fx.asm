@@ -83,7 +83,8 @@ g_gfx:                                   ; medium settings until the game says o
   dd 0
 draw_templates:                          ; indexCount, instances, firstIndex, vertexOffset, firstInstance
   times 4 dd BLOCK_QUADS * BLOCK_QUADS * 6, 0, 0, 0, 0
-  dd 15, 0, 0, 0, 0                      ; grass: vertexCount, instances, firstVertex, firstInstance
+  dd 15, 0, 0, 0, 0                      ; blades: vertexCount, instances, firstVertex, firstInstance
+  dd 12, 0, 0, MAX_BLADES / 2, 0         ; tufts
 
 section .text
 
@@ -137,6 +138,7 @@ proc fx_init, 0, rbx, r12
   lea rcx, [rax + FXG_BLADES]
   mov [rel g_fx + fx_params.blades], rcx
   mov dword [rel g_fx + fx_params.reset], 1
+  mov dword [rel g_fx + fx_params.grass_tex], -1
   return
 endproc
 
@@ -624,6 +626,13 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov [rel g_fx + fx_params.heights], rax
   add rax, r13
   mov [rel g_fx + fx_params.splat], rax
+  return
+endproc
+
+; void eng_grass_set(u32 texture, u32 normal_texture)
+proc eng_grass_set
+  mov [rel g_fx + fx_params.grass_tex], edi
+  mov [rel g_fx + fx_params.grass_normal], esi
   return
 endproc
 

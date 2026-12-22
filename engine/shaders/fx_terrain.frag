@@ -1,6 +1,7 @@
 #version 460
 #include "fx.glsl"
 #include "fx_light.glsl"
+#include "fx_cover.glsl"
 layout(location = 0) in vec3 worldPos;
 layout(location = 1) in vec4 clipNow;
 layout(location = 2) in vec4 clipBefore;
@@ -83,7 +84,28 @@ void main() {
     albedo /= max(total, 1e-4);
     bump /= max(total, 1e-4);
     mr /= max(total, 1e-4);
-    albedo *= 0.72 + 0.56 * fbm(worldPos.xz * 0.021, 3);
+    // Broad patches of lighter and darker, warmer and cooler ground, and small ones that fade out close by
+    const float broad = fbm(worldPos.xz * 0.013, 4), patchy = fbm(worldPos.zx * 0.11 + 5.0, 3);
+    albedo *= (0.62 + 0.76 * broad) * (0.82 + 0.36 * patchy);
+    albedo *= mix(vec3(1.06, 1.0, 0.92), vec3(0.95, 1.01, 1.05), smoothstep(0.3, 0.65, patchy));
+    // Rock shows through where it is steep, whatever the layers say
+    const float steep = smoothstep(0.80, 0.66, n0.y + (patchy - 0.45) * 0.16) * (1.0 - clamp(weights[4] / 15.0 + weights[5] / 15.0, 0.0, 1.0));
+    if (steep > 0.02) {
+        const Layer rock = layerAt(fx, 4u, uv, dx, dy, far);
+        albedo = mix(albedo, rock.albedo * (0.7 + 0.6 * broad), steep);
+        bump = mix(bump, rock.normal, steep);
+        mr = mix(mr, rock.mr, steep);
+    }
+    // What grows here: between the tufts it only stains the ground, beyond them it stands for them
+    float clump;
+    const vec4 part = clamp(vec4(weights[2], weights[3], weights[6], weights[0]) / 15.0, 0.0, 1.0);
+    const float cover = grassCover(worldPos.xz, part.x, part.y, part.z, part.w, clump) * (1.0 - steep) * smoothstep(0.05, 0.5, worldPos.y - fx.env.waterLevel);
+    const float lush = lushness(fx, worldPos, part.y, part.w);
+    const float beyond = smoothstep(0.35, 1.0, viewZ / max(fx.gfx.grassDistance, 1.0));
+    const float blades = vnoise(worldPos.xz * vec2(9.0, 7.0)) * 0.5 + vnoise(worldPos.xz * 2.7) * 0.5;
+    const vec3 canopy = mix(vec3(0.15, 0.127, 0.075), vec3(0.062, 0.07, 0.032), lush) * mix(0.8 + 0.4 * patchy, 0.5 + blades, smoothstep(250.0, 60.0, viewZ));
+    albedo = mix(albedo, canopy, cover * mix(0.35, 0.85, beyond));
+    bump *= 1.0 - 0.6 * cover * beyond;
 
     Surface s;
     s.pos = worldPos;

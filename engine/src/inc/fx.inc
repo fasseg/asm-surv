@@ -66,8 +66,8 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .skin_count      resd 1
   .prev_time       resd 1
   .reset           resd 1
-  .noise_tex       resd 1
-  .blade_tex       resd 1
+  .grass_tex       resd 1
+  .grass_normal    resd 1
   .roof            resq 1
 endstruc
 %if fx_params_size != 696
@@ -100,12 +100,13 @@ endstruc
 %define FXG_INDICES   (FXG_BLOCKS + 4 * TERRAIN_BLOCKS * 4)
 %define FXG_BLADES    (FXG_INDICES + BLOCK_QUADS * BLOCK_QUADS * 6 * 4 + 64)
 %define FXG_SIZE      (FXG_BLADES + MAX_BLADES * 16)
-%define FX_DRAW_COUNT 5                ; terrain for camera and cascades, grass
+%define FX_DRAW_COUNT 6                ; terrain for camera and cascades, blades, tufts
 
 extern g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_gfx, g_fx_fresh, g_terrain_n
 extern g_skin_job_count, g_skin_jobs, g_grass_cells
 extern g_fxp_depth, g_fxp_shadow, g_fxp_color
 extern g_fxp_terrain_depth, g_fxp_terrain_shadow, g_fxp_terrain, g_fxp_grass_depth, g_fxp_grass
+extern g_fxp_tuft_depth, g_fxp_tuft
 extern g_fxp_sprite, g_fxp_final, g_fxp_ui
 extern g_fxp_terrain_cull, g_fxp_grass_cull, g_fxp_skin, g_fxp_sky, g_fxp_clouds, g_fxp_ao, g_fxp_fog, g_fxp_compose, g_fxp_taa, g_fxp_bloom
 %endif

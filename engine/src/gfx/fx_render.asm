@@ -152,12 +152,13 @@ proc terrain, 8, rbx, r12, r13
   return
 endproc
 
-; grass(cmd, pipeline)
-proc grass, 0, rbx, r12
+; grass(cmd, pipeline, draw): blades are draw 4, tufts 5
+proc grass, 0, rbx, r12, r13
   cmp dword [rel g_grass_cells], 0
   je .done
   mov rbx, rdi
   mov r12, rsi
+  imul r13d, edx, 20
   xor esi, esi
   xor edx, edx
   call push_constants
@@ -167,7 +168,7 @@ proc grass, 0, rbx, r12
   vkcall vkCmdBindPipeline
   mov rdi, rbx
   mov rsi, [rel g_fx_gpu + gpu_buffer.buffer]
-  mov edx, FXG_DRAWS + 4 * 20
+  lea edx, [r13 + FXG_DRAWS]
   mov ecx, 1
   mov r8d, 16
   vkcall vkCmdDrawIndirect
@@ -401,6 +402,11 @@ proc render_fx, 8, rbx, r12, r13, r14
   meshes g_fxp_depth, 1
   mov rdi, rbx
   mov rsi, [rel g_fxp_grass_depth]
+  mov edx, 4
+  call grass
+  mov rdi, rbx
+  mov rsi, [rel g_fxp_tuft_depth]
+  mov edx, 5
   call grass
   end_rendering
   barrier rbx, bar_depth_done
@@ -484,6 +490,11 @@ proc render_fx, 8, rbx, r12, r13, r14
   ground g_fxp_terrain, 0, 0
   mov rdi, rbx
   mov rsi, [rel g_fxp_grass]
+  mov edx, 4
+  call grass
+  mov rdi, rbx
+  mov rsi, [rel g_fxp_tuft]
+  mov edx, 5
   call grass
   end_rendering
   barrier rbx, bar_all
