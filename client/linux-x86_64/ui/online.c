@@ -334,7 +334,14 @@ static void host_page(rect r) {
         if (!there) host_save[0] = 0;
         if (!host_port[0]) snprintf(host_port, sizeof host_port, "%d", book.host.port);
     }
-    const float foot = r.y + r.h - 64, note = foot - (low ? 82 : 104);
+    server_address probe;
+    char with_port[24];
+    const char *port_why;
+    snprintf(with_port, sizeof with_port, "x:%s", host_port);
+    const address_state port_ok = address_parse(&probe, with_port, PROTO_PORT, &port_why);
+    char text[320];
+    snprintf(text, sizeof text, "In your home network others find this game by themselves. For friends elsewhere your router has to forward UDP port %d to this computer. The game doesn't open it for you; the router's manual calls it port forwarding.", port_ok == ADDRESS_OK ? probe.port : PROTO_PORT);
+    const float foot = r.y + r.h - 64, note = foot - 40 - ui_wrap(0, 0, w - 40, low ? 15 : 17, 0, text);
 
     section(x, top, lw, "WORLD", "");
     const rect fresh = { x, top + 38, lw, 86 };
@@ -374,11 +381,6 @@ static void host_page(rect r) {
     (void)field((rect){ fx, y, fw, 38 }, host_password, sizeof host_password, F_HOST_PASSWORD, "none: everybody can join", FIELD_MASKED);
     y += step;
     LABEL("Port");
-    server_address probe;
-    char with_port[24];
-    const char *port_why;
-    snprintf(with_port, sizeof with_port, "x:%s", host_port);
-    const address_state port_ok = address_parse(&probe, with_port, PROTO_PORT, &port_why);
     (void)field((rect){ fx, y, 110, 38 }, host_port, sizeof host_port, F_HOST_PORT, "24642", port_ok != ADDRESS_OK ? FIELD_WRONG : 0);
     if (port_ok != ADDRESS_OK) ui_fit(fx + 124, y + 10, fw - 124, 15, C_BAD, "A number from 1 to 65535");
     else if (probe.port != PROTO_PORT) ui_fit(fx + 124, y + 10, fw - 124, 15, C_DIM, "Others have to type it: address:port");
@@ -398,9 +400,7 @@ static void host_page(rect r) {
 
     ui_box((rect){ x, note, w, foot - 12 - note }, RGBA(226, 142, 58, 12), 2);
     ui_box((rect){ x, note, 3, foot - 12 - note }, C_ACCENT, 0);
-    char text[320];
-    snprintf(text, sizeof text, "In your home network others find this game by themselves. For friends elsewhere your router has to forward UDP port %d to this computer. The game doesn't open it for you; the router's manual calls it port forwarding.", port_ok == ADDRESS_OK ? probe.port : PROTO_PORT);
-    ui_wrap(x + 20, note + (low ? 8 : 14), w - 40, low ? 15 : 17, RGBA(222, 206, 180, 255), text);
+    ui_wrap(x + 20, note + 13, w - 40, low ? 15 : 17, RGBA(222, 206, 180, 255), text);
 
     if (main_button((rect){ x, foot, 220, 42 }, "Open the game", port_ok == ADDRESS_OK)) {
         static char path[640], name[SERVER_NAME];
