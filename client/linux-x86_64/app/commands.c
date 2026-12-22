@@ -29,7 +29,7 @@ static const char *const weather_ids[WEATHER_KIND_COUNT] = { "clear", "overcast"
 COMPLETE(weather_list, WEATHER_KIND_COUNT, weather_ids[i])
 static const char *const season_ids[SEASON_COUNT] = { "thaw", "scorch", "storm", "frost" };
 COMPLETE(season_list, SEASON_COUNT, season_ids[i])
-static const char *const window_ids[] = { "none", "inventory", "craft", "research", "map", "build", "station", "pause", "settings", "load", "new", "help", "online", "players" };
+static const char *const window_ids[] = { "none", "inventory", "craft", "research", "map", "build", "station", "crew", "pause", "settings", "load", "new", "help", "online", "players" };
 COMPLETE(window_list, (int)COUNT(window_ids), window_ids[i])
 
 static int one_of(const char *const *names, int n, const char *s) { for (int i = 0; i < n; i++) if (!strcmp(names[i], s)) return i; return -1; }
@@ -331,7 +331,7 @@ void commands_init(void) {
     cmd_register("crowd", "[count]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
-    cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | crowd <n> | chat | host | key | error <n> [playing]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
+    cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | crowd <n> | chat | host | key | error <n> [playing] | crew [invited]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
     #undef C
     cmd_register("inspect", "", "what is under the crosshair", 0, c_inspect, 0);
     cmd_register("net.dump", "", "every device and its networks", 0, c_net_dump, 0);

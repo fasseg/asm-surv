@@ -204,9 +204,10 @@ void inventory_draw(sim *s, rect r) {
         const u32 dev = me()->open_device;
         if (dev < MAX_DEVICES && s->devices[dev].used && s->devices[dev].kind == DEVICE_SORTER) {
             const u16 f = s->devices[dev].filter;
+            const int change = sim_may(s, g.me, s->devices[dev].piece, RIGHT_CHANGE);
             ui_textf(x, y + 260, 16, C_TEXT, LEFT, "Lets through: %s", f == NONE16 ? "everything" : s->c->items[f].name);
-            if (ui_button((rect){ x, y + 286, 190, 30 }, "Use selected item", selected != NONE32 && slot_ptr(s, g.me, selected) && !stack_empty(slot_ptr(s, g.me, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, g.me, selected)->item, 0);
-            if (ui_button((rect){ x + 200, y + 286, 110, 30 }, "Everything", f != NONE16)) app_cmd(CMD_SET_FILTER, dev, NONE16, 0);
+            if (ui_button((rect){ x, y + 286, 190, 30 }, "Use selected item", change && selected != NONE32 && slot_ptr(s, g.me, selected) && !stack_empty(slot_ptr(s, g.me, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, g.me, selected)->item, 0);
+            if (ui_button((rect){ x + 200, y + 286, 110, 30 }, "Everything", change && f != NONE16)) app_cmd(CMD_SET_FILTER, dev, NONE16, 0);
         }
     } else ui_wrap(x, y + 30, 5 * step - gap, 15, fade(C_DIM, 0.8f), "Open a crate, a locker or a body with E to see its contents here.");
     slots_end(s);

@@ -1,4 +1,5 @@
 #include "ui/online.h"
+#include "ui/crew.h"
 #include "ui/screens.h"
 #include <stdio.h>
 
@@ -41,6 +42,8 @@ void hud_event(sim *s, const sim_event *e) {
     case EV_RESEARCHED: show_banner(c->research[e->id].name, "Research complete"); break;
     case EV_SKILL_UP: hud_note(C_COLD, "%s skill is now %d", skill_names[e->id], (int)e->value); break;
     case EV_ITEM_BROKE: hud_note(C_BAD, "%s broke", c->items[e->id].name); break;
+    case EV_CREW: crew_event(s, e); break;
+    case EV_LOCK: if (e->who == g.me) crew_event(s, e); break;
     case EV_HIT_CREATURE: hit_mark = 0.25f; break;
     case EV_CREATURE_DIED: if (e->value > 0) kill_mark = 0.6f; break;
     case EV_RAID_START: show_banner("Raid incoming", "They heard your machines. Get behind walls."); break;
@@ -208,6 +211,8 @@ static const char *prompt(sim *s, char *name, size_t size) {
         if (!p->used) return 0;
         const piece_def *d = &c->pieces[p->def];
         snprintf(name, size, "%s", d->name);
+        static char shut[64];
+        if (piece_locked(s, t->index, shut, sizeof shut)) return shut;
         if (d->shape == SHAPE_DOOR) return p->open ? "E  Close" : "E  Open";
         if (d->device == DEVICE_BED) return "E  Sleep, sets your respawn point";
         if (d->device == DEVICE_CLIMATE_CORE) return "E  Repair the core";
@@ -266,14 +271,29 @@ static void crosshair(sim *s) {
     char name[96];
     const char *what = g.building ? 0 : prompt(s, name, sizeof name);
     if (g.building) return;
+    char lock[64];
+    const int own = piece_lock_hint(s, lock, sizeof lock) != 0;
+    if (name[0] || what) {                             /* readable on snow and on wood */
+        const float w = maxf(maxf(name[0] ? ui_width(name, 20) : 0, what ? ui_width(what, 16) : 0), own ? ui_width(lock, 16) : 0) + 24, top = name[0] ? 30 : 56;
+        ui_box((rect){ cx - w * 0.5f, cy + top, w, (own ? 104 : what ? 82 : 60) - top }, RGBA(10, 12, 13, 120), 3);
+    }
+    const color faint = RGBA(196, 193, 182, 255);
     if (name[0]) ui_text(cx, cy + 34, 20, C_TEXT, CENTER, name);
-    if (what) ui_text(cx, cy + 60, 16, C_DIM, CENTER, what);
+    if (what) ui_text(cx, cy + 60, 16, faint, CENTER, what);
+    if (own) ui_text(cx, cy + 82, 16, faint, CENTER, lock);
     /* Health of what is under the crosshair */
     float hp = -1;
     if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
     if (me()->target.kind == BODY_CREATURE) hp = s->creatures[me()->target.index].hp / s->c->creatures[s->creatures[me()->target.index].def].hp;
     if (me()->target.kind == BODY_NODE) hp = s->nodes[me()->target.index].hp / s->c->nodes[s->layout->nodes[me()->target.index].type].hp;
-    if (hp >= 0 && hp < 0.999f) ui_bar((rect){ cx - 60, cy + 84, 120, 7 }, hp, C_BAD);
+    if (hp >= 0 && hp < 0.999f) ui_bar((rect){ cx - 60, cy + (own ? 110.0f : 88.0f), 120, 7 }, hp, C_BAD);
+}
+
+/* A line over the world, on something dark */
+static void plated(float x, float y, float size, color c, const char *text) {
+    const float w = ui_width(text, size) + 24;
+    ui_box((rect){ x - w * 0.5f, y - 4, w, size + 11 }, RGBA(10, 12, 13, 150), 3);
+    ui_text(x, y, size, c, CENTER, text);
 }
 
 static void build_help(sim *s) {
@@ -288,14 +308,16 @@ static void build_help(sim *s) {
         const piece_def *d = &s->c->pieces[g.build_def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         cost_line(s, cx, y + 20, d->cost, d->cost_count, 15);
-        if (!g.ghost.ok) ui_text(cx, ui.h * 0.5f + 34, 18, C_BAD, CENTER, g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
-        else ui_textf(cx, ui.h * 0.5f + 34, 16, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, CENTER, "Stability %.0f%%", (double)(g.ghost.stability * 100));
+        if (!g.ghost.ok) plated(cx, ui.h * 0.5f + 34, 18, C_BAD, g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
+        else { char text[40]; snprintf(text, sizeof text, "Stability %.0f%%", (double)(g.ghost.stability * 100)); plated(cx, ui.h * 0.5f + 34, 16, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, text); }
     } else if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) {
         const piece *p = &s->pieces[me()->target.index];
         const piece_def *d = &s->c->pieces[p->def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         ui_textf(cx, ui.h * 0.5f + 34, 16, C_TEXT, CENTER, "Condition %.0f%%   Stability %.0f%%", (double)(p->hp / d->hp * 100), (double)(p->stability * 100));
-        if (g.build_tool == BUILD_UPGRADE) {
+        char whose[64];
+        if (g.build_tool != BUILD_REPAIR && piece_refused(s, me()->target.index, whose, sizeof whose)) plated(cx, ui.h * 0.5f + 62, 16, C_BAD, whose);
+        else if (g.build_tool == BUILD_UPGRADE) {
             if (d->upgrade_to == NONE16) ui_text(cx, y + 20, 15, C_DIM, CENTER, "Nothing better to upgrade to");
             else cost_line(s, cx, y + 20, s->c->pieces[d->upgrade_to].cost, s->c->pieces[d->upgrade_to].cost_count, 15);
         }

@@ -23,6 +23,36 @@ static void talk(void) {
     online_heard(TALK_NEWS, NOBODY, "Mirela joined");
 }
 
+/* The real rules in the world one plays alone: it is shared from now on, with people who only stand there */
+static void crew_world(int invited) {
+    static const char *const names[] = { "Mirela", "Oskar Holm", "Yusuf the Loud", "Ines", "WWWWWWWWWWWWWWWWWWWWWWW" };
+    sim *const s = g.s;
+    if (!s || s->rules.online) return;
+    sim_go_online(s);
+    u32 slot[COUNT(names)], who[COUNT(names)];
+    for (u32 i = 0; i < COUNT(names); i++) {
+        const u8 key[32] = { (u8)(i + 1) };
+        const int at = sim_player_join(s, key, names[i]);
+        if (at < 0) return;
+        slot[i] = (u32)at; who[i] = s->players[at].person;
+        s->players[at].body.pos = v3_add(me()->body.pos, v3(3.0f + (float)i, 0.2f, -4));
+    }
+    const u32 lead = invited ? slot[0] : g.me, mine = me()->person;
+    sim_cmd c = { .kind = CMD_CREW, .a = CREW_CREATE, .text = "Tin Roof" };
+    people_command(s, lead, &c);
+    for (u32 i = 1; i < 3; i++) {
+        people_command(s, lead, &(sim_cmd){ .kind = CMD_CREW, .a = CREW_INVITE, .b = who[i] });
+        people_command(s, slot[i], &(sim_cmd){ .kind = CMD_CREW, .a = CREW_ACCEPT });
+    }
+    if (invited) people_command(s, lead, &(sim_cmd){ .kind = CMD_CREW, .a = CREW_INVITE, .b = mine });
+    /* Somebody else's crate, 60 m to the east */
+    vec3 at = v3_add(me()->body.pos, v3(60, 0, 0));
+    at.y = terrain_height(s->ground, at.x, at.z);
+    s->players[slot[3]].body.pos = v3_add(at, v3(2, 0.2f, 0));
+    s->players[slot[3]].cheats.build_free = 1;
+    build_command(s, slot[3], &(sim_cmd){ .kind = CMD_BUILD, .trusted = 1, .a = (u32)content_find_piece(s->c, "chest_wood"), .pos = at });
+}
+
 void online_demo_command(int argc, const char **argv) {
     const char *what = argc > 1 ? argv[1] : "1";
     const int n = argc > 2 ? atoi(argv[2]) : 0;
@@ -30,6 +60,7 @@ void online_demo_command(int argc, const char **argv) {
     else if (!strcmp(what, "servers")) { online_demo_now.on = 1; online_demo_now.servers = clampi(n, 0, 64); }
     else if (!strcmp(what, "crowd")) { online_demo_now.on = 1; crowd = clampi(n, 0, MAX_PLAYERS); scene_crowd(crowd); }
     else if (!strcmp(what, "chat")) talk();
+    else if (!strcmp(what, "crew")) crew_world(argc > 2 && !strcmp(argv[2], "invited"));
     else if (!strcmp(what, "host")) online_host_save("");
     else if (!strcmp(what, "nochat")) no_chat = 1;
     else if (!strcmp(what, "hush")) online_hushed((float)n);

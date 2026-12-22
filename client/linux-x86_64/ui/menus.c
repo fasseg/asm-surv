@@ -225,7 +225,7 @@ static void settings_rows(rect r, const row *rows, int n) {
 static const char *const help_lines[][2] = {
     { "W A S D", "move" }, { "Shift", "run" }, { "Ctrl", "crouch" }, { "Space", "jump, swim up" }, { "Mouse left", "hit, shoot, draw a bow" }, { "Mouse right", "aim" }, { "R", "reload" },
     { "E", "take, open, use" }, { "F", "eat or use the held item" }, { "1 to 8, wheel", "hotbar" }, { "Tab", "inventory. With others: tap it, or hold it to see who is here" }, { "Enter", "with others: chat" }, { "C", "crafting" }, { "B", "building" }, { "N", "research" }, { "M", "map" },
-    { "Q", "in build mode: next tool" }, { "V", "third person" }, { "G", "drop what you hold" }, { "F5", "quick save" }, { "F9", "load the last save" }, { "F11", "fullscreen" }, { "F12", "screenshot" }, { "^ or `, left of 1", "console" }, { "Esc", "close, pause" } };
+    { "Q", "in build mode: next tool" }, { "V", "third person" }, { "O", "with others: your crew" }, { "L", "with others: who may open this" }, { "G", "drop what you hold" }, { "F5", "quick save" }, { "F9", "load the last save" }, { "F11", "fullscreen" }, { "F12", "screenshot" }, { "^ or `, left of 1", "console" }, { "Esc", "close, pause" } };
 
 void submenu_draw(void) {
     ui_modal(1);

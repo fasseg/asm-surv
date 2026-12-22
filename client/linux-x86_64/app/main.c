@@ -2,6 +2,7 @@
 #include "app/commands.h"
 #include "app/lobby.h"
 #include "app/online.h"
+#include "ui/crew.h"
 #include "ui/online.h"
 #include "ui/screens.h"
 #include <dirent.h>
@@ -354,6 +355,8 @@ static void build_click(void) {
     }
     if (me()->target.kind != BODY_PIECE || !s->pieces[me()->target.index].used) { ui_beep(2); return; }
     const u32 at = me()->target.index;
+    char whose[64];
+    if (g.build_tool != BUILD_REPAIR && piece_refused(s, at, whose, sizeof whose)) { ui_beep(2); hud_note(C_BAD, "%s", whose); return; }
     if (g.build_tool == BUILD_REPAIR) app_cmd(CMD_REPAIR_PIECE, at, 0, 0);
     else if (g.build_tool == BUILD_UPGRADE) app_cmd(CMD_UPGRADE_PIECE, at, 0, 0);
     else if (g.build_tool == BUILD_REMOVE) app_cmd(CMD_REMOVE_PIECE, at, 0, 0);
@@ -372,11 +375,11 @@ static void game_keys(const eng_input *in, sim_input *held) {
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
     if (me()->life.dead || g.won > 0) return;
     if (!ui.typing) {
-        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP } };
-        for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
+        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
+        for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && (keys[i].win != WIN_CREW || s->rules.online) && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
         if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
     }
-    if (ui_key(K_ESC) && !online_escape() && !ui.typing) {     /* in a text field Esc only leaves the field */
+    if (ui_key(K_ESC) && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
         if (g.building && !g.win) g.building = 0;
         else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.win == WIN_PLAYERS) g.win = WIN_PAUSE;
         else app_open(g.win ? WIN_NONE : WIN_PAUSE);
@@ -396,7 +399,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
         if (in->wheel != 0) g.build_yaw += (in->wheel > 0 ? 1.0f : -1.0f) * PI_F / 12;
         if (ui_key(K_R)) {
             if (g.build_tool == BUILD_PLACE) g.build_yaw += PI_F / 2;
-            else if (g.build_tool <= BUILD_LINK_ITEM && me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].device != NONE16) app_cmd(CMD_UNLINK, s->pieces[me()->target.index].device, 0, 0);
+            else if (g.build_tool <= BUILD_LINK_ITEM && me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].device != NONE16 && sim_may(s, g.me, me()->target.index, RIGHT_CHANGE)) app_cmd(CMD_UNLINK, s->pieces[me()->target.index].device, 0, 0);
         }
         if (ui_key(K_Q)) { g.build_tool = (build_tool)((g.build_tool + 1) % 7); g.link_from = NONE32; if (g.build_tool == BUILD_PLACE && g.build_def < 0) g.build_tool = BUILD_LINK_POWER; }
         if (in->buttons_pressed & 1) build_click();
@@ -413,6 +416,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
         if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, me()->hotbar, 0, DOWN(K_LSHIFT) ? 0 : 1);
     }
     if (ui_key(K_E)) app_cmd(CMD_INTERACT, 0, 0, 0);
+    if (ui_key(K_L)) piece_lock_next(s);
     if (ui_key(K_V)) g.third_person = !g.third_person;
 }
 
@@ -487,8 +491,8 @@ static void game_windows(sim *s) {
     const rect r = { (ui.w - w) * 0.5f, (ui.h - h) * 0.5f - 14, w, h };
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(6, 8, 9, 90), 0);
     ui_panel(r);
-    static const struct { const char *label; window w; } tabs[] = { { "Inventory", WIN_INVENTORY }, { "Crafting", WIN_CRAFT }, { "Research", WIN_RESEARCH }, { "Building", WIN_BUILD }, { "Map", WIN_MAP } };
-    for (int i = 0; i < 5; i++) {
+    static const struct { const char *label; window w; } tabs[] = { { "Inventory", WIN_INVENTORY }, { "Crafting", WIN_CRAFT }, { "Research", WIN_RESEARCH }, { "Building", WIN_BUILD }, { "Map", WIN_MAP }, { "Crew", WIN_CREW } };
+    for (int i = 0; i < 5 + (s->rules.online != 0); i++) {
         const rect t = { r.x + (float)i * 150, r.y - 42, 146, 40 };
         ui_box(t, C_PANEL, 4);
         if (ui_tab(t, tabs[i].label, g.win == tabs[i].w)) g.win = tabs[i].w;
@@ -498,6 +502,7 @@ static void game_windows(sim *s) {
     if (g.win == WIN_RESEARCH) research_draw(s, r);
     if (g.win == WIN_BUILD) build_draw(s, r);
     if (g.win == WIN_MAP) map_draw(s, r);
+    if (g.win == WIN_CREW) crew_draw(s, r);
 }
 
 static void timings(const eng_frame *f) {
@@ -566,6 +571,7 @@ static void on_update(void *user, const eng_frame *f) {
     else if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
+        if (!g.win) unstuck_draw(g.s);
         game_windows(g.s);
         online_hud(g.s);
         if (g.s && me()->life.dead) dead_draw(g.s);

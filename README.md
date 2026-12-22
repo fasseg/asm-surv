@@ -91,7 +91,7 @@ The [player manual](docs/manual.md) explains everything. In short:
 | E, F, R, G | use, eat or apply, reload, drop | V | third person |
 | F5, F9 | save, load | F11, F12 | fullscreen, screenshot |
 
-The key left of 1 opens the console. With others, **Enter** opens the chat and holding **Tab** shows who is here.
+The key left of 1 opens the console. With others, **Enter** opens the chat holding **Tab** shows who is here, **O** opens your crew and **L** changes who may use the door or crate you look at.
 
 ## Playing together (in progress)
 
