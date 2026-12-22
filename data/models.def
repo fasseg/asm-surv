@@ -1,0 +1,771 @@
+# Every model in the game pak, with its collision boxes: box cx cy cz hx hy hz (metres, model space).
+# Conventions: y up. Creatures and handheld things face -z. See docs/design.md.
+
+
+# building shapes, wood
+model foundation_wood {
+  box 0 -0.75 0 1.5 0.75 1.5
+}
+model floor_wood {
+  box 0 -0.1 0 1.5 0.1 1.5
+}
+model wall_wood {
+  box 0 1.45 0 1.5 1.45 0.1
+}
+model doorway_wood {
+  box -1.05 1.45 0 0.45 1.45 0.1
+  box 1.05 1.45 0 0.45 1.45 0.1
+  box 0 2.6 0 0.6 0.3 0.1
+}
+model window_wood {
+  box 0 0.5 0 1.5 0.5 0.1
+  box 0 2.55 0 1.5 0.35 0.1
+  box -1.1 1.6 0 0.4 0.6 0.1
+  box 1.1 1.6 0 0.4 0.6 0.1
+}
+model door_wood {
+  box 0.6 1.14 0 0.59 1.14 0.05
+}
+model roof_wood {
+  box 0 0.15 1.35 1.5 0.15 0.16
+  box 0 0.45 1.05 1.5 0.15 0.16
+  box 0 0.75 0.75 1.5 0.15 0.16
+  box 0 1.05 0.45 1.5 0.15 0.16
+  box 0 1.35 0.15 1.5 0.15 0.16
+  box 0 1.65 -0.15 1.5 0.15 0.16
+  box 0 1.95 -0.45 1.5 0.15 0.16
+  box 0 2.25 -0.75 1.5 0.15 0.16
+  box 0 2.55 -1.05 1.5 0.15 0.16
+  box 0 2.85 -1.35 1.5 0.15 0.16
+}
+model stairs_wood {
+  box 0 0.15 1.35 1.4 0.15 0.16
+  box 0 0.45 1.05 1.4 0.15 0.16
+  box 0 0.75 0.75 1.4 0.15 0.16
+  box 0 1.05 0.45 1.4 0.15 0.16
+  box 0 1.35 0.15 1.4 0.15 0.16
+  box 0 1.65 -0.15 1.4 0.15 0.16
+  box 0 1.95 -0.45 1.4 0.15 0.16
+  box 0 2.25 -0.75 1.4 0.15 0.16
+  box 0 2.55 -1.05 1.4 0.15 0.16
+  box 0 2.85 -1.35 1.4 0.15 0.16
+}
+model pillar_wood {
+  box 0 1.45 0 0.15 1.45 0.15
+}
+model half_wall_wood {
+  box 0 0.55 0 1.5 0.55 0.1
+}
+model fence_wood {
+  box 0 0.8 0 1.5 0.8 0.06
+}
+
+# building shapes, scrap
+model foundation_scrap {
+  box 0 -0.75 0 1.5 0.75 1.5
+}
+model floor_scrap {
+  box 0 -0.1 0 1.5 0.1 1.5
+}
+model wall_scrap {
+  box 0 1.45 0 1.5 1.45 0.1
+}
+model doorway_scrap {
+  box -1.05 1.45 0 0.45 1.45 0.1
+  box 1.05 1.45 0 0.45 1.45 0.1
+  box 0 2.6 0 0.6 0.3 0.1
+}
+model window_scrap {
+  box 0 0.5 0 1.5 0.5 0.1
+  box 0 2.55 0 1.5 0.35 0.1
+  box -1.1 1.6 0 0.4 0.6 0.1
+  box 1.1 1.6 0 0.4 0.6 0.1
+}
+model door_scrap {
+  box 0.6 1.14 0 0.59 1.14 0.05
+}
+model roof_scrap {
+  box 0 0.15 1.35 1.5 0.15 0.16
+  box 0 0.45 1.05 1.5 0.15 0.16
+  box 0 0.75 0.75 1.5 0.15 0.16
+  box 0 1.05 0.45 1.5 0.15 0.16
+  box 0 1.35 0.15 1.5 0.15 0.16
+  box 0 1.65 -0.15 1.5 0.15 0.16
+  box 0 1.95 -0.45 1.5 0.15 0.16
+  box 0 2.25 -0.75 1.5 0.15 0.16
+  box 0 2.55 -1.05 1.5 0.15 0.16
+  box 0 2.85 -1.35 1.5 0.15 0.16
+}
+model stairs_scrap {
+  box 0 0.15 1.35 1.4 0.15 0.16
+  box 0 0.45 1.05 1.4 0.15 0.16
+  box 0 0.75 0.75 1.4 0.15 0.16
+  box 0 1.05 0.45 1.4 0.15 0.16
+  box 0 1.35 0.15 1.4 0.15 0.16
+  box 0 1.65 -0.15 1.4 0.15 0.16
+  box 0 1.95 -0.45 1.4 0.15 0.16
+  box 0 2.25 -0.75 1.4 0.15 0.16
+  box 0 2.55 -1.05 1.4 0.15 0.16
+  box 0 2.85 -1.35 1.4 0.15 0.16
+}
+model pillar_scrap {
+  box 0 1.45 0 0.15 1.45 0.15
+}
+model half_wall_scrap {
+  box 0 0.55 0 1.5 0.55 0.1
+}
+model fence_scrap {
+  box 0 0.8 0 1.5 0.8 0.06
+}
+
+# building shapes, concrete
+model foundation_concrete {
+  box 0 -0.75 0 1.5 0.75 1.5
+}
+model floor_concrete {
+  box 0 -0.1 0 1.5 0.1 1.5
+}
+model wall_concrete {
+  box 0 1.45 0 1.5 1.45 0.1
+}
+model doorway_concrete {
+  box -1.05 1.45 0 0.45 1.45 0.1
+  box 1.05 1.45 0 0.45 1.45 0.1
+  box 0 2.6 0 0.6 0.3 0.1
+}
+model window_concrete {
+  box 0 0.5 0 1.5 0.5 0.1
+  box 0 2.55 0 1.5 0.35 0.1
+  box -1.1 1.6 0 0.4 0.6 0.1
+  box 1.1 1.6 0 0.4 0.6 0.1
+}
+model door_concrete {
+  box 0.6 1.14 0 0.59 1.14 0.05
+}
+model roof_concrete {
+  box 0 0.15 1.35 1.5 0.15 0.16
+  box 0 0.45 1.05 1.5 0.15 0.16
+  box 0 0.75 0.75 1.5 0.15 0.16
+  box 0 1.05 0.45 1.5 0.15 0.16
+  box 0 1.35 0.15 1.5 0.15 0.16
+  box 0 1.65 -0.15 1.5 0.15 0.16
+  box 0 1.95 -0.45 1.5 0.15 0.16
+  box 0 2.25 -0.75 1.5 0.15 0.16
+  box 0 2.55 -1.05 1.5 0.15 0.16
+  box 0 2.85 -1.35 1.5 0.15 0.16
+}
+model stairs_concrete {
+  box 0 0.15 1.35 1.4 0.15 0.16
+  box 0 0.45 1.05 1.4 0.15 0.16
+  box 0 0.75 0.75 1.4 0.15 0.16
+  box 0 1.05 0.45 1.4 0.15 0.16
+  box 0 1.35 0.15 1.4 0.15 0.16
+  box 0 1.65 -0.15 1.4 0.15 0.16
+  box 0 1.95 -0.45 1.4 0.15 0.16
+  box 0 2.25 -0.75 1.4 0.15 0.16
+  box 0 2.55 -1.05 1.4 0.15 0.16
+  box 0 2.85 -1.35 1.4 0.15 0.16
+}
+model pillar_concrete {
+  box 0 1.45 0 0.15 1.45 0.15
+}
+model half_wall_concrete {
+  box 0 0.55 0 1.5 0.55 0.1
+}
+model fence_concrete {
+  box 0 0.8 0 1.5 0.8 0.06
+}
+
+# building shapes, composite
+model foundation_composite {
+  box 0 -0.75 0 1.5 0.75 1.5
+}
+model floor_composite {
+  box 0 -0.1 0 1.5 0.1 1.5
+}
+model wall_composite {
+  box 0 1.45 0 1.5 1.45 0.1
+}
+model doorway_composite {
+  box -1.05 1.45 0 0.45 1.45 0.1
+  box 1.05 1.45 0 0.45 1.45 0.1
+  box 0 2.6 0 0.6 0.3 0.1
+}
+model window_composite {
+  box 0 0.5 0 1.5 0.5 0.1
+  box 0 2.55 0 1.5 0.35 0.1
+  box -1.1 1.6 0 0.4 0.6 0.1
+  box 1.1 1.6 0 0.4 0.6 0.1
+}
+model door_composite {
+  box 0.6 1.14 0 0.59 1.14 0.05
+}
+model roof_composite {
+  box 0 0.15 1.35 1.5 0.15 0.16
+  box 0 0.45 1.05 1.5 0.15 0.16
+  box 0 0.75 0.75 1.5 0.15 0.16
+  box 0 1.05 0.45 1.5 0.15 0.16
+  box 0 1.35 0.15 1.5 0.15 0.16
+  box 0 1.65 -0.15 1.5 0.15 0.16
+  box 0 1.95 -0.45 1.5 0.15 0.16
+  box 0 2.25 -0.75 1.5 0.15 0.16
+  box 0 2.55 -1.05 1.5 0.15 0.16
+  box 0 2.85 -1.35 1.5 0.15 0.16
+}
+model stairs_composite {
+  box 0 0.15 1.35 1.4 0.15 0.16
+  box 0 0.45 1.05 1.4 0.15 0.16
+  box 0 0.75 0.75 1.4 0.15 0.16
+  box 0 1.05 0.45 1.4 0.15 0.16
+  box 0 1.35 0.15 1.4 0.15 0.16
+  box 0 1.65 -0.15 1.4 0.15 0.16
+  box 0 1.95 -0.45 1.4 0.15 0.16
+  box 0 2.25 -0.75 1.4 0.15 0.16
+  box 0 2.55 -1.05 1.4 0.15 0.16
+  box 0 2.85 -1.35 1.4 0.15 0.16
+}
+model pillar_composite {
+  box 0 1.45 0 0.15 1.45 0.15
+}
+model half_wall_composite {
+  box 0 0.55 0 1.5 0.55 0.1
+}
+model fence_composite {
+  box 0 0.8 0 1.5 0.8 0.06
+}
+
+# devices and furniture, origin at the bottom centre
+model campfire {
+  box 0 0.15 0 0.45 0.15 0.45
+}
+model workbench {
+  box 0 0.5 0 0.9 0.5 0.45
+}
+model workbench_metal {
+  box 0 0.5 0 1 0.5 0.5
+}
+model kiln {
+  box 0 0.9 0 0.7 0.9 0.7
+}
+model forge {
+  box 0 0.6 0 0.9 0.6 0.7
+}
+model tannery_rack {
+  box 0 0.9 0 0.9 0.9 0.3
+}
+model loom {
+  box 0 0.8 0 0.7 0.8 0.5
+}
+model crusher {
+  box 0 0.9 0 0.8 0.9 0.8
+}
+model arc_furnace {
+  box 0 1.2 0 1 1.2 1
+}
+model machine_shop {
+  box 0 0.8 0 1.2 0.8 0.6
+}
+model chem_lab {
+  box 0 0.8 0 1 0.8 0.5
+}
+model electronics_bench {
+  box 0 0.7 0 1 0.7 0.5
+}
+model fabricator {
+  box 0 1.1 0 1 1.1 0.8
+}
+model assembler {
+  box 0 1.2 0 1.4 1.2 1.2
+}
+model research_table {
+  box 0 0.5 0 0.9 0.5 0.5
+}
+model research_terminal {
+  box 0 0.9 0 0.6 0.9 0.4
+}
+model solar_panel {
+  box 0 0.7 0 0.95 0.7 0.6
+}
+model wind_turbine {
+  box 0 3 0 0.3 3 0.3
+}
+model generator {
+  box 0 0.55 0 0.7 0.55 0.45
+}
+model reactor {
+  box 0 1.4 0 1.2 1.4 1.2
+}
+model battery {
+  box 0 0.4 0 0.4 0.4 0.3
+}
+model battery_large {
+  box 0 0.9 0 0.6 0.9 0.4
+}
+model lamp_oil {
+  box 0 0.18 0 0.12 0.18 0.12
+}
+model lamp_wall {
+  box 0 0.1 0 0.15 0.1 0.1
+}
+model flood_light {
+  box 0 1.1 0 0.3 1.1 0.3
+}
+model heater {
+  box 0 0.45 0 0.4 0.45 0.2
+}
+model cooler {
+  box 0 0.5 0 0.5 0.5 0.3
+}
+model water_pump {
+  box 0 0.5 0 0.4 0.5 0.4
+}
+model rain_collector {
+  box 0 0.6 0 0.7 0.6 0.7
+}
+model water_tank {
+  box 0 1.1 0 0.8 1.1 0.8
+}
+model purifier {
+  box 0 0.8 0 0.5 0.8 0.4
+}
+model air_filter {
+  box 0 0.8 0 0.5 0.8 0.4
+}
+model turret_gun {
+  box 0 0.7 0 0.35 0.7 0.35
+}
+model turret_laser {
+  box 0 0.7 0 0.35 0.7 0.35
+}
+model chest_wood {
+  box 0 0.35 0 0.5 0.35 0.3
+}
+model crate_metal {
+  box 0 0.45 0 0.6 0.45 0.4
+}
+model locker {
+  box 0 0.95 0 0.4 0.95 0.3
+}
+model conveyor {
+  box 0 0.35 0 0.4 0.35 1.5
+}
+model sorter {
+  box 0 0.5 0 0.5 0.5 0.5
+}
+model switch_box {
+  box 0 0.2 0 0.15 0.2 0.08
+}
+model bed_roll {
+  box 0 0.08 0 0.4 0.08 0.95
+}
+model bed {
+  box 0 0.3 0 0.5 0.3 1.05
+}
+model farm_plot {
+  box 0 0.2 0 1 0.2 1
+}
+model alarm {
+  box 0 0.25 0 0.15 0.25 0.15
+}
+model shield_generator {
+  box 0 1.2 0 0.8 1.2 0.8
+}
+model climate_core {
+  box 0 2 0 1.5 2 1.5
+}
+model spike_trap {
+  box 0 0.35 0 1.4 0.35 0.4
+}
+model sandbags {
+  box 0 0.45 0 1.2 0.45 0.35
+}
+model table {
+  box 0 0.4 0 0.8 0.4 0.5
+}
+model chair {
+  box 0 0.45 0 0.25 0.45 0.25
+}
+model shelf {
+  box 0 0.9 0 0.6 0.9 0.2
+}
+
+# nature and gatherables
+model tree_dead_a {
+  box 0 3 0 0.25 3 0.25
+}
+model tree_dead_b {
+  box 0 3.5 0 0.3 3.5 0.3
+}
+model tree_pine_a {
+  box 0 4 0 0.25 4 0.25
+}
+model tree_pine_b {
+  box 0 5 0 0.3 5 0.3
+}
+model tree_burnt {
+  box 0 2.5 0 0.25 2.5 0.25
+}
+model tree_palm {
+  box 0 3 0 0.2 3 0.2
+}
+model tree_mangrove {
+  box 0 2 0 0.4 2 0.4
+}
+model stump {
+  box 0 0.25 0 0.3 0.25 0.3
+}
+model log_fallen {
+  box 0 0.25 0 1.6 0.25 0.25
+}
+model rock_a {
+  box 0 0.6 0 0.9 0.6 0.8
+}
+model rock_b {
+  box 0 0.9 0 1.3 0.9 1.1
+}
+model rock_c {
+  box 0 0.35 0 0.5 0.35 0.5
+}
+model boulder {
+  box 0 1.6 0 2.2 1.6 2
+}
+model ore_iron {
+  box 0 0.6 0 0.8 0.6 0.8
+}
+model ore_copper {
+  box 0 0.6 0 0.8 0.6 0.8
+}
+model ore_coal {
+  box 0 0.6 0 0.8 0.6 0.8
+}
+model ore_lithium {
+  box 0 0.6 0 0.7 0.6 0.7
+}
+model ore_titanium {
+  box 0 0.7 0 0.8 0.7 0.8
+}
+model ore_uranium {
+  box 0 0.6 0 0.7 0.6 0.7
+}
+model crystal_quartz {
+  box 0 0.6 0 0.5 0.6 0.5
+}
+model cactus {
+  box 0 1 0 0.25 1 0.25
+}
+model scrap_heap {
+  box 0 0.5 0 1.1 0.5 1
+}
+model car_wreck {
+  box 0 0.7 0 1 0.7 2.2
+}
+model clay_mound {
+  box 0 0.3 0 0.7 0.3 0.7
+}
+model salt_deposit {
+  box 0 0.25 0 0.7 0.25 0.7
+}
+model ice_block {
+  box 0 0.6 0 0.8 0.6 0.8
+}
+model barrel_oil {
+  box 0 0.45 0 0.32 0.45 0.32
+}
+model e_waste {
+  box 0 0.35 0 0.7 0.35 0.6
+}
+model bush_berry {}
+model bush_dry {}
+model fern {}
+model reeds {}
+model mushroom_cluster {}
+model flax {}
+model aloe {}
+model herb_red {}
+model kelp {}
+model stick_pile {}
+model stone_small {}
+model flint_small {}
+model bone_pile {}
+model nest {}
+
+# ruins and points of interest
+model ruin_wall {
+  box 0 1.6 0 2 1.6 0.15
+}
+model ruin_wall_broken {
+  box 0 0.9 0 2 0.9 0.15
+}
+model ruin_pillar {
+  box 0 1.8 0 0.3 1.8 0.3
+}
+model ruin_floor {
+  box 0 0.15 0 3 0.15 3
+}
+model rubble_pile {
+  box 0 0.5 0 1.8 0.5 1.6
+}
+model concrete_barrier {
+  box 0 0.45 0 1 0.45 0.25
+}
+model shipping_container {
+  box 0 1.3 0 1.22 1.3 3.05
+}
+model bus_wreck {
+  box 0 1.4 0 1.25 1.4 5
+}
+model truck_wreck {
+  box 0 1.3 0 1.2 1.3 3.5
+}
+model fuel_pump {
+  box 0 0.85 0 0.35 0.85 0.25
+}
+model street_lamp {
+  box 0 3 0 0.12 3 0.12
+}
+model billboard {
+  box 0 3 0 3 3 0.2
+}
+model pipe_large {
+  box 0 0.8 0 0.8 0.8 3
+}
+model storage_tank {
+  box 0 2.5 0 2.5 2.5 2.5
+}
+model server_rack {
+  box 0 1 0 0.35 1 0.45
+}
+model hospital_bed {
+  box 0 0.5 0 0.5 0.5 1.05
+}
+model desk {
+  box 0 0.4 0 0.8 0.4 0.4
+}
+model vending_machine {
+  box 0 0.95 0 0.45 0.95 0.4
+}
+model antenna_dish {
+  box 0 1.6 0 1.5 1.6 1.5
+}
+model helicopter_wreck {
+  box 0 1.3 0 1.4 1.3 4.5
+}
+model tent {
+  box 0 0.9 0 1.4 0.9 1.6
+}
+model campfire_old {
+  box 0 0.1 0 0.45 0.1 0.45
+}
+model console_panel {
+  box 0 0.6 0 0.8 0.6 0.4
+}
+model turbine_blade {
+  box 0 0.3 0 0.4 0.3 4
+}
+model sign_post {
+  box 0 1.1 0 0.08 1.1 0.08
+}
+
+# enterable buildings: door gap in the +z wall
+model house_ruin {
+  box 0 1.6 -3.5 4 1.6 0.1
+  box -4 1.6 0 0.1 1.6 3.5
+  box 4 1.6 0 0.1 1.6 3.5
+  box -2.35 1.6 3.5 1.65 1.6 0.1
+  box 2.35 1.6 3.5 1.65 1.6 0.1
+  box 0 2.8 3.5 0.7 0.4 0.1
+  box 0 3.2 0 4 0.12 3.5
+  box 0 -0.2 0 4 0.2 3.5
+}
+model shop_ruin {
+  box 0 1.8 -4 6 1.8 0.1
+  box -6 1.8 0 0.1 1.8 4
+  box 6 1.8 0 0.1 1.8 4
+  box -3.6 1.8 4 2.4 1.8 0.1
+  box 3.6 1.8 4 2.4 1.8 0.1
+  box 0 3 4 1.2 0.6 0.1
+  box 0 3.6 0 6 0.12 4
+  box 0 -0.2 0 6 0.2 4
+}
+model bunker_shell {
+  box 0 1.5 -5 5 1.5 0.1
+  box -5 1.5 0 0.1 1.5 5
+  box 5 1.5 0 0.1 1.5 5
+  box -2.9 1.5 5 2.1 1.5 0.1
+  box 2.9 1.5 5 2.1 1.5 0.1
+  box 0 2.7 5 0.8 0.3 0.1
+  box 0 3 0 5 0.12 5
+  box 0 -0.2 0 5 0.2 5
+}
+model factory_hall {
+  box 0 3 -7 10 3 0.1
+  box -10 3 0 0.1 3 7
+  box 10 3 0 0.1 3 7
+  box -6 3 7 4 3 0.1
+  box 6 3 7 4 3 0.1
+  box 0 4.2 7 2 1.8 0.1
+  box 0 6 0 10 0.12 7
+  box 0 -0.2 0 10 0.2 7
+}
+model hospital_block {
+  box 0 1.8 -6 8 1.8 0.1
+  box -8 1.8 0 0.1 1.8 6
+  box 8 1.8 0 0.1 1.8 6
+  box -4.6 1.8 6 3.4 1.8 0.1
+  box 4.6 1.8 6 3.4 1.8 0.1
+  box 0 3 6 1.2 0.6 0.1
+  box 0 3.6 0 8 0.12 6
+  box 0 -0.2 0 8 0.2 6
+}
+model climate_station_hall {
+  box 0 3.5 -9 9 3.5 0.1
+  box -9 3.5 0 0.1 3.5 9
+  box 9 3.5 0 0.1 3.5 9
+  box -5.4 3.5 9 3.6 3.5 0.1
+  box 5.4 3.5 9 3.6 3.5 0.1
+  box 0 4.7 9 1.8 2.3 0.1
+  box 0 7 0 9 0.12 9
+  box 0 -0.2 0 9 0.2 9
+}
+model apartment_block {
+  box 0 6 0 8 8 6
+}
+model radio_tower {
+  box 0 14 0 1.2 14 1.2
+}
+model overpass {
+  box 0 5 0 4 0.4 8
+  box -3 2.4 0 0.5 2.4 0.5
+  box 3 2.4 0 0.5 2.4 0.5
+}
+
+# loot containers
+model loot_crate {
+  box 0 0.35 0 0.45 0.35 0.35
+}
+model loot_barrel {
+  box 0 0.45 0 0.32 0.45 0.32
+}
+model loot_locker {
+  box 0 0.95 0 0.4 0.95 0.3
+}
+model loot_medkit {
+  box 0 0.2 0 0.3 0.2 0.15
+}
+model loot_toolbox {
+  box 0 0.18 0 0.3 0.18 0.18
+}
+model loot_safe {
+  box 0 0.4 0 0.35 0.4 0.35
+}
+model corpse_bag {
+  box 0 0.15 0 0.35 0.15 0.3
+}
+
+# handheld: grip at the origin, business end towards -z, y up
+model tool_hatchet_stone {}
+model tool_hatchet_metal {}
+model tool_pickaxe_stone {}
+model tool_pickaxe_metal {}
+model tool_shovel {}
+model tool_hammer {}
+model tool_knife {}
+model tool_sickle {}
+model tool_wrench {}
+model tool_chainsaw {}
+model tool_drill {}
+model tool_scanner {}
+model tool_torch {}
+model tool_flashlight {}
+model wpn_club {}
+model wpn_mace {}
+model wpn_spear_stone {}
+model wpn_spear_metal {}
+model wpn_sword {}
+model wpn_machete {}
+model wpn_arc_blade {}
+model wpn_bow {}
+model wpn_bow_compound {}
+model wpn_crossbow {}
+model wpn_pipe_pistol {}
+model wpn_revolver {}
+model wpn_pistol {}
+model wpn_smg {}
+model wpn_rifle_bolt {}
+model wpn_rifle_auto {}
+model wpn_shotgun {}
+model wpn_sniper {}
+model wpn_flamethrower {}
+model wpn_launcher {}
+model wpn_coilgun {}
+model wpn_laser_pistol {}
+model wpn_laser_rifle {}
+model wpn_plasma_rifle {}
+model wpn_tesla {}
+model wpn_railgun {}
+model wpn_sling {}
+model wpn_grenade {}
+model wpn_molotov {}
+model wpn_mine {}
+model ammo_arrow {}
+model ammo_bolt {}
+
+# small items lying around
+model item_bag {}
+model item_ingot {}
+model item_plate {}
+model item_log {}
+model item_plank {}
+model item_rock {}
+model item_cloth {}
+model item_can {}
+model item_bottle {}
+model item_meat {}
+model item_circuit {}
+model item_cell {}
+model item_canister {}
+model item_box {}
+model item_paper {}
+model item_gear {}
+model item_wire {}
+model item_medkit {}
+
+# worn: fitted to the character rig's bind pose, origin at the feet
+model wear_hood {}
+model wear_helmet_scrap {}
+model wear_helmet_combat {}
+model wear_helmet_sealed {}
+model wear_bandana {}
+model wear_gasmask {}
+model wear_goggles {}
+model wear_vest {}
+model wear_coat {}
+model wear_plate_armor {}
+model wear_hazmat {}
+model wear_exosuit {}
+model wear_gloves {}
+model wear_gauntlets {}
+model wear_trousers {}
+model wear_leg_armor {}
+model wear_boots {}
+model wear_boots_sealed {}
+model wear_backpack_small {}
+model wear_backpack_large {}
+model wear_jetpack_frame {}
+
+# skinned characters, feet at the origin
+model char_survivor {}
+model char_scavenger {}
+model char_scavenger_heavy {}
+model char_mutant {}
+model char_wolf {}
+model char_boar {}
+model char_deer {}
+model char_bear {}
+model char_crawler {}
+
+# rigid machines
+model drone_scout {}
+model drone_assault {}
+model arms_first_person {}
+model sea_buoy {}

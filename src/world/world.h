@@ -1,0 +1,82 @@
+/* Terrain, biomes, weather and placement of nature and ruins. Deterministic from a seed, no engine dependency. */
+#pragma once
+#include "core/base.h"
+
+enum { TERRAIN_N = 2049 };             /* samples per side */
+#define TERRAIN_STEP 2.0f              /* metres between samples */
+#define WORLD_HALF 2048.0f             /* the region spans -2048..2048 on x and z */
+#define SEA_LEVEL 0.0f
+
+typedef enum biome { BIOME_COAST, BIOME_DESERT, BIOME_FOREST, BIOME_HIGHLAND, BIOME_MARSH, BIOME_COUNT } biome;
+extern const char *const biome_names[BIOME_COUNT];
+
+/* Ground layers. splat holds eight 4-bit weights, layer n in bits 4n..4n+3, summing to 15. */
+typedef enum ground { GROUND_SAND, GROUND_DUST, GROUND_GRASS, GROUND_FOREST, GROUND_ROCK, GROUND_SNOW, GROUND_MUD, GROUND_RUBBLE, GROUND_COUNT } ground;
+
+typedef struct terrain {
+    u64 seed;
+    float height[TERRAIN_N * TERRAIN_N];   /* row = z, column = x */
+    u32 splat[TERRAIN_N * TERRAIN_N];
+    u8 biome[TERRAIN_N * TERRAIN_N];
+} terrain;
+
+void terrain_generate(terrain *t, u64 seed);               /* under 3 s on one core, or use threads=... via terrain_rows */
+void terrain_rows(terrain *t, u64 seed, int row0, int row1); /* thread-safe pure per-sample part; terrain_generate = rows + finish */
+void terrain_finish(terrain *t);                           /* flattening for roads and POIs, erosion, splat */
+/* Each cell is two triangles split along the (x+1,z)-(x,z+1) diagonal. The renderer uses the same split. */
+float terrain_height(const terrain *t, float x, float z);
+vec3 terrain_normal(const terrain *t, float x, float z);
+biome terrain_biome(const terrain *t, float x, float z);
+ground terrain_ground(const terrain *t, float x, float z); /* heaviest layer */
+
+/* Points of interest. Position 0 is always the start area, position 1 the climate station. */
+typedef enum poi_kind { POI_START, POI_CLIMATE_STATION, POI_DROWNED_BLOCK, POI_GAS_STATION, POI_BUNKER, POI_FACTORY,
+                        POI_RADIO_TOWER, POI_HOSPITAL, POI_CRASH_SITE, POI_CAMP, POI_KIND_COUNT } poi_kind;
+extern const char *const poi_names[POI_KIND_COUNT];
+typedef struct poi { u8 kind, biome; float radius; vec3 pos; float yaw; } poi;
+
+/* Static props: ruins, wrecks, rocks that can't be harvested. */
+typedef struct prop { u16 model; u16 poi; vec3 pos; float yaw, scale; } prop;             /* model = index into content.models */
+typedef struct loot_spawn { u16 table; u16 poi; vec3 pos; float yaw; } loot_spawn;        /* table = index into content.loot */
+typedef struct node_spawn { u16 type; vec3 pos; float yaw, scale; } node_spawn;           /* type = index into content.nodes */
+
+enum { MAX_POIS = 64, MAX_PROPS = 16384, MAX_LOOT = 1024, MAX_NODES = 49152 };
+typedef struct world_layout {
+    poi pois[MAX_POIS]; int poi_count;
+    prop props[MAX_PROPS]; int prop_count;
+    loot_spawn loot[MAX_LOOT]; int loot_count;
+    node_spawn nodes[MAX_NODES]; int node_count;
+} world_layout;
+
+int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed only */
+struct content;
+void world_populate(world_layout *out, const terrain *t, const struct content *c);
+
+/* Weather. Seasons last `season_days`. */
+typedef enum season { SEASON_THAW, SEASON_SCORCH, SEASON_STORM, SEASON_FROST, SEASON_COUNT } season;
+typedef enum weather_kind { WEATHER_CLEAR, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_ACID_RAIN, WEATHER_DUST_STORM,
+                            WEATHER_HEAT_WAVE, WEATHER_BLIZZARD, WEATHER_FLOOD, WEATHER_KIND_COUNT } weather_kind;
+extern const char *const season_names[SEASON_COUNT];
+extern const char *const weather_names[WEATHER_KIND_COUNT];
+
+typedef struct weather {
+    u8 kind, next, season, pad;
+    float intensity;        /* 0..1, ramps in and out */
+    float remaining;        /* seconds until the next change */
+    float wind, wind_yaw;   /* m/s */
+    float cloud, rain, snow, dust, acid; /* 0..1, what the renderer shows */
+    float flood;            /* metres above SEA_LEVEL */
+} weather;
+
+#define DAY_SECONDS 1440.0f           /* one day in game time takes this many real seconds */
+enum { SEASON_DAYS = 6 };
+void weather_init(weather *w, rng *r);
+void weather_tick(weather *w, rng *r, double time_seconds, float dt);
+void weather_force(weather *w, weather_kind kind, float seconds);
+float day_fraction(double time_seconds);                   /* 0 midnight, 0.5 noon. The game starts at 0.33 on day 0 */
+int day_index(double time_seconds);
+float sun_height(double time_seconds);                     /* -1..1, above 0 is day */
+vec3 sun_direction(double time_seconds);                   /* unit vector towards the sun */
+float air_temperature(const weather *w, biome b, double time_seconds, float altitude);  /* Celsius */
+float biome_toxicity(const weather *w, biome b, float altitude);                        /* 0..1 per second scale */
+float biome_radiation(biome b);
