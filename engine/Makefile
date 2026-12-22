@@ -79,6 +79,10 @@ $(BUILD)/bin/test_render: tests/test_render.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
+$(BUILD)/bin/test_textures: tests/test_textures.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
 $(BUILD)/bin/test_fx: tests/test_fx.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
@@ -92,7 +96,7 @@ test-demos: $(BUILD)/bin/demo $(BUILD)/bin/demo_c $(BUILD)/assets/demo.pak
 	tests/same_frames.sh $(BUILD)/shots
 
 # Damaged scene files must be refused, large ones load in portions
-test-pak: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
+test-pak: $(BUILD)/bin/demo $(BUILD)/bin/test_textures $(BUILD)/assets/demo.pak
 	tests/bad_paks.sh $(BUILD)/assets/demo.pak $(BUILD)/bad_paks
 	tests/big_pak.sh $(BUILD)/assets/demo.pak $(BUILD)/big_pak
 

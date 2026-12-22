@@ -675,6 +675,7 @@ proc eng_skin_vertices_set, 0, rbx, r12
   jz .done
   lea rdi, [rel skin_buffer]
   mov rsi, r12
+  mov dword [rel g_mem_kind], MEM_MESHES
   call buffer_create
   mov rdi, [rel skin_buffer + gpu_buffer.mapped]
   mov rsi, rbx

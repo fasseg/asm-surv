@@ -21,7 +21,7 @@ C
   cat "$inc/vulkan/vulkan_core.h" "$inc/vulkan/vulkan_wayland.h" | awk '
     BEGIN {
       on = 1
-      split("VK_KHR_surface VK_KHR_swapchain VK_KHR_wayland_surface VK_EXT_headless_surface VK_KHR_present_id VK_KHR_present_wait VK_EXT_debug_utils VK_EXT_mesh_shader", w, " ")
+      split("VK_KHR_surface VK_KHR_swapchain VK_KHR_wayland_surface VK_EXT_headless_surface VK_KHR_present_id VK_KHR_present_wait VK_EXT_debug_utils VK_EXT_mesh_shader VK_EXT_memory_budget", w, " ")
       for (i in w) want[w[i]] = 1
     }
     # Section markers look like "#define VK_KHR_surface 1"

@@ -149,6 +149,27 @@ void eng_scene_touch(uint64_t first, uint64_t count, int moved_only);
 /* The application's own data inside the pak, mapped until exit. 0 if there is none. */
 const void *eng_pak_extra(uint64_t *size);
 
+/* Texture detail. skip: 0 to 2, how many of the largest mips of every texture are left out. No texture gets
+ * smaller than 512 that way. whole, if given, is asked once per load which textures stay as they are, fonts
+ * and data for instance: it gets the pak's extra section and one zeroed byte per texture to set.
+ * Before eng_scene_load it only sets what the load does. After it the textures are loaded again, which
+ * waits for the GPU and takes about as long as the load took: from the update callback, not every frame.
+ * If the device's memory budget cannot hold the textures, the load skips more and says so. */
+typedef void eng_texture_whole_fn(const void *extra, uint64_t extra_size, uint8_t *whole, uint32_t count);
+void eng_texture_detail(uint32_t skip, eng_texture_whole_fn *whole);
+
+typedef struct eng_gpu_memory {      /* bytes of device memory the engine holds */
+    uint64_t textures, meshes;       /* meshes: vertices, indices, materials, skinning */
+    uint64_t targets, shadows;       /* targets: everything drawn into but the shadow map */
+    uint64_t buffers;                /* instances, draws, lights, per-frame data */
+    uint64_t budget, usage;          /* what the driver grants this program and counts as used, 0 without VK_EXT_memory_budget.
+                                        With eng_gpu_memory_limit: that limit and what the engine holds */
+} eng_gpu_memory;
+void eng_gpu_memory_get(eng_gpu_memory *out);  /* asks the driver: for a command or a debug line, not every frame */
+/* Allocations beyond this many bytes end the program as a full device would: with the list of what is held
+ * and the advice to lower the detail. 0, the default: only the device's own limit. */
+void eng_gpu_memory_limit(uint64_t bytes);
+
 typedef struct eng_env {             /* the world's look, read every frame. Colours are linear */
     float sun_color[3], ambient;     /* light of whatever eng_sun_set points at: sun or moon */
     float fog_color[3], fog_density; /* density per metre at fog_base */

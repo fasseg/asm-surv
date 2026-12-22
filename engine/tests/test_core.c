@@ -26,6 +26,7 @@ static const uint32_t c_layout[] = {
     sizeof(eng_gfx), O(eng_gfx, shadow_size), O(eng_gfx, ao), O(eng_gfx, grass_density), O(eng_gfx, lod_scale), O(eng_gfx, vsync), O(eng_gfx, debug_view),
     sizeof(eng_ground), sizeof(eng_sprite), sizeof(eng_line), sizeof(eng_quad),
     sizeof(eng_light), O(eng_light, pos), O(eng_light, radius), O(eng_light, color),
+    sizeof(eng_gpu_memory), O(eng_gpu_memory, targets), O(eng_gpu_memory, buffers), O(eng_gpu_memory, budget), O(eng_gpu_memory, usage),
     ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS, ENG_FX,
 };
 

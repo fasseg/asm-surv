@@ -23,6 +23,13 @@ Setup errors the engine cannot recover from print a line and exit with 1.
 ## Scene
 - `eng_scene_load(path, extra)` maps a `.pak` from the cooker. `extra` reserves room for your own instances. Call it once, from `init`.
   Textures pass through a staging buffer of about 64 MiB, so loading needs little memory beyond what stays on the GPU. The time is logged.
+- `eng_texture_detail(skip, whole)` leaves out the largest `skip` mips (0 to 2) of every texture above 512, none gets smaller
+  than 512. `whole` may mark textures that stay as they are: fonts, icons, data. Before the load it sets what the load does,
+  after it the textures are loaded again in place, which takes about as long as the load did. A device whose memory budget
+  cannot hold the textures gets smaller ones, and a log line.
+- `eng_gpu_memory_get(&m)` tells how many bytes textures, meshes, targets, shadows and buffers hold on the device, and with
+  `VK_EXT_memory_budget` what the driver grants the program. When memory runs out the engine ends with that list and the
+  advice to lower the detail. `eng_gpu_memory_limit(bytes)` makes that happen early, for tests.
 - `eng_scene_get()` returns writable arrays, one float array per component. Raise `count` to add instances, up to `capacity`.
 - After writing, call `eng_scene_moved()` if only transforms changed, otherwise `eng_scene_changed()`.
 - `mesh` indexes the pak's meshes. `scale` is uniform and positive. Quaternions must be unit length.
@@ -42,7 +49,7 @@ Setup errors the engine cannot recover from print a line and exit with 1.
 | `make test` | kernels against C references, ABI, jobs | no |
 | `make test-render` | culling never changes the image | no |
 | `make test-demos` | C and assembly demos draw identical frames | no |
-| `make test-pak` | damaged scene files are refused, textures beyond 4 GiB arrive whole | no |
+| `make test-pak` | damaged scene files are refused, textures beyond 4 GiB arrive whole, texture detail, a full device | no |
 | `make test-validate` | no Vulkan validation errors | no |
 | `make test-window` | window, fullscreen, mouse capture | yes |
 | `make bench` | kernels against `gcc -O3 -march=x86-64-v3` | no |

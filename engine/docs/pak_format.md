@@ -13,7 +13,7 @@ Little-endian. The engine `mmap`s the file and uses it in place, so every sectio
 | 12 | u32 | index_count |
 | 16 | u32 | mesh_count |
 | 20 | u32 | material_count |
-| 24 | u32 | texture_count, at most 1024 |
+| 24 | u32 | texture_count, at most 4096 |
 | 28 | u32 | instance_count, may be 0 |
 | 32 | u64 | vertices_off |
 | 40 | u64 | indices_off |

@@ -136,6 +136,15 @@ struc eng_gfx
   .brightness      resd 1
   .debug_view      resd 1
 endstruc
+struc eng_gpu_memory
+  .textures  resq 1
+  .meshes    resq 1
+  .targets   resq 1
+  .shadows   resq 1
+  .buffers   resq 1
+  .budget    resq 1
+  .usage     resq 1
+endstruc
 %define eng_ground_size 16
 %define eng_sprite_size 48
 %define eng_line_size   32
@@ -158,6 +167,7 @@ extern eng_run, eng_quit, eng_input_get, eng_mouse_capture, eng_fullscreen
 extern eng_time_ns, eng_log, eng_panic, eng_streq, eng_parse_u64
 extern eng_scene_load, eng_scene_get, eng_scene_changed, eng_scene_moved, eng_camera_set, eng_sun_set
 extern eng_screenshot, eng_debug_set, eng_lights_set, eng_overlay
+extern eng_texture_detail, eng_gpu_memory_get, eng_gpu_memory_limit
 extern eng_jobs_init, eng_jobs_shutdown, eng_parallel_for
 extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes

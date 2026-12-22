@@ -13,6 +13,8 @@
   %1 vkGetPhysicalDeviceSurfacePresentModesKHR
   %1 vkDestroySurfaceKHR
   %1 vkGetPhysicalDeviceMemoryProperties
+  %1 vkGetPhysicalDeviceMemoryProperties2
+  %1 vkEnumerateDeviceExtensionProperties
   %1 vkCreateDevice
   %1 vkGetDeviceProcAddr
 %endmacro

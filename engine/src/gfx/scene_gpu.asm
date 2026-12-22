@@ -7,6 +7,8 @@
 %define MAX_MIPS         16
 %define TRANSFORM_GRAIN  1024          ; objects per job, keeps chunks 32-byte aligned
 %define STAGING_SIZE     (64 << 20)    ; textures pass through a buffer of this size, or of the largest one's
+%define WHOLE_SIZE       512           ; no texture is cut down below this
+%define MAX_SKIP         2
 %define STAGING_PARTS    3             ; it is filled in turns: the cores copy one while the GPU takes the others
 %define COPY_SHIFT       20            ; a copy job moves this much: 1 MiB
 %define MAX_MESHES       (1 << 22)     ; keeps draw slots and their tables far inside 32 bits
@@ -40,7 +42,7 @@ endstruc
 
 extern lighting_frame, g_lights, g_light_count, g_text, g_overlay
 extern fx_prepare
-extern g_camera, g_sun, cmd_create, upload_begin, upload_end, g_scene_arena, g_debug, pak_advise
+extern g_camera, g_sun, cmd_create, upload_begin, upload_end, g_scene_arena, g_debug, pak_advise, gfx_idle, log_u64
 
 section .bss
 alignb 32
@@ -82,6 +84,11 @@ regions:         resb MAX_MIPS * VkBufferImageCopy_sizeof
 plan:            resb MAX_TEXTURES * tex_plan_size
 ; Texture upload, see load_textures
 up_pak:          resq 1                ; pak_header
+up_size:         resq 1                ; of the file
+up_whole:        resq 1                ; eng_texture_whole_fn or 0
+up_skip:         resd 1                ; mips left out by this load
+tex_skip:        resd 1                ; as asked for
+whole:           resb MAX_TEXTURES     ; not 0: the texture stays as it is
 up_part:         resq 1                ; bytes in each part of the staging buffer
 up_parts:        resq 1
 up_asked:        resq 1                ; textures the disk was asked for
@@ -334,6 +341,7 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   place r15                            ; materials
   lea rdi, [rel g_scene_buffer]
   mov rsi, r12
+  mov dword [rel g_mem_kind], MEM_MESHES
   call buffer_create
 
   mov ecx, [rbx + pak_header.vertex_count]
@@ -827,6 +835,7 @@ proc portion_submit, 8, rbx, r12, r13, r14, r15
   mov r8d, r9d
   mov r9d, [r12 + pak_texture.mip_count]
   sub r9d, [r14 + tex_plan.first]
+  mov dword [rel g_mem_kind], MEM_TEXTURES
   call image_create
 
   ; One region per level
@@ -925,6 +934,7 @@ proc load_textures, 8, rbx, r12, r13, r14, r15
   mov rbx, rdi
   mov [rsp], rsi
   mov [rel up_pak], rbx
+  mov [rel up_size], rsi
   mov ecx, [rbx + pak_header.texture_count]
   test ecx, ecx
   jz .done
@@ -932,9 +942,6 @@ proc load_textures, 8, rbx, r12, r13, r14, r15
   ja .corrupt
   mov r12, [rbx + pak_header.textures_off]
   add r12, rbx                         ; current pak_texture
-  lea r15, [rel plan]
-  xor r13d, r13d                       ; largest texture
-  xor r14d, r14d                       ; all of them
   xor r8d, r8d                         ; index
 .check:
   mov ecx, [r12 + pak_texture.width]
@@ -969,8 +976,6 @@ proc load_textures, 8, rbx, r12, r13, r14, r15
   jc .corrupt
   cmp rax, [rsp]
   ja .corrupt
-  add rdi, rbx
-  mov [r15 + tex_plan.src], rdi
   ; The levels must add up to exactly the data
   xor esi, esi
   xor ecx, ecx
@@ -982,16 +987,119 @@ proc load_textures, 8, rbx, r12, r13, r14, r15
   jb .sum
   cmp rsi, [r12 + pak_texture.data_size]
   jne .corrupt
-  mov [r15 + tex_plan.size], rsi
-  mov dword [r15 + tex_plan.first], 0
-  cmp rsi, r13
-  cmova r13, rsi
-  add r14, rsi
+  add r12, pak_texture_size
+  inc r8d
+  cmp r8d, [rbx + pak_header.texture_count]
+  jb .check
+
+  ; The application says which textures must stay whole
+  lea rdi, [rel whole]
+  mov ecx, MAX_TEXTURES
+  xor eax, eax
+  rep stosb
+  mov eax, [rel tex_skip]
+  mov [rel up_skip], eax
+  mov rax, [rel up_whole]
+  test rax, rax
+  jz .plan
+  xor edi, edi
+  xor esi, esi
+  cmp dword [rbx + pak_header.version], 2
+  jb .ask
+  mov rsi, [rbx + pak_header.extra_size]
+  test rsi, rsi
+  jz .ask
+  mov rdi, [rbx + pak_header.extra_off]
+  add rdi, rbx
+.ask:
+  lea rdx, [rel whole]
+  mov ecx, [rbx + pak_header.texture_count]
+  call rax
+
+  ; What of each texture is loaded: from the first level that up_skip leaves
+.plan:
+  mov r12, [rbx + pak_header.textures_off]
+  add r12, rbx
+  lea r15, [rel plan]
+  xor r13d, r13d                       ; largest texture
+  xor r14d, r14d                       ; all of them
+  xor r8d, r8d
+.each:
+  xor esi, esi                         ; first level kept
+  lea rax, [rel whole]
+  cmp byte [rax + r8], 0
+  jne .first
+  mov eax, [r12 + pak_texture.width]
+  mov edx, [r12 + pak_texture.height]
+  cmp eax, edx
+  cmovb eax, edx                       ; the longer side
+  mov esi, [rel up_skip]
+.less:
+  test esi, esi
+  jz .first
+  mov ecx, esi
+  mov edx, eax
+  shr edx, cl
+  cmp edx, WHOLE_SIZE
+  jb .back
+  cmp esi, [r12 + pak_texture.mip_count]
+  jb .first
+.back:
+  dec esi
+  jmp .less
+.first:
+  mov [r15 + tex_plan.first], esi
+  mov rdi, [r12 + pak_texture.data_off]
+  add rdi, rbx
+  xor r11d, r11d                       ; bytes kept
+  xor ecx, ecx
+.level:
+  call level_of
+  cmp ecx, esi
+  jae .kept
+  add rdi, r10
+  xor r10d, r10d
+.kept:
+  add r11, r10
+  inc ecx
+  cmp ecx, [r12 + pak_texture.mip_count]
+  jb .level
+  mov [r15 + tex_plan.src], rdi
+  mov [r15 + tex_plan.size], r11
+  cmp r11, r13
+  cmova r13, r11
+  add r14, r11
   add r12, pak_texture_size
   add r15, tex_plan_size
   inc r8d
   cmp r8d, [rbx + pak_header.texture_count]
-  jb .check
+  jb .each
+
+  ; A budget too small for them is met with smaller textures, as far as that goes
+  cmp dword [rel up_skip], MAX_SKIP
+  jae .fits
+  call mem_budget
+  test rax, rax
+  jz .fits
+  sub rax, rdx
+  jb .tight
+  mov ecx, STAGING_SIZE                ; the staging buffer wants room too, at most this much
+  cmp r13, rcx
+  cmova rcx, r13
+  cmp r14, STAGING_SIZE / STAGING_PARTS
+  cmovbe rcx, r14
+  add rcx, r14
+  cmp rcx, rax
+  jbe .fits
+.tight:
+  inc dword [rel up_skip]
+  log "engine: textures of "
+  mov rdi, r14
+  shr rdi, 20
+  call log_u64
+  log " MiB are more than the GPU's memory budget leaves, loading smaller ones", 10
+  jmp .plan
+.fits:
 
   ; Three parts while that stays near the intended size, fewer for huge textures, one for small scenes
   mov ecx, STAGING_PARTS
@@ -1371,18 +1479,47 @@ proc scene_gpu_frame, 32, rbx, r12, r13, r14, r15
   return
 endproc
 
-proc scene_gpu_shutdown, 0, rbx, r12
+; The GPU must be idle
+proc textures_unload, 0, rbx, r12
   lea rbx, [rel textures]
   mov r12d, [rel texture_count]
 .texture:
   test r12d, r12d
-  jz .textures_done
+  jz .done
   mov rdi, rbx
   call image_destroy
   add rbx, gpu_image_size
   dec r12d
   jmp .texture
-.textures_done:
+.done:
+  mov dword [rel texture_count], 0
+  return
+endproc
+
+; void eng_texture_detail(u32 skip, eng_texture_whole_fn *whole)
+; With a scene loaded its textures are loaded again: nothing may be recording, so not from a job.
+proc eng_texture_detail
+  mov eax, MAX_SKIP
+  cmp edi, eax
+  cmova edi, eax
+  mov [rel up_whole], rsi
+  mov eax, [rel tex_skip]
+  mov [rel tex_skip], edi
+  cmp qword [rel up_pak], 0
+  je .done
+  cmp eax, edi
+  je .done                             ; as they are
+  call gfx_idle
+  call textures_unload
+  mov rdi, [rel up_pak]
+  mov rsi, [rel up_size]
+  call load_textures
+.done:
+  return
+endproc
+
+proc scene_gpu_shutdown, 0, rbx, r12
+  call textures_unload
   lea rdi, [rel g_scene_buffer]
   call buffer_destroy
   lea rdi, [rel g_cull_buffer]

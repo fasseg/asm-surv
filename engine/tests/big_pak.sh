@@ -2,6 +2,7 @@
 # Texture upload in portions, and offsets beyond 4 GiB. Builds a sparse pak of more than 4 GiB from
 # a good one: its real textures move above the 4 GiB mark and behind large empty ones, so they
 # travel in later portions. The picture must stay the same, the validation layer silent.
+# Then the same file at every texture detail, on a device declared full, and with damage above 4 GiB.
 # Usage: big_pak.sh good.pak OUTPUT_DIR
 set -u
 good=$1 out=$2 failed=0
@@ -62,6 +63,14 @@ build() { # name, sizes of empty textures, with a 0 where the real ones go
 }
 # Each 4096 fills a part of the staging buffer, so the parts go round more than once, before and after the real ones
 build "three parts in turn" 4096 4096 2048 4096 0 2048 4096 2048 4096 4096 1024
+# Its large textures are cut down and come back, in place. A device declared tight gets smaller ones, a full one the reason
+if build/bin/test_textures "$big" "$out" > "$out/detail.log" 2>&1; then echo "big pak, texture detail: ok"
+else failed=1; echo "big pak, texture detail: FAIL"; grep -m 5 '^vulkan:\|fatal\|FAIL' "$out/detail.log" | cut -c1-300; fi
+if build/bin/test_textures "$big" "$out" --tight > "$out/tight.log" 2>&1 && grep -q 'loading smaller ones' "$out/tight.log"; then echo "big pak, tight device: ok"
+else failed=1; echo "big pak, tight device: FAIL"; grep -m 5 '^vulkan:\|fatal\|FAIL' "$out/tight.log" | cut -c1-300; fi
+build/bin/test_textures "$big" "$out" --full > "$out/full.log" 2>&1; rc=$?
+if ((rc == 1)) && grep -q 'no room for .* more of ' "$out/full.log" && grep -q 'fatal: out of GPU memory' "$out/full.log"; then echo "big pak, full device: ok"
+else failed=1; echo "big pak, full device: FAIL (exit $rc)"; tail -n 3 "$out/full.log" | cut -c1-300; fi
 # One texture larger than the staging buffer: a single part, grown to hold it
 build "one grown part" 4096 0 8192 2048
 

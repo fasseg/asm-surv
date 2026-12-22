@@ -5,7 +5,7 @@
 
 %define FRAMES_IN_FLIGHT 2
 %define MAX_SC_IMAGES    8
-%define MAX_TEXTURES     1024
+%define MAX_TEXTURES     4096
 %define PUSH_STAGES      (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT)
 %define PUSH_SIZE        16               ; globals address, phase, param
 %define MAX_LEVELS       14               ; depth pyramid mips, enough for 16k
@@ -28,13 +28,25 @@ struc gpu_buffer         ; device-local and persistently mapped
   .mapped   resq 1
   .address  resq 1
   .size     resq 1
+  .bytes    resq 1         ; of its memory, counted under .kind
+  .kind     resq 1
 endstruc
 
 struc gpu_image
   .image    resq 1
   .view     resq 1
   .memory   resq 1
+  .bytes    resq 1
+  .kind     resq 1
 endstruc
+
+; What GPU memory is counted under, in the order of eng_gpu_memory
+%define MEM_TEXTURES     0
+%define MEM_MESHES       1
+%define MEM_TARGETS      2
+%define MEM_SHADOWS      3
+%define MEM_BUFFERS      4
+%define MEM_KINDS        5
 
 %define CASCADES         3
 %define PHASES           (2 + CASCADES)   ; early, late, one per cascade
@@ -123,7 +135,7 @@ extern g_frames, g_depth, g_globals, g_scene, g_scene_loaded, g_scene_buffer, g_
 extern g_set, g_set_layout, g_target_set, g_target_layout, g_layout
 extern g_pipe_depth, g_pipe_color, g_pipe_shadow, g_pipe_tonemap
 extern g_pipe_cull, g_pipe_pyramid, g_pipe_clusters
-extern g_hdr, g_shadow, g_shadow_views, g_image_layers, g_props
+extern g_hdr, g_shadow, g_shadow_views, g_image_layers, g_props, g_mem_kind, g_has_budget, mem_budget
 extern g_pyramid, g_pyramid_w, g_pyramid_h, g_pyramid_levels
 extern g_cull_buffer, g_commands_offset, g_template_offset, g_bin_count, g_opaque_bins
 extern buffer_create, buffer_destroy, image_create, image_destroy

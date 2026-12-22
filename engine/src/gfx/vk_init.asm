@@ -5,12 +5,13 @@
 
 %define MAX_DEVICES   8
 %define MAX_FAMILIES  16
+%define MAX_EXTENSIONS 512
 
-extern vk_load_instance, vk_load_device
+extern vk_load_instance, vk_load_device, eng_streq
 
 section .bss
 alignb 8
-global g_props, g_instance, g_phys, g_dev, g_queue, g_surface, g_queue_family, g_flags, g_vk_errors
+global g_props, g_instance, g_phys, g_dev, g_queue, g_surface, g_queue_family, g_flags, g_vk_errors, g_has_budget
 g_instance:      resq 1
 g_phys:          resq 1
 g_dev:           resq 1
@@ -22,10 +23,12 @@ g_flags:         resd 1
 g_vk_errors:     resd 1
 count:           resd 1
 supported:       resd 1
+g_has_budget:    resd 1                 ; VK_EXT_memory_budget is there and on
 alignb 8
 devices:         resq MAX_DEVICES
 families:        resb MAX_FAMILIES * VkQueueFamilyProperties_sizeof
 g_props:         resb VkPhysicalDeviceProperties_sizeof
+extensions:      resb MAX_EXTENSIONS * VkExtensionProperties_sizeof
 
 section .rodata
 s_engine:         db "engine-asm", 0
@@ -35,6 +38,7 @@ s_ext_wayland:    db "VK_KHR_wayland_surface", 0
 s_ext_headless:   db "VK_EXT_headless_surface", 0
 s_ext_debug:      db "VK_EXT_debug_utils", 0
 s_ext_swapchain:  db "VK_KHR_swapchain", 0
+s_ext_budget:     db "VK_EXT_memory_budget", 0
 align 4
 priority:         dd 1.0
 
@@ -42,7 +46,7 @@ section .data
 align 8
 layers:           dq s_validation
 instance_exts:    dq s_ext_surface, s_ext_wayland, s_ext_debug   ; debug only when validating
-device_exts:      dq s_ext_swapchain
+device_exts:      dq s_ext_swapchain, s_ext_budget              ; the budget only where the device has it
 
 vkstruct app_info, VkApplicationInfo, VK_STRUCTURE_TYPE_APPLICATION_INFO
   vkf pEngineName, s_engine
@@ -192,6 +196,31 @@ proc vk_init, 0, rbx, r12
 .device:
 
   call pick_device
+
+  ; The memory budget is optional. A longer list than fits is cut off, VK_INCOMPLETE is no error.
+  mov dword [rel count], MAX_EXTENSIONS
+  mov rdi, [rel g_phys]
+  xor esi, esi
+  lea rdx, [rel count]
+  lea rcx, [rel extensions]
+  vkcall vkEnumerateDeviceExtensionProperties
+  test eax, eax
+  js .extensions_done
+  lea rbx, [rel extensions]
+  mov r12d, [rel count]
+.extension:
+  test r12d, r12d
+  jz .extensions_done
+  mov rdi, rbx
+  lea rsi, [rel s_ext_budget]
+  call eng_streq
+  add rbx, VkExtensionProperties_sizeof
+  dec r12d
+  test eax, eax
+  jz .extension
+  mov dword [rel g_has_budget], 1
+  mov dword [rel device_ci + VkDeviceCreateInfo.enabledExtensionCount], 2
+.extensions_done:
 
   mov eax, [rel g_queue_family]
   mov [rel queue_ci + VkDeviceQueueCreateInfo.queueFamilyIndex], eax

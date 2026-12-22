@@ -243,25 +243,21 @@ proc eng_scene_load, STAT_SIZE + 16, rbx, r12, r13, r14
   mov rdi, rax
   call log_u64
   log " ms", 10
-  cmp dword [rbx + pak_header.version], 2
-  jb .unmap
-  mov rax, [rbx + pak_header.extra_size]
-  test rax, rax
-  jz .unmap
-  mov [rel extra + 8], rax
-  mov rax, [rbx + pak_header.extra_off]
-  add rax, rbx
-  mov [rel extra], rax                 ; the mapping stays, but none of its pages count as ours
+  ; The mapping stays for the extra section and for loading textures again, but none of its pages count as ours
   mov rdi, rbx
   mov rsi, r12
   mov edx, MADV_DONTNEED
   call pak_advise
-  xor eax, eax
-  return
-.unmap:
-  mov rdi, rbx
-  mov rsi, r12
-  syscall3 SYS_munmap
+  cmp dword [rbx + pak_header.version], 2
+  jb .loaded
+  mov rax, [rbx + pak_header.extra_size]
+  test rax, rax
+  jz .loaded
+  mov [rel extra + 8], rax
+  mov rax, [rbx + pak_header.extra_off]
+  add rax, rbx
+  mov [rel extra], rax
+.loaded:
   xor eax, eax
   return
 .unmap_fail:

@@ -1,18 +1,29 @@
 ; Buffers and images. Every resource gets its own allocation: there are only a few
 ; buffers, and texture counts stay far below the driver's allocation limit.
 %include "abi.inc"
+%include "engine.inc"
 %include "gfx.inc"
 
 %define HOST_FLAGS (VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+
+extern log_raw, log_u64
 
 section .bss
 alignb 8
 mem_props:   resb VkPhysicalDeviceMemoryProperties_sizeof
 alignb 8
 reqs:        resb VkMemoryRequirements_sizeof
+mem_used:    resq MEM_KINDS             ; bytes of device memory by kind, and of all
+mem_total:   resq 1
+mem_count:   resq 1                     ; allocations alive
+mem_limit:   resq 1                     ; eng_gpu_memory_limit
+
+section .rodata
+kind_names:  db "textures", 0, "meshes", 0, 0, 0, "targets", 0, 0, "shadows", 0, 0, "buffers", 0, 0   ; 9 bytes each
 
 section .data
-global g_image_layers, g_image_depth
+global g_image_layers, g_image_depth, g_mem_kind
+g_mem_kind:     dd -1                   ; MEM_* of the next buffer or image, else buffers are buffers and images targets
 g_image_depth:  dd 1                    ; above 1 makes a 3D image
 g_image_layers: dd 1                    ; for the next image_create, above 1 makes an array view
 vkstruct buffer_ci, VkBufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO
@@ -32,6 +43,11 @@ vkstruct image_ci, VkImageCreateInfo, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO
   vkf arrayLayers, 1
   vkf samples, VK_SAMPLE_COUNT_1_BIT
 endvk
+vkstruct budget, VkPhysicalDeviceMemoryBudgetPropertiesEXT, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT
+endvk
+vkstruct mem_props2, VkPhysicalDeviceMemoryProperties2, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2
+  vkf pNext, budget
+endvk
 vkstruct view_ci, VkImageViewCreateInfo, VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO
   vkf viewType, VK_IMAGE_VIEW_TYPE_2D
   vkf_at subresourceRange
@@ -49,10 +65,111 @@ proc memory_init
   return
 endproc
 
-; allocate(u32 required_flags, const void *pNext, VkDeviceMemory *out), sized by reqs
-proc allocate
+; mem_budget() -> rax = bytes of device memory the driver grants this program, rdx = bytes it counts as used.
+; Both 0 without VK_EXT_memory_budget. A guideline that moves with the rest of the system, and no cheap call.
+; A limit of our own stands in for the driver's.
+proc mem_budget
+  mov rax, [rel mem_limit]
+  mov rdx, [rel mem_total]
+  test rax, rax
+  jnz .done
+  xor edx, edx
+  cmp dword [rel g_has_budget], 0
+  je .done
+  mov rdi, [rel g_phys]
+  lea rsi, [rel mem_props2]
+  vkcall vkGetPhysicalDeviceMemoryProperties2
+  xor eax, eax
+  xor edx, edx
+  xor ecx, ecx
+  lea rsi, [rel mem_props2 + VkPhysicalDeviceMemoryProperties2.memoryProperties]
+  lea rdi, [rel budget]
+.heap:
+  cmp ecx, [rsi + VkPhysicalDeviceMemoryProperties.memoryHeapCount]
+  jae .done
+  mov r8d, ecx
+  shl r8d, 4                           ; VkMemoryHeap_sizeof
+  test dword [rsi + VkPhysicalDeviceMemoryProperties.memoryHeaps + r8 + VkMemoryHeap.flags], VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
+  jz .next
+  add rax, [rdi + VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapBudget + rcx * 8]
+  add rdx, [rdi + VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapUsage + rcx * 8]
+.next:
+  inc ecx
+  jmp .heap
+.done:
+  return
+endproc
+
+; void eng_gpu_memory_get(eng_gpu_memory *out)
+proc eng_gpu_memory_get, 0, rbx
+  mov rbx, rdi
+  lea rsi, [rel mem_used]
+  mov ecx, MEM_KINDS
+  rep movsq
+  call mem_budget
+  mov [rbx + eng_gpu_memory.budget], rax
+  mov [rbx + eng_gpu_memory.usage], rdx
+  return
+endproc
+
+; void eng_gpu_memory_limit(u64 bytes). 0 = only the device's own.
+proc eng_gpu_memory_limit
+  mov [rel mem_limit], rdi
+  return
+endproc
+
+; noreturn mem_full(u64 bytes, u32 kind): what is held, what was asked for, and what to do about it
+proc mem_full, 0, rbx, r12, r13
+  mov r12, rdi
+  mov r13d, esi
+  log "engine: GPU memory in MiB: "
+  xor ebx, ebx
+.kind:
+  lea rdi, [rel kind_names]
+  lea rax, [rbx + rbx * 8]
+  add rdi, rax
+  call log_raw
+  log " "
+  lea rax, [rel mem_used]
+  mov rdi, [rax + rbx * 8]
+  shr rdi, 20
+  call log_u64
+  log ", "
+  inc ebx
+  cmp ebx, MEM_KINDS
+  jb .kind
+  log "no room for "
+  lea rdi, [r12 + (1 << 20) - 1]
+  shr rdi, 20
+  call log_u64
+  log " more of "
+  lea rdi, [rel kind_names]
+  lea rax, [r13 + r13 * 8]
+  add rdi, rax
+  call log_raw
+  call mem_budget
+  test rax, rax
+  jz .end
+  mov rbx, rax
+  log ". Granted to this program: "
+  mov rdi, rbx
+  shr rdi, 20
+  call log_u64
+.end:
+  log 10
+  panic "out of GPU memory. Lower the texture detail or the resolution."
+endproc
+
+; allocate(u32 required_flags, const void *pNext, VkDeviceMemory *out, u32 kind) -> rax = bytes, rdx = kind
+; Sized by reqs. Counted under g_mem_kind if that is set, which holds for this one allocation.
+proc allocate, 0, rbx, r12
   mov [rel alloc_info + VkMemoryAllocateInfo.pNext], rsi
   mov r8, rdx
+  mov ebx, ecx
+  mov eax, [rel g_mem_kind]
+  cmp eax, MEM_KINDS
+  cmovb ebx, eax
+  mov dword [rel g_mem_kind], -1
   xor ecx, ecx
   lea rsi, [rel mem_props + VkPhysicalDeviceMemoryProperties.memoryTypes]
 .type:
@@ -71,16 +188,55 @@ proc allocate
   panic "GPU has no suitable memory type (host-visible device memory is required)"
 .found:
   mov [rel alloc_info + VkMemoryAllocateInfo.memoryTypeIndex], ecx
-  mov rax, [rel reqs + VkMemoryRequirements.size]
-  mov [rel alloc_info + VkMemoryAllocateInfo.allocationSize], rax
+  mov r12, [rel reqs + VkMemoryRequirements.size]
+  mov [rel alloc_info + VkMemoryAllocateInfo.allocationSize], r12
+  mov rcx, [rel mem_limit]
+  test rcx, rcx
+  jz .count
+  mov rax, [rel mem_total]
+  add rax, r12
+  cmp rax, rcx
+  ja .full
+.count:
+  ; More allocations than the device says it can hold are undefined behaviour
+  mov eax, [rel g_props + VkPhysicalDeviceProperties.limits + VkPhysicalDeviceLimits.maxMemoryAllocationCount]
+  cmp [rel mem_count], rax
+  jae .too_many
   mov rdi, [rel g_dev]
   lea rsi, [rel alloc_info]
   xor edx, edx
   mov rcx, r8
   vkcall vkAllocateMemory
+  cmp eax, VK_ERROR_OUT_OF_DEVICE_MEMORY
+  je .full
+  cmp eax, VK_ERROR_OUT_OF_HOST_MEMORY
+  je .full
   vkcheck "vkAllocateMemory"
+  lea rax, [rel mem_used]
+  add [rax + rbx * 8], r12
+  add [rel mem_total], r12
+  inc qword [rel mem_count]
+  mov rax, r12
+  mov edx, ebx
   return
+.full:
+  mov rdi, r12
+  mov esi, ebx
+  call mem_full
+.too_many:
+  panic "more GPU allocations than this device can hold"
 endproc
+
+; release(u64 bytes, u64 kind): an allocation of that size is gone. Fine with 0 bytes.
+release:
+  test rdi, rdi
+  jz .done
+  lea rax, [rel mem_used]
+  sub [rax + rsi * 8], rdi
+  sub [rel mem_total], rdi
+  dec qword [rel mem_count]
+.done:
+  ret
 
 ; buffer_create(gpu_buffer *out, u64 size)
 proc buffer_create, 0, rbx
@@ -100,7 +256,10 @@ proc buffer_create, 0, rbx
   mov edi, HOST_FLAGS
   lea rsi, [rel alloc_flags]
   lea rdx, [rbx + gpu_buffer.memory]
+  mov ecx, MEM_BUFFERS
   call allocate
+  mov [rbx + gpu_buffer.bytes], rax
+  mov [rbx + gpu_buffer.kind], rdx
   mov rdi, [rel g_dev]
   mov rsi, [rbx + gpu_buffer.buffer]
   mov rdx, [rbx + gpu_buffer.memory]
@@ -135,6 +294,9 @@ proc buffer_destroy, 0, rbx
   mov rsi, [rbx + gpu_buffer.memory]
   xor edx, edx
   vkcall vkFreeMemory
+  mov rdi, [rbx + gpu_buffer.bytes]
+  mov rsi, [rbx + gpu_buffer.kind]
+  call release
   mov rdi, rbx
   mov ecx, gpu_buffer_size
   xor eax, eax
@@ -187,7 +349,10 @@ proc image_create, 0, rbx
   mov edi, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
   xor esi, esi
   lea rdx, [rbx + gpu_image.memory]
+  mov ecx, MEM_TARGETS
   call allocate
+  mov [rbx + gpu_image.bytes], rax
+  mov [rbx + gpu_image.kind], rdx
   mov rdi, [rel g_dev]
   mov rsi, [rbx + gpu_image.image]
   mov rdx, [rbx + gpu_image.memory]
@@ -220,7 +385,11 @@ proc image_destroy, 0, rbx
   mov rsi, [rbx + gpu_image.memory]
   xor edx, edx
   vkcall vkFreeMemory
+  mov rdi, [rbx + gpu_image.bytes]
+  mov rsi, [rbx + gpu_image.kind]
+  call release
   xor eax, eax
+  mov [rbx + gpu_image.bytes], rax
   mov [rbx + gpu_image.image], rax
   mov [rbx + gpu_image.view], rax
   mov [rbx + gpu_image.memory], rax

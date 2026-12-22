@@ -224,6 +224,7 @@ endproc
 ; The shadow map at g_shadow_size, its descriptor and one view per cascade
 proc targets_shadow_create, 0, rbx, r12
   mov dword [rel g_image_layers], CASCADES
+  mov dword [rel g_mem_kind], MEM_SHADOWS
   lea rdi, [rel g_shadow]
   mov esi, DEPTH_FORMAT
   mov edx, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT

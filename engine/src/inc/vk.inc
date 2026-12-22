@@ -8284,6 +8284,15 @@
 %define VkDebugUtilsObjectTagInfoEXT.tagSize.sz 8
 %define VkDebugUtilsObjectTagInfoEXT.pTag 48
 %define VkDebugUtilsObjectTagInfoEXT.pTag.sz 8
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT_sizeof 272
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.sType 0
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.sType.sz 4
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.pNext 8
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.pNext.sz 8
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapBudget 16
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapBudget.sz 128
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapUsage 144
+%define VkPhysicalDeviceMemoryBudgetPropertiesEXT.heapUsage.sz 128
 %define VkHeadlessSurfaceCreateInfoEXT_sizeof 24
 %define VkHeadlessSurfaceCreateInfoEXT.sType 0
 %define VkHeadlessSurfaceCreateInfoEXT.sType.sz 4

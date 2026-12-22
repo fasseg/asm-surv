@@ -9,7 +9,7 @@ pub const VERSION: u32 = 1;
 /// Written when there is one.
 pub const VERSION_EXTRA: u32 = 2;
 /// Engine limit.
-pub const MAX_TEXTURES: usize = 1024;
+pub const MAX_TEXTURES: usize = 4096;
 pub const HEADER_SIZE: usize = 128;
 pub const VERTEX_SIZE: usize = 32;
 pub const MESH_SIZE: usize = 96;
