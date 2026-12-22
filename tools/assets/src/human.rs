@@ -290,7 +290,7 @@ pub struct Human {
     scale: f32,
     ground: f32,
     lumps: Vec<Lump>,
-    /// Bone weights for clothes, softer than the skin's where limbs meet the trunk.
+    /// Bone weights for skin and clothes, softer than MakeHuman's where limbs meet the trunk.
     cloth: Vec<Weights>,
     /// Bind pose without clips.
     pub skeleton: Skeleton,
@@ -526,7 +526,7 @@ impl Human {
                 keep(centre, strongest(&base.weights[f[0].0]))
             }
         });
-        weld(faces.map(|f| &f.1), |v| (self.pos[v], self.nrm[v], skin_from(&base.weights[v])), &base.obj.uv)
+        weld(faces.map(|f| &f.1), |v| (self.pos[v], self.nrm[v], skin_from(&self.cloth[v])), &base.obj.uv)
     }
 
     /// Cloth around a part of the body: smoothed, moved outwards by `offset` and with a turned-in rim.

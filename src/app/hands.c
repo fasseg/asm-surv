@@ -313,7 +313,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
             hold_clip(crossbow && r < 0.46f ? "grip_string" : "grip_wide", b);
             const float to = smoothf(0.03f, 0.13f, r) * smoothf(k->reload == RELOAD_ROUNDS ? 0.95f : 0.78f, k->reload == RELOAD_ROUNDS ? 0.85f : 0.68f, r);
             xform port = { v3_add(k->port, mag), degrees(-60, 0, 0) };
-            if (crossbow) port = mix((xform){ v3(0, k->nock.y + 0.012f, lerpf(k->tip.z - 0.03f, k->nock.z, cocked)), degrees(-70, 0, 90) }, port, smoothf(0.42f, 0.55f, r));
+            if (crossbow) port = mix((xform){ v3(0, k->nock.y + 0.012f, lerpf(k->tip.z - 0.03f, k->nock.z, cocked)), degrees(0, 0, 90) }, port, smoothf(0.42f, 0.55f, r));
             const xform hold = hand_on(mul(it, port), b, 0);
             left = mix(left, hold, to);
             fingers(pose, b, 0, to);

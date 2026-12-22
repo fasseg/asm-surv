@@ -75,15 +75,18 @@ Skinning matrix of a bone: `world(b) * inverse_bind(b)`, `world(b) = world(paren
 Skin vertex `i` of a part belongs to vertex `vertex_offset + i` of its mesh, all LODs share them.
 Geometry of rigid parts with a bone is in model space too, so they use the same matrix.
 
-`wear_*` models use the skeleton of `char_survivor` and are drawn with the pose of the wearer.
+`wear_*` models use the skeleton of `char_survivor` and are drawn with the pose of the wearer. `wear_jeans` is
+his own pair, hidden under anything that covers the legs. `wear_coat` has the skeleton `coat`: the same bones
+and then the skirt's, which `src/app/human.c` moves.
 Bipeds have extra bones `grip_r` and `grip_l`: `world(grip_r)` puts a handheld model's grip into the
 fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 
 | Skeleton | Used by | Bones | Clips |
 |---|---|---|---|
-| `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 29, one layout | idle walk run attack hit die jump swing aim shoot crouch |
+| `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 29, one layout | idle walk run attack hit die jump swing aim shoot crouch, `biped` also grip_* |
+| `coat` | `wear_coat` | those of `biped`, then skirt_fl skirt_fr skirt_bl skirt_br, each followed by its lower part `_low` | idle |
 | `arms` | all `arms_*` | root, upper_arm lower_arm twist hand grip, thumb1..3 index1..3 middle1..3 ring1..3 little1..3, each with `_l` or `_r` | grip_*, idle, aim |
-| `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum | none |
+| `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum cam_u cam_l cable_a cable_b pouch | none |
 | `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |
 | `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 blur_0..3 | idle walk run attack hit die |
 
@@ -102,9 +105,10 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 `arms_first_person` is the skin, `arms_gloves`, `arms_gauntlets` and `arms_sleeve_*` go over it in the
 same pose. Each `grip_*` clip is one way to hold something, both hands at once: haft, thick, pistol,
 fore (under a barrel), bow, string, wide, fist, open, palm. The key of `grip_r` or `grip_l` is where the
-item's origin lies in that hand and how it is turned. `src/app/hands.c` places the hands, bends the
-elbows and moves the bones of `held` for reloading, recoil and drawing; a part that is out of sight is
-scaled down. Models without moving parts have no skeleton.
+item's origin lies in that hand and how it is turned. `src/app/hands.c` places the hands and bends the
+elbows, `src/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, whose
+fingers bend together. `src/app/held.c` knows how each thing is held and moves the bones of `held`; a part
+that is out of sight is scaled down. Models without moving parts have no skeleton.
 
 `item_*` models lie on the ground around the origin, y = 0 is the ground.
 

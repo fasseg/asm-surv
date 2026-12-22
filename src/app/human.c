@@ -125,6 +125,7 @@ static int place_of(const human *h, const human_state *st, int armed, place *out
         if (h->fired < 0.6f && h->held.v.count && st->held != NONE16) { *out = add_place(*out, held_blow(k->style, h->fired, 0.09f, 0.6f, 1), 1); return 1; }
         if (st->draw <= 0 && h->draw < 0.05f && !(armed && k->tip.x == 0 && st->aiming)) return 0;
         *out = add_place(*out, s->back, st->draw > 0 ? h->draw : 0.6f);
+        out->p.x += 0.1f; out->p.z += 0.16f;
         return 1;
     default: return 0;
     }
@@ -227,7 +228,9 @@ static void coat_follow(human *h, rig *coat, const human_state *st, vec3 pos, qu
             if (rear ? *x > limit : *x < limit) { *x = limit; *v = 0; }
             *x = clampf(*x, thigh - 1.7f, thigh + 1.7f);
         }
-        const float out = clampf(asinf(clampf(leg.x, -1, 1)), right ? 0 : -0.7f, right ? 0.7f : 0);
+        /* Front and back far apart pull the side in, so it has to give way */
+        const float apart = 0.22f * fabsf(h->skirt[right][0] - h->skirt[right + 2][0]), lean = asinf(clampf(leg.x, -1, 1));
+        const float out = right ? clampf(lean, 0, 0.7f) + apart : clampf(lean, -0.7f, 0) - apart;
         h->splay[right] += (out - h->splay[right]) * (1 - expf(-dt * 10));
         if (bone < 0) continue;
         turns[bone] = quat_mul(quat_axis(v3(0, 0, 1), h->splay[right]), quat_axis(v3(1, 0, 0), h->skirt[i][0]));
@@ -266,7 +269,7 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     const float ease = 1 - expf(-dt * 12);
     m->crouch = lerpf(m->crouch, st->crouching && !st->dead, ease);
     m->arms = lerpf(m->arms, two_hands && !armed ? -0.6f : 0, ease);
-    m->off_arm = lerpf(m->off_arm, armed && k == HOLD_PISTOL ? -1.0f : 0, ease);
+    m->off_arm = lerpf(m->off_arm, armed && k == HOLD_PISTOL ? -1.4f : 0, ease);
     m->aim = lerpf(m->aim, armed ? st->pitch : 0, ease);
     m->look_pitch = lerpf(m->look_pitch, armed ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);
     const quat q = quat_yaw(st->yaw);
