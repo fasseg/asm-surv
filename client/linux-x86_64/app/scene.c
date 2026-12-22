@@ -379,11 +379,13 @@ static void pieces_frame(const sim *s, float dt) {
             if (fabsf(yaw - v->shown_yaw) > 0.002f) { v->shown_yaw = turn(v->shown_yaw, yaw, minf(dt * 9, 1)); vis_move(&v->v, pos, quat_yaw(v->shown_yaw), 1); }
         }
         const int dark = d->device == DEVICE_LIGHT && p->device != NONE16 && !s->devices[p->device].active;
-        const float state = floorf(p->hp / d->hp * 8) - (dark ? 100 : 0);
+        const device *const e = p->device != NONE16 ? &s->devices[p->device] : 0;
+        const int cold = e && e->kind == DEVICE_STATION && e->container != NONE16 && d->max_temperature > 0 && d->power >= 0 && e->fuel <= 0;
+        const float state = floorf(p->hp / d->hp * 8) - (dark ? 100 : 0) - (cold ? 200 : 0);
         if (state != v->hp) {                                  /* damaged things look dirty, lamps glow when on */
             v->hp = state;
             const u32 k = (u32)(255 * (dark ? 0.33f : lerpf(0.55f, 1, clampf(p->hp / d->hp, 0, 1))));
-            vis_tint(&v->v, 0x80000000u | k << 16 | k << 8 | k);
+            vis_tint(&v->v, (cold ? 0x81000000u : 0x80000000u) | k << 16 | k << 8 | k);
         }
     }
 }

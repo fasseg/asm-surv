@@ -101,8 +101,12 @@ void main() {
         weatherSurface(fx, s, exposed, 1.0 - s.metallic);
         s.geoN = face;
     }
-    // Highlights: bits 24..30 add a glow in the tint colour
-    s.emissive += unpackUnorm4x8(tint).rgb * (float(tint >> 24 & 127u) / 127.0) * 2.0;
+    // Highlights: bits 24..30 add a glow in the tint colour. 1 is no glow but out: embers and lamps gone cold
+    const uint glow = tint >> 24 & 127u;
+    if (glow == 1u) {
+        if (dot(s.emissive, vec3(1.0)) > 1e-4) s.albedo = vec3(0.022, 0.02, 0.019);
+        s.emissive = vec3(0.0);
+    } else s.emissive += unpackUnorm4x8(tint).rgb * (float(glow) / 127.0) * 2.0;
 
     const vec2 screen = gl_FragCoord.xy / fx.renderSize;
     s.ao *= aoAt(fx, screen);
