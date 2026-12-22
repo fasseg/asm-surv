@@ -57,6 +57,8 @@ static int cmp_stack(const item_stack *a, const item_stack *b) {
                     || fabsf(remainderf(a->aim_yaw - b->aim_yaw, 2 * PI_F)) > 0.03f || fabsf(a->aim_pitch - b->aim_pitch) > 0.03f)
                     CMP_DIFF("device %d: kind %d/%d, active %d/%d, starved %d/%d, piece %u/%u, container %d/%d, lit %d/%d, burns %d/%d, works %d/%d, aim %g/%g", i, a->kind, b->kind, a->active, b->active,
                              a->starved, b->starved, a->piece, b->piece, a->container, b->container, lit_a, lit_b, a->fuel > 0, b->fuel > 0, a->queue[0].count != 0, b->queue[0].count != 0, (double)a->aim_yaw, (double)b->aim_yaw);
+                /* may it be opened? Whose work is in it, and for how long it stays theirs, came with the device */
+                if (sim_may_open(t, me, (u32)i) != sim_may_open(c, me, (u32)i)) CMP_DIFF("device %d: to open it is %d there and %d here (user %d/%d, queue of %d/%d)", i, sim_may_open(t, me, (u32)i), sim_may_open(c, me, (u32)i), a->user, b->user, a->queue[0].who, b->queue[0].who);
                 break;
             }
             case TK_LINK: if (memcmp(&t->links[i], &c->links[i], sizeof(link))) CMP_DIFF("link %d", i); break;
@@ -99,8 +101,11 @@ static int cmp_stack(const item_stack *a, const item_stack *b) {
     if (box_ != NONE32) for (int i = 0; i < t->containers[box_].slots; i++) if (cmp_stack(&t->containers[box_].slot[i], &c->containers[box_].slot[i])) CMP_DIFF("slot %d of the open container %u", i, box_);
     if (dev) {
         const device *const b = &c->devices[tp->open_device];
-        /* these run while one looks: told ten times a second, and the way takes its time too */
-        if (fabsf(dev->stored - b->stored) > maxf(fabsf(dev->stored) * 0.02f, 1) || fabsf(dev->fuel - b->fuel) > 0.6f || fabsf(dev->temperature - b->temperature) > maxf(fabsf(dev->temperature) * 0.03f, 5) || fabsf(dev->progress - b->progress) > 0.6f)
+        /* these run while one looks: told twenty times a second, and the way takes its time too. A furnace just lit
+         * gains a twentieth of what it lacks every second (network.c): the copy is what it was 0.3 s ago at worst */
+        const piece_def *const made = &t->c->pieces[t->pieces[dev->piece].def];
+        const float heat_slack = maxf(maxf(fabsf(dev->temperature) * 0.03f, 5), (made->max_temperature * 1.1f - dev->temperature) * (0.3f / 20));
+        if (fabsf(dev->stored - b->stored) > maxf(fabsf(dev->stored) * 0.02f, 1) || fabsf(dev->fuel - b->fuel) > 0.6f || fabsf(dev->temperature - b->temperature) > heat_slack || fabsf(dev->progress - b->progress) > 0.6f)
             CMP_DIFF("the open device %u: stored %g/%g, fuel %g/%g, heat %g/%g, progress %g/%g", tp->open_device, (double)dev->stored, (double)b->stored, (double)dev->fuel, (double)b->fuel, (double)dev->temperature, (double)b->temperature, (double)dev->progress, (double)b->progress);
         for (int i = 0; i < QUEUE_LEN; i++) {
             if (!dev->queue[i].count && !b->queue[i].count) continue;
