@@ -273,7 +273,7 @@ proc pipelines_init, 0, rbx, r12
   gfx_pipe m_mesh_vert, m_masked_frag, VK_CULL_MODE_NONE, PASS_DEPTH, g_pipe_depth + 8
   gfx_pipe m_mesh_vert, m_mesh_frag, VK_CULL_MODE_BACK_BIT, PASS_COLOR, g_pipe_color
   gfx_pipe m_mesh_vert, m_mesh_frag, VK_CULL_MODE_NONE, PASS_COLOR, g_pipe_color + 8
-  gfx_pipe m_depth_vert, 0, VK_CULL_MODE_NONE, PASS_SHADOW, g_pipe_shadow
+  gfx_pipe m_depth_vert, 0, VK_CULL_MODE_BACK_BIT, PASS_SHADOW, g_pipe_shadow
   gfx_pipe m_mesh_vert, m_masked_frag, VK_CULL_MODE_NONE, PASS_SHADOW, g_pipe_shadow + 8
   gfx_pipe m_fullscreen, m_tonemap, VK_CULL_MODE_NONE, PASS_SCREEN, g_pipe_tonemap
   mov rdi, [rel m_cull]

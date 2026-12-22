@@ -66,7 +66,7 @@ fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
     let mut lods = vec![Lod { first_index: 0, index_count: full.len() as u32, error: 0.0 }];
     let mut previous = Lod { ..lods[0] };
     while lods.len() < MAX_LODS && previous.index_count as usize / 3 >= MIN_TRIANGLES {
-        let target = previous.index_count as usize / 6 * 3;
+        let target = previous.index_count as usize / 9 * 3; // a third
         let mut error = 0.0;
         // Always from full detail, so errors don't accumulate.
         let simplified = meshopt::simplify_with_attributes_and_locks_decoder(
