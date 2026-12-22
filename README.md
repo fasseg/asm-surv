@@ -40,7 +40,7 @@ Arch package: `cd packing/arch && makepkg`.
 
 `help` lists everything, Tab completes. Cheats must be allowed first: `cheats 1`.
 
-- Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place`
+- Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect`
 - Looking inside: `inspect net.dump prof mem stat show.boxes show.nets show.ai show.cull freeze`
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`
