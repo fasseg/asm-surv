@@ -28,7 +28,7 @@ const MUTANT: usize = 2;
 const ARMS: usize = 3;
 pub const COUNT: usize = 4;
 
-const CALM: Style = Style { hunch: 0.0, crouch: 0.0, stance: 0.03, claws: false, slow: 1.0 };
+const CALM: Style = Style { hunch: 0.0, crouch: 0.0, stance: 0.03, claws: false, armed: false, slow: 1.0, walk: 1.6, run: 5.0 };
 
 pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
     let average = "universal-male-young-averagemuscle-averageweight";
@@ -63,9 +63,9 @@ pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
     let lumps = deformity(&c.mutant);
     c.mutant.grow(lumps);
     c.survivor.skeleton.clips = Animator::new(&c.survivor, CALM).clips();
-    c.heavy.skeleton.clips = Animator::new(&c.heavy, Style { hunch: 6.0, stance: 0.06, slow: 1.12, ..CALM }).clips();
+    c.heavy.skeleton.clips = Animator::new(&c.heavy, Style { hunch: 6.0, stance: 0.06, armed: true, slow: 1.12, walk: 1.3, run: 3.9, ..CALM }).clips();
     c.mutant.skeleton.clips =
-        Animator::new(&c.mutant, Style { hunch: 34.0, crouch: 0.13, stance: 0.07, claws: true, slow: 1.05 }).clips();
+        Animator::new(&c.mutant, Style { hunch: 34.0, crouch: 0.1, stance: 0.07, claws: true, armed: false, slow: 1.0, walk: 1.5, run: 5.8 }).clips();
     c
 });
 
@@ -216,7 +216,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_casualsuit05", "suit_jacket", 4600);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "grey");
-            o.brows(b, 7, [0.45; 3]);
+            o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "hood", 4200);
             dress::put(b, "gloves", 1500);
@@ -231,7 +231,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_casualsuit02", "suit_wool", 4200);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             eyes(&mut o, b, "brown");
-            o.brows(b, 7, [0.45; 3]);
+            o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 6000);
             dress::put(b, "beanie", 3800);
             dress::put(b, "rig", 4200);
@@ -246,11 +246,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_worksuit01", "suit_overall", 5000);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "ice");
-            o.brows(b, 7, [0.45; 3]);
+            o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "knit_mask", 2600);
             dress::put(b, "wraps", 3600);
-            dress::put(b, "bag", 2600);
+            dress::put_at(b, "bag", 2600, vec3(0.0, 0.0, -0.028));
             dress::put(b, "gloves", 1500);
             dress::bag_straps(b, h, 0.02);
             dress::belt(b, h, 0.03);

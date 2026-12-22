@@ -39,7 +39,7 @@ const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
-    if names.iter().any(|n| n.starts_with("char_")) {
+    if names.iter().any(|n| n.starts_with("char_") || n.starts_with("drone_")) {
         dress::prepare();
     }
     skeletons.extend(animals::skeletons());

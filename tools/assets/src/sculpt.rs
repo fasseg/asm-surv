@@ -586,7 +586,7 @@ pub fn paint(m: &MeshData, flow: &[Vec3], size: u32, f: &(dyn Fn(&Point) -> Texe
             let (x, y) = (other[i][0], other[i][1]);
             [byte(x * 0.5 + 0.5), byte(y * 0.5 + 0.5), byte((1.0 - x * x - y * y).max(0.0).sqrt() * 0.5 + 0.5), 255]
         }),
-        mr: crate::tex::shrink(&mr, size / 2),
+        mr: crate::tex::shrink(&mr, size.min(1024) / 2),
     }
 }
 

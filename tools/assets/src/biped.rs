@@ -87,8 +87,13 @@ pub struct Style {
     pub crouch: f32,
     pub stance: f32,
     pub claws: bool,
+    /// Carries a long gun across the body.
+    pub armed: bool,
     /// Longer cycles for heavier bodies.
     pub slow: f32,
+    /// Metres per second the feet are made for
+    pub walk: f32,
+    pub run: f32,
 }
 
 pub struct Animator<'a> {
@@ -280,14 +285,21 @@ impl<'a> Animator<'a> {
 
     fn stride(&self, name: &str, period: f32, g: Gait) -> Clip {
         let count = (period * self.style.slow * FPS).round() as usize;
+        // The planted foot moves as fast as the ground.
+        let half = g.speed * count as f32 / FPS * g.contact * 0.5;
+        let limp = self.style.claws;
+        let ready = self.style.armed.then(|| self.aiming(0.0, 0.85));
         self.frames(name, true, count, |phase| {
+            // A bad leg is hurried over.
+            let phase = if limp { phase + 0.035 * (phase * TAU).sin() } else { phase };
             let mut p = self.rest();
             let wave = (phase * TAU).sin();
             for i in 0..2 {
                 let s = if i == 0 { -1.0 } else { 1.0 };
                 // Left leads by half a cycle.
                 let t = (phase + if i == 0 { 0.5 } else { 0.0 }).fract();
-                let a = g.step * self.leg;
+                let a = half;
+                let drag = if limp && i == 0 { 0.45 } else { 1.0 };
                 let (z, y, pitch, toe);
                 if t < g.contact {
                     let u = t / g.contact;
@@ -300,12 +312,12 @@ impl<'a> Animator<'a> {
                     let u = (t - g.contact) / (1.0 - g.contact);
                     let e = u * u * (3.0 - 2.0 * u);
                     z = a * (1.0 - 2.0 * e);
-                    y = g.lift * (PI * u.powf(0.75)).sin() + 0.085 * (1.0 - u).powi(3) * g.push / 35.0;
+                    y = drag * g.lift * (PI * u.powf(0.75)).sin() + 0.085 * (1.0 - u).powi(3) * g.push / 35.0;
                     pitch = -g.push * (1.0 - u).powi(2) * 1.3 + g.strike * u.powi(3);
                     toe = g.push * (1.0 - u).powi(4);
                 }
                 p.feet[i].at = vec3(-s * g.narrow + p.feet[i].at.x, y, z);
-                p.feet[i].rot = euler(pitch, -s * 5.0, 0.0);
+                p.feet[i].rot = euler(pitch, -s * if drag < 1.0 { 24.0 } else { 5.0 }, 0.0);
                 p.feet[i].toe = toe;
                 // Arms swing against the leg of their side.
                 let forward = (phase * TAU + if i == 0 { 0.0 } else { PI }).cos() * -g.arm;
@@ -315,10 +327,23 @@ impl<'a> Animator<'a> {
                 p.hands[i].at.x -= s * g.elbow * 0.14;
                 p.hands[i].aim = euler(g.elbow * 60.0, s * g.elbow * 30.0, 0.0) * p.hands[i].aim;
             }
+            if limp {
+                // The good arm is held up, the heavy one drags behind.
+                p.hands[1].at += vec3(-0.06, 0.2 + 0.02 * wave, -0.16);
+                p.hands[0].at += vec3(-0.03, -0.02, 0.05 * wave);
+            }
+            if let Some(ready) = &ready {
+                p.hands = ready.hands;
+                for h in &mut p.hands {
+                    h.at += vec3(0.012 * wave, 0.012 * (phase * 2.0 * TAU).sin(), 0.0);
+                }
+                p.chest = euler(0.0, -9.0, 0.0) * p.chest;
+                p.head = euler(0.0, 9.0, 0.0) * p.head;
+            }
             let bounce = (phase * 2.0 * TAU + g.bounce_phase).cos();
-            let turn = (phase * TAU).cos() * g.twist;
+            let turn = (phase * TAU).cos() * g.twist * if ready.is_some() { 0.5 } else { 1.0 };
             p.hips += vec3(-wave * g.sway, -g.drop + bounce * g.bounce, 0.0);
-            p.hips_rot = euler(-g.lean * 0.4, turn, -wave * 2.0) * p.hips_rot;
+            p.hips_rot = euler(-g.lean * 0.4, turn, -wave * if limp { 6.0 } else { 3.0 }) * p.hips_rot;
             p.spine = euler(-g.lean * 0.35, -turn, wave * 1.5) * p.spine;
             p.chest = euler(-g.lean * 0.25, -turn, wave) * p.chest;
             p.neck = euler(g.lean * 0.3, turn * 0.5, 0.0) * p.neck;
@@ -329,32 +354,86 @@ impl<'a> Animator<'a> {
     }
 
     fn walk(&self) -> Clip {
-        self.stride("walk", 0.95, Gait {
-            step: 0.36, contact: 0.6, lift: 0.075, strike: 16.0, push: 30.0, arm: 0.42, elbow: 0.06,
-            drop: 0.03, bounce: 0.018, bounce_phase: 0.6, twist: 6.0, sway: 0.02, lean: 3.0, narrow: 0.025,
+        self.stride("walk", 0.98, Gait {
+            speed: self.style.walk, contact: 0.61, lift: 0.07, strike: 18.0, push: 32.0, arm: 0.36, elbow: 0.07,
+            drop: 0.055, bounce: 0.02, bounce_phase: 2.51, twist: 6.0, sway: 0.026, lean: 3.0, narrow: 0.03,
         })
     }
 
     fn run(&self) -> Clip {
-        self.stride("run", 0.64, Gait {
-            step: 0.52, contact: 0.36, lift: 0.24, strike: 8.0, push: 38.0, arm: 0.75, elbow: 0.36,
-            drop: 0.06, bounce: 0.035, bounce_phase: 2.4, twist: 10.0, sway: 0.012, lean: 13.0, narrow: 0.045,
+        self.stride("run", 0.66, Gait {
+            speed: self.style.run, contact: 0.3, lift: 0.26, strike: 8.0, push: 40.0, arm: 0.7, elbow: 0.36,
+            drop: 0.07, bounce: 0.038, bounce_phase: 1.26, twist: 10.0, sway: 0.012, lean: 14.0, narrow: 0.05,
         })
     }
 
+    /// Breathing, shifting weight and looking around for six seconds.
     fn idle(&self) -> Clip {
-        self.frames("idle", true, 96, |t| {
-            let (a, b) = ((t * TAU).sin(), (t * TAU + 1.1).sin());
+        let ready = self.style.armed.then(|| self.aiming(0.0, 0.95));
+        self.frames("idle", true, 180, |t| {
+            let breath = (t * TAU * 2.0).sin();
+            let shift = (t * TAU).sin();
+            let glance = |at: f32, w: f32| {
+                let f = (1.0 - ((t - at) / w).abs()).clamp(0.0, 1.0) * 1.8;
+                let f = f.min(1.0);
+                f * f * (3.0 - 2.0 * f)
+            };
+            let look = 26.0 * glance(0.3, 0.13) - 21.0 * glance(0.7, 0.12);
             let mut p = self.rest();
-            p.hips += vec3(0.006 * b, -0.003 + 0.003 * a, 0.0);
-            p.chest = euler(1.2 * a, 0.0, 0.0) * p.chest;
-            p.spine = euler(-0.4 * a, 1.0 * b, 0.0) * p.spine;
-            p.head = euler(-0.8 * a, 2.5 * b, 0.0) * p.head;
-            for h in &mut p.hands {
-                h.at.y += 0.004 * a;
+            if let Some(ready) = &ready {
+                p.hands = ready.hands;
+                (p.chest, p.spine) = (ready.chest, ready.spine);
+                p.head = euler(0.0, 12.0, 0.0) * p.head;
+            }
+            p.hips += vec3(0.018 * shift, -0.006 - 0.004 * shift.abs(), 0.0);
+            p.hips_rot = euler(0.0, 2.0 * shift, -1.8 * shift) * p.hips_rot;
+            p.spine = euler(-0.5 * breath, look * 0.08, 1.3 * shift) * p.spine;
+            p.chest = euler(1.4 * breath, look * 0.12, 0.8 * shift) * p.chest;
+            p.neck = euler(0.0, look * 0.3, 0.0) * p.neck;
+            p.head = euler(-1.0 * breath - 0.1 * look.abs(), look * 0.6, 0.06 * look) * p.head;
+            for (i, h) in p.hands.iter_mut().enumerate() {
+                h.at.y += 0.005 * breath;
+                h.at.z += 0.012 * shift * if i == 0 { 1.0 } else { -1.0 };
+            }
+            if self.style.claws {
+                // Tremors
+                let jerk = glance(0.18, 0.02) + glance(0.52, 0.015) - glance(0.55, 0.02) + glance(0.86, 0.02);
+                p.head = euler(5.0 * jerk, 9.0 * jerk, 16.0 * jerk) * p.head;
+                p.chest = euler(3.0 * breath, 3.0 * jerk, 0.0) * p.chest;
+                p.hands[1].at += vec3(-0.05, 0.16 + 0.03 * jerk, -0.13);
+                p.hands[1].curl = 0.45 + 0.25 * jerk.abs().min(1.0);
             }
             p
         })
+    }
+
+    /// Both hands on a handgun; `kick` 0..1 is the recoil, `up` how far it is raised.
+    fn pistol(&self, kick: f32, up: f32) -> Pose {
+        let mut p = self.rest();
+        let shoulder = self.bind[self.s.find("upper_arm_r")] - self.bind[self.s.find("chest")];
+        let grip = vec3(0.07, shoulder.y - 0.26, -0.3).lerp(vec3(0.035, shoulder.y + 0.045 + 0.025 * kick, -0.5 + 0.05 * kick), up);
+        let aim = euler(-28.0 * (1.0 - up) + 11.0 * kick, 0.0, 0.0);
+        p.hands[1] = HandPose { at: grip, aim, elbow: vec3(0.75, -1.0, 0.2), curl: 0.95 };
+        p.hands[0] = HandPose { at: grip + aim * vec3(-0.03, -0.022, -0.012), aim: aim * euler(-8.0, -22.0, 10.0), elbow: vec3(-0.75, -1.0, 0.2), curl: 0.85 };
+        p.spine = euler(-4.0, 0.0, 0.0) * p.spine;
+        p.chest = euler(-3.0 + 3.5 * kick, 0.0, 0.0) * p.chest;
+        p.head = euler(2.0, -3.0, -2.0) * p.head;
+        p.hips.y -= 0.04;
+        p.feet[0].at += vec3(0.0, 0.0, -0.12);
+        p.feet[1].at += vec3(0.01, 0.0, 0.12);
+        p.feet[1].rot = euler(0.0, -22.0, 0.0);
+        p
+    }
+
+    /// Aim of a hand whose fingers and palm point along these directions of the chest.
+    fn flat_hand(&self, i: usize, fingers: Vec3, palm: Vec3) -> Quat {
+        let hand = &self.hands[i];
+        let frame = |f: Vec3, p: Vec3| {
+            let f = f.normalize();
+            let p = p.reject_from(f).normalize();
+            glam::Mat3::from_cols(f, p, f.cross(p))
+        };
+        Quat::from_mat3(&(frame(fingers, palm) * frame(hand.forward, hand.palm).transpose())) * hand.grip
     }
 
     fn die(&self) -> Clip {
@@ -371,47 +450,63 @@ impl<'a> Animator<'a> {
             buckle.hands[i].at += vec3(s * 0.1, 0.12, -0.12);
             buckle.hands[i].curl = 0.3;
         }
+        let mut reel = start;
+        reel.hips += vec3(-0.02, -0.06, 0.1);
+        reel.spine = euler(14.0, -10.0, 0.0) * reel.spine;
+        reel.chest = euler(12.0, -14.0, -6.0) * reel.chest;
+        reel.head = euler(-22.0, 10.0, 0.0) * reel.head;
+        for (i, s) in [(0, -1.0f32), (1, 1.0)] {
+            reel.hands[i].at += vec3(s * 0.12, 0.16, -0.16);
+            reel.hands[i].curl = 0.25;
+        }
         let hips = self.bind[self.s.find("hips")].y;
         let flat = |low: f32| {
             let mut p = start;
-            // On the back, head towards +z
-            p.hips = vec3(0.05, -hips + 0.115 + low, 0.32);
-            p.hips_rot = euler(86.0, 0.0, 0.0) * euler(0.0, 8.0, 0.0);
-            p.spine = euler(3.0, 0.0, 4.0);
-            p.chest = euler(2.0, 3.0, 3.0);
-            p.neck = euler(-4.0, 10.0, 0.0);
-            p.head = euler(-4.0, 24.0, 6.0);
+            // Face down, whatever is on the back stays clear of the ground
+            p.hips = vec3(0.03, -hips + 0.125 + low, -0.1);
+            p.hips_rot = euler(-87.0, 0.0, 0.0) * euler(0.0, 5.0, 0.0);
+            p.spine = euler(0.0, 0.0, 5.0);
+            p.chest = euler(-4.0, -4.0, 3.0);
+            p.neck = euler(2.0, 26.0, 0.0);
+            p.head = euler(4.0, 38.0, 4.0);
             let ankle = self.bind[self.s.find("foot_r")];
             for (i, s) in [(0, -1.0f32), (1, 1.0)] {
-                let bent = if i == 0 { 0.14 } else { 0.03 };
-                p.feet[i].at = vec3(s * (0.09 + bent * 0.6), 0.075 - ankle.y + bent * 0.35, 0.32 - self.leg * (1.0 - bent) - ankle.z);
-                p.feet[i].rot = euler(62.0, 0.0, 0.0) * euler(0.0, -s * 38.0, 0.0);
-                p.feet[i].toe = -12.0;
+                let bent = if i == 0 { 0.12 } else { 0.02 };
+                p.feet[i].at = vec3(s * (0.05 + bent * 1.2), 0.08 - ankle.y, self.leg * (0.99 - bent) - 0.1 - ankle.z);
+                p.feet[i].rot = euler(0.0, s * 28.0, 0.0) * euler(-128.0, 0.0, 0.0);
+                p.feet[i].toe = 8.0;
                 let shoulder = self.bind[self.s.find("upper_arm_r")] - self.bind[self.s.find("chest")];
                 p.hands[i] = HandPose {
-                    at: vec3(s * (shoulder.x + self.arm * if i == 0 { 0.62 } else { 0.78 }), shoulder.y - self.arm * if i == 0 { -0.4 } else { 0.5 }, 0.05),
-                    aim: euler(0.0, s * -80.0, 0.0) * euler(0.0, 0.0, s * -80.0),
-                    elbow: vec3(s * 0.3, -1.0, 0.25),
+                    at: vec3(s * (shoulder.x + self.arm * if i == 0 { 0.36 } else { 0.4 }), shoulder.y + self.arm * if i == 0 { 0.5 } else { -0.72 }, -0.1),
+                    aim: self.flat_hand(i, vec3(s * 0.3, if i == 0 { 1.0 } else { -1.0 }, 0.0), vec3(0.0, if i == 0 { 0.0 } else { 0.25 }, -1.0)),
+                    elbow: vec3(s, if i == 0 { -0.4 } else { 0.1 }, 0.25),
                     curl: 0.35,
                 };
             }
-            p.knees = 0.8;
+            p.knees = 5.0;
             p
         };
-        self.keyed("die", &[(0.0, start), (0.35, buckle), (0.8, flat(0.03)), (0.9, flat(0.045)), (1.05, flat(0.0)), (1.2, flat(0.0))])
+        self.keyed("die", &[(0.0, start), (0.12, reel), (0.45, buckle), (0.86, flat(0.0)), (0.95, flat(0.035)), (1.08, flat(0.0)), (1.3, flat(0.0))])
     }
 
     fn hit(&self) -> Clip {
         let start = self.rest();
-        let mut back = start;
-        back.hips += vec3(0.0, -0.03, 0.06);
-        back.spine = euler(10.0, 8.0, 0.0) * back.spine;
-        back.chest = euler(12.0, 14.0, 0.0) * back.chest;
-        back.head = euler(-16.0, -8.0, 4.0) * back.head;
-        for (i, s) in [(0, -1.0f32), (1, 1.0)] {
-            back.hands[i].at += vec3(s * 0.06, 0.14, -0.14);
-        }
-        self.keyed("hit", &[(0.0, start), (0.1, back), (0.45, start)])
+        let jolt = |f: f32| {
+            let mut p = start;
+            p.hips += vec3(0.02 * f, -0.045 * f.abs(), 0.075 * f);
+            p.hips_rot = euler(3.0 * f, -7.0 * f, 0.0) * p.hips_rot;
+            p.spine = euler(9.0 * f, 12.0 * f, 4.0 * f) * p.spine;
+            p.chest = euler(10.0 * f, 18.0 * f, 5.0 * f) * p.chest;
+            p.neck = euler(-6.0 * f, 0.0, 0.0) * p.neck;
+            p.head = euler(-15.0 * f, -14.0 * f, 8.0 * f) * p.head;
+            for (i, s) in [(0, -1.0f32), (1, 1.0)] {
+                p.hands[i].at += vec3(s * 0.07, 0.13, -0.12 - 0.05 * s) * f.max(0.0);
+                p.hands[i].curl = p.hands[i].curl.max(0.5);
+            }
+            p.feet[0].at.z += 0.05 * f.max(0.0);
+            p
+        };
+        self.keyed("hit", &[(0.0, start), (0.08, jolt(1.0)), (0.24, jolt(0.45)), (0.36, jolt(-0.12)), (0.55, start)])
     }
 
     /// Overhead blow with the right hand.
@@ -538,7 +633,14 @@ impl<'a> Animator<'a> {
     }
 
     pub fn clips(&self) -> Vec<Clip> {
-        let attack = if self.style.claws { self.claw() } else { self.shot("attack", 0.7) };
+        let attack = if self.style.claws {
+            self.claw()
+        } else if self.style.armed {
+            self.shot("attack", 0.7)
+        } else {
+            let calm = self.pistol(0.0, 1.0);
+            self.keyed("attack", &[(0.0, calm), (0.05, self.pistol(1.0, 1.0)), (0.2, self.pistol(-0.08, 1.0)), (0.3, calm), (0.7, calm)])
+        };
         vec![
             self.idle(), self.walk(), self.run(), attack, self.hit(), self.die(), self.jump(), self.swing(),
             self.frames("aim", true, 60, |t| {
@@ -555,8 +657,8 @@ impl<'a> Animator<'a> {
 }
 
 struct Gait {
-    /// Half the step length relative to the leg.
-    step: f32,
+    /// Metres per second
+    speed: f32,
     /// Part of the cycle on the ground.
     contact: f32,
     lift: f32,

@@ -76,16 +76,16 @@ const fn slot(name: &'static str, make: fn() -> Piece) -> Slot {
     Slot { name, make, piece: OnceLock::new(), painted: OnceLock::new() }
 }
 
-static SLOTS: [Slot; 19] = [
-    slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.0, dirt: 0.35, scar: false })),
-    slot("skin_raider", || skin(&CAST.raider, "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", Face { tint: vec3(0.66, 0.57, 0.5), stubble: 1.0, scalp: 0.75, dirt: 0.85, scar: true })),
-    slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true })),
+static SLOTS: [Slot; 21] = [
+    slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.0, dirt: 0.35, scar: false, size: 2048 })),
+    slot("skin_raider", || skin(&CAST.raider, "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", Face { tint: vec3(0.66, 0.57, 0.5), stubble: 1.0, scalp: 0.75, dirt: 0.85, scar: true, size: 2048 })),
+    slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true, size: 1024 })),
     slot("skin_mutant", mutant_skin),
-    slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", Cloth { top: Dye::Tint(vec3(0.62, 0.6, 0.52), 0.6), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
-    slot("suit_jacket", || suit(&CAST.survivor, "male_casualsuit05", Cloth { top: Dye::Tint(vec3(1.5, 1.3, 0.95), 0.5), legs: Dye::Into(vec3(0.095, 0.08, 0.058)), grime: 0.85, blood: 0.15 })),
-    slot("suit_wool", || suit(&CAST.survivor, "male_casualsuit02", Cloth { top: Dye::Into(vec3(0.062, 0.066, 0.052)), legs: Dye::Into(vec3(0.05, 0.05, 0.05)), grime: 0.8, blood: 0.0 })),
-    slot("suit_overall", || suit(&CAST.survivor, "male_worksuit01", Cloth { top: Dye::Into(vec3(0.15, 0.095, 0.048)), legs: Dye::Into(vec3(0.15, 0.095, 0.048)), grime: 0.9, blood: 0.2 })),
-    slot("suit_rags", || suit(&CAST.mutant, "male_casualsuit01", Cloth { top: Dye::Tint(vec3(0.6, 0.5, 0.4), 0.7), legs: Dye::Into(vec3(0.07, 0.062, 0.05)), grime: 1.3, blood: 0.9 })),
+    slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", 2048, Cloth { top: Dye::Tint(vec3(0.62, 0.6, 0.52), 0.6), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
+    slot("suit_jacket", || suit(&CAST.survivor, "male_casualsuit05", 2048, Cloth { top: Dye::Tint(vec3(1.5, 1.3, 0.95), 0.5), legs: Dye::Into(vec3(0.095, 0.08, 0.058)), grime: 0.85, blood: 0.15 })),
+    slot("suit_wool", || suit(&CAST.survivor, "male_casualsuit02", 1024, Cloth { top: Dye::Into(vec3(0.062, 0.066, 0.052)), legs: Dye::Into(vec3(0.05, 0.05, 0.05)), grime: 0.8, blood: 0.0 })),
+    slot("suit_overall", || suit(&CAST.survivor, "male_worksuit01", 1024, Cloth { top: Dye::Into(vec3(0.15, 0.095, 0.048)), legs: Dye::Into(vec3(0.15, 0.095, 0.048)), grime: 0.9, blood: 0.2 })),
+    slot("suit_rags", || suit(&CAST.mutant, "male_casualsuit01", 1024, Cloth { top: Dye::Tint(vec3(0.6, 0.5, 0.4), 0.7), legs: Dye::Into(vec3(0.07, 0.062, 0.05)), grime: 1.3, blood: 0.9 })),
     slot("hood", hood),
     slot("beanie", beanie),
     slot("wraps", wraps),
@@ -96,6 +96,8 @@ static SLOTS: [Slot; 19] = [
     slot("armor_heavy", armor_heavy),
     slot("helmet_heavy", helmet_heavy),
     slot("growths", growths),
+    slot("hull_scout", || airframe(false)),
+    slot("hull_assault", || airframe(true)),
 ];
 
 fn find(name: &str) -> Option<&'static Slot> {
@@ -118,6 +120,9 @@ pub fn prepare() {
 }
 
 pub fn baked(name: &str, map: &str) -> Option<Image> {
+    if name == "blur" {
+        return Some(blur_picture());
+    }
     let s = find(name)?;
     let p = s.painted.get_or_init(|| {
         let p = piece(name);
@@ -148,16 +153,25 @@ fn combine(under: &mut Image, over: &Picture) {
 
 pub fn material(name: &str) -> MatId {
     let key = |map: &str| format!("body:{name}:{map}");
-    let metal = matches!(name, "armor_heavy" | "helmet_heavy");
+    let metal = matches!(name, "armor_heavy" | "helmet_heavy" | "hull_scout" | "hull_assault");
     Mat::register(Mat {
         name: format!("own_{name}"),
         base: Some(key("base")),
         mr: Some(key("mr")),
-        normal: Some(key("nor")),
+        // The relief of clothes is soft.
+        normal: Some(if name.starts_with("suit_") { key("nor#s1024") } else { key("nor") }),
         metallic: if metal { 1.0 } else { 0.0 },
         rough: 1.0,
         ..Mat::default()
     })
+}
+
+/// Puts a piece on, moved a little.
+pub fn put_at(b: &mut B, name: &str, triangles: usize, by: Vec3) {
+    let mut m = simplify(&piece(name).mesh, triangles);
+    m.pos.iter_mut().for_each(|p| *p += by);
+    b.mat_id(material(name));
+    b.add_raw(m);
 }
 
 /// Puts a piece on.
@@ -186,6 +200,7 @@ struct Face {
     scalp: f32,
     dirt: f32,
     scar: bool,
+    size: u32,
 }
 
 /// Where a beard grows, `q` relative to the middle between the eyes.
@@ -220,7 +235,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
                 + smooth(0.03, 0.012, m.distance(vec3(0.088, -0.012, 0.06))) * 0.7;
             c *= Vec3::ONE.lerp(vec3(1.12, 0.76, 0.7), red * head);
             let tired = smooth(0.03, 0.012, m.distance(vec3(0.033, -0.012, -0.012)));
-            c *= Vec3::ONE.lerp(vec3(0.7, 0.56, 0.6), tired * head * 0.75);
+            c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * head * 0.75);
             // Greasy forehead and nose
             let shine = smooth(0.03, 0.008, m.x) * smooth(-0.05, -0.03, q.y) * smooth(0.02, -0.02, q.z);
             rough -= 0.13 * shine * head;
@@ -254,7 +269,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
         rough += (0.8 - rough) * dirt;
         Texel { color: c, rough: rough.clamp(0.25, 0.95), height, normal: at.nrm, metal: 0.0 }
     };
-    Piece { mesh: h.part("body", &BTreeSet::new(), &|_, _| true), size: 2048, painter: Box::new(painter), relief: None }
+    Piece { mesh: h.part("body", &BTreeSet::new(), &|_, _| true), size: f.size, painter: Box::new(painter), relief: None }
 }
 
 /// How a garment's colour changes.
@@ -302,7 +317,7 @@ fn creases(p: Vec3, joints: &[(Vec3, Vec3, f32)]) -> f32 {
     sum
 }
 
-fn suit(h: &'static Human, item: &str, cloth: Cloth) -> Piece {
+fn suit(h: &'static Human, item: &str, size: u32, cloth: Cloth) -> Piece {
     let dir = format!("clothes/{item}/{item}");
     let (mesh, _) = h.wear(&format!("{PACK}/{dir}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
     let src = Picture::open(&format!("{dir}_diffuse.png"));
@@ -351,7 +366,7 @@ fn suit(h: &'static Human, item: &str, cloth: Cloth) -> Piece {
         Texel { color: c.max(Vec3::splat(0.004)), rough: (0.92 - 0.25 * red).clamp(0.4, 1.0), height, normal: at.nrm, metal: 0.0 }
     };
     let relief = Some(Picture::open(&format!("{dir}_normal.png")));
-    Piece { mesh, size: 2048, painter: Box::new(painter), relief }
+    Piece { mesh, size, painter: Box::new(painter), relief }
 }
 
 /// Meshes shapes that follow the skeleton and gives them uvs.
@@ -528,8 +543,8 @@ fn knit_mask() -> Piece {
     let (head, neck) = (h.skeleton.find("head"), h.skeleton.find("neck"));
     let mesh = cover(h, 0.0065, 3, &|p, bone| {
         let q = p - e;
-        let slit = (q.x / 0.066).powi(2) + ((q.y - 0.002) / 0.026).powi(2);
-        (bone == head || bone == neck) && q.y > -0.19 && !(slit < 1.0 && q.z < 0.03) && !(q.length() < 0.075 && q.z > -0.02 && q.y < 0.0 && q.x.abs() < 0.03)
+        let slit = (q.x / 0.062).powi(2) + ((q.y - 0.006) / 0.021).powi(2);
+        (bone == head || bone == neck) && q.y > -0.215 && !(slit < 1.0 && q.z < 0.03)
     });
     let painter = move |at: &Point| {
         let (c, height) = knit(at.pos, e + vec3(0.0, 0.0, 0.05), vec3(0.04, 0.041, 0.036), 0.8);
@@ -717,41 +732,41 @@ fn plate(body: &Sculpture, p: Vec3, normal: Vec3, paint: Vec3) -> Texel {
 fn scratch_field(p: Vec3) -> f32 {
     let q = p * vec3(9.0, 9.0, 9.0);
     let warp = vec3(noise(q, 0, 116), noise(q, 0, 117), noise(q, 0, 118));
-    let line = noise(vec3((p.x * 0.8 + p.y) * 130.0, (p.x - p.y * 0.8) * 5.0, p.z * 20.0) + warp * 3.0, 0, 119).abs();
-    line * 0.008 + 0.002 * smooth(0.2, -0.1, fbm(p * 8.0, 2, 0, 120))
+    let line = noise(vec3((p.x * 0.8 + p.y) * 90.0, (p.x - p.y * 0.8) * 4.0, p.z * 6.0) + warp, 0, 119).abs();
+    line * 0.012 + 0.004 * smooth(0.35, 0.1, fbm(p * 7.0, 3, 0, 120))
 }
 
 fn armor_heavy() -> Piece {
     let h = &CAST.heavy;
     let y = joint(h, "chest").y;
     let hips = joint(h, "hips").y;
-    let (zf, zb) = (front(h, 0.05, y + 0.12, -1.0) - 0.04, front(h, 0.05, y + 0.12, 1.0) + 0.036);
-    let belly = front(h, 0.0, y - 0.08, -1.0) - 0.038;
+    let (zf, zb) = (front(h, 0.05, y + 0.12, -1.0) - 0.066, front(h, 0.05, y + 0.12, 1.0) + 0.045);
+    let belly = front(h, 0.0, y - 0.08, -1.0) - 0.068;
     let mut v = vec![
         block("chest", [0.0, y + 0.125, zf], [0.162, 0.112, 0.016], 0.011).group(1),
         s("chest", [0.0, y + 0.11, zf - 0.006], [0.0, y + 0.16, zf - 0.004], 0.13, 0.12).sq(1.0, 0.7, 0.17).k(0.02).group(1),
         block("chest", [0.0, y + 0.1, zb], [0.172, 0.17, 0.014], 0.011).group(2),
         block("spine", [0.0, y - 0.045, belly - 0.004], [0.142, 0.047, 0.012], 0.009).group(3),
         block("spine", [0.0, y - 0.122, belly + 0.002], [0.132, 0.045, 0.012], 0.009).group(4),
-        block("hips", [0.0, hips - 0.03, front(h, 0.0, hips, -1.0) - 0.04], [0.075, 0.095, 0.01], 0.008).group(5),
+        block("hips", [0.0, hips - 0.03, front(h, 0.0, hips, -1.0) - 0.06], [0.075, 0.095, 0.01], 0.008).group(5),
     ];
     // Shoulders: three lames
     let ua = joint(h, "upper_arm_r");
     let down = (joint(h, "lower_arm_r") - ua).normalize();
-    for (i, (f, r)) in [(0.02f32, 0.105f32), (0.062, 0.098), (0.105, 0.09)].into_iter().enumerate() {
+    for (i, (f, r)) in [(0.02f32, 0.132f32), (0.066, 0.123), (0.112, 0.113)].into_iter().enumerate() {
         let c = ua + down * f + vec3(0.004, 0.014, 0.0);
         v.push(s("upper_arm_r", c.into(), (c + down * 0.022).into(), r, r * 0.96).sq(0.92, 1.0, 1.0).group(6 + i).pair());
     }
     let (la, hand) = (joint(h, "lower_arm_r"), joint(h, "hand_r"));
-    v.push(s("lower_arm_r", la.lerp(hand, 0.2).into(), la.lerp(hand, 0.86).into(), 0.067, 0.05).group(9).pair());
-    v.push(s("lower_arm_r", (la + vec3(0.0, 0.0, 0.02)).into(), la.lerp(hand, 0.1).into(), 0.06, 0.058).group(10).pair());
+    v.push(s("lower_arm_r", la.lerp(hand, 0.2).into(), la.lerp(hand, 0.86).into(), 0.082, 0.063).group(9).pair());
+    v.push(s("lower_arm_r", (la + vec3(0.0, 0.0, 0.02)).into(), la.lerp(hand, 0.1).into(), 0.078, 0.076).group(10).pair());
     let (hip, knee, foot) = (joint(h, "upper_leg_r"), joint(h, "lower_leg_r"), joint(h, "foot_r"));
     let thigh = |f: f32, z: f32| (hip.lerp(knee, f) + vec3(0.014, 0.0, z)).to_array();
-    v.push(s("upper_leg_r", thigh(0.3, -0.055), thigh(0.72, -0.05), 0.083, 0.07).sq(1.05, 1.0, 0.72).group(11).pair());
-    v.push(s("lower_leg_r", (knee + vec3(0.0, 0.02, -0.05)).into(), (knee + vec3(0.0, -0.03, -0.052)).into(), 0.052, 0.05).sq(1.1, 1.0, 0.7).group(12).pair());
+    v.push(s("upper_leg_r", thigh(0.3, -0.055), thigh(0.72, -0.055), 0.098, 0.084).sq(1.05, 1.0, 0.8).group(11).pair());
+    v.push(s("lower_leg_r", (knee + vec3(0.0, 0.02, -0.05)).into(), (knee + vec3(0.0, -0.03, -0.056)).into(), 0.066, 0.063).sq(1.1, 1.0, 0.7).group(12).pair());
     let shin = |f: f32| (knee.lerp(foot, f) + vec3(0.0, 0.0, -0.026)).to_array();
-    v.push(s("lower_leg_r", shin(0.24), shin(0.86), 0.066, 0.052).sq(1.02, 1.0, 0.85).group(13).pair());
-    let (mesh, body) = sculpted(h, &v, 0.02, 0.0048, 7600, 2048, |b| b.crease = 0.003);
+    v.push(s("lower_leg_r", shin(0.24), shin(0.86), 0.082, 0.067).sq(1.02, 1.0, 0.85).group(13).pair());
+    let (mesh, body) = sculpted(h, &v, 0.02, 0.0048, 7600, 1024, |b| b.crease = 0.003);
     let painter = move |at: &Point| {
         let p = at.pos;
         let normal = body.normal(p, 0.002);
@@ -775,7 +790,7 @@ fn armor_heavy() -> Piece {
         }
         x
     };
-    Piece { mesh, size: 2048, painter: Box::new(painter), relief: None }
+    Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
 }
 
 fn helmet_heavy() -> Piece {
@@ -815,8 +830,8 @@ fn helmet_heavy() -> Piece {
 /// Sick flesh: pallid, veined, wet where the skin has given way.
 fn flesh(p: Vec3, raw: f32) -> (Vec3, f32, f32) {
     let blotch = fbm(p * 9.0, 4, 0, 130);
-    let mut c = vec3(0.36, 0.27, 0.225).lerp(vec3(0.24, 0.17, 0.165), smooth(-0.3, 0.4, blotch));
-    c = c.lerp(vec3(0.33, 0.13, 0.11), smooth(0.05, 0.5, fbm(p * 21.0 + 2.0, 4, 0, 131)) * 0.55);
+    let mut c = vec3(0.27, 0.225, 0.18).lerp(vec3(0.165, 0.13, 0.12), smooth(-0.3, 0.4, blotch));
+    c = c.lerp(vec3(0.24, 0.1, 0.085), smooth(0.05, 0.5, fbm(p * 21.0 + 2.0, 4, 0, 131)) * 0.55);
     let q = p + vec3(noise(p * 24.0, 0, 132), noise(p * 24.0, 0, 133), noise(p * 24.0, 0, 134)) * 0.014;
     let vein = |s: f32, seed: u32| smooth(0.085, 0.01, noise(q * s, 0, seed).abs());
     let veins = (vein(15.0, 135) * smooth(-0.2, 0.2, blotch)).max(vein(34.0, 136) * 0.55 * smooth(0.0, 0.3, fbm(p * 7.0, 2, 0, 137)));
@@ -860,10 +875,13 @@ fn mutant_skin() -> Piece {
         c *= (l / 0.33).clamp(0.35, 1.5).powf(1.15);
         height += (l - 0.33) * 0.0016;
         // Ribs press through.
-        let side = smooth(-0.02, 0.05, p.x.abs() - 0.03) * smooth(spine.y - 0.02, spine.y + 0.08, p.y) * smooth(chest.y + 0.17, chest.y + 0.08, p.y) * smooth(0.22, 0.17, p.x.abs());
+        let side = smooth(-0.02, 0.05, p.x.abs() - 0.03) * smooth(spine.y + 0.05, spine.y + 0.13, p.y) * smooth(chest.y + 0.17, chest.y + 0.08, p.y) * smooth(0.22, 0.17, p.x.abs());
         let rib = ((p.y - p.x.abs() * 0.45 + p.z * 0.5) * 185.0).sin();
         height += side * rib * 0.0028;
         c *= 1.0 + 0.2 * side * rib;
+        let grime = smooth(0.0, 0.45, fbm(p * 17.0, 5, 0, 152) + 0.3 * smooth(0.7, 0.1, p.y));
+        c = c.lerp(vec3(0.045, 0.036, 0.026), grime * 0.6);
+        rough += (0.75 - rough) * grime * 0.5;
         // Eyes sunk in dark rings
         let socket = smooth(0.036, 0.014, vec3(q.x.abs(), q.y, q.z).distance(vec3(0.034, -0.004, -0.006)));
         c = c.lerp(vec3(0.075, 0.022, 0.028), socket * 0.75);
@@ -930,6 +948,107 @@ fn growths() -> Piece {
     Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
 }
 
+/// Hull of a drone: folded and milled panels with gaps, screws and vents.
+fn airframe(big: bool) -> Piece {
+    let k = if big { 2.0f32 } else { 1.0 };
+    let mut v = vec![
+        block("", [0.0, 0.0, 0.005], [0.06, 0.032, 0.125], 0.02).group(1),
+        s("", [0.0, -0.002, -0.1], [0.0, 0.0, -0.13], 0.052, 0.042).sq(1.0, 0.68, 1.0).k(0.02).group(1),
+        block("", [0.0, 0.037, 0.04], [0.037, 0.016, 0.072], 0.006).group(2),
+        block("", [0.063, 0.001, 0.03], [0.013, 0.023, 0.06], 0.007).group(3).pair(),
+        block("", [0.0, 0.028, -0.085], [0.047, 0.012, 0.042], 0.007).group(4),
+        block("", [0.0, 0.008, 0.138], [0.032, 0.02, 0.018], 0.006).group(5),
+        block("", [0.0, -0.035, 0.0], [0.043, 0.009, 0.085], 0.004).group(6),
+        s("", [0.045, 0.002, -0.06], [0.085, 0.004, -0.09], 0.02, 0.0165).k(0.01).group(7).pair(),
+        s("", [0.045, 0.002, 0.075], [0.085, 0.004, 0.105], 0.02, 0.0165).k(0.01).group(8).pair(),
+    ];
+    if big {
+        // Armour over the shoulders and an air scoop
+        v.push(block("", [0.044, 0.041, 0.02], [0.017, 0.006, 0.09], 0.003).group(9).pair());
+        v.push(s("", [0.0, 0.05, -0.015], [0.0, 0.05, 0.03], 0.014, 0.019).sq(1.2, 0.9, 1.0).group(10));
+        v.push(block("", [0.0, 0.055, -0.03], [0.012, 0.007, 0.02], 0.003).k(0.002).cut());
+    }
+    for i in 0..5 {
+        v.push(block("", [0.077, 0.001, 0.002 + 0.0135 * i as f32], [0.006, 0.015, 0.0036], 0.001).k(0.001).cut().pair());
+    }
+    for i in 0..3 {
+        v.push(block("", [0.0, 0.001 + 0.0085 * i as f32, 0.158], [0.022, 0.0022, 0.008], 0.0008).k(0.001).cut());
+    }
+    for x in &mut v {
+        (x.a, x.b, x.ra, x.rb, x.k) = (x.a * k, x.b * k, x.ra * k, x.rb * k, x.k * k);
+        x.block = x.block.map(|h| h * k);
+    }
+    let mut body = Sculpture::new(&v, 1, |_| 0, 0.1);
+    body.crease = 0.0015 * k;
+    let mut mesh = simplify(&body.surface(0.0021 * k), if big { 7000 } else { 5000 });
+    unwrap(&mut mesh, 1024, &|_| 1.0);
+    let painter = move |at: &Point| {
+        let p = at.pos / k;
+        let q = vec3(p.x.abs(), p.y, p.z);
+        let normal = body.normal(at.pos, 0.0009 * k);
+        let edge = ridge(&body, at.pos, normal, 0.004 * k);
+        let open = openness(&body, at.pos, normal);
+        // Panel gaps and the screws beside them
+        let gaps = [(p.z + 0.048).abs(), (p.z - 0.088).abs(), (q.x - 0.0285).abs().max(-0.012 - p.z), (p.y - 0.004).abs().max(p.z - 0.088).max(-0.048 - p.z)];
+        let gap = gaps.into_iter().fold(1.0, f32::min);
+        let groove = smooth(0.0011, 0.0004, gap);
+        let mut screw = 1.0f32;
+        for z in [-0.115f32, -0.054, -0.042, 0.0205, 0.082, 0.094] {
+            for w in [0.0f32, 0.0225, 0.0345, 0.052] {
+                screw = screw.min(vec2(q.x - w, p.z - z).length().max((0.6 - normal.y.abs()) * 0.1));
+            }
+            for y in [-0.012f32, 0.014] {
+                screw = screw.min(vec2(p.y - y, p.z - z).length().max((0.6 - normal.x.abs()) * 0.1));
+            }
+        }
+        let head = smooth(0.0031, 0.0025, screw);
+        let slot = head * smooth(0.0006, 0.0003, (p.z * 0.7 + p.x * 0.7 + p.y * 0.7).rem_euclid(0.004) - 0.0002);
+        let mut c = if big { vec3(0.072, 0.077, 0.07) } else { vec3(0.2, 0.205, 0.19) };
+        // Darker camouflage fields and marks
+        c *= if fbm(p * 13.0, 2, 0, 160) > 0.06 { 0.66 } else { 1.0 };
+        let mark = p.z > 0.098 && p.z < 0.106 && normal.y > -0.2;
+        if mark {
+            c = if big { vec3(0.36, 0.05, 0.02) } else { vec3(0.42, 0.2, 0.03) };
+        }
+        c = dirty(p * 2.0, c, 0.6);
+        let chip = smooth(0.42, 0.5, fbm(p * 46.0, 5, 0, 161) + edge * 0.55);
+        let primer = smooth(0.34, 0.44, fbm(p * 46.0, 5, 0, 161) + edge * 0.55);
+        c = c.lerp(vec3(0.16, 0.075, 0.04), primer * 0.7).lerp(vec3(0.4, 0.4, 0.39), chip);
+        c = c.lerp(vec3(0.24, 0.235, 0.22), head).lerp(Vec3::splat(0.01), slot.max(groove * 0.9));
+        // Dust on top, soot behind the vents
+        c = c.lerp(vec3(0.15, 0.125, 0.09), smooth(0.4, 1.0, normal.y) * smooth(-0.2, 0.5, fbm(p * 30.0, 4, 0, 162)) * 0.4);
+        c *= 1.0 - 0.6 * smooth(0.1, 0.16, p.z + 0.03 * noise(p * 50.0, 0, 163));
+        let metal = chip.max(head) * (1.0 - slot);
+        Texel {
+            color: c * (0.25 + 0.75 * open),
+            rough: (0.58 + 0.12 * noise(p * 90.0, 0, 164) - 0.2 * metal).clamp(0.3, 0.9),
+            height: (-groove * 0.0009 + head * 0.0005 - slot * 0.0008 - chip * 0.0002) * k,
+            normal,
+            metal,
+        }
+    };
+    Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
+}
+
+/// Streaks of three spinning blades, thinned out to nothing behind each.
+fn blur_picture() -> Image {
+    let n = 512u32;
+    let pixels = (0..n * n)
+        .flat_map(|i| {
+            let q = (vec2((i % n) as f32, (i / n) as f32) + 0.5) / n as f32 * 2.0 - 1.0;
+            let (r, a) = (q.length(), q.y.atan2(q.x) / std::f32::consts::TAU + 0.5);
+            let behind = (a * 3.0).fract();
+            let ring = noise(vec3(r * 95.0, 0.0, 0.0), 0, 165) * 0.5 + 0.5;
+            let cover = (1.0 - behind).powf(1.6) * smooth(1.0, 0.97, r) * smooth(0.1, 0.16, r);
+            let on = cover * 0.62 > ring * 0.9 + 0.06;
+            let tip = if r > 0.9 { vec3(0.3, 0.14, 0.02) } else { Vec3::splat(0.02) };
+            let [x, y, z, _] = crate::sculpt::srgb(tip);
+            [x, y, z, if on { 255 } else { 0 }]
+        })
+        .collect();
+    Image { width: n, height: n, pixels }
+}
+
 struct Beard {
     mesh: MeshData,
     palette: Vec<Vec3>,
@@ -951,15 +1070,15 @@ fn beard_cards() -> &'static Beard {
         let tufts = |p: Vec3, _: Vec3| {
             let q = p - e;
             let area = beard_area(q);
-            if area < 0.45 {
+            if area < 0.3 {
                 return None;
             }
             let chin = smooth(-0.08, -0.115, q.y) * smooth(0.03, -0.02, q.z);
-            let length = 0.016 + 0.02 * chin;
+            let length = 0.02 + 0.026 * chin;
             let grey = smooth(0.1, 0.6, noise(p * 60.0, 0, 151) + 0.5 * chin);
-            Some(Tuft { length, width: 0.014, lift: 22.0 + 14.0 * chin, density: 3.4 / (length * 0.014), color: vec3(0.045, 0.031, 0.021).lerp(vec3(0.12, 0.105, 0.09), grey * 0.6) })
+            Some(Tuft { length, width: 0.014, lift: 22.0 + 14.0 * chin, density: 7.0 / (length * 0.014), color: vec3(0.045, 0.031, 0.021).lerp(vec3(0.12, 0.105, 0.09), grey * 0.6) })
         };
-        let (mesh, palette) = fur::cards(&h.part("body", &BTreeSet::new(), &|p, _| (p - e).length() < 0.17), &flow, &mut rng, 520, &tufts);
+        let (mesh, palette) = fur::cards(&h.part("body", &BTreeSet::new(), &|p, _| (p - e).length() < 0.17), &flow, &mut rng, 900, &tufts);
         Beard { mesh, palette }
     })
 }
@@ -1054,7 +1173,7 @@ pub fn respirator(b: &mut B, h: &Human) {
             let ring = |z: f32, w: f32, up: f32, low: f32| -> Vec<Vec3> {
                 (0..18)
                     .map(|i| {
-                        let (sin, cos) = (i as f32 / 18.0 * std::f32::consts::TAU).sin_cos();
+                        let (sin, cos) = (i as f32 / -18.0 * std::f32::consts::TAU).sin_cos();
                         // Narrow over the nose, wide at the chin
                         let y = if sin > 0.0 { sin * up } else { sin * low };
                         let x = cos * w * if sin > 0.0 { 1.0 - 0.55 * sin } else { 1.0 };
@@ -1062,19 +1181,16 @@ pub fn respirator(b: &mut B, h: &Human) {
                     })
                     .collect()
             };
-            let rings = [ring(-0.02, 0.05, 0.05, 0.05), ring(-0.044, 0.049, 0.05, 0.049), ring(-0.058, 0.041, 0.043, 0.041), ring(-0.07, 0.026, 0.026, 0.028), ring(-0.074, 0.012, 0.012, 0.013)];
+            let rings = [ring(-0.012, 0.056, 0.054, 0.056), ring(-0.05, 0.053, 0.053, 0.054), ring(-0.063, 0.043, 0.045, 0.044), ring(-0.073, 0.027, 0.027, 0.029), ring(-0.076, 0.012, 0.012, 0.013)];
             b.mat("rubber").loft(&rings, true, true, 60.0);
             b.mat("plastic_grey").cyl(vec3(0.0, -0.07, -0.066), vec3(0.0, -0.073, -0.086), 0.019, 0.017, 18);
             b.mat("plastic_black").cyl(vec3(0.0, -0.073, -0.086), vec3(0.0, -0.0735, -0.089), 0.0135, 0.013, 16);
             for side in [1.0f32, -1.0] {
                 let (a, d) = (vec3(side * 0.036, -0.077, -0.05), vec3(side * 0.8, -0.18, -0.56).normalize());
                 b.mat("plastic_black").cyl(a, a + d * 0.017, 0.021, 0.021, 18);
-                b.mat("plastic_tan").cyl(a + d * 0.015, a + d * 0.036, 0.033, 0.033, 24);
-                b.mat("plastic_grey").cyl(a + d * 0.036, a + d * 0.04, 0.0305, 0.028, 24);
-                for k in 0..3 {
-                    let y = (k as f32 - 1.0) * 0.012;
-                    b.mat("plastic_black").cube(a + d * 0.0405 + vec3(0.0, y, 0.0), vec3(0.015, 0.0018, 0.0025), 0.0005);
-                }
+                b.mat("plastic_olive").cyl(a + d * 0.015, a + d * 0.036, 0.033, 0.033, 24);
+                b.mat("rubber").cyl(a + d * 0.036, a + d * 0.04, 0.0305, 0.028, 24);
+                b.mat("plastic_black").cyl(a + d * 0.0395, a + d * 0.0412, 0.02, 0.0185, 20);
             }
         });
     });
@@ -1084,7 +1200,7 @@ pub fn respirator(b: &mut B, h: &Human) {
 pub fn goggles(b: &mut B, h: &Human) {
     let e = eyes(h);
     on_bone(b, h, "head", |b| {
-        b.at(glam::Affine3A::from_translation(e + vec3(0.0, 0.075, -0.043)) * rx(-24.0), |b| {
+        b.at(glam::Affine3A::from_translation(e + vec3(0.0, 0.088, -0.066)) * rx(-20.0), |b| {
             for side in [1.0f32, -1.0] {
                 b.at(t(side * 0.034, 0.0, 0.0) * ry(-side * 16.0), |b| {
                     b.mat("rubber").cyl(vec3(0.0, 0.0, 0.012), vec3(0.0, 0.0, -0.008), 0.031, 0.0285, 22);
@@ -1097,12 +1213,12 @@ pub fn goggles(b: &mut B, h: &Human) {
         let band: Vec<Vec3> = (0..=20)
             .map(|i| {
                 let a = (i as f32 / 20.0 * 2.0 - 1.0) * 2.45;
-                e + vec3(a.sin() * 0.1, 0.072 - 0.022 * (1.0 + a.cos()) * 0.5 + 0.02, 0.055 + a.cos() * 0.122)
+                e + vec3(a.sin() * 0.1, 0.09 - 0.012 * a.cos(), 0.055 - a.cos() * 0.118)
             })
             .collect();
         for w in band.windows(2) {
             let mid = (w[0] + w[1]) * 0.5;
-            let a = (mid.x).atan2(mid.z - 0.055 - e.z).to_degrees();
+            let a = mid.x.atan2(mid.z - 0.055 - e.z).to_degrees();
             b.at(glam::Affine3A::from_translation(mid) * ry(a), |b| {
                 b.mat("canvas_grey").cube(Vec3::ZERO, vec3(w[0].distance(w[1]) * 0.56, 0.0115, 0.0016), 0.0006);
             });
@@ -1114,7 +1230,7 @@ pub fn goggles(b: &mut B, h: &Human) {
 pub fn hoses(b: &mut B, h: &Human) {
     let e = eyes(h);
     let y = joint(h, "chest").y;
-    let z = front(h, 0.0, y + 0.1, -1.0) - 0.06;
+    let z = front(h, 0.0, y + 0.1, -1.0) - 0.092;
     for side in [1.0f32, -1.0] {
         let path = spline(&[e + vec3(side * 0.052, -0.098, -0.05), e + vec3(side * 0.085, -0.17, -0.065), vec3(side * 0.085, y + 0.21, z - 0.012), vec3(side * 0.05, y + 0.16, z + 0.004)], 9);
         let radii: Vec<f32> = (0..path.len()).map(|i| if i % 2 == 0 { 0.0135 } else { 0.0112 }).collect();
@@ -1146,7 +1262,7 @@ pub fn hoses(b: &mut B, h: &Human) {
 /// Rivets and rolled edges on the plates
 pub fn rivets(b: &mut B, h: &Human) {
     let y = joint(h, "chest").y;
-    let zf = front(h, 0.05, y + 0.12, -1.0) - 0.055;
+    let zf = front(h, 0.05, y + 0.12, -1.0) - 0.081;
     on_bone(b, h, "chest", |b| {
         b.mat("steel_dark");
         for (x, dy) in [(0.145f32, 0.02f32), (0.145, 0.125), (0.145, 0.22), (0.05, 0.225)] {

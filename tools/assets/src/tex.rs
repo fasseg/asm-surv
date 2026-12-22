@@ -57,7 +57,7 @@ pub fn paint_ahead(keys: &[String]) {
     let mut wanted: Vec<&str> = keys
         .iter()
         .filter(|k| k.starts_with("body:") && !is_painted(k))
-        .filter_map(|k| k.rsplit_once(':').map(|k| k.0))
+        .filter_map(|k| k.split('#').next()?.rsplit_once(':').map(|k| k.0))
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
