@@ -11,7 +11,8 @@
 %define FX_HISTORY    6
 %define FX_BLOOM      8
 %define FX_SKY        14
-%define FX_IMAGES     15
+%define FX_CLOUDS     15
+%define FX_IMAGES     16
 %define BLOOM_LEVELS  6
 %define FX_SAMPLERS   5
 %define FOG_W         128
@@ -106,5 +107,5 @@ extern g_skin_job_count, g_skin_jobs, g_grass_cells
 extern g_fxp_depth, g_fxp_shadow, g_fxp_color
 extern g_fxp_terrain_depth, g_fxp_terrain_shadow, g_fxp_terrain, g_fxp_grass_depth, g_fxp_grass
 extern g_fxp_sprite, g_fxp_final, g_fxp_ui
-extern g_fxp_terrain_cull, g_fxp_grass_cull, g_fxp_skin, g_fxp_sky, g_fxp_ao, g_fxp_fog, g_fxp_compose, g_fxp_taa, g_fxp_bloom
+extern g_fxp_terrain_cull, g_fxp_grass_cull, g_fxp_skin, g_fxp_sky, g_fxp_clouds, g_fxp_ao, g_fxp_fog, g_fxp_compose, g_fxp_taa, g_fxp_bloom
 %endif

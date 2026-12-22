@@ -28,6 +28,7 @@ spv c_terrain, "fx_terrain_cull.comp.spv"
 spv c_grass, "fx_grass.comp.spv"
 spv c_skin, "fx_skin.comp.spv"
 spv c_sky, "fx_sky.comp.spv"
+spv c_clouds, "fx_clouds.comp.spv"
 spv c_ao, "fx_ao.comp.spv"
 spv c_fog, "fx_fog.comp.spv"
 spv c_compose, "fx_compose.comp.spv"
@@ -83,6 +84,7 @@ compute_row g_fxp_terrain_cull, c_terrain
 compute_row g_fxp_grass_cull, c_grass
 compute_row g_fxp_skin, c_skin
 compute_row g_fxp_sky, c_sky
+compute_row g_fxp_clouds, c_clouds
 compute_row g_fxp_ao, c_ao
 compute_row g_fxp_fog, c_fog
 compute_row g_fxp_compose, c_compose
@@ -187,6 +189,7 @@ slot g_fxp_terrain_cull
 slot g_fxp_grass_cull
 slot g_fxp_skin
 slot g_fxp_sky
+slot g_fxp_clouds
 slot g_fxp_ao
 slot g_fxp_fog
 slot g_fxp_compose

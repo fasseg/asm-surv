@@ -15,8 +15,8 @@ void main() {
         if (any(lessThan(gl_FragCoord.xy, r.xy)) || any(greaterThan(gl_FragCoord.xy, r.zw))) discard;
     }
     const vec2 size = q.rect.zw - q.rect.xy, p = (at - 0.5) * size;
-    vec4 c = mix(srgb(q.color), srgb(q.color2), at.y);
     const uint kind = q.kind & 255u;
+    vec4 c = mix(srgb(q.color), srgb(q.color2), kind == 0u && q.p1 > 0.0 ? smoothstep(0.0, 1.0, at.x) : at.y);   // p1: across instead of down
     if (kind == 0u) {
         const vec2 d = abs(p) - size * 0.5 + q.radius;
         const float dist = length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0) - q.radius;

@@ -63,7 +63,7 @@ void main() {
         const float m = 3.996e-3 * mie * exp(-h / 1.2);
         const vec3 lit = sunThrough(p, sun, mie);
         // The isotropic term stands in for multiple scattering
-        const vec3 multi = (ray + m) * lit * 0.055 * 1.6 + ray * 0.012 * smoothstep(-0.25, 0.15, sun.y);
+        const vec3 multi = (ray + m) * lit * 0.055 * 1.6 + ray * 0.024 * smoothstep(-0.25, 0.15, sun.y);
         const vec3 step_ = exp(-ext * dt);
         light += through * (ray * pr * lit + m * pm * lit + multi) * (1.0 - step_) / max(ext, vec3(1e-6));
         through *= step_;

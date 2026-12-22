@@ -40,7 +40,7 @@ dyn_info:         resd DYN_MESHES * 4    ; src vertex, dst vertex, count, first 
 
 section .rodata
 align 4
-; format, size class, usage: 0 render, 1 half render, 2 output, 3 sky, 4+n output >> (n + 1)
+; format, size class, usage: 0 render, 1 half render, 2 output, 3 sky, 32 cloud map, 4+n output >> (n + 1)
 %define U_ATT  (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
 %define U_COMP (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
 image_table:
@@ -59,6 +59,7 @@ image_table:
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 8, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 9, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 3, U_COMP
+  dd VK_FORMAT_R16G16B16A16_SFLOAT, 32, U_COMP
 one:              dd 1.0
 two:              dd 2.0
 half:             dd 0.5
@@ -203,6 +204,12 @@ proc fx_targets_create, 0, rbx, r12, r13, r14
   mov r8d, 128
   jmp .sized
 .output:
+  cmp eax, 32
+  jne .by_output
+  mov ecx, 1024                          ; CLOUD_SIZE, three slots
+  mov r8d, 3 * 1024
+  jmp .sized
+.by_output:
   mov ecx, [rel g_sc_w]
   mov r8d, [rel g_sc_h]
   cmp eax, 2

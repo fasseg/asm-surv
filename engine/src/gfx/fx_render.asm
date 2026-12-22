@@ -444,6 +444,15 @@ proc render_fx, 8, rbx, r12, r13, r14
 
   run_pass g_fxp_sky, 0, 32, 16, 1
   run_pass g_fxp_sky, 1, 1, 1, 1
+  cmp dword [rel g_gfx + eng_gfx.clouds], 2
+  jb .no_clouds
+  cmp dword [rel g_fx + fx_params.reset], 0
+  jne .all_clouds
+  run_pass g_fxp_clouds, 0, 1024 / 64, 1024 / 32, 1
+  jmp .no_clouds
+.all_clouds:
+  run_pass g_fxp_clouds, 1, 1024 / 8, 1024 / 8, 1
+.no_clouds:
   cmp dword [rel g_gfx + eng_gfx.ao], 0
   je .no_ao
   groups r13d, [rel g_rw]

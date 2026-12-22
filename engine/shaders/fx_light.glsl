@@ -4,6 +4,8 @@ layout(set = 0, binding = 1) uniform texture2D textures[];
 layout(set = 1, binding = 3) uniform texture2DArray shadowMap;
 layout(set = 1, binding = 4) uniform samplerShadow shadowSmp;
 
+#include "fx_clouds.glsl"
+
 float shadowTap(vec2 st, uint c, float z) { return textureGrad(sampler2DArrayShadow(shadowMap, shadowSmp), vec4(st, c, z), vec2(0.0), vec2(0.0)); }
 
 // taps on a spiral, turned per pixel, resolved by TAA
@@ -68,7 +70,8 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
 
     const float nl = dot(s.n, g.sunDir);
     if (nl > 0.0 || s.translucent > 0.0) {
-        const float shadow = sunShadow(g, s.pos, s.geoN, noise, 6);
+        float shadow = sunShadow(g, s.pos, s.geoN, noise, 6);
+        if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time);
         if (shadow > 0.0) {
             if (nl > 0.0) color += brdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * shadow;
             if (s.translucent > 0.0) {

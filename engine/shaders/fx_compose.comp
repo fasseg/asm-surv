@@ -24,6 +24,24 @@ vec3 skyWith(Globals g, Fx fx, vec3 d, bool detail) {
         c += smoothstep(0.99990, 0.99996, dot(d, e.skySun)) * e.sunColor * 90.0 * (1.0 - e.cloudCover) * step(0.0, e.skySun.y);
     }
     if (fx.gfx.clouds == 0 || e.cloudCover <= 0.01) return c;
+    if (fx.gfx.clouds > 1) {
+        const uint slot = fx.frame / CLOUD_CYCLE % 3;
+        const float t = (float(fx.frame % CLOUD_CYCLE) + 1.0) / float(CLOUD_CYCLE);
+        vec4 sum = vec4(0.0);
+        for (uint i = 1; i < 3; i++) {   // i = 1: the older one
+            const uint k = (slot + i) % 3, st = ST_CLOUDS + k * 3;
+            // Where this cloud stood when it was drawn
+            const vec2 moved = CLOUD_DRIFT * (g.time - fx.state.v[st]) - (g.camPos.xz - vec2(fx.state.v[st + 1], fx.state.v[st + 2]));
+            const vec3 q = normalize(vec3(d.x, d.y, d.z) * (CLOUD_BASE + 400.0) / max(d.y, 0.02) - vec3(moved.x, 0.0, moved.y));
+            // Four taps between texels cover 3x3 of them, over which the march's dither averages out
+            for (uint tap = 0; tap < 4; tap++) {
+                const vec2 off = (vec2(tap & 1u, tap >> 1) - 0.5) / float(CLOUD_SIZE);
+                const vec2 uv = clamp(cloudUv(q) + off, 0.5 / float(CLOUD_SIZE), 1.0 - 0.5 / float(CLOUD_SIZE));
+                sum += textureLod(sampler2D(fxTex[FX_CLOUDS], samplers[0]), vec2(uv.x, (uv.y + float(k)) / 3.0), 0.0) * (i == 1 ? 1.0 - t : t) * 0.25;
+            }
+        }
+        return c * sum.a + sum.rgb + e.flash * vec3(0.8, 0.9, 1.2) * 1.6 * (1.0 - sum.a);
+    }
     // Two layers of flat cloud, lit by how thick they are towards the sun
     const vec3 lit = e.sunColor * 0.42 + ambientCube(fx, vec3(0, 1, 0)) * 0.8;
     const vec3 dark = ambientCube(fx, vec3(0, 1, 0)) * mix(0.75, 0.28, e.cloudDark);
@@ -103,6 +121,12 @@ vec3 waveNormal(Fx fx, vec2 p, float time, float dist) {
     return normalize(vec3(-slope.x * strength, 1.0, -slope.y * strength));
 }
 
+// Far haze is lit like the sky just above the horizon, or hills would end in a dark band
+vec3 hazeColor(Globals g, Env e, Fx fx, vec3 dir) {
+    const vec3 lit = (ambientCube(fx, vec3(0, 1, 0)) * 0.55 * e.ambient + e.sunColor * mix(phaseMie(dot(dir, g.sunDir), 0.65), 1.0 / (4.0 * PI), 0.35)) * e.fogColor;
+    const vec3 sky = skyMap(normalize(vec3(dir.x, 0.05, dir.z)));
+    return mix(lit, sky, 0.7 * (1.0 - e.dust));
+}
 vec3 applyFog(Globals g, Fx fx, vec3 color, vec2 uv, vec3 dir, float viewZ, float dist, float noise) {
     const Env e = fx.env;
     float start = 0.0;
@@ -117,13 +141,13 @@ vec3 applyFog(Globals g, Fx fx, vec3 color, vec2 uv, vec3 dir, float viewZ, floa
         // Fog beyond the cells sits behind them
         if (dist > start) {
             const float amount = 1.0 - exp(-heightFog(e, g.camPos + dir * start, dir, min(dist, 9000.0) - start));
-            const vec3 far = (ambientCube(fx, vec3(0, 1, 0)) * 0.55 * e.ambient + e.sunColor * mix(phaseMie(dot(dir, g.sunDir), 0.65), 1.0 / (4.0 * PI), 0.35)) * e.fogColor;
+            const vec3 far = hazeColor(g, e, fx, dir);
             color = mix(color, far * f.a, amount);
         }
         return color + f.rgb * near_;
     }
     const float amount = 1.0 - exp(-heightFog(e, g.camPos, dir, min(dist, 9000.0)));
-    const vec3 fog = (ambientCube(fx, vec3(0, 1, 0)) * 0.55 * e.ambient + e.sunColor * mix(phaseMie(dot(dir, g.sunDir), 0.65), 1.0 / (4.0 * PI), 0.35)) * e.fogColor;
+    const vec3 fog = hazeColor(g, e, fx, dir);
     return mix(color, fog, amount);
 }
 
