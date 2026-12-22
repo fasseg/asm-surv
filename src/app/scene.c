@@ -828,7 +828,7 @@ void scene_frame(sim *s, float alpha, float dt) {
     const eng_env *e = eng_env_get();
     fx_frame(g.eye, v3(e->wind[0] * e->wind_strength, 0, e->wind[1] * e->wind_strength), g.freeze ? 0 : dt);
     lights_frame(s);
-    const eng_camera cam = { { g.eye.x, g.eye.y, g.eye.z }, g.eye_yaw, g.eye_pitch, g.fov * PI_F / 180, 0.05f };
+    const eng_camera cam = { { g.eye.x, g.eye.y, g.eye.z }, g.eye_yaw, g.eye_pitch, g.fov * PI_F / 180, 0.02f };   /* close enough for a stock at the cheek */
     eng_camera_set(&cam);
     audio_listener(g.eye, g.eye_yaw);
     sounds_frame(s, dt);

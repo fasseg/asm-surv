@@ -52,6 +52,13 @@ const HEROES: &[&str] = &[
     "adjustable_wrench", "Drill_01", "baseball_bat", "wooden_handle_saber", "fish_knife", "small_plastic_torch",
 ];
 
+/// Things lying around: half the resolution, atlases of their own.
+const SMALL: &[&str] = &[
+    "stick_grenade", "propane_torch", "ammo_box", "cement_bag", "russian_food_cans_01", "long_life_food", "medical_box", "medical_tape",
+    "binder_notebook", "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin", "plastic_jerrycan",
+    "retro_multimeter", "lubricant_spray", "cleaner_tin_01", "crowbar_01",
+];
+
 /// Scans with alpha-masked leaves.
 const FOLIAGE: &[&str] = &[
     "fern_02", "shrub_02", "nettle_plant", "wild_rooibos_bush",
@@ -120,7 +127,7 @@ fn load_all() -> Result<Library> {
         .collect::<Result<_>>()?;
 
     let mut atlases: Vec<Vec<Cell>> = Vec::new();
-    let mut open = [None::<usize>; 2];
+    let mut open = [None::<usize>; 3];
     let mut scans = HashMap::new();
     for raw in &raws {
         let foliage = FOLIAGE.contains(&raw.id);
@@ -173,7 +180,8 @@ fn load_all() -> Result<Library> {
                 mats.push((id, None));
                 continue;
             }
-            let slot = &mut open[usize::from(foliage)];
+            let small = SMALL.contains(&raw.id);
+            let slot = &mut open[if small { 2 } else { usize::from(foliage) }];
             let atlas = match *slot {
                 Some(a) if atlases[a].len() < 4 => a,
                 _ => {
@@ -184,11 +192,12 @@ fn load_all() -> Result<Library> {
             };
             let index = atlases[atlas].len();
             atlases[atlas].push(cell);
+            let (size, half) = if small { ("#s1024", "#s512") } else { ("", "") };
             let id = Mat::register(Mat {
                 name: format!("scan_atlas_{atlas:02}"),
-                base: Some(format!("scan:{atlas}:diff")),
-                mr: Some(format!("scan:{atlas}:arm")),
-                normal: Some(format!("scan:{atlas}:nor")),
+                base: Some(format!("scan:{atlas}:diff{size}")),
+                mr: Some(format!("scan:{atlas}:arm{half}")),
+                normal: Some(format!("scan:{atlas}:nor{size}")),
                 cutoff: if foliage { 0.4 } else { 0.0 },
                 double: foliage,
                 paint: (!foliage).then_some(cooker::scene::Paint { edge: [0.3; 3], edge_is_metal: false, dirt: [0.06, 0.045, 0.03] }),

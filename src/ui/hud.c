@@ -197,8 +197,8 @@ static const char *prompt(sim *s, char *name, size_t size) {
 /* The view through a telescopic sight: tube, blurred rim and a fine reticle */
 static void scope_view(float a) {
     const float cx = ui.w * 0.5f, cy = ui.h * 0.5f, r = ui.h * 0.44f, far = hypotf(cx, cy) + 20;
-    ui_arc(cx, cy, (r + far) * 0.5f, far - r, 0, 1, fade(RGBA(3, 3, 4, 255), a));
-    for (int i = 0; i < 12; i++) ui_arc(cx, cy, r - 4 - (float)i * 5, 11, 0, 1, fade(RGBA(3, 3, 4, (u32)(110 - i * 9)), a));
+    ui_arc(cx, cy, far, far - r, 0, 1, fade(RGBA(3, 3, 4, 255), a));
+    for (int i = 0; i < 12; i++) ui_arc(cx, cy, r + 1 - (float)i * 4, 5, 0, 1, fade(RGBA(3, 3, 4, (u32)(110 - i * 9)), a));
     const color line = fade(RGBA(6, 6, 8, 235), a);
     for (int i = 0; i < 4; i++) {
         const float x = i == 0 ? 1.0f : i == 1 ? -1.0f : 0, y = i == 2 ? 1.0f : i == 3 ? -1.0f : 0;

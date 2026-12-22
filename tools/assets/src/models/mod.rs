@@ -51,6 +51,7 @@ fn painted(name: &str) -> Option<Options> {
         "wpn_rifle_auto" | "wpn_plasma_rifle" | "wpn_shotgun" | "wpn_smg" | "wpn_laser_rifle" | "wpn_railgun" | "wpn_crossbow" => (2048, 0.7),
         "tool_hatchet_metal" | "tool_pickaxe_metal" | "tool_shovel" | "tool_hammer" | "tool_knife" | "tool_wrench" | "tool_drill" | "tool_flashlight" => return None,
         "wpn_pistol" | "wpn_rifle_bolt" | "wpn_sword" | "wpn_machete" => return None,
+        "wpn_sling" | "wpn_grenade" | "wpn_mine" | "wpn_molotov" => (512, 0.75),
         _ if name.starts_with("wpn_") || name.starts_with("tool_") => (1024, 0.75),
         _ => return None,
     };
