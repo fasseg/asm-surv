@@ -103,7 +103,7 @@ endstruc
 %define FXG_SIZE      (FXG_BLADES + MAX_BLADES * 16)
 %define FX_DRAW_COUNT 6                ; terrain for camera and cascades, blades, tufts
 
-extern g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_gfx, g_fx_fresh, g_terrain_n
+extern g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_gfx, g_fx_fresh, g_fx_cut, g_terrain_n
 extern g_skin_job_count, g_skin_jobs, g_grass_cells
 extern g_fxp_depth, g_fxp_shadow, g_fxp_color
 extern g_fxp_terrain_depth, g_fxp_terrain_shadow, g_fxp_terrain, g_fxp_grass_depth, g_fxp_grass

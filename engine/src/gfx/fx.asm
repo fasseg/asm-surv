@@ -10,7 +10,7 @@ extern swapchain_vsync, g_dyn_bin, g_dyn_bin_end
 
 section .bss
 alignb 32
-global g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_fx_fresh, g_terrain_n
+global g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_fx_fresh, g_fx_cut, g_terrain_n
 global g_skin_job_count, g_skin_jobs, g_grass_cells, g_rw, g_rh
 g_fx:             resb fx_params_size    ; CPU copy, uploaded every frame
 alignb 8
@@ -26,6 +26,7 @@ quads:            resq 1
 g_rw:             resd 1                 ; render size, the swapchain's without ENG_FX
 g_rh:             resd 1
 g_fx_fresh:       resd 1                 ; images are new and in no layout yet
+g_fx_cut:         resd 1                 ; the frame being recorded starts afresh, see reset
 g_terrain_n:      resd 1
 g_grass_cells:    resd 1                 ; per side, a multiple of 8
 frame_counter:    resd 1
@@ -511,6 +512,8 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   mov [r13 + fx_params.prev_cam + 8], ecx
   mov eax, [rel g_globals + globals.time]
   mov [r13 + fx_params.prev_time], eax
+  mov eax, [r13 + fx_params.reset]
+  mov [rel g_fx_cut], eax                ; for the passes recorded after this
   mov dword [r13 + fx_params.reset], 0
   return
 endproc
