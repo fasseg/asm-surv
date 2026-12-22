@@ -215,6 +215,8 @@ typedef struct sim {
     struct sim_stamps *stamps;             /* 0 until sim_stamps_on: when each thing last changed for others to see (stamps.c) */
     int creature_top, drop_top, projectile_top;   /* one past the highest slot that may be used: loops stop here. Whoever fills
                                               a slot by hand (tests) raises them or calls sim_tops */
+    u8 hold[MAX_PLAYERS];                  /* a server sets this for bodies it moves itself, input by input as they arrive: sim_tick leaves
+                                              their player_tick and weapon_tick out. All zero in a game of one's own */
     struct base_cell *base_cells;          /* online: which base stands where, derived from the pieces by build.c. 0 until needed */
     u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */
     /* Saved */

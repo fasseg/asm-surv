@@ -23,6 +23,7 @@ static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
 static human self;
+static human others[MAX_PLAYERS]; static vec3 other_prev[MAX_PLAYERS];      /* everybody else in a shared world */
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, swing_time = 1, kick, land_dip, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
@@ -140,6 +141,7 @@ void scene_attach(sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
     human_free(&self); hands_hide();
     scene_crowd(0);
+    for (int i = 0; i < MAX_PLAYERS; i++) human_free(&others[i]);
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
@@ -335,6 +337,7 @@ void scene_before_tick(const sim *s) {
     eye_prev = eye_now;
     for (int i = 0; i < MAX_CREATURES; i++) { creatures[i].prev = s->creatures[i].body.pos; creatures[i].prev_yaw = s->creatures[i].yaw; }
     for (int i = 0; i < MAX_PROJECTILES; i++) shot_prev[i] = s->projectiles[i].pos;
+    for (int i = 0; i < s->player_top; i++) other_prev[i] = s->players[i].body.pos;
 }
 
 void scene_after_tick(sim *s) {
@@ -691,6 +694,23 @@ static void crowd_frame(const sim *s, float dt) {
     }
 }
 
+/* Everybody else: the same body the third-person view shows of oneself */
+static void others_frame(const sim *s, float alpha, float dt) {
+    static u32 frame;
+    frame++;
+    for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        human *const h = &others[i];
+        const player *const p = &s->players[i];
+        const int here = i != g.me && (int)i < s->player_top && player_active(s, i);
+        const vec3 feet = here ? (v3_dist(other_prev[i], p->body.pos) > 5 ? p->body.pos : v3_lerp(other_prev[i], p->body.pos, alpha)) : v3(0, 0, 0);
+        const float dist = here ? v3_dist(feet, g.eye) : 0;
+        if (!here || dist > 320) { if (h->shown) human_free(h); continue; }
+        human_state st = human_of(p, feet);
+        st.swinging = p->swing > 0;
+        human_show(h, s->c, &st, dt, dist < 40 || (frame + i) % (dist < 90 ? 2 : 5) == 0);
+    }
+}
+
 static void ghost_frame(const sim *s) {
     const int show = g.building && g.build_tool == BUILD_PLACE && g.build_def >= 0;
     const int model = show ? s->c->pieces[g.build_def].model : -1;
@@ -936,6 +956,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         devices_frame(s, dt);
         self_frame(s, feet, dt);
         crowd_frame(s, dt);
+        others_frame(s, alpha, dt);
         ghost_frame(s);
         roof_frame(s);
         cover_frame(s, dt);

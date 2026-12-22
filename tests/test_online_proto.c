@@ -1,0 +1,263 @@
+/* Every message of src/net/proto: what is written is read back the same, and what was never written (noise, cut-off
+ * and bent messages) is refused or at least harmless: whatever a reader accepts, a writer could have produced. */
+#include "players_fixture.h"
+#include "net/proto.h"
+
+typedef union any {
+    proto_hello hello; proto_welcome welcome; proto_ready ready; proto_enter enter; proto_roster roster; proto_input input;
+    proto_self self; proto_body body; proto_world world; net_actor actor; net_piece piece; sim_cmd cmd; sim_event event;
+} any;
+enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_PIECE, K_CMD, K_EVENT, KINDS };
+static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "piece", "command", "event" };
+
+static void code(bitio *b, int kind, any *m, const content *c) {
+    switch (kind) {
+    case K_HELLO: proto_hello_x(b, &m->hello); break;
+    case K_WELCOME: proto_welcome_x(b, &m->welcome); break;
+    case K_READY: proto_ready_x(b, &m->ready); break;
+    case K_ENTER: proto_enter_x(b, &m->enter); break;
+    case K_ROSTER: proto_roster_x(b, &m->roster); break;
+    case K_INPUT: proto_input_x(b, &m->input); break;
+    case K_SELF: proto_self_x(b, &m->self); break;
+    case K_BODY: proto_body_x(b, &m->body, c); break;
+    case K_WORLD: proto_world_x(b, &m->world); break;
+    case K_PLAYER: proto_actor_x(b, &m->actor, NK_PLAYER, AG_ALL, c); break;
+    case K_CREATURE: proto_actor_x(b, &m->actor, NK_CREATURE, AG_ALL, c); break;
+    case K_PIECE: proto_piece_x(b, &m->piece, c); break;
+    case K_CMD: proto_cmd_x(b, &m->cmd); break;
+    default: proto_event_x(b, &m->event); break;
+    }
+}
+
+static float some(rng *r, float lo, float hi) { return rng_range(r, lo, hi); }
+static vec3 somewhere(rng *r) { return v3(some(r, -2000, 2000), some(r, 0, 300), some(r, -2000, 2000)); }
+static u16 some_item(rng *r) { return rng_u32(r) % 4 ? (u16)(rng_u32(r) % (u32)C.item_count) : NONE16; }
+static void some_name(rng *r, char *out, size_t cap) {
+    static const char *const names[] = { "", "Ada", "Bob the Builder", "Zoë", "名前", "a name of twenty-three" };
+    snprintf(out, cap, "%s", names[rng_u32(r) % COUNT(names)]);
+}
+static sim_input some_input(rng *r) {
+    return (sim_input){ .move_x = some(r, -1, 1), .move_z = rng_u32(r) % 2 ? 1 : some(r, -1, 1), .yaw = some(r, -3, 3), .pitch = some(r, -1.5f, 1.5f),
+                        .jump = rng_u32(r) & 1, .sprint = rng_u32(r) & 1, .crouch = rng_u32(r) & 1, .attack = rng_u32(r) & 1, .aim = rng_u32(r) & 1 };
+}
+static void make(rng *r, int kind, any *m) {
+    memset(m, 0, sizeof *m);
+    switch (kind) {
+    case K_HELLO: m->hello = (proto_hello){ .version = rng_u32(r) % 65536, .content = (u64)rng_u32(r) << 32 | rng_u32(r) }; some_name(r, m->hello.name, sizeof m->hello.name); break;
+    case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1 } }; break;
+    case K_READY: m->ready = (proto_ready){ (u64)rng_u32(r) << 32 | rng_u32(r), (u64)rng_u32(r) << 32 | rng_u32(r) }; break;
+    case K_ENTER: m->enter = (proto_enter){ rng_u32(r) % MAX_PLAYERS, rng_u32(r), (double)some(r, 0, 1e7f) }; break;
+    case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1 }; some_name(r, m->roster.name, sizeof m->roster.name); break;
+    case K_INPUT:
+        m->input = (proto_input){ .seq = rng_u32(r), .count = 1 + rng_u32(r) % PROTO_REPEAT, .view = rng_u32(r) };
+        for (u32 i = 0; i < m->input.count; i++) m->input.in[i] = i && rng_u32(r) % 2 ? m->input.in[i - 1] : some_input(r);
+        break;
+    case K_SELF:
+        m->self = (proto_self){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .ground_normal = v3(0, 1, 0), .stamina = some(r, 0, 100), .fall_speed = some(r, 0, 30),
+                                .swing = some(r, 0, 1), .reload = some(r, 0, 3), .draw = some(r, 0, 1), .grounded = rng_u32(r) & 1, .crouching = rng_u32(r) & 1, .sprinting = rng_u32(r) & 1,
+                                .in_water = rng_u32(r) & 1, .dead = rng_u32(r) & 1, .sleeping = rng_u32(r) & 1, .hotbar = (u8)(rng_u32(r) % HOTBAR) };
+        break;
+    case K_BODY:
+        m->body = (proto_body){ .life = { .health = some(r, 0, 100), .food = some(r, 0, 100), .water = some(r, 0, 100), .body_temp = some(r, 30, 41), .wetness = some(r, 0, 100), .toxicity = some(r, 0, 100),
+                                          .radiation = some(r, 0, 100), .bleeding = some(r, 0, 100), .infection = some(r, 0, 100), .fracture = rng_u32(r) & 1, .sheltered = rng_u32(r) & 1,
+                                          .air_temp = some(r, -40, 60), .armor = some(r, 0, 50), .insulation_cold = some(r, 0, 20), .insulation_heat = some(r, 0, 20) },
+                                .carry_weight = some(r, 0, 80), .carry_max = some(r, 30, 90), .held = some_item(r), .spawn = somewhere(r) };
+        for (int i = 0; i < WEAR_COUNT; i++) m->body.worn[i] = some_item(r);
+        break;
+    case K_WORLD:
+        m->world = (proto_world){ .time = (double)some(r, 0, 1e7f), .climate_stage = (u8)(rng_u32(r) % 4) };
+        m->world.weather.intensity = some(r, 0, 1); m->world.weather.wind = some(r, 0, 20); m->world.weather.wind_yaw = some(r, -3, 3); m->world.weather.cloud = some(r, 0, 1);
+        m->world.weather.rain = some(r, 0, 1); m->world.weather.snow = some(r, 0, 1); m->world.weather.dust = some(r, 0, 1); m->world.weather.acid = some(r, 0, 1); m->world.weather.flood = some(r, 0, 3);
+        break;
+    case K_PLAYER: case K_CREATURE:
+        m->actor = (net_actor){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .yaw = some(r, -3, 3), .pitch = kind == K_PLAYER ? some(r, -1.5f, 1.5f) : 0,
+                                .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u8)rng_u32(r), .anim = (u8)(rng_u32(r) % 16) };
+        for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
+        break;
+    case K_PIECE:
+        m->piece = (net_piece){ .index = rng_u32(r) % MAX_PIECES, .used = rng_u32(r) % 4 != 0 };
+        if (m->piece.used) { m->piece.def = (u16)(rng_u32(r) % (u32)C.piece_count); m->piece.pos = somewhere(r); m->piece.yaw = some(r, -3, 3); m->piece.hp = some(r, 0, 500); m->piece.stability = some(r, 0, 1);
+                             m->piece.open = (u8)(rng_u32(r) % 3); m->piece.on = rng_u32(r) & 1; m->piece.owner = (u8)rng_u32(r); }
+        break;
+    case K_CMD:
+        m->cmd = (sim_cmd){ .kind = (u8)(rng_u32(r) % (CMD_SLEEP + 1)), .a = rng_u32(r) >> (rng_u32(r) % 32), .b = rng_u32(r) >> (rng_u32(r) % 32), .n = rng_u32(r) >> (rng_u32(r) % 32) };
+        if (rng_u32(r) & 1) { m->cmd.pos = somewhere(r); m->cmd.yaw = some(r, -3, 3); }
+        if (rng_u32(r) & 1) for (int i = 0; i < 6; i++) m->cmd.slots[i] = (u16)rng_u32(r);
+        break;
+    default:
+        m->event = (sim_event){ .kind = (u8)(rng_u32(r) % EV_COUNT), .id = (u16)rng_u32(r), .index = rng_u32(r) >> (rng_u32(r) % 32), .pos = somewhere(r), .value = some(r, -100, 100), .who = (u16)rng_u32(r) };
+        if (rng_u32(r) & 1) m->event.pos2 = somewhere(r);
+        if (rng_u32(r) & 1) snprintf(m->event.text, sizeof m->event.text, "%s", rng_u32(r) & 1 ? "Ada was killed by a wolf" : "ü");
+        break;
+    }
+}
+
+/* Writes m; returns the length, 0 when the writer refused */
+static size_t put(int kind, any *m, u8 *buf, size_t cap) {
+    bitio b = bits_writer(buf, cap);
+    memset(buf, 0, cap);
+    code(&b, kind, m, 0);
+    return b.bad ? 0 : bits_size(&b);
+}
+static int get(int kind, any *m, const u8 *buf, size_t len, const content *c) {
+    bitio b = bits_reader(buf, len);
+    memset(m, 0, sizeof *m);
+    code(&b, kind, m, c);
+    return !b.bad;
+}
+
+static void test_round_trip(void) {
+    rng r = rng_seed(1);
+    for (int kind = 0; kind < KINDS; kind++) {
+        size_t longest = 0;
+        for (int n = 0; n < 3000; n++) {
+            any m, back, again;
+            u8 a[512], b[512], c[512];
+            make(&r, kind, &m);
+            const size_t la = put(kind, &m, a, sizeof a);
+            CHECK(la > 0, "%s is not written", kind_names[kind]);
+            if (!la) break;
+            longest = la > longest ? la : longest;
+            CHECK(get(kind, &back, a, la, &C), "%s is not read back", kind_names[kind]);
+            /* What came out is what a second trip gives too: reading settles every value on the wire's grid */
+            const size_t lb = put(kind, &back, b, sizeof b);
+            CHECK(lb == la && !memcmp(a, b, la), "%s changes on its second trip (%zu, %zu bytes)", kind_names[kind], la, lb);
+            CHECK(get(kind, &again, b, lb, &C) && put(kind, &again, c, sizeof c) == lb && !memcmp(b, c, lb), "%s", kind_names[kind]);
+            /* Cut short anywhere, it is refused */
+            for (size_t cut = 0; cut < la; cut += 1 + la / 16) CHECK(!get(kind, &again, a, cut, &C), "%s cut to %zu of %zu bytes is accepted", kind_names[kind], cut, la);
+            if (g_fails) return;
+        }
+        if (getenv("PROTO_SIZES")) printf("  %-9s at most %zu bytes\n", kind_names[kind], longest);
+    }
+}
+
+/* The values themselves, where exactness matters */
+static void test_values(void) {
+    rng r = rng_seed(2);
+    u8 buf[512];
+    any m, back;
+    for (int n = 0; n < 2000; n++) {
+        /* Positions of others: 8 mm sideways, 16 mm in height */
+        make(&r, K_PLAYER, &m);
+        get(K_PLAYER, &back, buf, put(K_PLAYER, &m, buf, sizeof buf), &C);
+        CHECK(fabsf(back.actor.pos.x - m.actor.pos.x) < 0.005f && fabsf(back.actor.pos.y - m.actor.pos.y) < 0.009f && fabsf(back.actor.pos.z - m.actor.pos.z) < 0.005f);
+        CHECK(fabsf(remainderf(back.actor.yaw - m.actor.yaw, 2 * PI_F)) < 0.002f && fabsf(back.actor.pitch - m.actor.pitch) < 0.004f);
+        CHECK(back.actor.def == m.actor.def && !memcmp(back.actor.worn, m.actor.worn, sizeof m.actor.worn) && back.actor.flags == m.actor.flags && back.actor.anim == m.actor.anim);
+        /* The own body: bit for bit, the prediction replays on it */
+        make(&r, K_SELF, &m);
+        get(K_SELF, &back, buf, put(K_SELF, &m, buf, sizeof buf), &C);
+        CHECK(!memcmp(&back.self.pos, &m.self.pos, sizeof(vec3)) && !memcmp(&back.self.vel, &m.self.vel, sizeof(vec3)) && back.self.stamina == m.self.stamina && back.self.hotbar == m.self.hotbar);
+        /* Inputs: what proto_input_snap makes of them is what arrives, and snapping twice changes nothing */
+        make(&r, K_INPUT, &m);
+        for (u32 i = 0; i < m.input.count; i++) proto_input_snap(&m.input.in[i]);
+        get(K_INPUT, &back, buf, put(K_INPUT, &m, buf, sizeof buf), &C);
+        CHECK(back.input.seq == m.input.seq && back.input.view == m.input.view && back.input.count == m.input.count);
+        for (u32 i = 0; i < m.input.count; i++) {
+            sim_input twice = m.input.in[i];
+            proto_input_snap(&twice);
+            CHECK(!memcmp(&back.input.in[i], &m.input.in[i], sizeof(sim_input)) && !memcmp(&twice, &m.input.in[i], sizeof twice), "input %u of %u", i, m.input.count);
+            CHECK(!sim_input_clean(&twice), "a snapped input is a clean one");
+        }
+        make(&r, K_CMD, &m);
+        get(K_CMD, &back, buf, put(K_CMD, &m, buf, sizeof buf), &C);
+        CHECK(back.cmd.kind == m.cmd.kind && back.cmd.a == m.cmd.a && back.cmd.b == m.cmd.b && back.cmd.n == m.cmd.n && !memcmp(back.cmd.slots, m.cmd.slots, sizeof m.cmd.slots) &&
+              !memcmp(&back.cmd.pos, &m.cmd.pos, sizeof(vec3)) && back.cmd.yaw == m.cmd.yaw);
+        make(&r, K_EVENT, &m);
+        get(K_EVENT, &back, buf, put(K_EVENT, &m, buf, sizeof buf), &C);
+        CHECK(back.event.kind == m.event.kind && back.event.id == m.event.id && back.event.index == m.event.index && back.event.who == m.event.who && back.event.value == m.event.value &&
+              !strcmp(back.event.text, m.event.text) && !memcmp(&back.event.pos2, &m.event.pos2, sizeof(vec3)));
+        if (g_fails) return;
+    }
+    /* Standing still and full speed are exact */
+    sim_input in = { .move_x = 0, .move_z = 1 };
+    proto_input_snap(&in);
+    CHECK(in.move_x == 0 && in.move_z == 1);
+    in = (sim_input){ .move_x = -1, .move_z = 0.5f, .yaw = NAN, .pitch = INFINITY };
+    proto_input_snap(&in);
+    CHECK(in.move_x == -1 && fabsf(in.move_z - 0.5f) < 0.005f && in.yaw == 0 && isfinite(in.pitch));
+    /* Things that are not in the game are refused where the reader has the tables */
+    memset(&m, 0, sizeof m);
+    for (int i = 0; i < WEAR_COUNT; i++) m.actor.worn[i] = NONE16;
+    m.actor.def = (u16)C.item_count;
+    size_t len = put(K_PLAYER, &m, buf, sizeof buf);
+    CHECK(len && !get(K_PLAYER, &back, buf, len, &C) && get(K_PLAYER, &back, buf, len, 0), "an item that does not exist");
+    m.actor.def = (u16)C.creature_count;
+    len = put(K_CREATURE, &m, buf, sizeof buf);
+    CHECK(len && !get(K_CREATURE, &back, buf, len, &C), "a creature that does not exist");
+    m.piece = (net_piece){ .index = 5, .used = 1, .def = (u16)C.piece_count };
+    len = put(K_PIECE, &m, buf, sizeof buf);
+    CHECK(len && !get(K_PIECE, &back, buf, len, &C), "a piece that does not exist");
+    /* Two builds of the game agree on what they are */
+    u8 h1[32], h2[32];
+    static content other;
+    memcpy(&other, &C, sizeof other);
+    proto_app_hash(&C, h1); proto_app_hash(&other, h2);
+    CHECK(!memcmp(h1, h2, 32) && proto_content_hash(&C) == proto_content_hash(&other));
+    other.items[3].stack_max++;
+    proto_app_hash(&other, h2);
+    CHECK(memcmp(h1, h2, 32) && proto_content_hash(&C) != proto_content_hash(&other), "one number changed in one item");
+}
+
+/* Noise and bent messages: no reader runs off, and what one accepts is something a writer writes */
+static void test_fuzz(int rounds) {
+    rng r = rng_seed(3);
+    u64 accepted[KINDS] = { 0 };
+    for (int n = 0; n < rounds; n++) {
+        const int kind = (int)(rng_u32(&r) % KINDS);
+        u8 buf[512], out[512], out2[512];
+        any m, back, again;
+        size_t len;
+        if (rng_u32(&r) % 3 == 0) { len = rng_u32(&r) % 160; for (size_t i = 0; i < len; i++) buf[i] = (u8)rng_u32(&r); }
+        else {
+            make(&r, kind, &m);
+            len = put(kind, &m, buf, sizeof buf);
+            for (u32 k = 1 + rng_u32(&r) % 3; k > 0 && len; k--) {
+                const u32 at = rng_u32(&r) % (u32)len;
+                switch (rng_u32(&r) % 4) {
+                case 0: buf[at] ^= (u8)(1u << rng_u32(&r) % 8); break;
+                case 1: buf[at] = (u8)rng_u32(&r); break;
+                case 2: memset(buf + at, rng_u32(&r) & 1 ? 0xff : 0, len - at); break;
+                default: len = at; break;
+                }
+            }
+        }
+        u8 *const exact = malloc(len ? len : 1);       /* a block of its own: one byte too far is caught */
+        memcpy(exact, buf, len);
+        const int ok = get(kind, &back, exact, len, &C);
+        free(exact);
+        if (!ok) continue;
+        accepted[kind]++;
+        const size_t l1 = put(kind, &back, out, sizeof out);
+        CHECK(l1 > 0, "%s: read something no writer writes", kind_names[kind]);
+        if (!l1) continue;
+        CHECK(get(kind, &again, out, l1, &C), "%s", kind_names[kind]);
+        const size_t l2 = put(kind, &again, out2, sizeof out2);
+        CHECK(l1 == l2 && !memcmp(out, out2, l1), "%s: accepted values do not settle", kind_names[kind]);
+        /* Numbers that index something are in range */
+        if (kind == K_ENTER) CHECK(back.enter.slot < MAX_PLAYERS && isfinite(back.enter.time));
+        if (kind == K_ROSTER) CHECK(back.roster.slot < MAX_PLAYERS && memchr(back.roster.name, 0, sizeof back.roster.name));
+        if (kind == K_HELLO) CHECK(memchr(back.hello.name, 0, sizeof back.hello.name) != 0);
+        if (kind == K_INPUT) { CHECK(back.input.count >= 1 && back.input.count <= PROTO_REPEAT); for (u32 i = 0; i < back.input.count; i++) CHECK(!sim_input_clean(&back.input.in[i])); }
+        if (kind == K_SELF) CHECK(isfinite(back.self.pos.x + back.self.pos.y + back.self.pos.z + back.self.vel.x + back.self.vel.y + back.self.vel.z + back.self.stamina) && back.self.hotbar < HOTBAR);
+        if (kind == K_BODY) { CHECK(back.body.held == NONE16 || back.body.held < C.item_count); for (int i = 0; i < WEAR_COUNT; i++) CHECK(back.body.worn[i] == NONE16 || back.body.worn[i] < C.item_count); }
+        if (kind == K_WORLD) CHECK(isfinite(back.world.time) && isfinite(back.world.weather.rain + back.world.weather.wind + back.world.weather.flood));
+        if (kind == K_PLAYER) CHECK(back.actor.def == NONE16 || back.actor.def < C.item_count);
+        if (kind == K_CREATURE) CHECK(back.actor.def < C.creature_count);
+        if (kind == K_PLAYER || kind == K_CREATURE) CHECK(fabsf(back.actor.pos.x) <= WORLD_HALF && fabsf(back.actor.pos.z) <= WORLD_HALF && fabsf(back.actor.vel.y) <= 40);
+        if (kind == K_PIECE) CHECK(back.piece.index < MAX_PIECES && (!back.piece.used || (back.piece.def < C.piece_count && isfinite(back.piece.pos.x + back.piece.yaw + back.piece.hp))));
+        if (kind == K_CMD) CHECK(back.cmd.kind <= CMD_SLEEP && isfinite(back.cmd.pos.x + back.cmd.pos.y + back.cmd.pos.z + back.cmd.yaw));
+        if (kind == K_EVENT) CHECK(back.event.kind < EV_COUNT && memchr(back.event.text, 0, sizeof back.event.text) && isfinite(back.event.pos.x + back.event.value));
+        if (g_fails > 20) return;
+    }
+    for (int k = 0; k < KINDS; k++) CHECK(accepted[k] > 0, "no bent %s was ever accepted: the fuzzing does not reach its reader", kind_names[k]);
+}
+
+int main(int argc, char **argv) {
+    if (content_load(&C, "data")) { printf("%s\n", C.error); return 1; }
+    (void)world_flat; (void)put_player; (void)item_of; (void)piece_of; (void)tick; (void)order; (void)crowd; (void)now_ms;
+    test_round_trip();
+    test_values();
+    test_fuzz(argc > 1 ? atoi(argv[1]) : 300000);
+    if (g_fails) printf("%d failed\n", g_fails); else printf("online proto ok\n");
+    return g_fails != 0;
+}

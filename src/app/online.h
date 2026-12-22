@@ -1,0 +1,17 @@
+/* A world that lives on a server: joining one, or hosting one in this process and joining that.
+ * main.c asks online_active() and hands the frame over; a game of one's own never comes through here. */
+#pragma once
+#include "app/app.h"
+
+typedef struct online_options { const char *address, *name, *key; u64 seed; int port, host; } online_options;
+
+int online_start(const online_options *o);      /* 0 ok. The loading screen shows until the world is entered */
+int online_active(void);
+void online_frame(float dt);                    /* network, world making, the hosted server's ticks */
+float online_ticks(sim_input *held, float dt);  /* while in the world: what run_ticks does for a game of one's own. Returns the part of a tick left over */
+void online_leave(void);                        /* the world itself stays the caller's (g.s) */
+const char *online_text(void);                  /* for the loading screen */
+const char *online_name(u32 who);               /* "" when nobody */
+/* main.c: this world is the one played now */
+void app_enter_world(sim *s, u32 who);
+void app_leave_world(const char *why);

@@ -414,7 +414,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     sim_input held[MAX_PLAYERS];
     const u32 top = (u32)s->player_top;
     for (u32 who = 0; who < top; who++) {
-        if (!player_active(s, who)) continue;
+        if (!player_active(s, who) || s->hold[who]) continue;
         /* Nothing sent: stands still and keeps looking where it looked */
         const sim_input idle = { .yaw = s->players[who].yaw, .pitch = s->players[who].pitch };
         held[who] = (int)who < input_count && inputs ? inputs[who] : idle;
@@ -433,7 +433,7 @@ void sim_tick(sim *s, const sim_input *inputs, int input_count, const sim_cmd *c
     nodes_tick(s); LAP(PART_NODES);
     creatures_tick(s); near_changed(s); LAP(PART_CREATURES);     /* they have moved */
     combat_tick(s);
-    for (u32 who = 0; who < top; who++) if (player_active(s, who)) weapon_tick(s, who, &held[who]);
+    for (u32 who = 0; who < top; who++) if (player_active(s, who) && !s->hold[who]) weapon_tick(s, who, &held[who]);
     LAP(PART_COMBAT);
     items_tick(s); LAP(PART_ITEMS);
     s->time += (double)dt;

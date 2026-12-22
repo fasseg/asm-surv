@@ -1,0 +1,42 @@
+/* A world that people join. Owns the simulation, the guard and the host; one call runs one tick of 1/60 s:
+ * take in what arrived, carry out commands and inputs, tell every client what it may know.
+ * Clients send held controls and wishes, never results. Nothing secret (sim.secret, the dice, other people's
+ * numbers) is ever written into a packet: tests/test_online_join.c searches everything sent for it. */
+#pragma once
+#include "net/host.h"
+#include "net/snapshot.h"
+#include "guard/guard.h"
+
+typedef struct server_config {
+    const content *c;
+    u64 seed;
+    sim *world;                     /* optional: a ready world instead of making one from the seed. The server takes it over */
+    host_config host;               /* identity, port, password, name, limits. app_hash and listen are filled in here */
+    sim_rules rules;                /* pvp, raze */
+    guard_rules guard;
+    const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
+    int quiet;
+    /* tests */
+    u64 secret;                     /* 0: drawn from the system. Otherwise the dice and the guard start from this */
+    void (*spy)(void *user, u32 player, int stream, const void *data, u32 len);   /* every message before it is sealed. player: NOBODY before it has a body */
+    void *spy_user;
+} server_config;
+
+typedef struct server_stats {
+    u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, piece_bytes, rewinds, rays;
+    int players;
+    float rewind_ms_max;
+} server_stats;
+
+typedef struct server server;
+server *server_create(const server_config *cfg);    /* 0: no socket */
+void server_destroy(server *sv);
+void server_tick(server *sv);
+sim *server_sim(server *sv);
+host *server_host(server *sv);
+guard *server_guard(server *sv);
+void server_get_stats(const server *sv, server_stats *out);
+host_conn server_conn(const server *sv, u32 player);                /* 0 when that player is not connected */
+const interest *server_interest(const server *sv, u32 player);     /* whom that player is told about, 0 when not connected */
+const char *server_name(const server *sv, u32 player);
+void server_command(server *sv, const sim_cmd *cmd);                /* the owner's console: carried out with the next tick */

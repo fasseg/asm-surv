@@ -1,5 +1,6 @@
 /* Start-up, the main loop, input and saves. */
 #include "app/commands.h"
+#include "app/online.h"
 #include "ui/screens.h"
 #include <dirent.h>
 #include <errno.h>
@@ -20,6 +21,7 @@ char app_shot_dir[560];
 static char save_dir[512], config_path[560], pak_path[560], sound_dir[560];
 static const char *shot_path, *script_path; static int validate, bench, start_seed_given; static u64 start_seed; static const char *start_load;
 static int width = 1920, height = 1080, quit_after_script;
+static online_options net;              /* --connect, --host */
 static char next_shot[512];
 
 void app_shot(const char *path) { snprintf(next_shot, sizeof next_shot, "%s", path); }
@@ -122,7 +124,7 @@ int game_save(const char *name) {
     if (pthread_create(&saver.thread, 0, write_save, 0)) { atomic_store(&saver.state, 0); return -1; }
     return 0;
 }
-void game_leave(void) { saver_poll(1); drop_world(); g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0; }
+void game_leave(void) { saver_poll(1); online_leave(); drop_world(); g.me = 0; g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0; }
 
 static int newer_first(const void *a, const void *b) { const i64 x = ((const save_info *)a)->written, y = ((const save_info *)b)->written; return x < y ? 1 : x > y ? -1 : 0; }
 int saves_list(save_info *out, int max) {
@@ -306,15 +308,17 @@ static void on_init(void *user) {
     } else if (!g.headless && audio_init(sound_dir)) log_msg("no sound: PipeWire can't be reached");
     ui_sound(ui_noise);
     if (script_path && !(script = fopen(script_path, "r"))) die("cannot read %s", script_path);
-    if (start_load) game_load(start_load);
+    if (net.address || net.host) { if (!online_start(&net)) { g.mode = MODE_LOADING; maker_time = 0; } }
+    else if (start_load) game_load(start_load);
     else if (start_seed_given || bench) game_new(start_seed);
 }
 
 static void on_shutdown(void *user) {
     (void)user;
     if (atomic_load(&maker.state)) { pthread_join(maker.thread, 0); if (maker.result) sim_destroy(maker.result); }
-    if (g.s && !g.headless && !me()->life.dead) game_save(g.save_name);
+    if (g.s && !g.headless && !online_active() && !me()->life.dead) game_save(g.save_name);
     saver_poll(1);
+    online_leave();
     if (!g.headless) cvar_save(config_path);
     if (record) { record_header(); fclose(record); }
     audio_shutdown();
@@ -410,6 +414,27 @@ static void common_keys(const eng_input *in) {
 /* --- the frame --- */
 static double tick_ms, left_over; static float save_timer;
 
+void app_enter_world(sim *s, u32 who) {
+    g.s = s;
+    g.me = who;
+    g.yaw = me()->yaw;
+    g.pitch = me()->pitch;
+    g.mode = MODE_GAME;
+    g.link_from = NONE32;
+    g.build_def = -1;
+    g.cmd_count = 0;
+    left_over = 0;
+    save_timer = 0;
+    hud_reset();
+    scene_attach(g.s);
+}
+void app_leave_world(const char *why) {
+    if (why && why[0]) log_msg("%s", why);
+    drop_world();
+    g.me = 0; g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0;
+    g.console = why && why[0];
+}
+
 static void run_ticks(sim_input *held, double dt) {
     sim *s = g.s;
     const int paused = g.freeze || g.win == WIN_PAUSE || g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.won > 0;
@@ -479,7 +504,8 @@ static void on_update(void *user, const eng_frame *f) {
     (void)user;
     const eng_input *in = input_get((float)f->width, (float)f->height);
     g.aiming = in->buttons >> 1 & 1;
-    const float dt = g.headless ? 1.0f / 60 : minf((float)f->dt, 0.25f);
+    /* A world on a server keeps real time, also without a window */
+    const float dt = g.headless && !online_active() ? 1.0f / 60 : minf((float)f->dt, 0.25f);
     g.time += dt;
     const float ui_scale = set.ui_scale * clampf((float)f->width / (float)f->height / 1.45f, 0.55f, 1);
     ui_begin(in, (float)f->width, (float)f->height, ui_scale, dt, free_mouse());
@@ -488,40 +514,33 @@ static void on_update(void *user, const eng_frame *f) {
     if (bench) bench_step();
     saver_poll(0);
 
+    if (online_active()) online_frame(dt);
     if (g.mode == MODE_LOADING) {
         maker_time += dt;
         if (atomic_load(&maker.state) == 2) {
             pthread_join(maker.thread, 0);
             atomic_store(&maker.state, 0);
-            if (maker.result) {
-                g.s = maker.result;
-                g.yaw = me()->yaw;
-                g.pitch = me()->pitch;
-                g.mode = MODE_GAME;
-                g.link_from = NONE32;
-                g.build_def = -1;
-                g.cmd_count = 0;
-                left_over = 0;
-                save_timer = 0;
-                hud_reset();
-                scene_attach(g.s);
-            } else { log_msg("%s", maker.error); g.mode = MODE_TITLE; g.console = 1; }
+            if (maker.result) app_enter_world(maker.result, 0);
+            else { log_msg("%s", maker.error); g.mode = MODE_TITLE; g.console = 1; }
         }
     }
     float alpha = 1;
     if (g.mode == MODE_GAME) {
         sim_input held = { 0 };
         if (!g.console) game_keys(in, &held);
-        run_ticks(&held, (double)dt);
-        alpha = (float)(left_over / (double)SIM_DT);
-        save_timer += dt;
-        if (set.autosave > 0 && save_timer > set.autosave * 60 && !me()->life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
+        if (online_active()) alpha = online_ticks(&held, dt);
+        else {
+            run_ticks(&held, (double)dt);
+            alpha = (float)(left_over / (double)SIM_DT);
+            save_timer += dt;
+            if (set.autosave > 0 && save_timer > set.autosave * 60 && !me()->life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
+        }
     } else if (g.win && ui_key(K_ESC)) g.win = WIN_NONE;
     settings_apply();
     scene_frame(g.s, alpha, dt);
 
     if (g.mode == MODE_TITLE) title_draw();
-    if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
+    if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), online_active() ? online_text() : maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
         game_windows(g.s);
@@ -583,6 +602,11 @@ static void usage(void) {
     puts("asm-surv [options]\n"
          "  --data DIR       folder holding data/, game.pak and sounds/\n"
          "  --seed N         start a new game right away\n"
+         "  --connect ADDR   join the world on that server (name or address, with :port if it is not the usual one)\n"
+         "  --host           open the world of --seed to others and play in it\n"
+         "  --port N         with --host or --connect: the UDP port\n"
+         "  --name TEXT      what others call you\n"
+         "  --key FILE       who you are to servers (default: a key in the data folder)\n"
          "  --load NAME      load a save right away\n"
          "  --exec FILE      run console commands, also understands `wait <frames>`, `ready` and `measure <frames> [name]`\n"
          "  --shot FILE      with --exec: save the last frame, then quit\n"
@@ -600,6 +624,11 @@ int main(int argc, char **argv) {
         if (!strcmp(a, "--data") && v) data = argv[++i];
         else if (!strcmp(a, "--seed") && v) { start_seed = strtoull(argv[++i], 0, 10); start_seed_given = 1; }
         else if (!strcmp(a, "--load") && v) start_load = argv[++i];
+        else if (!strcmp(a, "--connect") && v) net.address = argv[++i];
+        else if (!strcmp(a, "--host")) net.host = 1;
+        else if (!strcmp(a, "--port") && v) net.port = atoi(argv[++i]);
+        else if (!strcmp(a, "--name") && v) net.name = argv[++i];
+        else if (!strcmp(a, "--key") && v) net.key = argv[++i];
         else if (!strcmp(a, "--exec") && v) script_path = argv[++i];
         else if (!strcmp(a, "--shot") && v) shot_path = argv[++i];
         else if (!strcmp(a, "--size") && i + 2 < argc) { width = clampi(atoi(argv[i + 1]), 320, 8192); height = clampi(atoi(argv[i + 2]), 200, 8192); i += 2; }
@@ -617,6 +646,10 @@ int main(int argc, char **argv) {
     user_dir(save_dir, sizeof save_dir - 8, "XDG_DATA_HOME", ".local/share");
     snprintf(config_path, sizeof config_path, "%s/config.cfg", config_dir);
     snprintf(app_shot_dir, sizeof app_shot_dir, "%s/screenshots", save_dir);
+    static char key_path[560];
+    snprintf(key_path, sizeof key_path, "%s/identity.key", save_dir);
+    if (!net.key && !g.headless) net.key = key_path;
+    net.seed = start_seed_given ? start_seed : 1;
     strcat(save_dir, "/saves");
     make_dirs(app_shot_dir);
     make_dirs(save_dir);

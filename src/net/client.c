@@ -1,0 +1,455 @@
+#include "net/client.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { SAMPLES = 6, DELAY = 6 /* ticks the others are shown in the past: 100 ms */, DELAY_MAX = 14, AHEAD_MAX = 15 /* ticks a body is guessed ahead */,
+       INBOX = 256, CLOCK_WINDOW = 4 * SIM_HZ };
+#define MOVING 0.3f                 /* m/s */
+#define TELEPORT 8.0f               /* metres between two states that nobody walks */
+
+typedef struct sample { u32 tick; vec3 pos, vel; } sample;
+typedef struct actor {
+    u8 have, count, hurt;
+    u32 stamp[AG_COUNT], floor;     /* floor: it left with this snapshot, older news of it are void */
+    net_actor now;                  /* the newest of every group */
+    sample s[SAMPLES];              /* oldest first */
+    vec3 pos, vel; float yaw, pitch, health, anim_time;   /* as shown */
+    u8 moving, shown, anim_shown;
+    u8 lag, lag_goal, spacing;      /* creatures far from everybody are moved every 3rd or 8th tick only: those are shown that much later */
+} actor;
+
+struct client {
+    client_config cfg;
+    host *h; host_conn conn; sim *s;
+    client_state state; int reason; char text[CHAN_TEXT];
+    u64 seed, terrain, layout;
+    sim_rules rules;
+    u32 me, tick;
+    u8 attached, clocked, any_snap, any_body, any_world;
+    i32 offset, offset_old, offset_new;     /* server tick minus ours, by the fastest packet of late */
+    i32 late, late_old, late_new;           /* and how much later than that the slowest came */
+    u32 clock_turn, snap_tick, body_tick, world_tick;
+    predict pr;
+    player blank;
+    actor players[MAX_PLAYERS], creatures[MAX_CREATURES];
+    sim_event inbox[INBOX]; int inbox_count;
+    char names[MAX_PLAYERS][PROTO_NAME];
+    client_stats n;
+};
+
+client_state client_state_of(const client *cl) { return cl->state; }
+u64 client_seed(const client *cl) { return cl->seed; }
+u32 client_me(const client *cl) { return cl->me; }
+int client_reason(const client *cl, const char **text) { if (text) *text = cl->text; return cl->reason; }
+const char *client_name(const client *cl, u32 who) { return who < MAX_PLAYERS ? cl->names[who] : ""; }
+host *client_host(client *cl) { return cl->h; }
+host_conn client_conn(const client *cl) { return cl->conn; }
+const predict *client_predict(const client *cl) { return &cl->pr; }
+u32 client_render_tick(const client *cl) { return cl->tick + (u32)cl->offset - (u32)clampi(DELAY + cl->late, DELAY, DELAY_MAX); }
+static u32 render_tick(const client *cl) { return cl->tick + (u32)cl->offset - (u32)clampi(DELAY + cl->late, DELAY, DELAY_MAX); }
+void client_get_stats(const client *cl, client_stats *out) {
+    *out = cl->n;
+    out->delay_ticks = (float)clampi(DELAY + cl->late, DELAY, DELAY_MAX);
+    for (int i = 0; i < MAX_PLAYERS; i++) out->known_players += cl->players[i].have == AG_ALL;
+    for (int i = 0; i < MAX_CREATURES; i++) out->known_creatures += cl->creatures[i].have == AG_ALL;
+}
+void client_reset_stats(client *cl) { cl->n = (client_stats){ 0 }; cl->pr.steps = cl->pr.corrections = cl->pr.snaps = 0; cl->pr.error_sum = 0; cl->pr.error_max = 0; }
+int client_shown(const client *cl, int kind, u32 index, vec3 *pos) {
+    const actor *a = kind == NK_PLAYER && index < MAX_PLAYERS ? &cl->players[index] : kind == NK_CREATURE && index < MAX_CREATURES ? &cl->creatures[index] : 0;
+    if (!a || a->have != AG_ALL || !a->count) return 0;
+    if (pos) *pos = a->pos;
+    return 1;
+}
+
+static void say(client *cl, int stream, const bitio *b) { if (!b->bad) host_send(cl->h, cl->conn, stream, b->data, (u32)bits_size(b)); }
+static void end(client *cl, int reason, const char *text) {
+    cl->state = CL_ENDED; cl->reason = reason;
+    snprintf(cl->text, sizeof cl->text, "%s", text && text[0] ? text : net_reason_text(reason));
+}
+
+static void ready(client *cl) {
+    u8 buf[32];
+    bitio b = bits_writer(buf, sizeof buf);
+    u32 type = PM_READY;
+    proto_ready m = { cl->terrain, cl->layout };
+    bits_uint(&b, &type, 0, 255);
+    proto_ready_x(&b, &m);
+    say(cl, PS_CONTROL, &b);
+    cl->state = CL_ENTERING;
+}
+void client_attach_bare(client *cl, u64 land, u64 layout) { cl->terrain = land; cl->layout = layout; cl->attached = 1; if (cl->state == CL_MAKING) ready(cl); }
+void client_attach(client *cl, sim *s) {
+    cl->s = s;
+    sim_go_online(s);
+    s->rules.pvp = cl->rules.pvp; s->rules.raze = cl->rules.raze;
+    /* What a body nobody told us much about starts from */
+    player *const b = &cl->blank;
+    *b = s->players[0];
+    b->used = b->online = 0;
+    client_attach_bare(cl, proto_terrain_hash(s->ground), proto_layout_hash(s->layout));
+}
+
+/* --- everybody else: a short row of states, shown a little behind --- */
+
+static void push(actor *a, u32 tick) {
+    const sample in = { tick, a->now.pos, a->now.vel };
+    if (a->count) {
+        const sample last = a->s[a->count - 1];
+        if ((i32)(tick - last.tick) <= 0) return;
+        /* the shorter of the last two distances, so that one lost packet does not count as a slow rhythm */
+        const u32 space = mini((int)(tick - last.tick), 12);
+        a->lag_goal = (u8)maxi(mini((int)space, a->spacing ? a->spacing : 12) - PROTO_SNAP_TICKS, 0);
+        a->spacing = (u8)space;
+        if (v3_dist(last.pos, in.pos) > TELEPORT) a->count = 0;
+        else if (tick - last.tick > 2 * PROTO_SNAP_TICKS) {
+            /* Silence means nothing changed: it stood (or went on) until just before this state */
+            const int still = v3_len(last.vel) < MOVING;
+            a->s[a->count - 1] = (sample){ tick - PROTO_SNAP_TICKS, still ? last.pos : v3_mad(in.pos, in.vel, -(float)PROTO_SNAP_TICKS * SIM_DT), still ? last.vel : in.vel };
+            if (a->count > 1 && (i32)(a->s[a->count - 1].tick - a->s[a->count - 2].tick) <= 0) a->count--;
+        }
+    }
+    if (a->count == SAMPLES) { memmove(a->s, a->s + 1, sizeof a->s[0] * (SAMPLES - 1)); a->count--; }
+    a->s[a->count++] = in;
+}
+
+static void place(client *cl, actor *a, u32 at, int kind) {
+    if (!a->count) return;
+    if (kind == NK_CREATURE) {
+        if (cl->tick % 4 == 0 && a->lag != a->lag_goal) a->lag += a->lag < a->lag_goal ? 1 : -1;
+        at -= a->lag;
+    }
+    const sample *last = &a->s[a->count - 1], *first = &a->s[0];
+    a->moving = 0;
+    if ((i32)(at - last->tick) >= 0) {
+        const int ahead = (int)(at - last->tick);
+        a->moving = v3_len(last->vel) > MOVING;
+        a->pos = a->moving ? v3_mad(last->pos, last->vel, (float)mini(ahead, AHEAD_MAX) * SIM_DT) : last->pos;
+        a->vel = a->moving && ahead <= AHEAD_MAX ? last->vel : v3(0, 0, 0);
+        if (a->moving && ahead > 0 && kind == NK_PLAYER) { cl->n.gap_ticks++; cl->n.frozen_ticks += ahead > AHEAD_MAX; }
+        if (a->moving && ahead > 0 && kind == NK_CREATURE) cl->n.creature_gaps++;
+    } else if ((i32)(at - first->tick) <= 0) { a->pos = first->pos; a->vel = first->vel; a->moving = v3_len(first->vel) > MOVING; }
+    else for (int i = 0; i + 1 < a->count; i++) {
+        const sample *p = &a->s[i], *q = &a->s[i + 1];
+        if ((i32)(at - q->tick) >= 0) continue;
+        const float t = (float)(at - p->tick) / (float)(q->tick - p->tick);
+        a->pos = v3_add(p->pos, v3_mul(v3_sub(q->pos, p->pos), t));
+        a->vel = v3_mul(v3_sub(q->pos, p->pos), (float)SIM_HZ / (float)(q->tick - p->tick));
+        a->moving = v3_len(a->vel) > MOVING;
+        break;
+    }
+    if (kind == NK_PLAYER) cl->n.shown_ticks += a->moving; else cl->n.creature_ticks += a->moving;
+    /* The head turns smoothly to where it was last said to look */
+    const float turn = remainderf(a->now.yaw - a->yaw, 2 * PI_F);
+    a->yaw = a->shown ? a->yaw + turn * 0.35f : a->now.yaw;
+    a->pitch = a->shown ? a->pitch + (a->now.pitch - a->pitch) * 0.35f : a->now.pitch;
+    a->shown = 1;
+}
+
+static item_stack stack_of(const content *c, u16 item) { return item == NONE16 || item >= c->item_count ? EMPTY_STACK : stack_make(c, item, 1, 50); }
+
+static void show(client *cl) {
+    sim *const s = cl->s;
+    const u32 at = render_tick(cl);
+    int top = (int)cl->me + 1;
+    for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        actor *const a = &cl->players[i];
+        if (i == cl->me) continue;
+        const int here = a->have == AG_ALL && a->count;
+        if (here) place(cl, a, at, NK_PLAYER); else a->shown = 0;
+        if (!s) continue;
+        player *const p = &s->players[i];
+        if (!here) { p->used = p->online = 0; continue; }
+        if (!p->used) { *p = cl->blank; a->health = 100; a->hurt = a->now.anim; }
+        p->used = p->online = 1;
+        p->body.pos = a->pos; p->body.vel = a->vel; p->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
+        p->yaw = a->yaw; p->pitch = a->pitch;
+        p->crouching = (a->now.flags & ACT_CROUCH) != 0; p->sprinting = (a->now.flags & ACT_SPRINT) != 0; p->in_water = (a->now.flags & ACT_WATER) != 0;
+        p->life.dead = (a->now.flags & ACT_DEAD) != 0;
+        p->draw = a->now.flags & ACT_AIM ? 1 : 0; p->swing = a->now.flags & ACT_SWING ? 0.2f : 0;
+        /* Nobody learns another's health. A blow shows as a dip that heals by itself, which is all the body animation asks for */
+        if (a->hurt != a->now.anim) { a->hurt = a->now.anim; a->health = maxf(a->health - 12, 20); }
+        a->health = minf(a->health + 2 * SIM_DT, 100);
+        p->life.health = a->health;
+        p->hotbar = 0;
+        if ((stack_empty(&p->bag[0]) ? NONE16 : p->bag[0].item) != a->now.def) p->bag[0] = stack_of(s->c, a->now.def);
+        for (int k = 0; k < WEAR_COUNT; k++) if ((stack_empty(&p->worn[k]) ? NONE16 : p->worn[k].item) != a->now.worn[k]) p->worn[k] = stack_of(s->c, a->now.worn[k]);
+        top = (int)i + 1;
+    }
+    if (s) s->player_top = maxi(top, 1);
+    for (u32 i = 0; i < MAX_CREATURES; i++) {
+        actor *const a = &cl->creatures[i];
+        const int here = a->have == AG_ALL && a->count;
+        if (here) place(cl, a, at, NK_CREATURE); else a->shown = 0;
+        if (!s) continue;
+        creature *const c = &s->creatures[i];
+        if (!here) { if (c->used) { memset(c, 0, sizeof *c); c->target = c->base = NOBODY; c->body_id = PHYS_NONE; c->target_piece = NONE32; } continue; }
+        if (a->anim_shown != a->now.anim) { a->anim_shown = a->now.anim; a->anim_time = 0; }
+        a->anim_time += SIM_DT;
+        c->used = 1; c->def = a->now.def; c->anim = a->now.anim; c->anim_time = a->anim_time;
+        c->mode = a->now.flags & ACT_DEAD ? CM_DEAD : a->moving ? CM_WANDER : CM_IDLE;
+        c->hp = a->now.flags & ACT_DEAD ? 0 : 1;
+        c->body.pos = a->pos; c->body.vel = a->vel; c->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
+        c->yaw = c->target_yaw = a->yaw;
+        c->target = c->base = NOBODY; c->body_id = PHYS_NONE; c->target_piece = NONE32;
+    }
+}
+
+/* --- what the server says --- */
+
+static void piece_apply(client *cl, const net_piece *m) {
+    sim *const s = cl->s;
+    cl->n.pieces++;
+    if (!s) return;
+    piece *const p = &s->pieces[m->index];
+    const u16 dev = p->used && m->used && p->def == m->def ? p->device : NONE16;
+    if (p->used && p->body != PHYS_NONE) phys_remove(s->phys, p->body);
+    *p = (piece){ .def = NONE16, .device = NONE16, .owner = NONE16, .base = NONE16, .body = PHYS_NONE };
+    if (!m->used) return;
+    *p = (piece){ .def = m->def, .used = 1, .open = m->open, .on = m->on, .device = dev, .owner = m->owner == 255 ? NOBODY : m->owner, .base = NONE16,
+                  .pos = m->pos, .yaw = m->yaw, .hp = m->hp, .stability = m->stability, .body = PHYS_NONE };
+    const piece_def *const d = &s->c->pieces[m->def];
+    if (d->model < s->c->model_count && s->c->models[d->model].box_count) {
+        vec3 pos; float yaw;
+        piece_pose(p, d, &pos, &yaw);
+        p->body = phys_add(s->phys, BODY_PIECE, m->index, pos, yaw, 1, s->c->boxes + s->c->models[d->model].box_first, s->c->models[d->model].box_count);
+    }
+    s->piece_top = maxi(s->piece_top, (int)m->index + 1);
+}
+
+static void clock_in(client *cl, u32 tick) {
+    const i32 d = (i32)(tick - cl->tick);
+    if (!cl->clocked) { cl->offset = cl->offset_old = cl->offset_new = d; cl->late = cl->late_old = cl->late_new = 0; cl->clocked = 1; cl->clock_turn = cl->tick; }
+    if (cl->tick - cl->clock_turn > CLOCK_WINDOW) { cl->offset_old = cl->offset_new; cl->offset_new = d; cl->late_old = cl->late_new; cl->late_new = 0; cl->clock_turn = cl->tick; }
+    cl->offset_new = maxi(cl->offset_new, d);
+    const i32 offset = maxi(cl->offset_old, cl->offset_new);
+    cl->late_new = maxi(cl->late_new, mini(offset - d, DELAY_MAX));
+    /* The clock only moves in whole steps when it is clearly off, so that the others don't jitter with every packet */
+    if (offset > cl->offset || cl->offset - offset > 1) cl->offset = offset;
+    cl->late = maxi(cl->late_old, cl->late_new) - 1;     /* one tick of lateness is in the 100 ms already */
+}
+
+static void snapshot(client *cl, bitio *b) {
+    sim *const s = cl->s;
+    u32 tick = 0, ack = 0, flag = 0;
+    proto_self self = { 0 };
+    proto_body body = { 0 };
+    proto_world world = { 0 };
+    bits_uint(b, &tick, 0, ~0u); bits_uint(b, &ack, 0, ~0u);
+    proto_self_x(b, &self);
+    bits_flag(b, &flag);
+    const u32 has_body = flag;
+    if (has_body) proto_body_x(b, &body, cl->cfg.c);
+    bits_flag(b, &flag);
+    const u32 has_world = flag;
+    if (has_world) proto_world_x(b, &world);
+    if (b->bad) { cl->n.malformed++; return; }
+    cl->n.snapshots++;
+    const int newer = !cl->any_snap || (i32)(tick - cl->snap_tick) > 0;
+    if (newer) {
+        cl->snap_tick = tick; cl->any_snap = 1;
+        clock_in(cl, tick);
+        if (s) predict_correct(&cl->pr, s, cl->me, &self, ack); else cl->pr.acked = ack;
+    } else cl->n.stale++;
+    if (has_body && (!cl->any_body || (i32)(tick - cl->body_tick) > 0)) {
+        cl->body_tick = tick; cl->any_body = 1;
+        if (s) {
+            player *const p = &s->players[cl->me];
+            const survival keep = p->life;
+            p->life = body.life;
+            p->life.stamina = keep.stamina; p->life.dead = keep.dead; p->life.sleeping = keep.sleeping;
+            p->carry_weight = body.carry_weight; p->carry_max = body.carry_max; p->spawn = body.spawn;
+            for (int k = 0; k < WEAR_COUNT; k++) if ((stack_empty(&p->worn[k]) ? NONE16 : p->worn[k].item) != body.worn[k]) p->worn[k] = stack_of(s->c, body.worn[k]);
+            item_stack *const h = &p->bag[p->hotbar % HOTBAR];
+            if ((stack_empty(h) ? NONE16 : h->item) != body.held) *h = stack_of(s->c, body.held);
+        }
+    }
+    if (has_world && (!cl->any_world || (i32)(tick - cl->world_tick) > 0)) {
+        cl->world_tick = tick; cl->any_world = 1;
+        if (s) {
+            weather *const w = &s->weather;
+            const weather *const n = &world.weather;
+            w->kind = n->kind; w->season = n->season; w->intensity = n->intensity; w->wind = n->wind; w->wind_yaw = n->wind_yaw;
+            w->cloud = n->cloud; w->rain = n->rain; w->snow = n->snow; w->dust = n->dust; w->acid = n->acid; w->flood = n->flood;
+            s->climate_stage = world.climate_stage;
+            const double now = world.time + (double)(i32)(cl->tick + (u32)cl->offset - tick) * (double)SIM_DT, off = now - s->time;
+            s->time = fabs(off) > 0.5 ? now : s->time + off * 0.1;
+        }
+    }
+    for (int guard = 0; guard < MAX_PLAYERS + MAX_CREATURES + 8; guard++) {
+        u32 kind = 0, index = 0, groups = 0;
+        bits_flag(b, &flag);
+        if (b->bad || !flag) break;
+        bits_uint(b, &kind, 0, 1);
+        bits_uint(b, &index, 0, kind == NK_PLAYER ? MAX_PLAYERS - 1 : MAX_CREATURES - 1);
+        bits_uint(b, &groups, 1, 16);
+        if (b->bad) break;
+        actor *const a = kind == NK_PLAYER ? &cl->players[index] : &cl->creatures[index];
+        if (groups == 16) {
+            u32 newest = a->floor;
+            for (int g = 0; g < AG_COUNT; g++) if ((a->have >> g & 1) && (i32)(a->stamp[g] - newest) > 0) newest = a->stamp[g];
+            if (!a->have || (i32)(tick - newest) >= 0) { memset(a, 0, sizeof *a); a->floor = tick; }
+            continue;
+        }
+        net_actor in = { 0 };
+        proto_actor_x(b, &in, (int)kind, groups, cl->cfg.c);
+        if (b->bad) break;
+        if (a->floor && (i32)(tick - a->floor) <= 0) continue;
+        for (int g = 0; g < AG_COUNT; g++) {
+            if (!(groups >> g & 1) || ((a->have >> g & 1) && (i32)(tick - a->stamp[g]) < 0)) continue;
+            a->stamp[g] = tick; a->have |= (u8)(1 << g);
+            switch (1 << g) {
+            case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); break;
+            case AG_LOOK: a->now.yaw = in.yaw; a->now.pitch = in.pitch; break;
+            case AG_GEAR: a->now.def = in.def; memcpy(a->now.worn, in.worn, sizeof in.worn); break;
+            default: a->now.flags = in.flags; a->now.anim = in.anim; break;
+            }
+        }
+    }
+    if (b->bad) cl->n.malformed++;
+}
+
+static void message(client *cl, const host_event *e) {
+    bitio b = bits_reader(e->data, e->len);
+    u32 type = 0, count = 0;
+    bits_uint(&b, &type, 0, 255);
+    if (e->stream == CHAN_UNRELIABLE) { if (type == PM_SNAPSHOT && cl->state == CL_PLAYING) { cl->n.snapshot_bytes += e->len; snapshot(cl, &b); } return; }
+    switch (type) {
+    case PM_WELCOME: {
+        proto_welcome m = { 0 };
+        proto_welcome_x(&b, &m);
+        if (b.bad || cl->state != CL_CONNECTING) break;
+        cl->seed = m.seed; cl->rules = m.rules;
+        cl->state = CL_MAKING;
+        if (cl->attached) ready(cl);
+        return;
+    }
+    case PM_ENTER: {
+        proto_enter m = { 0 };
+        proto_enter_x(&b, &m);
+        if (b.bad || cl->state != CL_ENTERING) break;
+        cl->me = m.slot;
+        if (cl->s) {
+            /* The world was made with a character in place 0. Ours may have another number. */
+            sim *const s = cl->s;
+            player mine = s->players[0];
+            s->players[0].used = s->players[0].online = 0;
+            mine.used = mine.online = 1;
+            mine.cheats.god = 1;            /* what hurts is the server's to say: nothing the prediction does may take health */
+            s->players[m.slot] = mine;
+            s->player_top = (int)m.slot + 1;
+            s->time = m.time;
+        }
+        cl->state = CL_PLAYING;
+        return;
+    }
+    case PM_ROSTER: {
+        proto_roster m = { 0 };
+        proto_roster_x(&b, &m);
+        if (b.bad) break;
+        snprintf(cl->names[m.slot], PROTO_NAME, "%s", m.here ? m.name : "");
+        return;
+    }
+    case PM_EVENTS:
+        bits_uint(&b, &count, 0, 255);
+        if (!count || count > PROTO_EVENTS) break;
+        for (u32 i = 0; i < count && !b.bad; i++) {
+            sim_event ev = { 0 };
+            proto_event_x(&b, &ev);
+            if (b.bad) break;
+            ev.to = (u16)cl->me;
+            cl->n.events++;
+            if (cl->inbox_count < INBOX) cl->inbox[cl->inbox_count++] = ev;
+        }
+        if (!b.bad) return;
+        break;
+    case PM_PIECES:
+        bits_uint(&b, &count, 0, 255);
+        if (!count || count > PROTO_PIECES) break;
+        for (u32 i = 0; i < count && !b.bad; i++) {
+            net_piece m = { 0 };
+            proto_piece_x(&b, &m, cl->cfg.c);
+            if (!b.bad) piece_apply(cl, &m);
+        }
+        if (!b.bad) return;
+        break;
+    default: break;
+    }
+    cl->n.malformed++;
+}
+
+client_state client_update(client *cl) {
+    host_event e;
+    host_update(cl->h);
+    while (host_next(cl->h, &e)) {
+        if (e.conn != cl->conn) continue;
+        if (e.type == HOST_CONNECTED) {
+            u8 buf[64];
+            bitio b = bits_writer(buf, sizeof buf);
+            u32 type = PM_HELLO;
+            proto_hello m = { .version = PROTO_VERSION, .content = proto_content_hash(cl->cfg.c) };
+            snprintf(m.name, sizeof m.name, "%s", cl->cfg.name ? cl->cfg.name : "");
+            bits_uint(&b, &type, 0, 255);
+            proto_hello_x(&b, &m);
+            say(cl, PS_CONTROL, &b);
+        } else if (e.type == HOST_MESSAGE && cl->state != CL_ENDED) message(cl, &e);
+        else if (e.type == HOST_DISCONNECTED) end(cl, e.reason, e.text);
+    }
+    return cl->state;
+}
+
+void client_tick(client *cl, const sim_input *held, const sim_cmd *cmds, int count) {
+    if (cl->state != CL_PLAYING) return;
+    sim *const s = cl->s;
+    sim_input in = *held;
+    sim_input_clean(&in);
+    proto_input_snap(&in);                  /* the numbers the server will get, so that both move the same body */
+    cl->tick++; cl->n.ticks++;
+    if (s) { s->event_count = 0; predict_step(&cl->pr, s, cl->me, &in); }
+    else cl->pr.in[++cl->pr.seq % PREDICT_INPUTS] = in;
+    for (int i = 0; i < count; i++) {
+        u8 buf[96];
+        bitio b = bits_writer(buf, sizeof buf);
+        u32 type = PM_COMMAND;
+        sim_cmd m = cmds[i];
+        bits_uint(&b, &type, 0, 255);
+        proto_cmd_x(&b, &m);
+        say(cl, PS_STATE, &b);
+    }
+    if (cl->tick % PROTO_INPUT_TICKS == 0) {
+        u8 buf[128];
+        bitio b = bits_writer(buf, sizeof buf);
+        u32 type = PM_INPUT;
+        proto_input m = { .seq = cl->pr.seq, .count = (u32)mini(PROTO_REPEAT, (int)mini((int)cl->pr.seq, PROTO_REPEAT)), .view = render_tick(cl) };
+        for (u32 i = 0; i < m.count; i++) m.in[i] = cl->pr.in[(cl->pr.seq - i) % PREDICT_INPUTS];
+        bits_uint(&b, &type, 0, 255);
+        proto_input_x(&b, &m);
+        if (!b.bad) host_send_unreliable(cl->h, cl->conn, buf, (u32)bits_size(&b), 0);
+    }
+    show(cl);
+    if (s) {
+        for (int i = 0; i < cl->inbox_count && s->event_count < MAX_EVENTS; i++) s->events[s->event_count++] = cl->inbox[i];
+        s->time += (double)SIM_DT;
+        s->tick++;
+    }
+    cl->inbox_count = 0;
+    host_flush(cl->h);
+}
+
+client *client_create(const client_config *cfg) {
+    client *const cl = calloc(1, sizeof *cl);
+    if (!cl) die("out of memory");
+    cl->cfg = *cfg;
+    cl->cfg.host.listen = 0;
+    proto_app_hash(cfg->c, cl->cfg.host.app_hash);
+    cl->h = host_create(&cl->cfg.host);
+    if (!cl->h) { free(cl); return 0; }
+    cl->conn = host_connect(cl->h, cfg->address, cfg->port, cfg->password, cfg->pinned);
+    if (!cl->conn) end(cl, NET_LOOKUP, "");
+    return cl;
+}
+
+void client_destroy(client *cl) {
+    if (!cl) return;
+    host_destroy(cl->h);
+    free(cl);
+}

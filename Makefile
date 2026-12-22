@@ -19,14 +19,17 @@ AUDIO_SRC := $(wildcard src/audio/*.c)
 AUDIO_ASM := $(wildcard src/audio/*.asm)
 APP_SRC := $(wildcard src/ui/*.c src/app/*.c)
 # The network transport stands alone: it needs base.c and libsodium, nothing of the game
-NET_SRC := $(wildcard src/net/*.c) src/core/base.c
+NET_ONLY := $(addprefix src/net/,bits.c channel.c host.c secure.c socket.c)
+NET_SRC := $(NET_ONLY) src/core/base.c
+# The game on top of it: messages, snapshots, server and client. Needs the simulation.
+ONLINE_SRC := $(addprefix src/net/,proto.c interest.c snapshot.c server.c client.c predict.c)
 ASM_OBJ  = $(1:%.asm=$(BUILD)/%.o)
 OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
 .PHONY: all engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim clean
-all: $(BUILD)/asm-surv
+all: $(BUILD)/asm-surv $(BUILD)/asm-surv-server
 
 engine:
 	$(MAKE) -C $(ENGINE) build/libengine.a
@@ -47,8 +50,11 @@ $(BUILD)/%.o: %.asm
 	@mkdir -p $(@D)
 	$(NASM) $(ASFLAGS) -o $@ $<
 
-$(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) $(ENGINE)/build/libengine.a
-	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) -lm
+$(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) $(ENGINE)/build/libengine.a
+	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) $(SODIUM_LIBS) -lpthread -lm
+# The world without a window: no Vulkan, Wayland or sound
+$(BUILD)/asm-surv-server: $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC) src/server/main.c) $(call ASM_OBJ,$(CORE_ASM))
+	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
 
 # tests/test_X.c links all engine-free code, with sanitizers. While modules are missing,
 # TEST_SRC="src/core/base.c ..." limits what is linked.
@@ -58,6 +64,10 @@ $(BUILD)/tests/test_%: $(BUILD)/san/tests/test_%.o $(call SAN_OBJ,$(TEST_SRC)) $
 	$(CC) $(SAN) -o $@ $^ $(PW_LIBS) -lm
 # tests/test_net_X.c link the transport only (the shorter stem wins over the rule above)
 $(BUILD)/tests/test_net_%: $(BUILD)/san/tests/test_net_%.o $(call SAN_OBJ,$(NET_SRC))
+	@mkdir -p $(@D)
+	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+# tests/test_online_X.c link the simulation and the whole network code
+$(BUILD)/tests/test_online_%: $(BUILD)/san/tests/test_online_%.o $(call SAN_OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM))
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
 # Longer runs of what test_net_fuzz does briefly: make fuzz-net FUZZ_TIME=600 [FUZZ_SEED=n]

@@ -265,6 +265,17 @@ static void c_cull(int argc, const char **argv) { NUMBER(v, 1, 1); eng_debug_set
 
 static void c_open(int argc, const char **argv) { const int w = argc > 1 ? one_of(window_ids, COUNT(window_ids), argv[1]) : 0; if (w < 0) console_print("no such window"); else app_open((window)w); }
 static void c_look(int argc, const char **argv) { NUMBER(y, 1, 0); NUMBER(p, 2, 0); g.yaw = y * PI_F / 180; g.pitch = clampf(p, -89, 89) * PI_F / 180; }
+/* Somebody else is here: turn to the nearest */
+static void c_face(int argc, const char **argv) {
+    (void)argc; (void)argv;
+    if (!g.s) return;
+    int best = -1;
+    for (int i = 0; i < g.s->player_top; i++) if ((u32)i != g.me && player_active(g.s, (u32)i) && (best < 0 || v3_dist(g.s->players[i].body.pos, me()->body.pos) < v3_dist(g.s->players[best].body.pos, me()->body.pos))) best = i;
+    if (best < 0) { console_print("nobody else is in sight"); return; }
+    const vec3 d = v3_sub(g.s->players[best].body.pos, me()->body.pos);
+    g.yaw = atan2f(-d.x, -d.z); g.pitch = 0;
+    console_print("player %d, %.1f m away", best, (double)v3_len(d));
+}
 static void c_build(int argc, const char **argv) {
     const int def = argc > 1 ? content_find_piece(&g.c, argv[1]) : -1;
     g.building = def >= 0;
@@ -333,6 +344,7 @@ void commands_init(void) {
     cmd_register("freeze", "[0|1]", "stop the simulation", 0, c_freeze, 0);
     cmd_register("thirdperson", "[0|1] [degrees]", "camera behind you or around you", 0, c_third, 0);
     cmd_register("look", "<yaw> [pitch]", "turn the view, degrees", 0, c_look, 0);
+    cmd_register("face", "", "turn to the nearest other player", 0, c_face, 0);
     cmd_register("open", "<window>", "open a window", 0, c_open, window_list);
     cmd_register("build", "<piece>", "start placing a piece", 0, c_build, pieces_list);
     cmd_register("craft.show", "<recipe>", "open the crafting window on a recipe", 0, c_craft, 0);
