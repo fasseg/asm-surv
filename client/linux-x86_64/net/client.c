@@ -38,7 +38,7 @@ struct client {
     u8 dev_out[MAX_DEVICES];                /* how each device looks from outside, as last told: see device_outside */
     proto_roster who[MAX_PLAYERS];
     proto_info info;
-    proto_chat said[CHAT_KEPT]; u32 said_in, said_out;      /* lines that came and were not read yet */
+    proto_chat said[CHAT_KEPT]; u32 said_in, said_out, said_word;     /* lines that came and were not read yet; said_word: the console's own reader */
     client_stats n;
 };
 
@@ -54,6 +54,14 @@ int client_chat_next(client *cl, proto_chat *out) {
     if (cl->said_out == cl->said_in) return 0;
     *out = cl->said[cl->said_out++ % CHAT_KEPT];
     return 1;
+}
+int client_word_next(client *cl, proto_chat *out) {
+    if (cl->said_in - cl->said_word > CHAT_KEPT) cl->said_word = cl->said_in - CHAT_KEPT;
+    while (cl->said_word != cl->said_in) {
+        *out = cl->said[cl->said_word++ % CHAT_KEPT];
+        if (out->kind == CHAT_SERVER) return 1;
+    }
+    return 0;
 }
 host *client_host(client *cl) { return cl->h; }
 host_conn client_conn(const client *cl) { return cl->conn; }

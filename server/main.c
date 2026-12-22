@@ -37,6 +37,20 @@ static int find_data(const char *given, char *out, size_t size) {
     }
     return -1;
 }
+static int read_key(const char *text, u8 out[SEC_KEY]) {
+    for (int i = 0; i < SEC_KEY; i++) {
+        int v = 0;
+        for (int k = 0; k < 2; k++) {
+            const char ch = text[i * 2 + k];
+            const int d = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+            if (d < 0) return -1;
+            v = v * 16 + d;
+        }
+        out[i] = (u8)v;
+    }
+    const char end = text[SEC_KEY * 2];
+    return end && end != '\n' && end != '\r' && end != ' ' && end != '#' ? -1 : 0;
+}
 static i64 now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (i64)t.tv_sec * 1000000000 + t.tv_nsec; }
 
 static void usage(void) {
@@ -50,6 +64,10 @@ static void usage(void) {
            "  --pvp             players can hurt each other\n"
            "  --raze            players can damage what others built\n"
            "  --key FILE        the server's identity (default: in the user's data folder; made on first start)\n"
+           "  --admins FILE     whose console lines are obeyed: a line of 64 hex digits per key (the game prints one's own on joining)\n"
+           "  --guard FILE      what the guard remembers of players (default: guard.dat next to the key)\n"
+           "  --cases FILE      a line of JSON for every case the guard opens (default: cases.jsonl next to the key)\n"
+           "  --no-guard        limits only: nothing is watched, nobody is thrown out\n"
            "  --data DIR        the game's .def files\n"
            "  --quiet           no line for every join\n", PROTO_PORT, MAX_PLAYERS, MAX_PLAYERS);
 }
@@ -57,8 +75,10 @@ static void usage(void) {
 int main(int argc, char **argv) {
     static content c;
     static sec_identity id;
-    const char *data = 0, *bind = 0, *name = "asm-surv", *password = 0, *key = 0;
-    char data_dir[512], key_path[600];
+    const char *data = 0, *bind = 0, *name = "asm-surv", *password = 0, *key = 0, *admins = 0, *guard_file = 0, *case_file = 0;
+    char data_dir[512], key_path[600], guard_path[600], case_path[600];
+    static u8 admin_keys[64][SEC_KEY];
+    int admin_count = 0, guarded = 1;
     u64 seed = 1;
     int port = PROTO_PORT, slots = MAX_PLAYERS, quiet = 0;
     sim_rules rules = { 0 };
@@ -72,6 +92,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--slots") && v) slots = clampi(atoi(argv[++i]), 1, MAX_PLAYERS);
         else if (!strcmp(a, "--key") && v) key = argv[++i];
         else if (!strcmp(a, "--data") && v) data = argv[++i];
+        else if (!strcmp(a, "--admins") && v) admins = argv[++i];
+        else if (!strcmp(a, "--guard") && v) guard_file = argv[++i];
+        else if (!strcmp(a, "--cases") && v) case_file = argv[++i];
+        else if (!strcmp(a, "--no-guard")) guarded = 0;
         else if (!strcmp(a, "--pvp")) rules.pvp = 1;
         else if (!strcmp(a, "--raze")) rules.raze = 1;
         else if (!strcmp(a, "--quiet")) quiet = 1;
@@ -80,23 +104,40 @@ int main(int argc, char **argv) {
     if (find_data(data, data_dir, sizeof data_dir)) die("the game's data was not found; say where with --data DIR");
     if (content_load(&c, data_dir)) die("%s", c.error);
     if (sec_init()) die("no cryptography");
-    if (!key) {
+    {
         const char *base = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         char dir[520];
         if (base && base[0] == '/') snprintf(dir, sizeof dir, "%s/asm-surv", base); else snprintf(dir, sizeof dir, "%s/.local/share/asm-surv", home ? home : ".");
-        make_dirs(dir);
+        if (!key || !guard_file || !case_file) make_dirs(dir);
         snprintf(key_path, sizeof key_path, "%s/server.key", dir);
-        key = key_path;
+        snprintf(guard_path, sizeof guard_path, "%s/guard.dat", dir);
+        snprintf(case_path, sizeof case_path, "%s/cases.jsonl", dir);
+        if (!key) key = key_path;
+        if (!guard_file) guard_file = guard_path;
+        if (!case_file) case_file = case_path;
+    }
+    if (admins) {
+        FILE *f = fopen(admins, "r");
+        char line[256];
+        if (!f) die("%s cannot be read", admins);
+        while (fgets(line, sizeof line, f)) {
+            u8 k[SEC_KEY];
+            if (line[0] == '#' || line[0] == '\n') continue;
+            if (admin_count == COUNT(admin_keys) || read_key(line, k)) die("%s: a line is 64 hex digits, and there are at most %d", admins, (int)COUNT(admin_keys));
+            memcpy(admin_keys[admin_count++], k, SEC_KEY);
+        }
+        fclose(f);
     }
     if (sec_identity_load(&id, key, 1)) die("the server's key %s cannot be read or made (it must be readable by its owner only)", key);
 
-    server_config cfg = { .c = &c, .seed = seed, .rules = rules, .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 }, .quiet = quiet };
+    server_config cfg = { .c = &c, .seed = seed, .rules = rules, .guard = { .watch = (u8)guarded, .decoys = (u8)guarded, .kick_proven = (u8)guarded }, .quiet = quiet,
+                          .admins = admin_keys, .admin_count = admin_count, .guard_file = guarded ? guard_file : 0, .case_file = guarded ? case_file : 0 };
     host_defaults(&cfg.host, 1);
     cfg.host.identity = &id; cfg.host.bind = bind; cfg.host.port = (u16)port; cfg.host.name = name; cfg.host.password = password; cfg.host.max_conns = (u16)slots;
     log_msg("making world %llu ...", (unsigned long long)seed);
     server *const sv = server_create(&cfg);
     if (!sv) die("port %d is taken, or the address is not ours", port);
-    log_msg("asm-surv-server \"%s\" on UDP port %d, %d slots%s%s", name, port, slots, rules.pvp ? ", player damage on" : "", password ? ", password" : "");
+    log_msg("asm-surv-server \"%s\" on UDP port %d, %d slots%s%s, %d admins%s", name, port, slots, rules.pvp ? ", player damage on" : "", password ? ", password" : "", admin_count, guarded ? "" : ", unguarded");
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGINT, &sa, 0); sigaction(SIGTERM, &sa, 0);

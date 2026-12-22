@@ -55,6 +55,7 @@ const proto_roster *client_player(const client *cl, u32 player);   /* 0 when nob
 const proto_info *client_info(const client *cl);                   /* name "" until it came */
 int client_say(client *cl, int kind, const char *text);            /* CHAT_ALL or CHAT_CREW. 0 sent; the server limits how often */
 int client_chat_next(client *cl, proto_chat *out);                 /* 1: a line was taken out. The last 32 unread are kept */
+int client_word_next(client *cl, proto_chat *out);                 /* the server's own lines once more, for the console: a second reader of the same lines */
 int client_admin(client *cl, const char *line);                    /* a console line for the server; the answer comes as chat of kind CHAT_SERVER */
 host *client_host(client *cl);
 host_conn client_conn(const client *cl);

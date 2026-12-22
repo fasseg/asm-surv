@@ -18,6 +18,9 @@ typedef struct server_config {
     sim_rules rules;                /* pvp, raze */
     guard_rules guard;
     const u8 *owner;                /* optional: whose key gets player 0, the character of a hosted single-player world */
+    const u8 (*admins)[SEC_KEY]; int admin_count;   /* whose console lines are carried out here */
+    const char *guard_file;         /* optional: what the guard knows of players, kept between runs */
+    const char *case_file;          /* optional: one line of JSON whenever a case opens or is proven */
     int quiet;
     const char *note;               /* shown to whoever comes in */
     /* tests */
@@ -29,7 +32,7 @@ typedef struct server_config {
 
 typedef struct server_stats {
     u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, shot_bytes, rewinds, rays;
-    u64 chat, admin, admin_refused;
+    u64 chat, admin, admin_refused, cases;
     u64 own_parts[7];               /* messages with: bag, craft queue, research, skills, the rest, open container, open device */
     int players;
     float rewind_ms_max;

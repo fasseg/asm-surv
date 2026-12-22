@@ -91,6 +91,7 @@ static int refuse(const char *why) {
     return -1;
 }
 
+static void ask_server(int argc, const char **argv);
 int online_start(const online_options *opt) {
     char text[700];
     if (o.on) return -1;
@@ -100,6 +101,10 @@ int online_start(const online_options *opt) {
     if (opt->key) { if (sec_identity_load(&o.id, opt->key, 1)) { snprintf(text, sizeof text, "Your key %s can't be read or made. Nobody but you may have the right to read that file.", opt->key); return refuse(text); } }
     else sec_identity_make(&o.id);
     snprintf(o.name, sizeof o.name, "%s", opt->name && opt->name[0] ? opt->name : "Survivor");
+    /* what a server's owner needs to make this player an admin. Public: it proves nothing to whoever reads it */
+    char hex[2 * SEC_KEY + 1];
+    for (int i = 0; i < SEC_KEY; i++) snprintf(hex + 2 * i, 3, "%02x", o.id.pk[i]);
+    log_msg("this game's key: %s", hex);
     o.port = opt->port > 0 ? opt->port : PROTO_PORT;
     o.hosting = opt->host;
     snprintf(o.password, sizeof o.password, "%s", opt->password ? opt->password : "");
@@ -119,10 +124,25 @@ int online_start(const online_options *opt) {
         snprintf(o.address, sizeof o.address, "%s", opt->address);
         if (connect_now()) { o.on = 0; return refuse("There is no network on this computer."); }
     }
+    console_cheats_elsewhere(ask_server);
     return 0;
 }
 
+/* A cheat typed into the console of a world that is the server's: the server decides and does it */
+static void ask_server(int argc, const char **argv) {
+    char line[PROTO_CHAT] = "";
+    size_t n = 0;
+    for (int i = 0; i < argc; i++) {
+        const int quote = !argv[i][0] || strchr(argv[i], ' ') != 0;
+        const int k = snprintf(line + n, sizeof line - n, quote ? "%s\"%s\"" : "%s%s", i ? " " : "", argv[i]);
+        if (k < 0 || (size_t)k >= sizeof line - n) { console_print("too long"); return; }
+        n += (size_t)k;
+    }
+    if (!o.cl || client_state_of(o.cl) != CL_PLAYING || client_admin(o.cl, line)) console_print("not in the world yet");
+}
+
 void online_leave(void) {
+    console_cheats_elsewhere(0);
     if (!o.on) return;
     if (atomic_load(&o.job)) { pthread_join(o.thread, 0); atomic_store(&o.job, 0); }
     client_destroy(o.cl);
@@ -164,6 +184,8 @@ void online_frame(float dt) {
         while (o.server_left >= (double)SIM_DT) { o.server_left -= (double)SIM_DT; server_tick(o.sv); }
     }
     if (!o.cl) return;
+    proto_chat word;
+    while (client_word_next(o.cl, &word)) console_print("server: %s", word.text);
     const client_state before = client_state_of(o.cl), st = client_update(o.cl);
     if (st == CL_MAKING && !atomic_load(&o.job)) {
         if (o.made) client_attach(o.cl, o.made);

@@ -15,6 +15,7 @@ static command g_cmds[MAX_CMDS]; static int g_cmd_count;
 static alias g_aliases[MAX_ALIASES]; static int g_alias_count;
 static char *g_binds[MAX_KEYS];
 static int g_cheats;
+static cmd_fn g_elsewhere;
 
 /* Execution state. An abort unwinds every nested alias and file. */
 static int g_depth, g_budget, g_abort, g_failed;
@@ -184,6 +185,7 @@ int cvar_set(const char *name, float value) {
     return 0;
 }
 
+void console_cheats_elsewhere(cmd_fn fn) { g_elsewhere = fn; }
 void console_cheats(int on) {
     g_cheats = on;
     if (on) return;
@@ -202,7 +204,7 @@ static void print_cvar(const cvar *v) {
 /* Rules that apply to typed input only: the game itself may always call cvar_set */
 static int cvar_locked(const cvar *v) {
     if (v->flags & CVAR_READONLY) { fail("%s is read-only", v->name); return 1; }
-    if (v->flags & CVAR_CHEAT && !g_cheats) { fail("%s needs cheats", v->name); return 1; }
+    if (v->flags & CVAR_CHEAT && (!g_cheats || g_elsewhere)) { fail(g_elsewhere ? "%s is not for a world that is not yours alone" : "%s needs cheats", v->name); return 1; }
     return 0;
 }
 
@@ -257,7 +259,8 @@ static void run(int argc, const char **argv) {
     if (--g_budget < 0) { fail("too many commands, stopped"); g_abort = 1; return; }
     const command *c = cmd_find(argv[0]);
     if (c) {
-        if (c->flags & CVAR_CHEAT && !g_cheats) fail("%s needs cheats", c->name);
+        if (c->flags & CVAR_CHEAT && g_elsewhere) g_elsewhere(argc, argv);
+        else if (c->flags & CVAR_CHEAT && !g_cheats) fail("%s needs cheats", c->name);
         else c->fn(argc, argv);
         return;
     }

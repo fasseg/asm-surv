@@ -1,4 +1,5 @@
 #include "net/server.h"
+#include "net/admin.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -40,6 +41,7 @@ typedef struct session {
 struct server {
     server_config cfg;
     host *h; sim *s; guard *g;
+    int case_lost;
     u64 content_hash, terrain_hash, layout_hash;
     session *sess;
     u16 by_host[4096];
@@ -169,6 +171,7 @@ static void enter(server *sv, session *x) {
     const int role = host_role(sv->h, x->conn);
     x->role = role == ROLE_ADMIN || role == ROLE_WARDEN ? (u8)role : ROLE_PLAYER;
     if (sv->cfg.owner && !memcmp(sv->cfg.owner, x->key, SEC_KEY)) x->role = ROLE_ADMIN;      /* whoever hosts is admin of it */
+    for (int i = 0; i < sv->cfg.admin_count; i++) if (!memcmp(sv->cfg.admins[i], x->key, SEC_KEY)) x->role = ROLE_ADMIN;
     guard_join(sv->g, (u32)slot, x->key, (guard_role)x->role);
 
     u8 buf[64];
@@ -193,9 +196,13 @@ static void enter(server *sv, session *x) {
 /* An admin's console line, carried out here on the real world */
 static void admin_line(server *sv, session *x, const char *line) {
     char reply[PROTO_CHAT];
-    snprintf(reply, sizeof reply, "Unknown: %s", line);
+    sim_cmd cmd;
+    const int done = admin_run(sv->s, x->slot, line, reply, sizeof reply, &cmd);
+    if (!done) snprintf(reply, sizeof reply, "The server does not know '%.60s'", line);
+    if (done == 2) { if (sv->cmd_count < SV_CMDS) sv->cmds[sv->cmd_count++] = cmd; else snprintf(reply, sizeof reply, "Too much at once"); }
     line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, reply);
     sv->n.admin++;
+    if (!sv->cfg.quiet) log_msg("admin: %s: %s", x->name, line);
 }
 
 static rate_class class_of(u32 kind) {
@@ -275,7 +282,8 @@ static int message(server *sv, session *x, const host_event *e) {
         proto_admin m = { 0 };
         proto_admin_x(&b, &m);
         if (b.bad || x->state != S_PLAYING || e->stream != PS_CONTROL) return 0;
-        if (!guard_take_command(sv->g, x->slot, RATE_CHAT)) return 1;
+        /* an admin's console may run a script; anybody else is answered as often as he may talk */
+        if (x->role != ROLE_ADMIN && !guard_take_command(sv->g, x->slot, RATE_CHAT)) return 1;
         if (x->role != ROLE_ADMIN) { line_to(sv, x, MAX_PLAYERS, CHAT_SERVER, "Only the server's admins can do that."); sv->n.admin_refused++; return 1; }
         admin_line(sv, x, m.line);
         return 1;
@@ -476,7 +484,23 @@ static void watch(server *sv) {
         if (guard_must_kick(sv->g, x->slot)) host_kick(sv->h, x->conn, NET_KICKED, "");
     }
     guard_notice note;
-    while (guard_poll(sv->g, &note)) if (!sv->cfg.quiet) log_msg("guard: player id %u in slot %u: verdict %u (was %u)", note.id, note.slot, note.verdict, note.before);
+    while (guard_poll(sv->g, &note)) {
+        static const char *const words[] = { "clear", "suspect", "case", "proven" };
+        const int grave = note.verdict >= VERDICT_CASE && note.verdict > note.before;
+        if (grave || !sv->cfg.quiet) log_msg("guard: player id %u in slot %u is %s (was %s)", note.id, note.slot, words[note.verdict & 3], words[note.before & 3]);
+        if (!grave) continue;
+        sv->n.cases++;
+        /* Numbers and fixed words only: whoever reads this may be a program that takes text for orders (docs/cheating.md) */
+        char text[2048];
+        if (sv->cfg.case_file && guard_case_json(sv->g, note.id, text, sizeof text)) {
+            FILE *f = fopen(sv->cfg.case_file, "a");
+            if (f) { fprintf(f, "%s\n", text); fclose(f); }
+            else if (!sv->case_lost++) log_msg("guard: %s cannot be written", sv->cfg.case_file);
+        }
+        snprintf(text, sizeof text, "guard: player id %u in place %u is %s", note.id, note.slot, words[note.verdict & 3]);
+        for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && sv->sess[i].role != ROLE_PLAYER) line_to(sv, &sv->sess[i], MAX_PLAYERS, CHAT_SERVER, text);
+    }
+    if (sv->cfg.guard_file && s->tick % (5 * 60 * SIM_HZ) == 5 * 60 * SIM_HZ - 1) guard_save(sv->g, sv->cfg.guard_file);
 }
 
 /* --- telling the clients --- */
@@ -703,6 +727,7 @@ server *server_create(const server_config *cfg) {
     sim_set_secret(s, secret[0]);
     s->rules.pvp = cfg->rules.pvp; s->rules.raze = cfg->rules.raze;
     sv->g = guard_create(secret[1], cfg->guard);
+    if (sv->g && cfg->guard_file) guard_load(sv->g, cfg->guard_file);
     sv->th = things_create(s);
     /* The character the world was made with waits for its owner */
     if (cfg->owner) memcpy(s->players[0].id, cfg->owner, SEC_KEY);
@@ -719,6 +744,7 @@ server *server_create(const server_config *cfg) {
 
 void server_destroy(server *sv) {
     if (!sv) return;
+    if (sv->cfg.guard_file) guard_save(sv->g, sv->cfg.guard_file);
     things_destroy(sv->th);
     host_destroy(sv->h);
     guard_destroy(sv->g);

@@ -27,6 +27,8 @@ int console_exec(const char *line);                       /* ';' separates comma
 int console_exec_file(const char *path);
 void console_print(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void console_cheats(int on);
+/* While set, cheat commands are not run here but handed to fn as typed: the world is somebody else's to change */
+void console_cheats_elsewhere(cmd_fn fn);
 
 /* Interactive state */
 typedef enum console_key { CK_ENTER, CK_BACKSPACE, CK_DELETE, CK_LEFT, CK_RIGHT, CK_HOME, CK_END, CK_UP, CK_DOWN,

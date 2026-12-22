@@ -332,6 +332,101 @@ static void test_own(void) {
     stop();
 }
 
+/* --- the console of somebody else's world: the server does it, for its admins --- */
+static int answered(int c, const char *line, const char *expect) {
+    proto_chat got = { 0 };
+    while (client_chat_next(O.cl[c], &got)) { }
+    client_admin(O.cl[c], line);
+    online_run(&O, c == A ? 30 : 100);                 /* a player is heard as often as in chat */
+    const int heard = client_chat_next(O.cl[c], &got) && got.kind == CHAT_SERVER && got.from == MAX_PLAYERS;
+    if (!heard || (expect && !strstr(got.text, expect))) { printf("  '%s' was answered with '%s'\n", line, heard ? got.text : "(nothing)"); return 0; }
+    return 1;
+}
+static void test_admin(void) {
+    sec_identity ada_key;
+    u8 seed[32] = { 0, 0, 77 };                         /* as online_join makes the first client's */
+    sec_identity_from_seed(&ada_key, seed);
+    start(40, 0.02f, (server_config){ .admins = (const u8 (*)[SEC_KEY])ada_key.pk, .admin_count = 1 });
+    sim *const wa = O.world[A], *const wb = O.world[B];
+    player *const ada = &S->players[pa], *const bob = &S->players[pb];
+    const int plank = item_of("plank");
+    server_stats st;
+    CHECK(client_info(O.cl[A])->role == ROLE_ADMIN && client_info(O.cl[B])->role == ROLE_PLAYER, "roles on the cards: %d and %d", client_info(O.cl[A])->role, client_info(O.cl[B])->role);
+
+    /* Bob asks: nothing happens, whatever he asks for */
+    static const char *const asked[] = { "give plank 30", "god 1", "noclip 1", "build.free 1", "craft.free 1", "tp 900 900", "time 3", "weather acid 600", "research all", "insight 5000", "kill", "spawn bear 5", "climate 5", "place foundation_wood", "ai.freeze 1", "raid 100" };
+    const double t0 = S->time;
+    const vec3 stood = bob->body.pos;
+    const int creatures = 0;                            /* bears, that is: the world brings its own animals meanwhile */
+    int pieces = 0;
+    for (int i = 0; i < S->piece_top; i++) pieces += S->pieces[i].used;
+    for (size_t i = 0; i < COUNT(asked); i++) CHECK(answered(B, asked[i], "Only the server's admins"), "%s", asked[i]);
+    int creatures_now = 0, pieces_now = 0, knows = 0;
+    for (int i = 0; i < S->creature_top; i++) creatures_now += S->creatures[i].used && S->creatures[i].def == content_find_creature(&C, "bear");
+    for (int i = 0; i < S->piece_top; i++) pieces_now += S->pieces[i].used;
+    for (int i = 0; i < C.research_count; i++) knows += bob->known[i] != 0 && !S->players[pa].known[i];
+    server_get_stats(O.sv, &st);
+    CHECK(st.admin == 0 && st.admin_refused == COUNT(asked), "%llu refused, %llu done", (unsigned long long)st.admin_refused, (unsigned long long)st.admin);
+    CHECK(!slots_count(bob->bag, BAG_SLOTS, plank) && !bob->cheats.god && !bob->cheats.noclip && !bob->cheats.build_free && !bob->cheats.craft_free && v3_dist(bob->body.pos, stood) < 1 && S->time - t0 < 60 && !knows && bob->insight < 5000
+          && creatures_now == creatures && pieces_now == pieces && S->climate_stage == 0 && !S->cheats.no_ai, "a player's console changed the world: %d planks, moved %.1f m, %.0f s, knows %d, insight %u, bears %d/%d, pieces %d/%d", slots_count(bob->bag, BAG_SLOTS, plank), (double)v3_dist(bob->body.pos, stood), S->time - t0, knows, bob->insight, creatures_now, creatures, pieces_now, pieces);
+
+    /* Ada is an admin: the same words are carried out, on the server, and her copy follows */
+    CHECK(answered(A, "give plank 30", "30 plank"));
+    CHECK(slots_count(ada->bag, BAG_SLOTS, plank) == 30 && slots_count(wa->players[pa].bag, BAG_SLOTS, plank) == 30, "30 planks: %d on the server, %d at hers", slots_count(ada->bag, BAG_SLOTS, plank), slots_count(wa->players[pa].bag, BAG_SLOTS, plank));
+    CHECK(answered(A, "god 1", "god mode on") && ada->cheats.god);
+    player_hurt(S, pa, 1000, ada->body.pos);
+    online_run(&O, 30);
+    CHECK(!ada->life.dead && !wa->players[pa].life.dead, "nothing hurts her");
+    CHECK(answered(A, "god 0", "god mode off") && !ada->cheats.god);
+    CHECK(answered(A, "build.free", "free building on") && ada->cheats.build_free && wa->players[pa].cheats.build_free, "her build menu knows");
+    CHECK(answered(A, "tp 300 260", "at 300 260"));
+    online_run(&O, 60);
+    CHECK(fabsf(ada->body.pos.x - 300) < 1 && fabsf(ada->body.pos.z - 260) < 1 && v3_dist(wa->players[pa].body.pos, ada->body.pos) < 0.2f, "moved: the server has her at %.1f %.1f, she herself %.2f m from there",
+          (double)ada->body.pos.x, (double)ada->body.pos.z, (double)v3_dist(wa->players[pa].body.pos, ada->body.pos));
+    CHECK(answered(A, "tp 206 203", "at 206 203"));
+    online_run(&O, 60);
+    CHECK(answered(A, "time 3", "3.00 h"));
+    online_run(&O, 60);
+    CHECK(fabsf(day_fraction(S->time) * 24 - 3) < 0.1f && fabs(wa->time - S->time) < 0.5 && fabs(wb->time - S->time) < 0.5, "three in the morning for everybody: %.2f s and %.2f s off", wa->time - S->time, wb->time - S->time);
+    CHECK(answered(A, "weather acid 600", "acid"));
+    online_run(&O, 60);
+    CHECK(S->weather.kind == WEATHER_ACID_RAIN && wa->weather.kind == WEATHER_ACID_RAIN && wb->weather.kind == WEATHER_ACID_RAIN, "acid rain: %d on the server, %d and %d shown", S->weather.kind, wa->weather.kind, wb->weather.kind);
+    CHECK(answered(A, "weather clear 600", "clear"));
+    CHECK(answered(A, "research all", "everything"));
+    online_run(&O, 30);
+    CHECK(!memcmp(wa->players[pa].known, ada->known, sizeof ada->known) && ada->known[C.research_count - 1], "she knows it all, and knows that she does");
+    CHECK(answered(A, "ai.freeze 1", "frozen on") && S->cheats.no_ai);
+    O.in[A] = look_at(S, pa, v3_add(bob->body.pos, v3(0, 1, 0)));
+    online_run(&O, 30);
+    CHECK(answered(A, "spawn wolf 3", "3 wolf"));
+    online_run(&O, 60);
+    int wolves = 0, shown = 0;
+    for (int i = 0; i < S->creature_top; i++) if (S->creatures[i].used && S->creatures[i].def == content_find_creature(&C, "wolf") && S->creatures[i].mode != CM_DEAD) { wolves++; shown += wb->creatures[i].used; }
+    CHECK(wolves >= 3 && shown >= 3, "%d wolves, %d of them at Bob's", wolves, shown);
+    CHECK(answered(A, "kill", "creatures"));
+    online_run(&O, 30);
+    int alive = 0;
+    for (int i = 0; i < S->creature_top; i++) alive += S->creatures[i].used && S->creatures[i].mode != CM_DEAD;
+    CHECK(!alive, "%d still live", alive);
+    CHECK(answered(A, "place foundation_wood 0 0 -6", "foundation_wood"));
+    online_run(&O, 60);
+    int placed = -1;
+    for (int i = 0; i < S->piece_top; i++) if (S->pieces[i].used && S->pieces[i].def == piece_of("foundation_wood")) placed = i;
+    CHECK(placed >= 0 && wa->pieces[placed].used && wb->pieces[placed].used, "built from the console");
+    /* What makes no sense is answered and does nothing */
+    char big[PROTO_CHAT];
+    memset(big, 'x', sizeof big - 1); big[sizeof big - 1] = 0; memcpy(big, "give ", 5);
+    CHECK(answered(A, "give", "give <item>") && answered(A, "give nothing_like_this", "give <item>") && answered(A, "give plank nan", "not a number") && answered(A, "tp 1e40 5", "not a number") && answered(A, "open the gate", "does not know")
+          && answered(A, big, "give <item>") && answered(A, "tp -99999 99999", "at ") && answered(A, "place foundation_wood 1e9 1e9 1e9 1e9", "foundation_wood") && answered(A, "spawn wolf 100000", "wolf") && answered(A, "\"\" \"\" \"", 0), "nonsense");
+    CHECK(fabsf(ada->body.pos.x) <= WORLD_HALF && fabsf(ada->body.pos.z) <= WORLD_HALF && isfinite(ada->body.pos.y), "inside the world still");
+    CHECK(answered(A, "kill", "creatures") && answered(A, "tp 206 203", "at "));
+    online_run(&O, 90);
+    CHECK(!online_differs(S, wa, pa, 5) && !online_differs(S, wb, pb, 5), "both copies after all that");
+    server_get_stats(O.sv, &st);
+    CHECK(st.admin >= 25 && st.admin_refused == COUNT(asked), "%llu lines carried out", (unsigned long long)st.admin);
+    stop();
+}
+
 /* --- what is behind cover is not told, and comes before it shows --- */
 static void test_hidden(void) {
     start(40, 0, (server_config){ 0 });
@@ -697,6 +792,7 @@ int main(void) {
     test_decoy();
     test_loss();
     test_talk();
+    test_admin();
     test_big_join();
     if (g_fails) printf("%d failed\n", g_fails); else printf("online world ok\n");
     return g_fails != 0;
