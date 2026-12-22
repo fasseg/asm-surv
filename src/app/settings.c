@@ -76,7 +76,7 @@ static const cvar vars[] = {
     { "r.fps_cap", "0 = no limit", &set.fps_cap, 0, 0, 500, I, changed },
     { "r.fov", "vertical field of view in degrees", &set.fov, 62, 45, 100, S, changed },
     { "r.fullscreen", "", &set.fullscreen, 0, 0, 1, B, changed },
-    { "r.debug", "1 occlusion 2 normals 3 motion 4 roughness 5 sky 6 depth", &set.debug, 0, 0, 6, CVAR_INT, changed },
+    { "r.debug", "1 occlusion 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings", &set.debug, 0, 0, 7, CVAR_INT, changed },
     { "ui.scale", "", &set.ui_scale, 1, 0.6f, 1.6f, S, changed },
     { "ui.hud", "", &set.hud, 1, 0, 1, B, changed },
     { "ui.hints", "tutorial hints", &set.hints, 1, 0, 1, B, changed },
