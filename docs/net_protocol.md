@@ -833,8 +833,13 @@ length of an attack the server puts the other players and creatures within 300 m
 250 ms, never more than the measured round trip explains. Measured with fists on a dodging target at 100 ms round
 trip: 35 of 36 blows land, 17 of 36 without (`test_rewind`).
 
-The guard is fed from here: for every player the body nearest to his crosshair, in sight or not, whether a shot
-followed, and whether it hit (`guard_aim`).
+What is shot flies, so it is as old as the shooter's view: it goes through the ticks since then at once, past everybody
+where they were in each of them, and on with the world from there (`shots_catch_up`). With a rifle at 15 m, same line:
+20 of 20 bullets hit, 9 of 20 without. The price is the usual one: a target may be hit up to 250 ms after stepping
+behind cover. Rockets, grenades and mines do not catch up.
+
+The guard is fed from here: for every player the body nearest to his crosshair where he saw it, in sight or not,
+whether a shot followed, and whether it hit (`guard_aim`).
 
 ## 22. Decoys
 
@@ -898,6 +903,7 @@ have got, at a place never in her sight; the other client is told nothing).
 | `test_online_play` | the play bot's game through a client, the guard and the server's door; the copy compared on the way |
 | `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing, also on a bad line |
 | `test_online_fuzz` | section 23 |
+| `make load-test` | the real server program and 128 real clients over UDP on one machine, among them six who cheat; `LOAD_TIME` in seconds (not part of `make test`) |
 | `build/plain/bench_sim online` | a town of 30,000 pieces on a server, 128 clients at 150 ms each way and 5% loss playing by the rules (not part of `make test`) |
 
 **Do the tests notice a broken rule?** Removed or broken one at a time: health leaked into the hit counter
@@ -929,6 +935,18 @@ shared with other work:
 | orders | 67,139 sent, all of them judged by the simulation, none held back by the limits |
 | the guard | no evidence against anybody, score 0.0, nobody put out |
 | all 128 in their own bodies | 4.3 s of game time after the first knocked |
+
+**Half an hour with 128 clients** (`make load-test LOAD_TIME=1800`, 22 December 2026, everything on one machine, so no
+word on real lines; the bots walk in ten groups, build nothing, and six hunt):
+
+| | |
+|---|---|
+| tick | 2.7 ms on average, 13.3 at worst, none lost; 16 to 25% of one core |
+| down, to each | 13 to 22 kB/s on average, 23.0 for the worst off in any minute |
+| up | 2.8 kB/s |
+| memory | 145 MB, 157 from the first save on, 158.5 at the end |
+| honest | 122, none suspected, none put out |
+| the cheats | bad orders proven and kicked after 10 s; fast clock, order flood, snap aim and the one who watches through walls suspect; chat flood held back by its limit, which is no evidence |
 
 **Joining a world of 30,000 pieces** that sixteen people own (`test_big_join`): over 20 Mbit/s and 30 ms playing after
 0.72 s, everything there after 2.9 s; over 2 Mbit/s after 5.2 s. 934 kB of things (31 bytes a piece with owner, lock

@@ -67,4 +67,6 @@ The agents are not built yet; the server's side is (`--wardens FILE`, `tests/tes
   for a public server. Bans go by key (`bans.txt`): they stop the honest and the lazy, not somebody who makes a new key
   from another address.
 - Griefing that stays outside every rule: walling a base in from beyond its claim, luring creatures to it.
+- It takes time: among 128 bots (`make load-test`) the snap aim was suspect within two minutes, the one who watches
+  through walls only within half an hour, because hidden players are mostly not sent to him at all.
 - The thresholds come from modelled players. **Run a server with `watch` only and look at real cases before trusting them.**
