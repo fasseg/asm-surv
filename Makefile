@@ -25,7 +25,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine run install assets test $(TESTS:%=test-%) check-data clean
+.PHONY: all engine run install assets test $(TESTS:%=test-%) check-data fuzz-net bench-net clean
 all: $(BUILD)/asm-surv
 
 engine:
@@ -60,6 +60,22 @@ $(BUILD)/tests/test_%: $(BUILD)/san/tests/test_%.o $(call SAN_OBJ,$(TEST_SRC)) $
 $(BUILD)/tests/test_net_%: $(BUILD)/san/tests/test_net_%.o $(call SAN_OBJ,$(NET_SRC))
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+# Longer runs of what test_net_fuzz does briefly: make fuzz-net FUZZ_TIME=600 [FUZZ_SEED=n]
+FUZZ_TIME ?= 60
+FUZZ_SEED ?= 0
+$(BUILD)/tests/fuzz_net: $(BUILD)/san/tests/fuzz_net.o $(call SAN_OBJ,$(NET_SRC))
+	@mkdir -p $(@D)
+	$(CC) $(SAN) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+fuzz-net: $(BUILD)/tests/fuzz_net
+	$< $(FUZZ_TIME) $(FUZZ_SEED)
+
+# What a full server costs: 128 clients over real UDP on this machine, about 15 s. Built without sanitizers.
+$(BUILD)/tests/bench_net: $(call OBJ,tests/bench_net.c $(NET_SRC))
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm
+bench-net: $(BUILD)/tests/bench_net
+	$<
+
 $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
 test: $(TESTS:%=test-%)

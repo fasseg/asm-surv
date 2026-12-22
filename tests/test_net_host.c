@@ -295,6 +295,31 @@ static void test_full_and_work(void) {
     net_sim_destroy(g_world);
 }
 
+/* A whole flat behind one address joins at the same moment: more than the server lets one address start at once */
+static void test_crowd(void) {
+    enum { N = 24 };
+    static peer server, c[N];
+    world(7, 10);
+    const host_config sc = config(&server, 1, "10.0.0.1:7777", 1);
+    start(&server, &sc);
+    for (u32 i = 0; i < N; i++) {
+        char addr[32];
+        snprintf(addr, sizeof addr, "10.0.7.1:%u", 1000 + i);
+        client(&c[i], 60 + i, addr);
+        c[i].conn = host_connect(c[i].h, "10.0.0.1:7777", 0, 0, 0);
+    }
+    int ms = 0, up = 0;
+    for (; ms < 15000 && up < N; ms += 50) { run(50); up = 0; for (int i = 0; i < N; i++) up += c[i].connected; }
+    host_totals n;
+    host_get_totals(server.h, &n);
+    CHECK(up == N && host_count(server.h) == N && n.busy > 0);
+    for (int i = 0; i < N; i++) CHECK(c[i].disconnected == 0);
+    printf("test_net_host: %d clients behind one address all joined after %.1f s; %llu of them were asked to wait, %llu packets over the address's allowance\n", N, ms * 1e-3, (unsigned long long)n.busy, (unsigned long long)n.stranger_limited);
+    end(&server);
+    for (int i = 0; i < N; i++) end(&c[i]);
+    net_sim_destroy(g_world);
+}
+
 /* --- strangers --- */
 
 enum { ASKS = 1 << 16 };
@@ -689,6 +714,7 @@ int main(void) {
     const clock_t t0 = clock();
     test_join();
     test_full_and_work();
+    test_crowd();
     test_strangers();
     test_limits_and_moving();
     test_lan();

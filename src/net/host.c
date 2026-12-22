@@ -26,7 +26,7 @@ static_assert(HOST_INFO_SIZE <= HOST_QUERY_SIZE, "an answer may not be larger th
 static const u8 query_magic[4] = { 'A', 'S', 'R', 'V' };
 
 enum { SLOT_FREE, SLOT_PENDING, SLOT_REFUSED, SLOT_LIVE, SLOT_OUT, SLOT_DEAD };
-enum { OUT_LOOKUP, OUT_HELLO, OUT_JOB, OUT_FINISH, OUT_OPEN };
+enum { OUT_LOOKUP, OUT_HELLO, OUT_JOB, OUT_WAIT, OUT_FINISH, OUT_OPEN };
 enum { JOB_RUN, JOB_DONE, JOB_LEFT };
 enum { JOB_WORK, JOB_PASSWORD };
 
@@ -51,7 +51,7 @@ typedef struct outgoing {
     u8 pinned[SEC_KEY], finish[SEC_FINISH_SIZE];
     char password[128];
     job *job;
-    i64 next_send, resend, deadline;
+    i64 next_send, resend, deadline, give_up;
 } outgoing;
 
 typedef struct conn {
@@ -503,6 +503,13 @@ static void on_reply(host *h, const net_addr *from, const u8 *pkt, int len) {
             break;
         case SEC_FINISH: finish(h, c); break;
         default:
+            if (o->cl.reason == NET_BUSY && h->now < o->give_up) {
+                /* The server has its hands full, perhaps with others behind our own address: ask again shortly */
+                u32 spread;
+                sec_random(&spread, sizeof spread);
+                o->state = OUT_WAIT; o->next_send = h->now + 200000 + spread % 400000;
+                break;
+            }
             text[0] = 0;
             if (o->cl.reason == NET_VERSION) snprintf(text, sizeof text, "the server speaks version %u, we speak %u", o->cl.server_version, SEC_VERSION);
             drop(h, c, o->cl.reason, text, o->cl.reason != NET_KEY_CHANGED);   /* that one is our own decision */
@@ -521,6 +528,7 @@ static void out_tick(host *h, conn *c) {
         o->addr_count = n;
         c->addr = o->addrs[0];
         net_lookup_free(o->lookup); o->lookup = 0;
+        o->give_up = h->now + 2 * CONNECT_TIME;
         attempt(h, c, 0);
         return;
     }
@@ -536,6 +544,9 @@ static void out_tick(host *h, conn *c) {
         if (kind == JOB_PASSWORD) { finish(h, c); return; }
         o->state = OUT_HELLO; o->resend = RESEND_FIRST; o->deadline = h->now + CONNECT_TIME;
         send_hello(h, c);
+        return;
+    case OUT_WAIT:
+        if (h->now >= o->next_send) attempt(h, c, o->tried_work);
         return;
     case OUT_HELLO:
         if (h->now >= o->deadline) drop(h, c, NET_TIMEOUT, "", 0);

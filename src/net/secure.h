@@ -13,7 +13,7 @@ enum {
     SEC_MAX_PLAIN = 1200 - SEC_OVERHEAD,
     SEC_REPLAY = 1024,             /* packets behind the newest that may still arrive */
     SEC_COOKIE_LIFE = 60,          /* seconds. Has to cover the client's proof of work */
-    SEC_WORK_MAX = 28,             /* bits of work a client agrees to do */
+    SEC_WORK_MAX = 24,             /* bits of work a client agrees to do: about 3 s on one core (5 million tries a second measured); more would not fit a cookie's life on slow machines */
 };
 
 /* The low four bits of every packet's first byte */
