@@ -27,3 +27,6 @@ Your own scene:
 - [API and tests](docs/api.md)
 - [.pak format](docs/pak_format.md)
 - Arch package: `packing/arch`
+
+## License
+All rights reserved, see [LICENSE](LICENSE). Files in `third_party/` and the cooker's dependencies keep their own licenses.

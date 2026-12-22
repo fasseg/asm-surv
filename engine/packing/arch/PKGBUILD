@@ -3,7 +3,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="3D engine written in x86-64 assembly, using Vulkan and Wayland"
 arch=('x86_64')
-license=('custom')  # the project has no license yet
+license=('LicenseRef-engine-asm')  # all rights reserved
 depends=('glibc' 'vulkan-icd-loader' 'wayland')
 makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo')
 optdepends=('vulkan-validation-layers: demo --validate')
@@ -28,6 +28,7 @@ package() {
   install -Dm755 build/bin/demo -t "$pkgdir/usr/lib/$pkgname/"
   install -Dm755 build/cooker/release/cooker "$pkgdir/usr/bin/$pkgname-cooker"
   install -Dm644 build/assets/demo.pak -t "$pkgdir/usr/share/$pkgname/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 docs/api.md docs/pak_format.md -t "$pkgdir/usr/share/doc/$pkgname/"
   install -Dm755 /dev/stdin "$pkgdir/usr/bin/$pkgname-demo" <<'SCRIPT'
 #!/usr/bin/env bash
