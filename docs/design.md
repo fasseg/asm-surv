@@ -32,12 +32,50 @@ Up to 128 (`MAX_PLAYERS`) in one simulation, `sim->players[]`. A slot is `used` 
 - Creatures keep the player they are busy with (`creature.target`): the one they notice, the one who struck them, for
   raiders the one the raid came for. Only the three nearest are sensed properly, so a crowd costs no more rays.
 - Wildlife is spawned per area: people within 140 m of somebody with a lower number share that one's ring, so a crowd
-  has no more animals around it than one person, and people far apart each have their own. The limits on creatures
-  alive at once are still those of one world.
-- Bases: once online, pieces in the same or touching 16 m cells are one base (`base_state`, up to 256; bases grow
-  together, they never split). Heat, warning and raid belong to a base; raiders come for somebody who built there and
+  has no more animals around it than one person, and people far apart each have their own.
+- Bases: once online, pieces in the same or touching 16 m cells are one base (`base_state`, up to 16,384: as many as
+  can exist, since no two share a block of 2 x 2 cells; bases grow together, they never split). Heat, warning and raid belong to a base; raiders come for somebody who built there and
   is within 150 m, and the news of a raid reaches who is near.
 - The app shows one of them: `g.me` and `me()` in `src/app/app.h` are the only way app and UI name a player.
+
+## A full server
+Built and measured for 128 players, 30,000 pieces and 500 creatures: `make bench-sim` (`tests/bench_sim.c`) builds that
+town on the real world and fails above 6 ms a tick on average or 14 ms in the worst tick.
+
+| | alone | server |
+|---|---|---|
+| pieces, devices, links, containers | 65,536, 16,384, 32,768, 16,384 | the same |
+| creatures alive, of them wildlife, bodies | 72, 34, 32 | 880, 640 shared between the places where people are, 128 |
+| drops, projectiles, rooms, bases, physics bodies | 4,096, 2,048, 4,096, 1, 262,144 | bases 16,384 |
+
+- Loops stop at the highest used slot (`piece_top`, `device_top`, `creature_top`, `drop_top`, `projectile_top`,
+  `base_top`), free slots are searched from a hint (`piece_free`, ...). Whoever fills or empties a slot by hand
+  (tests) calls `sim_tops`.
+- **Groups.** Stability and rooms are worked out for one group of pieces at a time: alone that is everything, as it
+  always was; on a server each base (the world's own piece carries in every one). So a wall put up costs what its
+  base costs. `structure_dirty` and `rooms_dirty`: 0 nothing to do, 1 everything (anybody may set it, loading does),
+  2 the groups that `build.c` and `rooms.c` have marked.
+- **Stability** of a group is solved from a copy of it, 1,024 steps a tick, and written back to the pieces that did not
+  change meanwhile; a group that changed is solved again. Loose pieces fall in portions (an eighth of what is left of a
+  group, 6 to 64, 96 a tick in all). Alone the copy is solved in one tick and the result is the old one.
+- **Rooms** of a group are mapped when it has settled. A base of 16,000 pieces and more is mapped over several ticks
+  (12,000 pieces a tick) from a copy; until it is through the old rooms stand, and no other base is mapped. Room slots
+  have holes now: `rooms[i].used`, `room_count` is one past the highest.
+- What these two keep beside the saved state (`sim->build_work`, `rooms_work`, also `near_work`) is theirs, made when
+  needed and thrown away by `sim_rebuild`. Their scratch memory is shared by all games of a process: tick them on one
+  thread.
+- `near.c`: creatures and drops by 16 m square, made again when they moved; used for what a player looks at and for
+  drops that merge. `near_creatures` and `near_drops` give slots in rising order, so "the first wins" stays true.
+- Creatures take turns in blocks of 128 slots, each block with a path and a choice of prey a tick.
+- **Stamps** (`stamps.c`, `sim_stamps_on`): for every piece, device, container, drop, node, creature and link the tick of
+  its last change that others can see, for whoever sends the world. Taken at the end of a tick by comparing a mark of
+  what shows with the last one, so no code has to report a change. Not saved; a game alone has none.
+- **Saving while the game goes on:** `sim_copy_state` copies the state between two ticks (2.5 ms with the world full,
+  under 1 ms for the town) into memory that was written to once before; `sim_save` of the copy gives the same file and
+  can run on another thread.
+- Still in one go: mapping the rooms of everything alone in the world (20 ms for the bench town of 30,000 pieces in
+  120 houses, which nobody builds alone; 2 ms for one house of 12,000), `network.c` (every sixth tick over all
+  devices: 0.9 ms with 16,384), loading (about 65 ms for the town).
 
 ## What comes from outside
 A server takes inputs and commands from programs it does not know. `src/sim/check.c` is the one door:

@@ -484,6 +484,18 @@ static void scene_load(void) {
     printf("  loading %.0f ms, bodies again %.0f ms\n", load_ms, wall_ms() - t0);
     for (int i = 0; i < 600; i++) { drive(&d, s); timed(s, &d, &m); }
     report("first ticks after loading", &m, 1);
+    /* And saving it again: the copy that a server saves from, and the file */
+    sim *copy = malloc(sizeof *copy);
+    memset(copy, 1, sizeof *copy);
+    double copying = 1e9;
+    for (int k = 0; k < 5; k++) { const double c0 = wall_ms(); sim_copy_state(s, copy); copying = minf((float)copying, (float)(wall_ms() - c0)); }
+    const double s0 = wall_ms();
+    if (sim_save(copy, SAVE ".again")) printf("  can't save\n");
+    struct stat st = { 0 };
+    stat(SAVE ".again", &st);
+    printf("  the town: copying the state to save from %.2f ms, saving %.1f MB from the copy %.0f ms\n", copying, (double)st.st_size / 1048576, wall_ms() - s0);
+    remove(SAVE ".again");
+    free(copy);
     sim_destroy(s);
 }
 
@@ -545,11 +557,23 @@ static void scene_full(void) {
     for (int k = 0; k < 3; k++) { const double t0 = wall_ms(); if (sim_save(s, path)) printf("  can't save\n"); best = minf((float)best, (float)(wall_ms() - t0)); }
     struct stat st = { 0 };
     stat(path, &st);
-    sim *volatile copy = malloc(sizeof *copy);
+    sim *volatile copy = calloc(1, sizeof *copy);
     double whole = 1e9;
     u64 sum = 0;
-    for (int k = 0; k < 6; k++) { const double t0 = wall_ms(); memcpy(copy, s, sizeof *copy); whole = minf((float)whole, (float)(wall_ms() - t0)); sum += copy->tick + copy->pieces[k].def; }
-    printf("  sizeof(sim) %.1f MB, save %.1f MB in %.0f ms, copying the whole state %.2f ms (%llu)\n", (double)sizeof(sim) / 1048576, (double)st.st_size / 1048576, best, whole, (unsigned long long)sum % 10);
+    double cold = 0;
+    for (int k = 0; k < 6; k++) {
+        const double t0 = wall_ms();
+        sim_copy_state(s, copy);
+        const double took = wall_ms() - t0;
+        if (!k) cold = took;                     /* the first time the memory is new to the machine */
+        whole = minf((float)whole, (float)took);
+        sum += copy->tick + copy->pieces[k].def;
+    }
+    const double t1 = wall_ms();
+    if (sim_save(copy, path)) printf("  can't save the copy\n");
+    const double from_copy = wall_ms() - t1;
+    printf("  sizeof(sim) %.1f MB, save %.1f MB in %.0f ms; copying the state to save from %.2f ms (%.2f the first time), saving the copy %.0f ms%s\n",
+           (double)sizeof(sim) / 1048576, (double)st.st_size / 1048576, best, whole, cold, from_copy, sum ? "" : " ");
     free(copy);
     remove(path); for (int k = 1; k <= 3; k++) { char old[80]; snprintf(old, sizeof old, "%s.%d", path, k); remove(old); }
     sim_destroy(s);
