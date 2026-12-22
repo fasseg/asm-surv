@@ -191,11 +191,8 @@ float online_ticks(sim_input *held, float dt) {
 }
 
 /* --- what the screens show and what they ask for ---
- * TODO(multi-net), with the messages of f8b87ec: name, crew, role, ping of others from client_player(), the server's
- * name, places and note from client_info(), online_say() = client_say() and every client_chat_next() line to
- * online_heard() (CHAT_SERVER becomes TALK_NEWS), kick and ban through client_admin().
  * No message has these yet: a permanent id per player, crew names, where crew members are, how long a body stays,
- * the list of bans. What is empty the screens leave out. */
+ * bans, and admin lines that kick or ban on a server of others. Left empty, and the screens leave them out. */
 
 static u16 ping_of(host *h, host_conn c) {
     host_stats st;
@@ -203,21 +200,28 @@ static u16 ping_of(host *h, host_conn c) {
 }
 void online_feed_frame(void) {
     online_feed *const f = &online_now;
+    const u32 mine = online_me();
     memset(f, 0, sizeof *f);
     if (!o.cl || g.mode != MODE_GAME) return;
-    f->on = 1;
+    const proto_info *const card = online_info();
+    f->on = f->can_chat = 1;
     f->hosting = f->can_kick = o.hosting;
-    if (o.hosting) { snprintf(f->server, sizeof f->server, "%s", o.server_name); f->slots = o.scfg.host.max_conns; }
+    text_clean(f->server, sizeof f->server, card->name);
+    text_clean(f->note, sizeof f->note, card->note);
+    f->slots = card->slots;
     for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        const proto_roster *const r = online_player(i);
         online_person *const p = &f->people[i];
-        text_clean(p->name, sizeof p->name, client_name(o.cl, i));
-        p->here = p->name[0] || i == client_me(o.cl);
-        if (o.sv && p->here) p->ping_ms = ping_of(server_host(o.sv), server_conn(o.sv, i));
+        if (!r) continue;
+        p->here = 1; p->admin = r->role == 1; p->crew = r->crew;
+        p->ping_ms = r->ping_ms;
+        text_clean(p->name, sizeof p->name, r->name);
+        if (!p->name[0]) snprintf(p->name, sizeof p->name, "Player %u", i + 1);   /* a name of nothing the font has */
     }
-    f->people[client_me(o.cl)].ping_ms = ping_of(client_host(o.cl), client_conn(o.cl));
-    f->people[client_me(o.cl)].admin = (u8)o.hosting;
+    f->people[mine].here = 1;
+    f->people[mine].ping_ms = ping_of(client_host(o.cl), client_conn(o.cl));      /* ours is fresher than the list's */
+    for (proto_chat m; online_chat(&m);) online_heard(m.kind == CHAT_CREW ? TALK_CREW : m.kind == CHAT_SERVER ? TALK_NEWS : TALK_ALL, m.kind == CHAT_SERVER ? NOBODY : m.from, m.text);
 }
-int online_say(int crew, const char *text) { (void)crew; (void)text; return -1; }
 int online_kick(u32 who, const char *why) {
     const host_conn c = o.sv && who < MAX_PLAYERS && who != client_me(o.cl) ? server_conn(o.sv, who) : 0;
     if (!c) return -1;

@@ -34,7 +34,6 @@ online_stage online_stage_now(void);
 void online_cancel(void);                       /* stops joining, at once or as soon as the world in the making lets go */
 sim *online_world(void);                        /* the world this process hosts, to save it. 0 otherwise */
 void online_feed_frame(void);                   /* fills online_now */
-int online_say(int crew, const char *text);     /* 0 = sent */
 int online_kick(u32 who, const char *why);      /* 0 = done, for these three */
 int online_ban_player(u32 who);
 int online_unban(u64 id);

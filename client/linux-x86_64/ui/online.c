@@ -628,7 +628,7 @@ void online_loading(void) {
 
 /* --- chat --- */
 
-static chat_log talk; static chat_rate rate; static char line[CHAT_TEXT]; static int to_crew, talk_fresh; static float talk_scroll, hushed_until; static float list_shown, tab_at = -1;
+static chat_log talk; static chat_rate rate; static char line[CHAT_TEXT]; static int to_crew, talk_fresh, just_opened; static float talk_scroll, hushed_until; static float list_shown, tab_at = -1;
 enum { TALK_WIDE = 480, TALK_SECONDS = 14 };
 
 int online_chatting(void) { return focus == F_CHAT && online_now.on && g.mode == MODE_GAME; }
@@ -707,11 +707,12 @@ static void talk_draw(void) {
     if (wait > 0) ui_textf(x + 100, fy + 39, 14, C_ACCENT, LEFT, "Not so fast: the next one in %.0f s", (double)ceilf(wait));
     else ui_text(x + 100, fy + 39, 14, C_DIM, LEFT, in_crew() ? "Enter sends, Tab changes who hears it, Esc closes" : "Enter sends, Esc closes");
     if (left < 40) ui_textf(x + w, fy + 39, 14, left ? C_DIM : C_BAD, RIGHT, "%d left", left);
-    if (enter) {
+    if (just_opened) { just_opened = 0; focus = F_CHAT; }          /* the Enter that opened it is not one that sends */
+    else if (enter) {
         char out[CHAT_TEXT];
         if (!text_clean(out, sizeof out, line)) line[0] = 0;
         else if (wait > 0) { ui_beep(2); focus = F_CHAT; }
-        else if (online_say(to_crew, out)) { ui_beep(2); focus = F_CHAT; }
+        else if (online_say(to_crew ? CHAT_CREW : CHAT_ALL, out)) { ui_beep(2); focus = F_CHAT; }
         else { (void)chat_rate_take(&rate, g.time); line[0] = 0; }
     }
     ui_modal(0);
@@ -768,7 +769,7 @@ static void who_draw(void) {
             const u32 who = order[at];
             const online_person *p = &online_now.people[who];
             const float y = y0 + 26 + (float)i * line_h, name_w = (crews ? crew_x : ping_x - 50) - x - 12;
-            if (who == g.me) ui_box((rect){ x - 8, y - 2, in + 16, line_h - 1 }, fade(C_ACCENT, 0.13f * a), 2);
+            if (who == g.me) ui_box((rect){ x - 8, y - 2, in + 16, line_h - 1 }, fade(C_ACCENT, 0.06f * a), 2);
             const float used = ui_fit(x, y, name_w - (p->admin ? 20 : 0), 16, fade(person_color(who), a * (book_muted(&book, p->id, p->name) ? 0.45f : 1)), name_of(who));
             if (p->admin) star(x + used + 6, y - 1, fade(C_ACCENT, a));
             if (p->crew_name[0]) ui_fit(crew_x, y, ping_x - 50 - crew_x, 15, fade(p->crew == online_now.people[g.me].crew ? C_CREW : C_DIM, a), p->crew_name);
@@ -932,7 +933,7 @@ int online_keys(const eng_input *in) {
     else if (tab_at >= 0 && !(in->keys_down[0] >> K_TAB & 1)) { if (g.time - tab_at < 0.22f && !me()->life.dead && !me()->life.sleeping) app_open(WIN_INVENTORY); tab_at = -1; }
     if (ui_key(K_ENTER) || ui_key(K_KP_ENTER)) {
         if (!online_now.can_chat) { hud_note(C_DIM, "There is no chat on this server"); return 0; }
-        focus = F_CHAT; talk_fresh = 1; line[0] = 0;
+        focus = F_CHAT; talk_fresh = just_opened = 1; line[0] = 0;
         ui_typing();
         return 1;
     }
@@ -946,7 +947,7 @@ void online_hud(sim *s) {
     if (!world) { world = 1; chat_rate_reset(&rate, g.time); told[0] = 0; }
     if (online_now.note[0] && strcmp(told, online_now.note)) { memcpy(told, online_now.note, sizeof told); online_heard(TALK_NEWS, NOBODY, told); }
     if (!g.win && !me()->life.dead && !me()->life.sleeping && set.hud > 0) tags(s);
-    if (g.win < WIN_PAUSE && (set.hud > 0 || online_chatting())) talk_draw();
+    if (!g.win && (set.hud > 0 || online_chatting())) talk_draw();
     const int held = tab_at >= 0 && g.time - tab_at >= 0.22f && !g.win;
     list_shown = clampf(list_shown + (held ? ui.dt : -ui.dt) * 9, 0, 1);
     if (list_shown > 0.02f) who_draw();
