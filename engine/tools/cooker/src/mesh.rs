@@ -15,6 +15,7 @@ const MIN_REDUCTION: f32 = 0.15;
 /// Largest deformation accepted, relative to the mesh extent.
 const MAX_RELATIVE_ERROR: f32 = 0.2;
 const NORMAL_WEIGHT: f32 = 0.5;
+const PAINT_WEIGHT: f32 = 0.15;
 /// How much vertex cache efficiency may be traded for less overdraw.
 const OVERDRAW_THRESHOLD: f32 = 1.05;
 
@@ -92,20 +93,41 @@ fn with_lods(source: &Geometry, first: Vec<SkinnedVertex>, full: Vec<u32>) -> Re
 }
 
 fn quantize(corner: &Corner) -> Vertex {
-    let [x, y, z, handedness] = corner.tangent;
+    let [x, y, z, sign] = corner.tangent;
     Vertex {
         position: corner.position,
         normal: encode_octahedral(corner.normal),
         uv: corner.uv,
         tangent: encode_octahedral([x, y, z]),
-        handedness,
+        handedness: with_paint(sign, corner.paint),
     }
+}
+
+/// Paint hides in the mantissa: occlusion 8 bits, dirt 8 bits, wear 7 bits. None gives exactly +-1.
+fn with_paint(sign: f32, [occlusion, dirt, wear]: [f32; 3]) -> f32 {
+    let bits = |v: f32, max: f32| (v.clamp(0.0, 1.0) * max).round() as u32;
+    let mantissa = bits(occlusion, 255.0) << 15 | bits(dirt, 255.0) << 7 | bits(wear, 127.0);
+    f32::from_bits(sign.to_bits() & 0xff80_0000 | mantissa)
+}
+
+fn paint_of(handedness: f32) -> [f32; 3] {
+    let bits = handedness.to_bits();
+    let part = |shift: u32, max: u32| (bits >> shift & max) as f32 / max as f32;
+    [part(15, 255), part(7, 255), part(0, 127)]
 }
 
 fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
     let positions: Vec<Vec3> = vertices.iter().map(|v| v.position).collect();
-    let normals: Vec<f32> =
-        vertices.iter().flat_map(|v| crate::pak::decode_octahedral(v.normal)).collect();
+    let painted = vertices.iter().any(|v| v.handedness.abs() != 1.0);
+    let attributes: Vec<f32> = vertices
+        .iter()
+        .flat_map(|v| {
+            let paint = if painted { paint_of(v.handedness).to_vec() } else { Vec::new() };
+            crate::pak::decode_octahedral(v.normal).into_iter().chain(paint)
+        })
+        .collect();
+    let weights = [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT];
+    let weights = &weights[..if painted { 6 } else { 3 }];
     // One entry per vertex is required: the crate hands the raw pointer to C.
     let unlocked = vec![false; vertices.len()];
     let to_mesh_units = meshopt::simplify_scale_decoder(&positions);
@@ -120,9 +142,9 @@ fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
         let simplified = meshopt::simplify_with_attributes_and_locks_decoder(
             full,
             &positions,
-            &normals,
-            &[NORMAL_WEIGHT; 3],
-            size_of::<Vec3>(),
+            &attributes,
+            weights,
+            size_of_val(weights),
             &unlocked,
             target,
             MAX_RELATIVE_ERROR,

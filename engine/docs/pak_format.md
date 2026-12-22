@@ -36,7 +36,7 @@ Without instances the scene bounds are zero.
 | 12 | snorm16x2 | normal, octahedral |
 | 16 | f32x2 | uv |
 | 24 | snorm16x2 | tangent, octahedral |
-| 28 | f32 | tangent handedness, +1 or -1. bitangent = cross(n, t) * sign |
+| 28 | f32 | tangent handedness, its sign is the sign in bitangent = cross(n, t) * sign. Magnitude 1, or up to 2 with vertex paint in the mantissa: occlusion in bits 15-22, dirt in 7-14, edge wear in 0-6 |
 
 Octahedral encode: `p = n.xy / (|n.x| + |n.y| + |n.z|)`; if `n.z < 0`:
 `p = (1 - |p.yx|) * (p.x >= 0 ? 1 : -1, p.y >= 0 ? 1 : -1)`. snorm16 = round(clamp(p, -1, 1) * 32767).
@@ -63,7 +63,7 @@ u32 triangle list, counter-clockwise front faces. Relative to the mesh's `vertex
 | 32 | f32 | roughness factor |
 | 36 | f32 | normal scale |
 | 40 | f32 | alpha cutoff, 0 = opaque |
-| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked. Plants, ENG_FX only: bit 2 sways in the wind as a whole; bit 3 leaf cards, the whole part of u is the shade inside the crown in eighths, that of v the wind phase; bit 4 upright quads for eight directions, only the one towards the viewer is drawn |
+| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked. Plants, ENG_FX only: bit 2 sways in the wind as a whole; bit 3 leaf cards, the whole part of u is the shade inside the crown in eighths, that of v the wind phase; bit 4 upright quads for eight directions, only the one towards the viewer is drawn. Weathering: bit 5 the red channel of the metallic-roughness texture is ambient occlusion, bit 6 vertex paint: worn edges take the colour in bits 8-19 (bare metal with bit 7), dirt the one in bits 20-31. Colours are r, g, b from the lowest bit, 4 bits each, square root of linear. Only `ENG_FX` draws bits 2 and up |
 | 48 | u32 | base colour texture, 0xffffffff = none |
 | 52 | u32 | metallic-roughness texture (g = roughness, b = metallic) |
 | 56 | u32 | normal texture (rg only, z is reconstructed) |

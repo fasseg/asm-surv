@@ -13,6 +13,7 @@ pub struct Corner {
     pub uv: [f32; 2],
     pub tangent: [f32; 4],
     pub skin: Skin,
+    pub paint: [f32; 3],
 }
 
 /// The result may be empty if every triangle is degenerate.
@@ -48,7 +49,8 @@ fn validate(p: &Primitive) -> Result<()> {
         same(p.normals.as_ref().map(Vec::len))
             && same(p.uvs.as_ref().map(Vec::len))
             && same(p.tangents.as_ref().map(Vec::len))
-            && same(p.skin.as_ref().map(Vec::len)),
+            && same(p.skin.as_ref().map(Vec::len))
+            && same(p.paint.as_ref().map(Vec::len)),
         "vertex attributes differ in length"
     );
     ensure!(
@@ -80,6 +82,9 @@ fn corners(p: &Primitive) -> Vec<Corner> {
     }
     for (corner, &skin) in corners.iter_mut().zip(p.skin.iter().flatten()) {
         corner.skin = skin;
+    }
+    for (corner, &paint) in corners.iter_mut().zip(p.paint.iter().flatten()) {
+        corner.paint = paint;
     }
     corners
 }

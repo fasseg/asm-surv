@@ -27,7 +27,10 @@ pub const FLAG_PLANT: u32 = 4;
 pub const FLAG_CARD: u32 = 8;
 /// Upright quads for eight directions, of which the one facing the viewer is drawn.
 pub const FLAG_IMPOSTOR: u32 = 16;
-pub const FLAGS_PLANT: u32 = FLAG_PLANT | FLAG_CARD | FLAG_IMPOSTOR;
+pub const FLAG_OCCLUSION_IN_RED: u32 = 32;
+pub const FLAG_PAINT: u32 = 64;
+pub const FLAG_METAL_EDGE: u32 = 128;
+// Bits 8 to 31 are the paint's two colours.
 pub const BLOCK_BYTES: usize = 16;
 
 /// 32 bytes without padding, so it can be welded bytewise.
@@ -264,6 +267,17 @@ fn write_material(w: &mut Writer, m: &Material) {
     }
     if m.alpha_cutoff > 0.0 {
         flags |= FLAG_ALPHA_MASKED;
+    }
+    if m.occlusion_in_red {
+        flags |= FLAG_OCCLUSION_IN_RED;
+    }
+    if let Some(p) = m.paint {
+        // 4 bits per channel of the square root
+        let pack = |c: Vec3| c.iter().rev().fold(0, |all, v| all << 4 | (v.clamp(0.0, 1.0).sqrt() * 15.0).round() as u32);
+        flags |= FLAG_PAINT | pack(p.edge) << 8 | pack(p.dirt) << 20;
+        if p.edge_is_metal {
+            flags |= FLAG_METAL_EDGE;
+        }
     }
     w.f32s(&m.base_color);
     w.f32s(&m.emissive);

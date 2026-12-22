@@ -16,7 +16,7 @@ void main() {
     const Transform t = g.transforms.v[id];
     worldPos = toWorld(t, vec4(v.pos, 1.0));
     normal = toWorld(t, vec4(octDecode(v.normal), 0.0));
-    tangent = vec4(toWorld(t, vec4(octDecode(v.tangent), 0.0)), v.handedness);
+    tangent = vec4(toWorld(t, vec4(octDecode(v.tangent), 0.0)), sign(v.handedness));
     uv = v.uv;
     material = g.meshes.v[g.meshIds.v[id]].material;
     gl_Position = phaseMatrix(g) * vec4(worldPos, 1.0);

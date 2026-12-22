@@ -125,6 +125,7 @@ impl Importer<'_> {
             None => (0..positions.len() as u32).collect(),
         };
         Some(Primitive {
+            paint: None,
             normals: reader.read_normals().map(Iterator::collect),
             uvs: reader.read_tex_coords(uv_set).map(|uvs| uvs.into_f32().collect()),
             tangents: reader.read_tangents().map(Iterator::collect),
@@ -145,6 +146,8 @@ impl Importer<'_> {
         let metallic_roughness = pbr.metallic_roughness_texture().map(|t| t.texture());
         let emissive = source.emissive_texture().map(|t| t.texture());
         let material = Material {
+            occlusion_in_red: false,
+            paint: None,
             base_color: pbr.base_color_factor(),
             emissive: source.emissive_factor().map(|v| v * strength),
             metallic: pbr.metallic_factor(),

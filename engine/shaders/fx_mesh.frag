@@ -9,12 +9,40 @@ layout(location = 4) flat in uint material;
 layout(location = 5) flat in uint tint;
 layout(location = 6) in vec4 clipNow;
 layout(location = 7) in vec4 clipBefore;
+layout(location = 8) in vec3 paint;     // occlusion, dirt, edge wear
+layout(location = 9) in vec3 localPos;
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec2 outVelocity;
 layout(location = 2) out vec4 outNormal;
 layout(early_fragment_tests) in;
 
 vec4 tex(Fx fx, uint i) { return texture(sampler2D(textures[nonuniformEXT(i)], samplers[1 + fx.gfx.anisotropy]), uv, fx.gfx.mipBias); }
+
+vec3 rgb444(uint bits) {
+    const vec3 c = vec3(bits & 15u, bits >> 4 & 15u, bits >> 8 & 15u) / 15.0;
+    return c * c;
+}
+
+// Dirt and worn edges from the vertex paint, broken up by the noise texture
+void paintSurface(Fx fx, uint flags, inout Surface s) {
+    const vec3 n = abs(cross(dFdx(localPos), dFdy(localPos)));
+    const bool flat_ = n.y > max(n.x, n.z);
+    const vec2 p = flat_ ? localPos.xz : n.x > n.z ? localPos.zy : localPos.xy;
+    #define NOISE_TEX(q) texture(sampler2D(textures[fx.noiseTex], samplers[1]), q, fx.gfx.mipBias)
+    const vec3 broad = NOISE_TEX(p * 0.21).rgb, fine = NOISE_TEX(p * 1.9).rgb;
+    const float streak = flat_ ? broad.r : NOISE_TEX(p * vec2(0.9, 0.07)).r;    // water runs down walls
+    const float chip = fine.r * 0.65 + broad.b * 0.35;
+    const float worn = smoothstep(chip - 0.09, chip + 0.09, paint.z * 1.15) * min(paint.z * 6.0, 1.0);
+    s.albedo = mix(s.albedo, rgb444(flags >> 8) * (0.7 + 0.6 * fine.b), worn);
+    s.metallic = mix(s.metallic, float(flags >> 7 & 1u), worn);
+    s.roughness = mix(s.roughness, (flags & 128u) != 0 ? 0.42 : 0.9, worn);
+    const float patch_ = broad.r * 0.3 + streak * 0.45 + fine.r * 0.25;
+    const float dirt = smoothstep(patch_ - 0.3, patch_ + 0.3, paint.y) * min(paint.y * 5.0, 1.0) * 0.9;
+    s.albedo = mix(s.albedo, rgb444(flags >> 20) * (0.55 + 0.9 * fine.r), dirt);
+    s.metallic *= 1.0 - dirt;
+    s.roughness = mix(s.roughness, 0.95, dirt);
+    s.ao *= 1.0 - paint.x;
+}
 
 void main() {
     Globals g = pc.g;
@@ -32,6 +60,7 @@ void main() {
         const vec4 mr = tex(fx, m.mrTex);
         s.roughness *= mr.g;
         s.metallic *= mr.b;
+        if ((m.flags & 32u) != 0) s.ao = mr.r;
     }
     s.emissive = m.emissive;
     if (m.emissiveTex != NO_TEXTURE) s.emissive *= tex(fx, m.emissiveTex).rgb;
@@ -50,6 +79,7 @@ void main() {
     }
     s.n = n * side;
     s.v = normalize(g.camPos - worldPos);
+    if ((m.flags & 64u) != 0 && fx.noiseTex != NO_TEXTURE) paintSurface(fx, m.flags, s);
     s.translucent = (m.flags & 2u) != 0 ? 1.0 : 0.0;
     if ((m.flags & 8u) != 0) {
         const float shade = floor(uv.x) / 7.0;

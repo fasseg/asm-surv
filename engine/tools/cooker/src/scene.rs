@@ -19,6 +19,8 @@ pub struct Primitive {
     pub tangents: Option<Vec<[f32; 4]>>,
     /// Not part of the pak vertices, returned next to them in the same order.
     pub skin: Option<Vec<Skin>>,
+    /// Occlusion, dirt and edge wear per vertex, 0 to 1 each. Shown by materials with `paint`.
+    pub paint: Option<Vec<[f32; 3]>>,
     pub indices: Vec<u32>,
 }
 
@@ -58,6 +60,17 @@ pub struct Material {
     pub metallic_roughness_texture: Option<u32>,
     pub normal_texture: Option<u32>,
     pub emissive_texture: Option<u32>,
+    /// The red channel of the metallic-roughness texture is ambient occlusion.
+    pub occlusion_in_red: bool,
+    pub paint: Option<Paint>,
+}
+
+/// Colours the vertex paint blends to, linear.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paint {
+    pub edge: Vec3,
+    pub edge_is_metal: bool,
+    pub dirt: Vec3,
 }
 
 impl Default for Material {
@@ -76,6 +89,8 @@ impl Default for Material {
             metallic_roughness_texture: None,
             normal_texture: None,
             emissive_texture: None,
+            occlusion_in_red: false,
+            paint: None,
         }
     }
 }
