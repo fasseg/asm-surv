@@ -461,6 +461,15 @@ proc render_fx, 8, rbx, r12, r13, r14
   run_pass g_pipe_clusters, 0, CLUSTER_COUNT / 64, 1, 1
   barrier rbx, bar_all
 
+  ; The clouds' shade on the ground, for everything the sun lights from here on
+  cmp dword [rel g_gfx + eng_gfx.clouds], 2
+  jb .no_shade
+  run_pass g_fxp_clouds, 2, 512 / 8, 512 / 8, 1
+  barrier rbx, bar_all
+  run_pass g_fxp_clouds, 3, 1, 1, 1
+  barrier rbx, bar_all
+.no_shade:
+
   ; Indoor light: lay the cells out when they moved or the blockers changed, then let the light spread
   cmp dword [rel g_gfx + eng_gfx.indoor], 0
   je .no_gi

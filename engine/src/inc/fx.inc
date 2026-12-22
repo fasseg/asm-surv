@@ -13,7 +13,7 @@
 %define FX_SKY        14
 %define FX_CLOUDS     15
 %define FX_ENV        16               ; surroundings for reflections, ENV_LEVELS rows
-%define FX_IMAGES     17
+%define FX_IMAGES     18
 %define ENV_W         64
 %define ENV_H         32
 %define ENV_LEVELS    6

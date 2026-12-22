@@ -85,7 +85,7 @@ Fx fxParams() { return FxLink(pc.g).fx; }
 
 // Images, all in general layout. FX_* must match src/inc/fx.inc
 const uint FX_HDR = 0, FX_VELOCITY = 1, FX_NORMAL = 2, FX_AO_RAW = 3, FX_AO = 4, FX_SCENE = 5;
-const uint FX_HISTORY = 6, FX_BLOOM = 8, FX_SKY = 14, FX_CLOUDS = 15, FX_ENV = 16, FX_IMAGES = 17;
+const uint FX_HISTORY = 6, FX_BLOOM = 8, FX_SKY = 14, FX_CLOUDS = 15, FX_ENV = 16, FX_CLOUD_SHADE = 17, FX_IMAGES = 18;
 const uint BLOOM_LEVELS = 6;
 layout(set = 1, binding = 0) uniform texture2D depthImage;
 layout(set = 1, binding = 6) uniform texture2D fxTex[FX_IMAGES];
@@ -99,6 +99,7 @@ layout(set = 1, binding = 10) uniform writeonly image3D fogImg[2];
 const uint ST_EXPOSURE = 0, ST_AMBIENT = 4;    // ambient cube: +x -x +y -y +z -z, 3 floats each
 const uint ST_SKY_CUBE = 96;                   // the same of the bare sky, behind the draw commands
 const uint ST_CLOUDS = 24;                     // time and camera xz of each cloud map slot
+const uint ST_CLOUD_SHADE = 33;                // corner and cloud cover of the map of the clouds' shade
 const uint ST_CLOUD_LIGHT = 36;                // the light the map in work is drawn with, 28 floats, ends at FXG_DRAWS
 const uint TERRAIN_LEVELS = 6, TERRAIN_BLOCKS = 256;
 const float BLOCK_QUADS = 32.0;

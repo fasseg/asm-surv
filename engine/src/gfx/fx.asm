@@ -46,7 +46,7 @@ dyn_info:         resd DYN_MESHES * 4    ; src vertex, dst vertex, count, first 
 section .rodata
 align 4
 ; format, size class, usage: 0 render, 1 half render, 2 output, 3 sky, 32 cloud map, 33 surroundings,
-; 4+n output >> (n + 1)
+; 34 the clouds' shade, 4+n output >> (n + 1)
 %define U_ATT  (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
 %define U_COMP (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)
 image_table:
@@ -67,6 +67,7 @@ image_table:
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 3, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 32, U_COMP
   dd VK_FORMAT_R16G16B16A16_SFLOAT, 33, U_COMP
+  dd VK_FORMAT_R8_UNORM, 34, U_COMP
 gi_table:
   dd VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R8_UNORM
 one:              dd 1.0
@@ -231,9 +232,15 @@ proc fx_targets_create, 0, rbx, r12, r13, r14
   jmp .sized
 .surroundings:
   cmp eax, 33
-  jne .by_output
+  jne .shade
   mov ecx, ENV_W + 2
   mov r8d, ENV_H * ENV_LEVELS
+  jmp .sized
+.shade:
+  cmp eax, 34
+  jne .by_output
+  mov ecx, 512                           ; SHADE_SPAN / SHADE_TEXEL
+  mov r8d, 512
   jmp .sized
 .by_output:
   mov ecx, [rel g_sc_w]

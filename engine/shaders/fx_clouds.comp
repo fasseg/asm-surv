@@ -1,5 +1,6 @@
 #version 460
 // param 0: the next 1/32 of the cloud map. param 1: all of it, after a cut.
+// param 2: the map of the clouds' shade on the ground if it is out of date, 3: notes what it holds now.
 #define FX_WRITE
 #include "fx.glsl"
 #include "fx_clouds.glsl"
@@ -40,6 +41,16 @@ void main() {
     if (fx.gfx.clouds < 2) return;
     const uint step_ = fx.frame % CLOUD_CYCLE, slot = fx.frame / CLOUD_CYCLE % 3;
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (pc.param >= 2) {
+        const vec2 corner = cloudShadeCorner(g);
+        if (pc.param == 3) {
+            if (px == ivec2(0)) { fx.state.v[ST_CLOUD_SHADE] = corner.x; fx.state.v[ST_CLOUD_SHADE + 1] = corner.y; fx.state.v[ST_CLOUD_SHADE + 2] = fx.env.cloudCover; }
+            return;
+        }
+        if (fx.reset == 0 && corner == vec2(fx.state.v[ST_CLOUD_SHADE], fx.state.v[ST_CLOUD_SHADE + 1]) && fx.env.cloudCover == fx.state.v[ST_CLOUD_SHADE + 2]) return;
+        imageStore(fxImg[FX_CLOUD_SHADE], px, vec4(cloudShadeAt(corner + (vec2(px) + 0.5) * SHADE_TEXEL, fx.env.cloudCover)));
+        return;
+    }
     if (pc.param == 0) {
         const uint k = step_ * 13u % 32u;      // spread over the 8x4 block
         px = px * ivec2(8, 4) + ivec2(k & 7u, k >> 3);

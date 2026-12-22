@@ -19,9 +19,20 @@ float cloudCoverage(vec2 p, float cover, int octaves) {
     const float edge = mix(0.66, 0.16, cover);
     return clamp((n - edge) / 0.3, 0.0, 1.0);
 }
-// Share of the sun that gets through the clouds to a point on the ground
+// Share of the sun that gets through the clouds standing over a place
+float cloudShadeAt(vec2 p, float cover) {
+    return 1.0 - 0.8 * smoothstep(0.05, 0.6, cloudCoverage(p, cover, 3)) * (1.0 - 0.8 * smoothstep(0.75, 1.0, cover));
+}
+// The place whose clouds shade a point on the ground
+vec2 cloudOver(vec3 pos, vec3 sun, float time) { return pos.xz + sun.xz / max(sun.y, 0.12) * (CLOUD_BASE + 300.0 - pos.y) - CLOUD_DRIFT * time; }
+// cloudShadeAt lies in a map around the camera's place, fx_clouds.comp renews it when that has moved a texel on:
+// it changes over hundreds of metres, too slowly to work it out for every pixel.
+const float SHADE_SPAN = 9216.0, SHADE_TEXEL = SHADE_SPAN / 512.0;
+vec2 cloudShadeCorner(Globals g) { return floor(cloudOver(g.camPos, g.sunDir, g.time) / SHADE_TEXEL) * SHADE_TEXEL - SHADE_SPAN * 0.5; }
 float cloudShade(Fx fx, vec3 pos, vec3 sun, float time) {
     if (fx.gfx.clouds < 2 || fx.env.cloudCover <= 0.02) return 1.0;
-    const vec2 p = pos.xz + sun.xz / max(sun.y, 0.12) * (CLOUD_BASE + 300.0 - pos.y) - CLOUD_DRIFT * time;
-    return 1.0 - 0.8 * smoothstep(0.05, 0.6, cloudCoverage(p, fx.env.cloudCover, 3)) * (1.0 - 0.8 * smoothstep(0.75, 1.0, fx.env.cloudCover));
+    const vec2 over = cloudOver(pos, sun, time);
+    const vec2 uv = (over - vec2(fx.state.v[ST_CLOUD_SHADE], fx.state.v[ST_CLOUD_SHADE + 1])) / SHADE_SPAN;
+    if (any(greaterThan(abs(uv - 0.5), vec2(0.5 - 0.5 / 512.0)))) return cloudShadeAt(over, fx.env.cloudCover);   // far away
+    return textureLod(sampler2D(fxTex[FX_CLOUD_SHADE], samplers[0]), uv, 0.0).r;
 }
