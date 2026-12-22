@@ -16,6 +16,7 @@
 
 app g;
 char app_data_dir[512];
+char app_shot_dir[560];
 static char save_dir[512], config_path[560], pak_path[560], sound_dir[560];
 static const char *shot_path, *script_path; static int validate, bench, start_seed_given; static u64 start_seed; static const char *start_load;
 static int width = 1920, height = 1080, quit_after_script;
@@ -143,8 +144,45 @@ int saves_list(save_info *out, int max) {
     return n;
 }
 
-/* --- script: console lines, plus `wait <frames>` and `ready` (until the world is loaded) --- */
+/* --- script: console lines, plus
+ *   wait <frames>, ready (until the world is loaded)
+ *   key <code> [frames], type <text>, mouse <x> <y> (0..1 of the window), button <mask> [frames], turn <dx> <dy>, wheel <n> --- */
 static FILE *script; static int script_wait, script_ready;
+static eng_input fake; static int fake_on, key_left[256], button_left; static u32 button_mask;
+
+static const eng_input *input_get(float w, float h) {
+    static eng_input out;
+    if (!fake_on) return eng_input_get();
+    eng_input now = fake;
+    now.mouse_x *= w; now.mouse_y *= h;
+    for (int i = 0; i < 256; i++) {
+        const int down = key_left[i] > 0, was = out.keys_down[i >> 6] >> (i & 63) & 1;
+        const u64 bit = 1ull << (i & 63);
+        if (down) { now.keys_down[i >> 6] |= bit; key_left[i]--; }
+        if (down && !was) { now.keys_pressed[i >> 6] |= bit; now.keys_typed[i >> 6] |= bit; }
+        if (!down && was) now.keys_released[i >> 6] |= bit;
+    }
+    now.buttons = button_left > 0 ? button_mask : 0;
+    if (button_left > 0) button_left--;
+    now.buttons_pressed = now.buttons & ~out.buttons;
+    out = now;
+    fake.mouse_dx = fake.mouse_dy = fake.wheel = 0;
+    memset(fake.text, 0, sizeof fake.text);
+    return &out;
+}
+static int script_input(const char *line) {
+    int a, n = 2;
+    float x, y;
+    if (sscanf(line, "key %d %d", &a, &n) >= 1) { if (a >= 0 && a < 256) key_left[a] = n; }
+    else if (sscanf(line, "button %d %d", &a, &n) >= 1) { button_mask = (u32)a; button_left = n; }
+    else if (sscanf(line, "mouse %f %f", &x, &y) == 2) { fake.mouse_x = x; fake.mouse_y = y; }
+    else if (sscanf(line, "turn %f %f", &x, &y) == 2) { fake.mouse_dx = x; fake.mouse_dy = y; }
+    else if (sscanf(line, "wheel %f", &x) == 1) fake.wheel = x;
+    else if (!strncmp(line, "type ", 5)) snprintf(fake.text, sizeof fake.text, "%.31s", line + 5);
+    else return 0;
+    fake_on = 1;
+    return 1;
+}
 static void script_step(void) {
     if (!script) return;
     if (script_ready) { if (g.mode != MODE_GAME) return; script_ready = 0; }
@@ -156,6 +194,7 @@ static void script_step(void) {
         if (!line[0] || line[0] == '#') continue;
         if (sscanf(line, "wait %d", &n) == 1) { script_wait = n; return; }
         if (!strcmp(line, "ready")) { script_ready = 1; return; }
+        if (script_input(line)) continue;
         console_exec(line);
     }
     fclose(script);
@@ -166,7 +205,7 @@ static void script_step(void) {
 /* --- benchmark: a fixed walk through the start area, one run per preset --- */
 static int bench_frame, bench_preset = -1; static double bench_cpu, bench_gpu, bench_max; static u64 bench_t0;
 static void bench_step(void) {
-    enum { WARM = 90, RUN = 240 };
+    enum { WARM = 60, RUN = 180 };
     if (g.mode != MODE_GAME) return;
     if (bench_preset < 0 || bench_frame == WARM + RUN) {
         if (bench_preset >= 0) {
@@ -386,7 +425,8 @@ static void timings(const eng_frame *f) {
 
 static void on_update(void *user, const eng_frame *f) {
     (void)user;
-    const eng_input *in = eng_input_get();
+    const eng_input *in = input_get((float)f->width, (float)f->height);
+    g.aiming = in->buttons >> 1 & 1;
     const float dt = g.headless ? 1.0f / 60 : minf((float)f->dt, 0.25f);
     g.time += dt;
     const float ui_scale = set.ui_scale * clampf((float)f->width / (float)f->height / 1.45f, 0.55f, 1);
@@ -519,7 +559,9 @@ int main(int argc, char **argv) {
     user_dir(config_dir, sizeof config_dir, "XDG_CONFIG_HOME", ".config");
     user_dir(save_dir, sizeof save_dir - 8, "XDG_DATA_HOME", ".local/share");
     snprintf(config_path, sizeof config_path, "%s/config.cfg", config_dir);
+    snprintf(app_shot_dir, sizeof app_shot_dir, "%s/screenshots", save_dir);
     strcat(save_dir, "/saves");
+    make_dirs(app_shot_dir);
     make_dirs(save_dir);
 
     console_init();

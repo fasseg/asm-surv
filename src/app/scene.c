@@ -225,7 +225,7 @@ static void on_event(sim *s, const sim_event *e) {
             const float f[3] = { 26, 17, 8 };
             fx_flash(at, 11, f, 0.06f);
             fx_burst(BURST_SPARKS, at, dir, 0.4f, 0xff70c8ff);
-            fx_burst(BURST_SMOKE, at, dir, 0.15f, 0x30a0a0a0);
+            fx_burst(BURST_SMOKE, at, dir, 0.1f, 0x12a0a0a0);
         }
         break; }
     case EV_DRY_FIRE: if (e->index == NONE32) sound("dry_fire", BUS_SFX, 1); break;
@@ -740,7 +740,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         }
         const item_stack *h = &p->bag[p->hotbar];
         float want = 1;
-        if (!stack_empty(h) && (eng_input_get()->buttons & 2) && !g.win && !g.console) { item_stats st; stack_stats(s->c, h, &st); const u8 a = s->c->items[h->item].attack; if (a > ATTACK_MELEE) want = maxf(st.v[STAT_zoom], 1.25f); }
+        if (!stack_empty(h) && g.aiming && !g.win && !g.console) { item_stats st; stack_stats(s->c, h, &st); const u8 a = s->c->items[h->item].attack; if (a > ATTACK_MELEE) want = maxf(st.v[STAT_zoom], 1.25f); }
         zoom += (want - zoom) * minf(dt * 12, 1);
         g.fov = 2 * atanf(tanf(set.fov * PI_F / 360) / zoom) * 180 / PI_F + bob_amount * (p->sprinting ? 3.0f : 0);
         env_frame(s, dt, snap);

@@ -193,6 +193,15 @@ static int build(builder *b, const building *k, place f, float x, float z, float
     return 1;
 }
 
+/* The building a site is about. When a second road runs through its usual place it moves around the site. */
+static void build_main(builder *b, const building *k, place f, float x, float z, float yaw) {
+    if (build(b, k, f, x, z, yaw)) return;
+    for (int ring = 0; ring < 3; ring++) for (int i = 0; i < 24; i++) {
+        const float a = PI_F + (float)i * PI_F / 12, d = sqrtf(x * x + z * z) * (1 + 0.2f * (float)ring);
+        if (build(b, k, f, d * sinf(a), d * cosf(a), a + PI_F)) return;       /* the door faces the middle */
+    }
+}
+
 /* ---- sites. `f` is the POI: its main street runs along local z and leaves at +z ---- */
 /* Pieces of wall where a building once stood. */
 static void foundations(builder *b, place f, float x, float z, float yaw) {
@@ -238,7 +247,7 @@ static void start_site(builder *b, place f) {
     litter(b, f, 32, 7);
 }
 static void station_site(builder *b, place f) {
-    build(b, &STATION, f, 0, -26, 0); build(b, &BUNKER, f, -32, 6, PI_F / 2); build(b, &HOUSE, f, 30, 12, -PI_F / 2);
+    build_main(b, &STATION, f, 0, -26, 0); build(b, &BUNKER, f, -32, 6, PI_F / 2); build(b, &HOUSE, f, 30, 12, -PI_F / 2);
     stand(b, "antenna_dish", f, 22, -30, 0.5f, 0); stand(b, "antenna_dish", f, 30, -22, 0.9f, 0); stand(b, "antenna_dish", f, -24, -34, -0.4f, 0); stand(b, "radio_tower", f, 38, -8, 0, 0);
     stand(b, "storage_tank", f, -22, -14, 0, 0); stand(b, "storage_tank", f, -29, -16, 0, 0); stand(b, "pipe_large", f, -25, -8.6f, PI_F / 2, 0);
     stand(b, "shipping_container", f, 14, 20, 0.1f, 0); stand(b, "shipping_container", f, 17.4f, 20.6f, 0.12f, 0); stand(b, "truck_wreck", f, 9, 6, 0.5f, 0); stand(b, "helicopter_wreck", f, -14, 28, 0.9f, 0);
@@ -276,7 +285,7 @@ static void block_site(builder *b, place f) {
     for (int i = 0; i < 5; i++) loot_outside(b, (theme)(i == 0 ? LOOT_BODY : i < 3 ? LOOT_CRATE : LOOT_FUEL), f, some(b, 26), some(b, r * 0.8f), some(b, 3));
 }
 static void gas_site(builder *b, place f) {
-    build(b, &SHOP, f, -17, -6, PI_F / 2);
+    build_main(b, &SHOP, f, -17, -6, PI_F / 2);
     for (int i = 0; i < 3; i++) stand(b, "fuel_pump", f, -7, -8 + (float)i * 4.5f, 0, 0);
     stand(b, "billboard", f, 10, 22, -0.4f, 0); stand(b, "sign_post", f, 5, 26, 0, 0); stand(b, "storage_tank", f, 16, -20, 0, 0); stand(b, "bus_wreck", f, 11, -4, 0.3f, 0);
     stand(b, "car_wreck", f, -7.5f, 9, 0.7f, 0); stand(b, "car_wreck", f, 9, 11, 2.2f, 0); stand(b, "truck_wreck", f, -14, -22, 1.2f, 0); if (chance(b, 0.6f)) build(b, &HOUSE, f, 21, 7, -PI_F / 2);
@@ -285,14 +294,14 @@ static void gas_site(builder *b, place f) {
     loot_outside(b, LOOT_FUEL, f, -10, -13, 0); loot_outside(b, LOOT_FUEL, f, 13, -15, 0); loot_outside(b, LOOT_TOOLS, f, -8, 13.5f, 0.6f); loot_outside(b, LOOT_CRATE, f, 14, -11, 0.4f);
 }
 static void bunker_site(builder *b, place f) {
-    build(b, &BUNKER, f, 0, -16, 0); build(b, &BUNKER, f, -21, 2, PI_F / 2);
+    build_main(b, &BUNKER, f, 0, -16, 0); build(b, &BUNKER, f, -21, 2, PI_F / 2);
     stand(b, "shipping_container", f, 15, -8, 0.1f, 0); stand(b, "shipping_container", f, 18.5f, -7.6f, 0.1f, 0); stand(b, "truck_wreck", f, 11, 9, 0.4f, 0); stand(b, "antenna_dish", f, 13, -22, 0.6f, 0);
     for (int i = 0; i < 3; i++) { stand(b, "sandbags", f, -6 - (float)i * 2.5f, 20, 0, 0); stand(b, "sandbags", f, 6 + (float)i * 2.5f, 20, 0, 0); stand(b, "concrete_barrier", f, -6 - (float)i * 2.2f, 30, 0.1f, 0); stand(b, "concrete_barrier", f, 6 + (float)i * 2.2f, 30, -0.1f, 0); }
     stand(b, "tent", f, 22, 9, -0.6f, 0); fence_ring(b, f, "fence_scrap", 37, 3.1f, 0.7f); litter(b, f, 34, 5);
     loot_outside(b, LOOT_ARMS, f, 8, 17.5f, 0); loot_outside(b, LOOT_ARMS, f, 15.2f, -3.4f, 0); loot_outside(b, LOOT_BODY, f, -8, 23, 1.2f); loot_outside(b, LOOT_CRATE, f, 19, 13, 0.8f);
 }
 static void factory_site(builder *b, place f) {
-    build(b, &FACTORY, f, -19, -14, PI_F / 2); build(b, &FACTORY, f, 21, -26, -PI_F / 2); build(b, &SHOP, f, 14, 14, -PI_F / 2);
+    build_main(b, &FACTORY, f, -19, -14, PI_F / 2); build(b, &FACTORY, f, 21, -26, -PI_F / 2); build(b, &SHOP, f, 14, 14, -PI_F / 2);
     for (int i = 0; i < 3; i++) stand(b, "storage_tank", f, -38 + (float)i * 6.2f, 14, 0, 0);
     for (int i = 0; i < 4; i++) stand(b, "pipe_large", f, -38 + (float)i * 6.1f, 19.4f, PI_F / 2, 0);
     for (int i = 0; i < 8; i++) if (chance(b, 0.8f)) stand(b, "shipping_container", f, 27 + (float)(i % 4) * 3.4f, 9 + (float)(i / 4) * 8, some(b, 0.06f), 0);
@@ -307,7 +316,7 @@ static void tower_site(builder *b, place f) {
     loot_outside(b, LOOT_TECH, f, -11, -11, 0.4f); loot_outside(b, LOOT_TECH, f, -14.6f, 1, 1); loot_outside(b, LOOT_CRATE, f, 8, 12.5f, 0);
 }
 static void hospital_site(builder *b, place f) {
-    build(b, &HOSPITAL, f, -17, -10, PI_F / 2); build(b, &HOSPITAL, f, 18, -20, -PI_F / 2); build(b, &HOUSE, f, 13, 6, -PI_F / 2);
+    build_main(b, &HOSPITAL, f, -17, -10, PI_F / 2); build(b, &HOSPITAL, f, 18, -20, -PI_F / 2); build(b, &HOUSE, f, 13, 6, -PI_F / 2);
     for (int i = 0; i < 3; i++) stand(b, "tent", f, -12 - (float)i * 4.2f, 14, 0, 0);
     stand(b, "truck_wreck", f, -7.6f, 3, 0.1f, 0); stand(b, "truck_wreck", f, 7.5f, 22, 0.3f, 0); stand(b, "bus_wreck", f, 12, 32, 0.8f, 0);
     for (int i = 0; i < 4; i++) stand(b, "concrete_barrier", f, (i & 1 ? 1.f : -1.f) * (6 + (float)(i / 2) * 2.3f), 40, 0, 0);

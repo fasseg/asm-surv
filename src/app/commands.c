@@ -4,6 +4,7 @@
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #define NEED_GAME if (!g.s) { console_print("start a game first"); return; }
 
@@ -215,9 +216,15 @@ static void c_build(int argc, const char **argv) {
 }
 static void c_craft(int argc, const char **argv) { const int r = argc > 1 ? content_find_recipe(&g.c, argv[1]) : -1; if (r < 0) console_print("craft.show <recipe>"); else { app_open(WIN_CRAFT); craft_select(r); } }
 static void c_shot(int argc, const char **argv) {
-    static char path[256];
-    if (argc > 1) snprintf(path, sizeof path, "%s", argv[1]); else snprintf(path, sizeof path, "shot_%llu.ppm", (unsigned long long)(eng_time_ns() / 1000000000));
+    extern char app_shot_dir[];
+    static char path[700];
+    const time_t now = time(0);
+    struct tm tm;
+    char stamp[32] = "shot";
+    if (localtime_r(&now, &tm)) strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
+    if (argc > 1) snprintf(path, sizeof path, "%s", argv[1]); else snprintf(path, sizeof path, "%.560s/%s.ppm", app_shot_dir, stamp);
     app_shot(path);
+    console_print("saved %s", path);
 }
 static void c_save(int argc, const char **argv) { NEED_GAME console_print(game_save(argc > 1 ? argv[1] : g.save_name) ? "saving failed" : "saving"); }
 static void c_load(int argc, const char **argv) {

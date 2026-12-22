@@ -192,7 +192,7 @@ static void droplets(terrain *t, int count) {
     for (int d = 0; d < count; d++) {
         float x = rng_range(&r, 8, TERRAIN_N - 9), z = rng_range(&r, 8, TERRAIN_N - 9), dx = 0, dz = 0, speed = 1, water = 1, load = 0;
         const int b = t->biome[(int)z * TERRAIN_N + (int)x];
-        if (b == BIOME_COAST || b == BIOME_MARSH) continue;
+        if (b != BIOME_FOREST && b != BIOME_HIGHLAND) continue;     /* dunes are the wind's work */
         for (int step = 0; step < 40; step++) {
             const int ix = (int)x, iz = (int)z; const float fx = x - (float)ix, fz = z - (float)iz;
             float *c = h + iz * TERRAIN_N + ix;

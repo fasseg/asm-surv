@@ -21,7 +21,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine run assets test $(TESTS:%=test-%) check-data clean
+.PHONY: all engine run install assets test $(TESTS:%=test-%) check-data clean
 all: $(BUILD)/asm-surv
 
 engine:
@@ -52,8 +52,26 @@ $(TESTS:%=test-%): test-%: $(BUILD)/tests/test_%
 	$<
 test: $(TESTS:%=test-%)
 
+# Content checks alone: ids, cycles, unreachable things
+check-data: test-content
+
+# game.pak from data/models.def, generators and the CC0 downloads (fetch.sh asks the network once)
+assets: $(BUILD)/assets/game.pak
+$(BUILD)/assets/game.pak: data/models.def assets/sources.txt $(shell find tools/assets/src $(ENGINE)/tools/cooker/src -name '*.rs' 2>/dev/null)
+	assets/fetch.sh
+	@mkdir -p $(@D)
+	cargo run --release --locked --manifest-path tools/assets/Cargo.toml -- build $@
+
 run: all
 	$(BUILD)/asm-surv
+
+PREFIX ?= /usr
+install:
+	install -Dm755 $(BUILD)/asm-surv $(DESTDIR)$(PREFIX)/bin/asm-surv
+	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
+	install -Dm644 data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
+	install -Dm644 assets/CREDITS.md README.md docs/content.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
+	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
 
 clean:
 	rm -rf $(BUILD)

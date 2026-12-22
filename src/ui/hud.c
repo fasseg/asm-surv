@@ -304,7 +304,7 @@ void hud_draw(sim *s) {
         ui_box((rect){ 34, y, ui_width(t, 17) + 22, 24 }, RGBA(14, 16, 17, (u32)(150 * a)), 4);
         ui_text(45, y + 1, 17, fade(n->c, a), LEFT, t);
     }
-    if (s->player.craft[0].count) {
+    if (s->player.craft[0].count && !g.win) {
         const recipe_def *r = &s->c->recipes[s->player.craft[0].recipe];
         ui_textf(ui.w * 0.5f, ui.h - 160 - (g.building ? 90 : 0), 16, C_TEXT, CENTER, "Making %s", r->name);
         ui_bar((rect){ ui.w * 0.5f - 90, ui.h - 136 - (g.building ? 90 : 0), 180, 8 }, s->player.craft[0].progress / maxf(r->seconds, 0.01f), C_ACCENT);

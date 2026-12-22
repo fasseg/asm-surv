@@ -9,6 +9,7 @@ typedef enum window { WIN_NONE, WIN_INVENTORY, WIN_CRAFT, WIN_RESEARCH, WIN_MAP,
 typedef enum build_tool { BUILD_PLACE, BUILD_LINK_POWER, BUILD_LINK_WATER, BUILD_LINK_ITEM, BUILD_REPAIR, BUILD_UPGRADE, BUILD_REMOVE } build_tool;
 
 typedef struct app {
+    int aiming;                            /* right button held, for the camera */
     content c;
     sim *s;
     mode mode;
