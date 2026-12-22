@@ -28,6 +28,7 @@ void bits_vec3(bitio *b, vec3 *v, float lo, float hi, int n);    /* each axis lo
 void bits_dir(bitio *b, vec3 *v, int n);                         /* unit vector in 2n bits (octahedron) */
 void bits_align(bitio *b);                                       /* to the next whole byte, the gap is zero */
 void bits_bytes(bitio *b, void *p, size_t n);                    /* exactly n bytes */
+const u8 *bits_view(bitio *b, size_t n);                         /* reading, on a byte boundary: n bytes in place, without a copy. 0 if they are not there */
 void bits_blob(bitio *b, void *p, u32 *n, u32 max);              /* length 0..max, then bytes. p holds max */
 void bits_string(bitio *b, char *s, size_t cap);                 /* UTF-8 without control characters, always terminated. Too long is cut when writing */
 

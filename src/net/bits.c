@@ -197,6 +197,14 @@ void bits_bytes(bitio *b, void *p, size_t n) {
     for (size_t i = 0; i < n; i++) { if (b->writing) put(b, bytes[i], 8); else bytes[i] = (u8)get(b, 8); }
 }
 
+const u8 *bits_view(bitio *b, size_t n) {
+    if (b->writing || (b->at & 7)) b->bad = 1;
+    if (!room(b, (u64)n * 8)) return 0;
+    const u8 *const p = b->data + (b->at >> 3);
+    b->at += (u64)n * 8;
+    return p;
+}
+
 void bits_blob(bitio *b, void *p, u32 *n, u32 max) {
     bits_uint(b, n, 0, max);
     if (b->bad) { if (!b->writing) *n = 0; return; }
