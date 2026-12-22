@@ -1,0 +1,244 @@
+#include "sim_fixture.h"
+
+static const u16 any_slot[6] = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 };
+
+static sim_cmd craft_cmd(int recipe, u32 n, u32 dev) {
+    sim_cmd c = { .kind = CMD_CRAFT, .a = (u32)recipe, .n = n, .b = dev };
+    memcpy(c.slots, any_slot, sizeof any_slot);
+    return c;
+}
+static void run(sim *s, float seconds) { for (int i = 0; i < (int)(seconds * SIM_HZ) + 2; i++) { craft_tick(s); s->tick++; } }
+static float stat(const item_stack *st, int k) { item_stats v; stack_stats(&g_c, st, &v); return v.v[k]; }
+
+static void test_stats(void) {
+    item_stack a = stack_make(&g_c, I_BLADE, 1, 50), b = a, w = a;
+    a.material = M_IRON; b.material = M_STEEL; w.material = M_WOOD;
+    CHECK(stat(&b, STAT_damage) > stat(&a, STAT_damage) && stat(&a, STAT_damage) > stat(&w, STAT_damage));
+    CHECK(stat(&b, STAT_chop) > stat(&a, STAT_chop) && stat(&b, STAT_durability) > stat(&a, STAT_durability));
+    CHECK(stat(&w, STAT_weight) < stat(&a, STAT_weight));
+    item_stack low = a, high = a;
+    low.quality = 0; high.quality = 100;
+    CHECK(fabsf(stat(&high, STAT_damage) / stat(&low, STAT_damage) - 2) < 0.01f);
+    CHECK(stat(&high, STAT_weight) == stat(&low, STAT_weight));
+
+    item_stack axe = stack_make(&g_c, I_AXE, 1, 50);
+    const float bare = stat(&axe, STAT_damage);
+    axe.parts[0] = (part_ref){ I_BLADE, M_IRON, 50 };
+    CHECK(fabsf(stat(&axe, STAT_damage) - bare - stat(&a, STAT_damage)) < 0.01f);
+    item_stack spike = stack_make(&g_c, I_SPIKE, 1, 50);
+    axe.parts[1] = (part_ref){ I_SPIKE, 0xff, 50 };
+    CHECK(fabsf(stat(&axe, STAT_damage) - (bare + stat(&a, STAT_damage) + stat(&spike, STAT_damage)) * 1.5f) < 0.01f);
+    CHECK(stack_make(&g_c, I_APPLE, 3, 50).durability == 1000);
+}
+
+static void test_queue(sim *s) {
+    const char *why;
+    clear_bag(s);
+    CHECK(!recipe_can(s, R_BLADE, NONE32, &why) && !strcmp(why, "Missing ingredients"));
+    player_give(s, stack_make(&g_c, I_STEEL, 10, 50));
+    player_give(s, stack_make(&g_c, I_IRON, 5, 50));
+    item_stack p;
+    CHECK(recipe_preview(s, R_BLADE, any_slot, NONE32, &p) && p.material == M_IRON); /* the cheaper metal */
+    u16 wish[6] = { 0, NONE16, NONE16, NONE16, NONE16, NONE16 };
+    CHECK(recipe_preview(s, R_BLADE, wish, NONE32, &p) && p.material == M_STEEL);
+
+    craft_command(s, &(sim_cmd){ .kind = CMD_CRAFT, .a = R_BLADE, .n = 2, .b = NONE32, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } });
+    CHECK(have(s, I_IRON) == 1 && s->player.craft[0].count == 2);
+    run(s, 1);
+    CHECK(have(s, I_BLADE) == 1);
+    craft_command(s, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = NONE32 });
+    CHECK(have(s, I_IRON) == 3 && s->player.craft[0].count == 0);
+    /* More than there is material for: as many as possible */
+    sim_cmd many = craft_cmd(R_BLADE, 50, NONE32);
+    craft_command(s, &many);
+    CHECK(s->player.craft[0].count == 5 && have(s, I_STEEL) == 0);
+    craft_command(s, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = NONE32 });
+    CHECK(have(s, I_STEEL) == 10);
+
+    /* The exact iron must not be used up by the "any metal" ingredient, and the hard one needs steel */
+    clear_bag(s);
+    player_give(s, stack_make(&g_c, I_IRON, 1, 50));
+    player_give(s, stack_make(&g_c, I_STEEL, 1, 50));
+    CHECK(!recipe_can(s, R_GREEDY, NONE32, &why));
+    player_give(s, stack_make(&g_c, I_STEEL, 1, 50));
+    CHECK(recipe_can(s, R_GREEDY, NONE32, &why));
+    clear_bag(s);
+    player_give(s, stack_make(&g_c, I_IRON, 9, 50));
+    CHECK(!recipe_can(s, R_GREEDY, NONE32, &why) && !strcmp(why, "A better material is needed"));
+}
+
+static void test_station(sim *s) {
+    const vec3 at = v3_add(s->player.body.pos, v3(1.5f, 0, 0));
+    const u32 bench = fixture_place(s, P_BENCH, at), forge = fixture_place(s, P_FORGE, at);
+    const char *why;
+    clear_bag(s);
+    item_stack blade = stack_make(&g_c, I_BLADE, 1, 80), haft = stack_make(&g_c, I_HAFT, 1, 40);
+    blade.material = M_STEEL; haft.material = M_WOOD;
+    player_give(s, blade); player_give(s, haft);
+    CHECK(!recipe_can(s, R_AXE, NONE32, &why) && !strcmp(why, "Needs a workbench"));
+    CHECK(!recipe_can(s, R_AXE, forge, &why));
+    CHECK(recipe_can(s, R_AXE, bench, &why));
+    sim_cmd axe_cmd = craft_cmd(R_AXE, 1, bench);
+    craft_command(s, &axe_cmd);
+    run(s, 1.1f);
+    container *out = &s->containers[s->devices[bench].container];
+    CHECK(out->slot[0].item == I_AXE && out->slot[0].material == M_STEEL && out->slot[0].parts[0].item == I_BLADE && out->slot[0].parts[0].quality == 80 && out->slot[0].parts[1].material == M_WOOD);
+
+    /* Parts come off and go on, whole */
+    s->player.bag[0] = out->slot[0]; out->slot[0] = EMPTY_STACK;
+    item_stack *axe = &s->player.bag[0];
+    items_command(s, &(sim_cmd){ .kind = CMD_DETACH_PART, .a = 0, .b = 0 });
+    CHECK(axe->parts[0].item == I_BLADE); /* required */
+    s->player.bag[1] = stack_make(&g_c, I_SPIKE, 2, 60);
+    const float before = stat(axe, STAT_damage);
+    items_command(s, &(sim_cmd){ .kind = CMD_ATTACH_PART, .a = 0, .b = 1 });
+    CHECK(stat(axe, STAT_damage) > before && s->player.bag[1].count == 1);
+    items_command(s, &(sim_cmd){ .kind = CMD_DETACH_PART, .a = 0, .b = 2 });
+    CHECK(stat(axe, STAT_damage) == before && have(s, I_SPIKE) == 2);
+
+    /* Repair wants its material and costs a little quality */
+    const int max = (int)stat(axe, STAT_durability);
+    const u8 quality = axe->quality;
+    axe->durability = (u16)(max / 3);
+    items_command(s, &(sim_cmd){ .kind = CMD_REPAIR, .a = 0 });
+    CHECK(axe->durability == max / 3);
+    player_give(s, stack_make(&g_c, I_STEEL, 5, 50));
+    items_command(s, &(sim_cmd){ .kind = CMD_REPAIR, .a = 0 });
+    CHECK(have(s, I_STEEL) < 5 && axe->quality < quality && axe->durability == (int)stat(axe, STAT_durability) && axe->durability <= max);
+    const u32 insight = s->insight;
+    items_command(s, &(sim_cmd){ .kind = CMD_DISMANTLE, .a = 0 });
+    CHECK(s->insight == insight + 7 && s->studied[I_AXE] && have(s, I_AXE) == 0 && have(s, I_BLADE) == 1 && have(s, I_HAFT) == 1 && have(s, I_IRON) == 2);
+
+    /* Heat */
+    s->known[1] = 1;
+    sim_cmd smelt = craft_cmd(R_SMELT, 1, forge);
+    clear_bag(s);
+    player_give(s, stack_make(&g_c, I_IRON, 4, 50));
+    craft_command(s, &smelt);
+    run(s, 3);
+    CHECK(s->devices[forge].queue[0].count == 1 && s->devices[forge].progress == 0);
+    s->devices[forge].temperature = 1000;
+    run(s, 2.1f);
+    CHECK(s->devices[forge].queue[0].count == 0 && s->containers[s->devices[forge].container].slot[0].item == I_STEEL);
+    s->known[1] = 0;
+    CHECK(!recipe_can(s, R_SMELT, forge, &why) && !strcmp(why, "Not researched yet"));
+}
+
+static void test_research(sim *s) {
+    const char *why;
+    memset(s->known, 0, sizeof s->known);
+    clear_bag(s);
+    s->insight = 5;
+    s->open_device = NONE32;
+    CHECK(!research_can(s, 0, &why) && !strcmp(why, "Not enough insight"));
+    s->player.bag[0] = stack_make(&g_c, I_RELIC, 1, 50);
+    items_command(s, &(sim_cmd){ .kind = CMD_DISMANTLE, .a = 0 });
+    CHECK(s->insight == 30 && have(s, I_RELIC) == 0);
+    CHECK(!research_can(s, 1, &why) && !strcmp(why, "Something else has to be researched first"));
+    research_command(s, &(sim_cmd){ .kind = CMD_RESEARCH, .a = 0 });
+    CHECK(s->known[0] == 1 && s->insight == 20);
+    CHECK(!research_can(s, 1, &why) && !strcmp(why, "Needs a research station"));
+    s->open_device = fixture_place(s, P_STUDY, s->player.body.pos);
+    CHECK(research_can(s, 1, &why));
+    CHECK(!research_can(s, 3, &why) && !strcmp(why, "Needs a better research station"));
+    CHECK(!research_can(s, 2, &why) && !strcmp(why, "Needs a blueprint"));
+    s->player.bag[0] = stack_make(&g_c, I_PRINT, 1, 50);
+    items_command(s, &(sim_cmd){ .kind = CMD_USE_ITEM, .a = 0 });
+    s->insight = 0;
+    CHECK(s->known[2] == 2 && have(s, I_PRINT) == 0 && research_can(s, 2, &why));
+    research_command(s, &(sim_cmd){ .kind = CMD_RESEARCH, .a = 2 });
+    CHECK(s->known[2] == 1);
+    s->open_device = NONE32;
+}
+
+/* --- nothing is ever lost or doubled --- */
+
+static void tally(const item_stack *st, long total[I_ITEMS]) {
+    if (stack_empty(st)) return;
+    total[st->item] += st->count;
+    for (int p = 0; p < STACK_PARTS; p++) if (st->parts[p].item != NONE16) total[st->parts[p].item] += st->count;
+}
+
+/* In metal, wood, spikes and so on, whatever it has been made into */
+static void matter(const sim *s, long out[5]) {
+    long n[I_ITEMS] = { 0 };
+    for (int i = 0; i < BAG_SLOTS; i++) tally(&s->player.bag[i], n);
+    for (int i = 0; i < WEAR_COUNT; i++) tally(&s->player.worn[i], n);
+    for (int q = 0; q < QUEUE_LEN; q++) for (int i = 0; i < 6; i++) tally(&s->player.craft[q].inputs[i], n);
+    for (int d = 0; d < s->device_top; d++) for (int q = 0; q < QUEUE_LEN; q++) for (int i = 0; i < 6; i++) tally(&s->devices[d].queue[q].inputs[i], n);
+    for (int c = s->layout->loot_count; c < s->container_top; c++) if (s->containers[c].used) for (int i = 0; i < s->containers[c].slots; i++) tally(&s->containers[c].slot[i], n);
+    for (int d = 0; d < MAX_DROPS; d++) if (s->drops[d].used) tally(&s->drops[d].stack, n);
+    out[0] = n[I_IRON] + n[I_STEEL] + 2 * n[I_BLADE];
+    out[1] = n[I_LOG] + n[I_HAFT];
+    out[2] = n[I_SPIKE];
+    out[3] = n[I_APPLE];
+    out[4] = n[I_COAT] + n[I_MASK];
+}
+
+static void test_conservation(u64 seed) {
+    sim *s = fixture_sim(seed);
+    rng r = rng_seed(seed);
+    const u32 bench = fixture_place(s, P_BENCH, v3_add(s->player.body.pos, v3(1.5f, 0, 0)));
+    s->open_container = s->devices[bench].container;
+    static const u16 kinds[] = { I_IRON, I_STEEL, I_LOG, I_BLADE, I_HAFT, I_SPIKE, I_AXE, I_APPLE, I_COAT, I_MASK };
+    clear_bag(s);
+    for (int i = 0; i < 34; i++) {
+        const int item = kinds[rng_below(&r, COUNT(kinds))];
+        player_give(s, stack_make(&g_c, item, 1 + (int)rng_below(&r, g_c.items[item].stack_max), (int)rng_below(&r, 101)));
+    }
+    long first[5], now[5];
+    matter(s, first);
+    for (int step = 0; step < 6000 && !g_failed; step++) {
+        const u32 spots[3] = { rng_below(&r, BAG_SLOTS), 100 + rng_below(&r, WEAR_COUNT + 1), 200 + rng_below(&r, 9) };
+        const u32 a = spots[rng_below(&r, 5) * 3 / 5], b = spots[rng_below(&r, 5) * 3 / 5], n = rng_below(&r, 4) ? 0 : 1 + rng_below(&r, 30);
+        sim_cmd c = { .a = a, .b = b, .n = n };
+        s->event_count = 0;
+        switch (rng_below(&r, 11)) {
+        case 0: case 1: case 2: c.kind = CMD_MOVE_STACK; break;
+        case 3: c.kind = CMD_QUICK_MOVE; break;
+        case 4: c.kind = CMD_SORT_BAG; break;
+        case 5: c.kind = CMD_DROP_STACK; break;
+        case 6: c.kind = CMD_ATTACH_PART; break;
+        case 7: c.kind = CMD_DETACH_PART; c.b = rng_below(&r, 6); break;
+        case 8: { const int recipe = (int)rng_below(&r, 3); c = craft_cmd(recipe, 1 + rng_below(&r, 5), recipe == R_AXE ? bench : NONE32); break; }
+        case 9: c.kind = CMD_CRAFT_CANCEL; c.a = rng_below(&r, QUEUE_LEN); c.b = rng_below(&r, 2) ? bench : NONE32; break;
+        default: /* pick a drop up again */
+            for (u32 i = 0; i < MAX_DROPS; i++) if (s->drops[i].used) { s->target = (sim_target){ .kind = BODY_DROP, .index = i }; break; }
+            c.kind = CMD_INTERACT;
+        }
+        if (c.kind == CMD_INTERACT) player_command(s, &c);
+        else if (c.kind == CMD_CRAFT || c.kind == CMD_CRAFT_CANCEL) craft_command(s, &c);
+        else items_command(s, &c);
+        for (int i = 0; i < 20; i++) craft_tick(s);
+        s->tick++; /* drops fly, nothing spoils on these ticks */
+        if (s->tick % 600 == 0) s->tick++;
+        items_tick(s);
+        matter(s, now);
+        if (memcmp(first, now, sizeof now)) {
+            printf("seed %llu step %d command %d (%u %u %u): %ld %ld %ld %ld %ld -> %ld %ld %ld %ld %ld\n", (unsigned long long)seed, step, c.kind, c.a, c.b, c.n,
+                   first[0], first[1], first[2], first[3], first[4], now[0], now[1], now[2], now[3], now[4]);
+            g_failed++;
+        }
+        for (int i = 0; i < BAG_SLOTS; i++) CHECK(stack_empty(&s->player.bag[i]) || s->player.bag[i].count <= g_c.items[s->player.bag[i].item].stack_max);
+        for (int i = 0; i < WEAR_COUNT; i++) CHECK(stack_empty(&s->player.worn[i]) || (g_c.items[s->player.worn[i].item].wear == i && s->player.worn[i].count == 1));
+    }
+    /* Death puts everything into corpses, queue included */
+    player_drop_corpse(s);
+    matter(s, now);
+    CHECK(!memcmp(first, now, sizeof now));
+    for (int i = 0; i < BAG_SLOTS; i++) CHECK(stack_empty(&s->player.bag[i]));
+    sim_destroy(s);
+}
+
+int main(void) {
+    fixture_content();
+    test_stats();
+    sim *s = fixture_sim(1);
+    test_queue(s);
+    test_station(s);
+    test_research(s);
+    sim_destroy(s);
+    for (u64 seed = 1; seed <= 6; seed++) test_conservation(seed);
+    printf("craft: %s\n", g_failed ? "FAILED" : "ok");
+    return g_failed != 0;
+}

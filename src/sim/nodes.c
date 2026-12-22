@@ -1,0 +1,101 @@
+/* Trees, ore, plants: harvesting, stumps and growing back. */
+#include "sim/sim.h"
+
+enum { SWEEP = 64 }; /* ticks to look at every node once */
+#define HOUR_SECONDS (DAY_SECONDS / 24)
+
+static const node_def *def_of(const sim *s, u32 node) { return &s->c->nodes[s->layout->nodes[node].type]; }
+static float full_hp(const sim *s, u32 node) { return maxf(def_of(s, node)->hp * s->layout->nodes[node].scale, 0.1f); }
+
+void node_add_body(sim *s, u32 node) {
+    node_state *const n = &s->nodes[node];
+    const node_spawn *const at = &s->layout->nodes[node];
+    const node_def *const d = def_of(s, node);
+    const u16 model = n->gone ? d->stump_model : d->model;
+    n->body = PHYS_NONE;
+    if (model >= s->c->model_count) return;
+    const model_def *const m = &s->c->models[model];
+    if (m->box_count) n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, &s->c->boxes[m->box_first], m->box_count);
+}
+
+static void deplete(sim *s, u32 node) {
+    node_state *const n = &s->nodes[node];
+    const node_def *const d = def_of(s, node);
+    if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
+    n->gone = 1;
+    n->hp = 0;
+    n->respawn = d->respawn_hours * HOUR_SECONDS;
+    node_add_body(s, node);
+    s->stats.harvested++;
+    sim_emit(s, EV_NODE_GONE, s->layout->nodes[node].pos, node, s->layout->nodes[node].type, 0);
+}
+
+/* Fractions become chances, so the average is exact. */
+static void give(sim *s, const amount *list, int n, float factor) {
+    for (int i = 0; i < n; i++) {
+        if (!list[i].count || list[i].item >= s->c->item_count) continue;
+        const int k = (int)((float)list[i].count * factor + rng_f(&s->rng));
+        if (k > 0) player_give(s, stack_make(s->c, list[i].item, k, 50));
+    }
+}
+
+static float gather_bonus(const sim *s) { return 1 + 0.005f * s->player.skill[SKILL_GATHERING]; }
+
+int node_pick(sim *s, u32 node) {
+    if (node >= (u32)s->layout->node_count || s->nodes[node].gone) return 0;
+    const node_def *const d = def_of(s, node);
+    if (!d->pickup) {
+        sim_message(s, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        return 0;
+    }
+    deplete(s, node);
+    give(s, d->yield, 4, 1);
+    give(s, d->finish, 3, 1);
+    skill_gain(s, SKILL_GATHERING, 0.15f);
+    return 1;
+}
+
+void node_hit(sim *s, u32 node, const item_stats *tool, vec3 at) {
+    if (node >= (u32)s->layout->node_count || s->nodes[node].gone) return;
+    const node_def *const d = def_of(s, node);
+    if (d->pickup) { node_pick(s, node); return; }
+    /* No stat of its own for wire tools: cutters do that job */
+    const int stat = d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut;
+    float power = tool->v[stat];
+    if (d->min_power == 0) power = maxf(power, 0.3f); /* bare hands get a little */
+    const u16 type = s->layout->nodes[node].type;
+    if (power <= 0 || power * 1.15f < (float)d->min_power) { /* poor work on the right tool still counts */
+        sim_emit(s, EV_HIT_NODE, at, node, type, 0);
+        sim_message(s, "%s: needs a better tool to %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        return;
+    }
+    node_state *const n = &s->nodes[node];
+    const float dealt = minf(power, n->hp); /* the last blow yields only for what was left */
+    n->hp -= power;
+    sim_emit(s, EV_HIT_NODE, at, node, type, power);
+    give(s, d->yield, 4, dealt * gather_bonus(s));
+    skill_gain(s, SKILL_GATHERING, 0.12f);
+    if (n->hp > 0) return;
+    deplete(s, node);
+    give(s, d->finish, 3, gather_bonus(s));
+}
+
+void nodes_tick(sim *s) {
+    const int count = s->layout->node_count, chunk = (count + SWEEP - 1) / SWEEP, first = (int)(s->tick % SWEEP) * chunk;
+    const float dt = SWEEP * SIM_DT * (s->player.life.sleeping ? SLEEP_RATE : 1);
+    for (int i = first; i < mini(first + chunk, count); i++) {
+        node_state *const n = &s->nodes[i];
+        if (!n->gone || def_of(s, (u32)i)->respawn_hours <= 0) continue; /* 0 hours: gone for good */
+        n->respawn -= dt;
+        if (n->respawn > 0) continue;
+        /* Not inside a base, and not on top of the player */
+        const vec3 pos = s->layout->nodes[i].pos;
+        u32 near[1];
+        if (v3_dist(pos, s->player.body.pos) < 15 || phys_sphere(s->phys, pos, 3, BODY_BIT(BODY_PIECE), near, 1) > 0) { n->respawn = 30; continue; }
+        if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
+        n->gone = 0;
+        n->respawn = 0;
+        n->hp = full_hp(s, (u32)i);
+        node_add_body(s, (u32)i);
+    }
+}

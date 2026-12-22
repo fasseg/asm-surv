@@ -1,0 +1,849 @@
+# Research tree. Columns: 0 survival, 1 tools and industry, 2 weapons, 3 clothing, 4 materials, 5 building, 6 power, 7 water and climate.
+
+# --- stone ---
+research herbalism {
+  name "Herbal medicine"
+  desc "Poultices, teas and charcoal tablets."
+  era stone
+  column 0
+  cost 4
+}
+research food_preserving {
+  name "Drying and salting"
+  desc "Jerky that outlasts the season, and a proper stew."
+  era stone
+  column 0
+  cost 5
+}
+research digging_tools {
+  name "Digging tools"
+  desc "A shovel for clay, sand and salt."
+  era stone
+  column 1
+  cost 4
+}
+research hafting {
+  name "Hafted tools"
+  desc "Smoothed hafts, wrapped grips and resin glue."
+  era stone
+  column 1
+  cost 5
+}
+research spears {
+  name "Spears and daggers"
+  desc "Reach, or silence."
+  era stone
+  column 2
+  cost 4
+}
+research slings {
+  name "Slings"
+  desc "Stones, thrown harder."
+  era stone
+  column 2
+  cost 3
+}
+research bowyer {
+  name "Bow making"
+  desc "Bows and arrows."
+  era stone
+  column 2
+  cost 6
+  needs spears
+}
+research weaving {
+  name "Fibre weaving"
+  desc "Tunics, hoods, sandals and baskets."
+  era stone
+  column 3
+  cost 4
+}
+research tanning {
+  name "Tanning"
+  desc "Salt and time turn hide to leather."
+  era stone
+  column 3
+  cost 5
+}
+research fur_clothing {
+  name "Fur clothing"
+  desc "Coats and boots for the Frost."
+  era stone
+  column 3
+  cost 6
+  needs tanning
+}
+research charcoal_burning {
+  name "Charcoal burning"
+  desc "A fuel hot enough for metal."
+  era stone
+  column 4
+  cost 4
+}
+research pottery {
+  name "Pottery"
+  desc "Kilns, bricks and clay pots."
+  era stone
+  column 4
+  cost 6
+  needs charcoal_burning digging_tools
+}
+research joinery {
+  name "Joinery"
+  desc "Windows, stairs, pillars and half walls."
+  era stone
+  column 5
+  cost 4
+}
+research furniture {
+  name "Furniture"
+  desc "Beds, tables and shelves."
+  era stone
+  column 5
+  cost 5
+  needs joinery
+}
+research palisades {
+  name "Palisades"
+  desc "Fences and sharpened stakes."
+  era stone
+  column 5
+  cost 5
+  needs joinery
+}
+research oil_lamps {
+  name "Oil lamps"
+  desc "Fat, wick and steady light."
+  era stone
+  column 6
+  cost 4
+}
+research rain_catching {
+  name "Rain catching"
+  desc "A clean surface and a barrel."
+  era stone
+  column 7
+  cost 5
+  needs weaving
+}
+research intake_lining {
+  name "Intake lining"
+  desc "Climate station repair 1. Weave a new intake screen."
+  era stone
+  column 7
+  cost 8
+  needs weaving hafting
+}
+
+# --- scrap ---
+research field_medicine {
+  name "Field medicine"
+  desc "Antiseptic, sterile bandages, antitoxin and iodine."
+  era scrap
+  column 0
+  cost 10
+  needs herbalism
+}
+research farming {
+  name "Raised beds"
+  desc "Grow food behind walls."
+  era scrap
+  column 0
+  cost 9
+  needs food_preserving
+}
+research metal_tools {
+  name "Metal tools"
+  desc "Cast heads for axes, picks and hammers."
+  era scrap
+  column 1
+  cost 10
+  needs hafting copper_smelting
+}
+research salvaging {
+  name "Salvaging"
+  desc "Wrenches and the art of taking wrecks apart."
+  era scrap
+  column 1
+  cost 8
+  needs digging_tools
+}
+research metal_melee {
+  name "Metal weapons"
+  desc "Maces, swords, machetes and metal spears."
+  era scrap
+  column 2
+  cost 11
+  needs metal_tools spears
+}
+research crossbows {
+  name "Crossbows"
+  desc "Springs do the pulling."
+  era scrap
+  column 2
+  cost 11
+  needs bowyer iron_smelting
+}
+research black_powder {
+  name "Black powder"
+  desc "Sulfur, saltpetre, charcoal. And fire bottles."
+  era scrap
+  column 2
+  cost 10
+  needs charcoal_burning
+}
+research pipe_guns {
+  name "Pipe guns"
+  desc "Crude receivers, pipe barrels and hand-loaded rounds."
+  era scrap
+  column 2
+  cost 12
+  needs black_powder iron_smelting
+}
+research scatterguns {
+  name "Scatterguns"
+  desc "Double the pipes."
+  era scrap
+  column 2
+  cost 6
+  needs pipe_guns
+  blueprint_only 1
+}
+research loom_weaving {
+  name "Loom weaving"
+  desc "Real cloth, dust coats and large packs."
+  era scrap
+  column 3
+  cost 9
+  needs weaving
+}
+research scrap_armor {
+  name "Plate armour"
+  desc "Armour from any metal at hand."
+  era scrap
+  column 3
+  cost 11
+  needs tanning metal_tools
+}
+research breathing_masks {
+  name "Breathing masks"
+  desc "Goggles, filter masks and gas masks."
+  era scrap
+  column 3
+  cost 10
+  needs loom_weaving
+}
+research rubber_working {
+  name "Rubber working"
+  desc "Boots and raincoats from old tyres."
+  era scrap
+  column 3
+  cost 9
+  needs salvaging
+}
+research copper_smelting {
+  name "Copper smelting"
+  desc "Metal from green rock."
+  era scrap
+  column 4
+  cost 9
+  needs pottery
+}
+research bronze_casting {
+  name "Bronze casting"
+  desc "Copper and tin, harder than both."
+  era scrap
+  column 4
+  cost 8
+  needs copper_smelting
+}
+research ore_crushing {
+  name "Ore crushing"
+  desc "Crush ore first and gain half again as much metal."
+  era scrap
+  column 4
+  cost 10
+  needs iron_smelting
+}
+research iron_smelting {
+  name "Iron smelting"
+  desc "A forge, iron, plates, pipes and nails."
+  era scrap
+  column 4
+  cost 12
+  needs copper_smelting
+}
+research glassmaking {
+  name "Glassmaking"
+  desc "Panes, bottles and a drafting desk."
+  era scrap
+  column 4
+  cost 8
+  needs pottery
+}
+research scrap_building {
+  name "Scrap building"
+  desc "Walls from sheet metal."
+  era scrap
+  column 5
+  cost 11
+  needs joinery salvaging
+}
+research wiring {
+  name "Wiring"
+  desc "Wire, switches and electric light."
+  era scrap
+  column 6
+  cost 9
+  needs copper_smelting
+}
+research generators {
+  name "Generators"
+  desc "Burn fuel, make current."
+  era scrap
+  column 6
+  cost 12
+  needs wiring iron_smelting
+}
+research water_storage {
+  name "Water storage"
+  desc "Tanks, pipes and filters."
+  era scrap
+  column 7
+  cost 9
+  needs rain_catching iron_smelting
+}
+research condenser_coils {
+  name "Condenser coils"
+  desc "Climate station repair 2. Wind the coils that pull water from air."
+  era scrap
+  column 7
+  cost 14
+  needs wiring intake_lining
+}
+
+# --- industrial ---
+research antibiotics {
+  name "Antibiotics"
+  desc "Mould, farmed on purpose."
+  era industrial
+  column 0
+  cost 18
+  needs field_medicine petrochemistry
+}
+research field_rations {
+  name "Field rations"
+  desc "Calories in a brick."
+  era industrial
+  column 0
+  cost 14
+  needs farming
+}
+research machining {
+  name "Machining"
+  desc "A machine shop for bearings, motors and engines."
+  era industrial
+  column 1
+  cost 20
+  needs steelmaking generators
+}
+research power_tools {
+  name "Power tools"
+  desc "Chainsaws and rock drills."
+  era industrial
+  column 1
+  cost 20
+  needs machining
+}
+research firearms {
+  name "Firearms"
+  desc "Rifled barrels, steel receivers, revolvers and pistols."
+  era industrial
+  column 2
+  cost 20
+  needs machining pipe_guns
+}
+research shotguns {
+  name "Pump shotguns"
+  desc "Six shells, one slide."
+  era industrial
+  column 2
+  cost 16
+  needs firearms
+}
+research rifles {
+  name "Rifles"
+  desc "Bolt action and automatic."
+  era industrial
+  column 2
+  cost 24
+  needs firearms
+}
+research submachine_guns {
+  name "Submachine guns"
+  desc "Small rounds, many of them."
+  era industrial
+  column 2
+  cost 12
+  needs firearms
+  blueprint_only 1
+}
+research explosives {
+  name "Explosives"
+  desc "Grenades and mines."
+  era industrial
+  column 2
+  cost 18
+  needs black_powder petrochemistry
+}
+research rocketry {
+  name "Rocketry"
+  desc "Launchers and rockets."
+  era industrial
+  column 2
+  cost 14
+  needs explosives machining
+  blueprint_only 1
+}
+research flamethrowers {
+  name "Flamethrowers"
+  desc "Thickened fuel under pressure."
+  era industrial
+  column 2
+  cost 12
+  needs petrochemistry machining
+  blueprint_only 1
+}
+research compound_bows {
+  name "Compound bows"
+  desc "Cams, cables and polymer limbs."
+  era industrial
+  column 2
+  cost 14
+  needs crossbows machining petrochemistry
+}
+research weapon_mods {
+  name "Weapon attachments"
+  desc "Scopes, suppressors and longer magazines."
+  era industrial
+  column 2
+  cost 18
+  needs firearms glassmaking
+}
+research combat_armor {
+  name "Combat armour"
+  desc "Steel plates in cloth carriers."
+  era industrial
+  column 3
+  cost 20
+  needs scrap_armor steelmaking loom_weaving
+}
+research insulated_gear {
+  name "Insulated clothing"
+  desc "Parkas for a blizzard."
+  era industrial
+  column 3
+  cost 16
+  needs fur_clothing petrochemistry loom_weaving
+}
+research hazmat_gear {
+  name "Hazmat gear"
+  desc "Sealed suits for the marsh and the bunkers."
+  era industrial
+  column 3
+  cost 18
+  needs breathing_masks rubber_working petrochemistry
+}
+research steelmaking {
+  name "Steelmaking"
+  desc "Carbon into iron at 1450 degrees."
+  era industrial
+  column 4
+  cost 18
+  needs iron_smelting ore_crushing
+}
+research aluminium_recycling {
+  name "Aluminium recycling"
+  desc "Light metal from cars and cans."
+  era industrial
+  column 4
+  cost 14
+  needs iron_smelting
+}
+research petrochemistry {
+  name "Petrochemistry"
+  desc "A chemistry lab: plastic, rubber, acid."
+  era industrial
+  column 4
+  cost 20
+  needs glassmaking generators
+}
+research concrete_building {
+  name "Concrete building"
+  desc "Walls that shrug off storms."
+  era industrial
+  column 5
+  cost 20
+  needs scrap_building steelmaking
+}
+research batteries {
+  name "Batteries"
+  desc "Store the day for the night, and power an analysis console."
+  era industrial
+  column 6
+  cost 16
+  needs generators petrochemistry
+}
+research wind_power {
+  name "Wind power"
+  desc "The storms owe you something."
+  era industrial
+  column 6
+  cost 18
+  needs machining batteries
+}
+research pumps_purifiers {
+  name "Pumps and purifiers"
+  desc "Clean water on tap."
+  era industrial
+  column 7
+  cost 18
+  needs water_storage machining
+}
+research climate_control {
+  name "Heating and cooling"
+  desc "Keep a room at 20 degrees."
+  era industrial
+  column 7
+  cost 18
+  needs generators machining
+}
+research pressure_regulation {
+  name "Pressure regulation"
+  desc "Climate station repair 3. Steel valves for the stratospheric duct."
+  era industrial
+  column 7
+  cost 24
+  needs machining condenser_coils
+}
+
+# --- electronic ---
+research trauma_care {
+  name "Trauma care"
+  desc "Stimulants for the worst moments."
+  era electronic
+  column 0
+  cost 26
+  needs antibiotics
+}
+research radiation_medicine {
+  name "Radiation medicine"
+  desc "Chelation injectors."
+  era electronic
+  column 0
+  cost 26
+  needs antibiotics electronics
+}
+research scanning {
+  name "Resource scanning"
+  desc "A handheld eye for ore."
+  era electronic
+  column 1
+  cost 24
+  needs sensors
+}
+research laser_weapons {
+  name "Laser weapons"
+  desc "Energy receivers, focusing barrels and beams."
+  era electronic
+  column 2
+  cost 34
+  needs lithium_cells arc_smelting firearms sensors
+}
+research coil_weapons {
+  name "Coil weapons"
+  desc "Magnets instead of powder."
+  era electronic
+  column 2
+  cost 32
+  needs lithium_cells rifles
+}
+research arc_blades {
+  name "Arc blades"
+  desc "A sword with a socket."
+  era electronic
+  column 2
+  cost 26
+  needs lithium_cells metal_melee
+}
+research marksman_rifles {
+  name "Marksman rifles"
+  desc "One shot, a long way off."
+  era electronic
+  column 2
+  cost 18
+  needs rifles weapon_mods
+  blueprint_only 1
+}
+research night_vision {
+  name "Night vision"
+  desc "Own the dark."
+  era electronic
+  column 3
+  cost 16
+  needs sensors breathing_masks
+  blueprint_only 1
+}
+research composite_armor {
+  name "Composite armour"
+  desc "Light plates, membrane masks and cooling suits."
+  era electronic
+  column 3
+  cost 32
+  needs carbon_fibre combat_armor hazmat_gear
+}
+research load_frames {
+  name "Load frames"
+  desc "Servos that carry your loot."
+  era electronic
+  column 3
+  cost 28
+  needs sensors arc_smelting
+}
+research silicon_refining {
+  name "Silicon refining"
+  desc "Quartz to wafers."
+  era electronic
+  column 4
+  cost 26
+  needs petrochemistry steelmaking
+}
+research arc_smelting {
+  name "Arc smelting"
+  desc "3200 degrees: titanium."
+  era electronic
+  column 4
+  cost 30
+  needs electronics aluminium_recycling
+}
+research carbon_fibre {
+  name "Carbon fibre"
+  desc "Composite plates and hafts."
+  era electronic
+  column 4
+  cost 28
+  needs petrochemistry electronics
+}
+research automation {
+  name "Automation"
+  desc "Conveyors and sorters."
+  era electronic
+  column 5
+  cost 26
+  needs electronics machining
+}
+research base_security {
+  name "Base security"
+  desc "Alarms, floodlights and gun turrets."
+  era electronic
+  column 5
+  cost 30
+  needs sensors rifles
+}
+research electronics {
+  name "Electronics"
+  desc "An electronics bench, circuits and capacitors."
+  era electronic
+  column 6
+  cost 28
+  needs silicon_refining batteries
+}
+research sensors {
+  name "Sensors and servos"
+  desc "Machines that notice."
+  era electronic
+  column 6
+  cost 24
+  needs electronics
+}
+research lithium_cells {
+  name "Lithium cells"
+  desc "Energy cells and large battery banks."
+  era electronic
+  column 6
+  cost 28
+  needs electronics
+}
+research solar_power {
+  name "Solar power"
+  desc "At least there is plenty of sun."
+  era electronic
+  column 6
+  cost 26
+  needs electronics
+}
+research advanced_computing {
+  name "Advanced computing"
+  desc "Integrated circuits, processors and a research terminal."
+  era electronic
+  column 6
+  cost 34
+  needs sensors
+}
+research air_filtration {
+  name "Air filtration"
+  desc "Membranes that clean a whole room."
+  era electronic
+  column 7
+  cost 26
+  needs climate_control electronics
+}
+research control_matrix {
+  name "Control matrix"
+  desc "Climate station repair 4. Teach the station to think again."
+  era electronic
+  column 7
+  cost 38
+  needs advanced_computing pressure_regulation
+}
+
+# --- fusion ---
+research nanomedicine {
+  name "Nanomedicine"
+  desc "Tiny surgeons in a syringe."
+  era fusion
+  column 0
+  cost 40
+  needs trauma_care radiation_medicine nanoweaving
+}
+research fabrication {
+  name "Fabrication"
+  desc "A fabricator that builds in layers."
+  era fusion
+  column 1
+  cost 44
+  needs advanced_computing superalloys
+}
+research assembly_lines {
+  name "Assembly lines"
+  desc "Bulk parts and ammunition without hands."
+  era fusion
+  column 1
+  cost 36
+  needs automation fabrication
+}
+research plasma_weapons {
+  name "Plasma weapons"
+  desc "Hold a star, point it away."
+  era fusion
+  column 2
+  cost 46
+  needs laser_weapons fusion_power
+}
+research tesla_weapons {
+  name "Tesla weapons"
+  desc "Lightning on a leash."
+  era fusion
+  column 2
+  cost 28
+  needs arc_blades laser_weapons fabrication
+  blueprint_only 1
+}
+research railguns {
+  name "Railguns"
+  desc "Through the wall, and the next one."
+  era fusion
+  column 2
+  cost 30
+  needs coil_weapons fabrication
+  blueprint_only 1
+}
+research nanoweaving {
+  name "Nanoweaving"
+  desc "Suits and sealed helmets."
+  era fusion
+  column 3
+  cost 42
+  needs composite_armor fabrication
+}
+research powered_limbs {
+  name "Powered limbs"
+  desc "Exo legs, boots and gauntlets."
+  era fusion
+  column 3
+  cost 38
+  needs load_frames fabrication
+}
+research exosuits {
+  name "Exosuits"
+  desc "The whole machine, worn."
+  era fusion
+  column 3
+  cost 32
+  needs powered_limbs nanoweaving
+  blueprint_only 1
+}
+research superalloys {
+  name "Superalloys"
+  desc "Metal for the inside of a sun."
+  era fusion
+  column 4
+  cost 40
+  needs arc_smelting
+}
+research isotope_separation {
+  name "Isotope separation"
+  desc "Deuterium and fuel rods."
+  era fusion
+  column 4
+  cost 42
+  needs superalloys power_tools advanced_computing
+}
+research composite_building {
+  name "Composite building"
+  desc "Walls that seal, insulate and stop rockets."
+  era fusion
+  column 5
+  cost 38
+  needs concrete_building carbon_fibre superalloys
+}
+research laser_turrets {
+  name "Laser turrets"
+  desc "They do not run out of bullets."
+  era fusion
+  column 5
+  cost 38
+  needs base_security laser_weapons fabrication
+}
+research shielding {
+  name "Shield generators"
+  desc "A dome nothing gets through."
+  era fusion
+  column 5
+  cost 44
+  needs fusion_power laser_turrets
+}
+research fusion_power {
+  name "Fusion power"
+  desc "A reactor the size of a car."
+  era fusion
+  column 6
+  cost 50
+  needs isotope_separation fabrication
+}
+research dense_cells {
+  name "High-density cells"
+  desc "More shots, less weight."
+  era fusion
+  column 6
+  cost 36
+  needs lithium_cells superalloys fabrication
+}
+research atmospheric_core {
+  name "Atmospheric core"
+  desc "Climate station repair 5. The last part."
+  era fusion
+  column 7
+  cost 60
+  needs fusion_power control_matrix
+}

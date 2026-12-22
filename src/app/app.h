@@ -1,0 +1,52 @@
+/* State shared by the main loop, the world view and the UI screens. */
+#pragma once
+#include "app/visual.h"
+#include "app/settings.h"
+#include "audio/audio.h"
+
+typedef enum mode { MODE_TITLE, MODE_LOADING, MODE_GAME } mode;
+typedef enum window { WIN_NONE, WIN_INVENTORY, WIN_CRAFT, WIN_RESEARCH, WIN_MAP, WIN_BUILD, WIN_STATION, WIN_PAUSE, WIN_SETTINGS, WIN_LOAD, WIN_NEW, WIN_HELP } window;
+typedef enum build_tool { BUILD_PLACE, BUILD_LINK_POWER, BUILD_LINK_WATER, BUILD_LINK_ITEM, BUILD_REPAIR, BUILD_UPGRADE, BUILD_REMOVE } build_tool;
+
+typedef struct app {
+    content c;
+    sim *s;
+    mode mode;
+    window win, win_back;
+    int console, third_person, headless, freeze;           /* freeze: the simulation stands still */
+    /* Building */
+    int building, build_def; build_tool build_tool; float build_yaw; placement ghost; u32 link_from;
+    /* Commands for the next tick */
+    sim_cmd cmds[64]; int cmd_count;
+    float yaw, pitch;                                      /* the live view, sampled by each tick */
+    /* View */
+    vec3 eye; float eye_yaw, eye_pitch, fov;
+    float time;                                            /* real seconds since start */
+    int debug_boxes, debug_nets, debug_ai, stat;           /* overlays */
+    float hurt, won;
+    char save_name[64];
+} app;
+extern app g;
+
+void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n);
+void app_command(const sim_cmd *cmd);
+void app_open(window w);
+
+/* scene.c */
+void scene_init(void);
+void scene_attach(sim *s);                                 /* a new or loaded world, or 0 for the title screen */
+void scene_before_tick(const sim *s);
+void scene_after_tick(sim *s);                             /* events to sounds and particles */
+void scene_frame(sim *s, float alpha, float dt);           /* camera, instances, weather, lights */
+void scene_line(vec3 a, vec3 b, u32 color, float width);
+
+/* fx.c: particles */
+typedef enum burst { BURST_CHIPS, BURST_SPARKS, BURST_DUST, BURST_BLOOD, BURST_SMOKE, BURST_FIRE, BURST_EXPLOSION, BURST_SPLASH, BURST_ENERGY, BURST_LEAVES } burst;
+void fx_burst(burst kind, vec3 pos, vec3 normal, float amount, u32 color);
+void fx_fire(vec3 pos, float size, float dt);
+void fx_smoke(vec3 pos, float size, float dt, u32 color);
+void fx_flash(vec3 pos, float radius, const float rgb[3], float seconds);
+void fx_beam(vec3 a, vec3 b, u32 color, float width, float seconds);
+void fx_frame(vec3 eye, vec3 wind, float dt);
+int fx_lights(eng_light *out, int max);
+void fx_reset(void);

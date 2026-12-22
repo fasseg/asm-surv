@@ -1,0 +1,1901 @@
+# Building pieces and devices. A piece without cost cannot be built by the player.
+# load: weight it puts on what carries it. strength: how much it can pass on. Power in watts, stores in Wh and litres, water in litres per minute.
+
+piece foundation_wood {
+  name "Wooden foundation"
+  desc "Footing for everything above it."
+  model foundation_wood
+  shape foundation
+  tier wood
+  category structure
+  cost log 5
+  cost stone 6
+  upgrade_to foundation_scrap
+  hp 500
+  load 2
+  strength 40
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_ground 1
+}
+piece foundation_scrap {
+  name "Scrap foundation"
+  desc "Footing for everything above it."
+  model foundation_scrap
+  shape foundation
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 8
+  cost stone 8
+  cost nails 6
+  upgrade_to foundation_concrete
+  hp 1100
+  load 2.4
+  strength 55
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_ground 1
+}
+piece foundation_concrete {
+  name "Concrete foundation"
+  desc "Footing for everything above it."
+  model foundation_concrete
+  shape foundation
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 10
+  cost steel_ingot 2
+  upgrade_to foundation_composite
+  hp 3000
+  load 3.2
+  strength 90
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_ground 1
+}
+piece foundation_composite {
+  name "Composite foundation"
+  desc "Footing for everything above it."
+  model foundation_composite
+  shape foundation
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 5
+  cost superalloy_ingot 1
+  cost concrete_mix 6
+  hp 6400
+  load 2.2
+  strength 150
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_ground 1
+}
+
+piece floor_wood {
+  name "Wooden floor"
+  desc "Something to stand on. Also a flat roof."
+  model floor_wood
+  shape floor
+  tier wood
+  category structure
+  cost plank 6
+  upgrade_to floor_scrap
+  hp 200
+  load 1.4
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece floor_scrap {
+  name "Scrap floor"
+  desc "Something to stand on. Also a flat roof."
+  model floor_scrap
+  shape floor
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 6
+  cost plank 2
+  cost nails 6
+  upgrade_to floor_concrete
+  hp 440
+  load 1.68
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece floor_concrete {
+  name "Concrete floor"
+  desc "Something to stand on. Also a flat roof."
+  model floor_concrete
+  shape floor
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 7
+  cost steel_ingot 1
+  upgrade_to floor_composite
+  hp 1200
+  load 2.24
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece floor_composite {
+  name "Composite floor"
+  desc "Something to stand on. Also a flat roof."
+  model floor_composite
+  shape floor
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 4
+  cost superalloy_ingot 1
+  hp 2560
+  load 1.54
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece wall_wood {
+  name "Wooden wall"
+  desc "Keeps the outside where it belongs."
+  model wall_wood
+  shape wall
+  tier wood
+  category structure
+  cost plank 6
+  upgrade_to wall_scrap
+  hp 250
+  load 1
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece wall_scrap {
+  name "Scrap wall"
+  desc "Keeps the outside where it belongs."
+  model wall_scrap
+  shape wall
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 6
+  cost plank 2
+  cost nails 6
+  upgrade_to wall_concrete
+  hp 550
+  load 1.2
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece wall_concrete {
+  name "Concrete wall"
+  desc "Keeps the outside where it belongs."
+  model wall_concrete
+  shape wall
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 6
+  cost steel_ingot 1
+  upgrade_to wall_composite
+  hp 1500
+  load 1.6
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece wall_composite {
+  name "Composite wall"
+  desc "Keeps the outside where it belongs."
+  model wall_composite
+  shape wall
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 4
+  cost superalloy_ingot 1
+  hp 3200
+  load 1.1
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece doorway_wood {
+  name "Wooden doorway"
+  desc "A wall with a way through."
+  model doorway_wood
+  shape doorway
+  tier wood
+  category structure
+  cost plank 5
+  upgrade_to doorway_scrap
+  hp 225
+  load 0.9
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece doorway_scrap {
+  name "Scrap doorway"
+  desc "A wall with a way through."
+  model doorway_scrap
+  shape doorway
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 5
+  cost plank 2
+  cost nails 6
+  upgrade_to doorway_concrete
+  hp 495
+  load 1.08
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece doorway_concrete {
+  name "Concrete doorway"
+  desc "A wall with a way through."
+  model doorway_concrete
+  shape doorway
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 5
+  cost steel_ingot 1
+  upgrade_to doorway_composite
+  hp 1350
+  load 1.44
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece doorway_composite {
+  name "Composite doorway"
+  desc "A wall with a way through."
+  model doorway_composite
+  shape doorway
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 3
+  cost superalloy_ingot 1
+  hp 2880
+  load 0.99
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece window_wood {
+  name "Wooden window wall"
+  desc "See the storm before it sees you."
+  model window_wood
+  shape window
+  tier wood
+  category structure
+  research joinery
+  cost plank 5
+  cost stick 4
+  upgrade_to window_scrap
+  hp 200
+  load 0.9
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece window_scrap {
+  name "Scrap window wall"
+  desc "See the storm before it sees you."
+  model window_scrap
+  shape window
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 5
+  cost nails 6
+  cost glass 1
+  upgrade_to window_concrete
+  hp 440
+  load 1.08
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece window_concrete {
+  name "Concrete window wall"
+  desc "See the storm before it sees you."
+  model window_concrete
+  shape window
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 5
+  cost steel_ingot 1
+  cost glass 2
+  upgrade_to window_composite
+  hp 1200
+  load 1.44
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece window_composite {
+  name "Composite window wall"
+  desc "See the storm before it sees you."
+  model window_composite
+  shape window
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 3
+  cost superalloy_ingot 1
+  cost glass 3
+  hp 2560
+  load 0.99
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece door_wood {
+  name "Wooden door"
+  desc "Closes, and stays closed."
+  model door_wood
+  shape door
+  tier wood
+  category structure
+  cost plank 4
+  cost rope 1
+  upgrade_to door_scrap
+  hp 175
+  load 0.3
+  strength 4
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece door_scrap {
+  name "Scrap door"
+  desc "Closes, and stays closed."
+  model door_scrap
+  shape door
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 5
+  cost nails 4
+  upgrade_to door_concrete
+  hp 385
+  load 0.36
+  strength 5.5
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece door_concrete {
+  name "Concrete door"
+  desc "Closes, and stays closed."
+  model door_concrete
+  shape door
+  tier concrete
+  category structure
+  research concrete_building
+  cost steel_plate 2
+  cost concrete_mix 1
+  upgrade_to door_composite
+  hp 1050
+  load 0.48
+  strength 9
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece door_composite {
+  name "Composite door"
+  desc "Closes, and stays closed."
+  model door_composite
+  shape door
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 2
+  cost servo 1
+  hp 2240
+  load 0.33
+  strength 15
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece roof_wood {
+  name "Wooden sloped roof"
+  desc "Sheds rain, ash and worse."
+  model roof_wood
+  shape roof
+  tier wood
+  category structure
+  cost plank 6
+  cost fiber 6
+  upgrade_to roof_scrap
+  hp 200
+  load 1.2
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece roof_scrap {
+  name "Scrap sloped roof"
+  desc "Sheds rain, ash and worse."
+  model roof_scrap
+  shape roof
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 6
+  cost plank 2
+  cost nails 6
+  upgrade_to roof_concrete
+  hp 440
+  load 1.44
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece roof_concrete {
+  name "Concrete sloped roof"
+  desc "Sheds rain, ash and worse."
+  model roof_concrete
+  shape roof
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 7
+  cost steel_ingot 1
+  upgrade_to roof_composite
+  hp 1200
+  load 1.92
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  airtight 1
+  needs_support 1
+}
+piece roof_composite {
+  name "Composite sloped roof"
+  desc "Sheds rain, ash and worse."
+  model roof_composite
+  shape roof
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 4
+  cost superalloy_ingot 1
+  hp 2560
+  load 1.32
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  airtight 1
+  needs_support 1
+}
+
+piece stairs_wood {
+  name "Wooden stairs"
+  desc "Three metres up, one step at a time."
+  model stairs_wood
+  shape stairs
+  tier wood
+  category structure
+  research joinery
+  cost plank 8
+  upgrade_to stairs_scrap
+  hp 200
+  load 1.2
+  strength 8
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece stairs_scrap {
+  name "Scrap stairs"
+  desc "Three metres up, one step at a time."
+  model stairs_scrap
+  shape stairs
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 8
+  cost nails 8
+  upgrade_to stairs_concrete
+  hp 440
+  load 1.44
+  strength 11
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece stairs_concrete {
+  name "Concrete stairs"
+  desc "Three metres up, one step at a time."
+  model stairs_concrete
+  shape stairs
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 8
+  cost steel_ingot 1
+  upgrade_to stairs_composite
+  hp 1200
+  load 1.92
+  strength 18
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  needs_support 1
+}
+piece stairs_composite {
+  name "Composite stairs"
+  desc "Three metres up, one step at a time."
+  model stairs_composite
+  shape stairs
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 4
+  cost superalloy_ingot 1
+  hp 2560
+  load 1.32
+  strength 30
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  needs_support 1
+}
+
+piece pillar_wood {
+  name "Wooden pillar"
+  desc "Carries what walls cannot."
+  model pillar_wood
+  shape pillar
+  tier wood
+  category structure
+  research joinery
+  cost log 3
+  upgrade_to pillar_scrap
+  hp 300
+  load 0.6
+  strength 16
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece pillar_scrap {
+  name "Scrap pillar"
+  desc "Carries what walls cannot."
+  model pillar_scrap
+  shape pillar
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 5
+  cost pipe 1
+  upgrade_to pillar_concrete
+  hp 660
+  load 0.72
+  strength 22
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece pillar_concrete {
+  name "Concrete pillar"
+  desc "Carries what walls cannot."
+  model pillar_concrete
+  shape pillar
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 4
+  cost steel_ingot 1
+  upgrade_to pillar_composite
+  hp 1800
+  load 0.96
+  strength 36
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  needs_support 1
+}
+piece pillar_composite {
+  name "Composite pillar"
+  desc "Carries what walls cannot."
+  model pillar_composite
+  shape pillar
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 2
+  cost superalloy_ingot 1
+  hp 3840
+  load 0.66
+  strength 60
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  needs_support 1
+}
+
+piece half_wall_wood {
+  name "Wooden half wall"
+  desc "Cover you can shoot over."
+  model half_wall_wood
+  shape half_wall
+  tier wood
+  category structure
+  research joinery
+  cost plank 3
+  upgrade_to half_wall_scrap
+  hp 150
+  load 0.5
+  strength 6.4
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_support 1
+}
+piece half_wall_scrap {
+  name "Scrap half wall"
+  desc "Cover you can shoot over."
+  model half_wall_scrap
+  shape half_wall
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 3
+  cost nails 4
+  upgrade_to half_wall_concrete
+  hp 330
+  load 0.6
+  strength 8.8
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_support 1
+}
+piece half_wall_concrete {
+  name "Concrete half wall"
+  desc "Cover you can shoot over."
+  model half_wall_concrete
+  shape half_wall
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 3
+  cost steel_ingot 1
+  upgrade_to half_wall_composite
+  hp 900
+  load 0.8
+  strength 14.4
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  needs_support 1
+}
+piece half_wall_composite {
+  name "Composite half wall"
+  desc "Cover you can shoot over."
+  model half_wall_composite
+  shape half_wall
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 2
+  cost superalloy_ingot 1
+  hp 1920
+  load 0.55
+  strength 24
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  needs_support 1
+}
+
+piece fence_wood {
+  name "Wooden fence"
+  desc "Marks the line. Slows whatever crosses it."
+  model fence_wood
+  shape fence
+  tier wood
+  category structure
+  research palisades
+  cost stick 8
+  cost rope 1
+  upgrade_to fence_scrap
+  hp 125
+  load 0.3
+  strength 2.4
+  weather_resist 0.35
+  resist blunt 0.1 slash 0.1 pierce 0.4 bullet 0.1 energy 0 fire 0 shock 0.5 explosive 0
+  needs_ground 1
+}
+piece fence_scrap {
+  name "Scrap fence"
+  desc "Marks the line. Slows whatever crosses it."
+  model fence_scrap
+  shape fence
+  tier scrap
+  category structure
+  research scrap_building
+  cost scrap_metal 4
+  cost nails 3
+  upgrade_to fence_concrete
+  hp 275
+  load 0.36
+  strength 3.3
+  weather_resist 0.55
+  resist blunt 0.2 slash 0.5 pierce 0.5 bullet 0.3 energy 0.1 fire 0.5 shock 0 explosive 0.1
+  needs_ground 1
+}
+piece fence_concrete {
+  name "Concrete fence"
+  desc "Marks the line. Slows whatever crosses it."
+  model fence_concrete
+  shape fence
+  tier concrete
+  category structure
+  research concrete_building
+  cost concrete_mix 3
+  cost iron_ingot 1
+  upgrade_to fence_composite
+  hp 750
+  load 0.48
+  strength 5.4
+  weather_resist 0.9
+  resist blunt 0.5 slash 0.9 pierce 0.85 bullet 0.65 energy 0.3 fire 0.9 shock 0.8 explosive 0.25
+  needs_ground 1
+}
+piece fence_composite {
+  name "Composite fence"
+  desc "Marks the line. Slows whatever crosses it."
+  model fence_composite
+  shape fence
+  tier composite
+  category structure
+  research composite_building
+  cost composite_plate 2
+  cost steel_ingot 1
+  hp 1600
+  load 0.33
+  strength 9
+  weather_resist 1
+  resist blunt 0.7 slash 0.95 pierce 0.9 bullet 0.8 energy 0.6 fire 0.95 shock 0.7 explosive 0.5
+  needs_ground 1
+}
+
+# --- stations ---
+piece campfire {
+  name "Campfire"
+  desc "Cooks, warms and boils water. Burns anything that burns."
+  model campfire
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  station campfire
+  cost stick 6
+  cost stone 5
+  hp 80
+  slots 4
+  max_temperature 600
+  heat 3000
+  light_radius 10
+  light_color 1 0.5 0.18
+  noise 8
+}
+piece workbench {
+  name "Workbench"
+  desc "Where sticks become tools."
+  model workbench
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  station workbench 1
+  cost log 4
+  cost plank 6
+  cost stone 4
+  hp 200
+  slots 6
+}
+piece workbench_metal {
+  name "Engineer's bench"
+  desc "Vices, taps and dies. Builds firearms and sealed suits."
+  model workbench_metal
+  shape prop
+  category production
+  device station
+  needs_support 1
+  load 1
+  strength 0
+  station workbench 2
+  research machining
+  tier scrap
+  cost steel_plate 3
+  cost plank 4
+  cost gear 4
+  cost nails 20
+  hp 500
+  slots 8
+}
+piece kiln {
+  name "Kiln"
+  desc "Clay and copper at 1100 degrees."
+  model kiln
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  strength 0
+  station kiln
+  research pottery
+  cost clay 12
+  cost stone 16
+  cost stick 6
+  hp 350
+  slots 4
+  max_temperature 1100
+  heat 2500
+  light_radius 5
+  light_color 1 0.42 0.12
+  load 2
+}
+piece forge {
+  name "Forge"
+  desc "Bellows, brick and 1500 degrees."
+  model forge
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station forge
+  research iron_smelting
+  tier scrap
+  cost brick 16
+  cost stone 12
+  cost leather 3
+  cost copper_ingot 3
+  hp 500
+  slots 6
+  max_temperature 1500
+  heat 4000
+  light_radius 6
+  light_color 1 0.38 0.1
+  noise 15
+  load 3
+}
+piece tannery_rack {
+  name "Tanning rack"
+  desc "Hides, salt and a strong stomach."
+  model tannery_rack
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  station tannery
+  research tanning
+  cost stick 12
+  cost rope 4
+  hp 120
+  slots 4
+}
+piece loom {
+  name "Loom"
+  desc "Fibre in, cloth out."
+  model loom
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  station loom
+  research loom_weaving
+  cost plank 10
+  cost rope 4
+  cost stick 6
+  hp 150
+  slots 4
+}
+piece crusher {
+  name "Ore crusher"
+  desc "Half again as much metal from every rock."
+  model crusher
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station crusher
+  research ore_crushing
+  tier scrap
+  cost metal_plate 6
+  cost gear 6
+  cost iron_ingot 8
+  hp 600
+  slots 6
+  power -10
+  noise 40
+  load 4
+}
+piece machine_shop {
+  name "Machine shop"
+  desc "Lathe, mill and press in one frame."
+  model machine_shop
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station machine_shop
+  research machining
+  tier scrap
+  cost steel_plate 5
+  cost gear 8
+  cost wire 12
+  cost spring 6
+  hp 700
+  slots 8
+  power -10
+  noise 30
+  load 4
+}
+piece chem_lab {
+  name "Chemistry lab"
+  desc "Glassware and bad smells."
+  model chem_lab
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station chem_lab
+  research petrochemistry
+  tier scrap
+  cost glass 8
+  cost iron_ingot 6
+  cost pipe 4
+  cost wire 6
+  hp 300
+  slots 8
+  power -10
+  load 2
+}
+piece arc_furnace {
+  name "Arc furnace"
+  desc "Lightning in a crucible, 3200 degrees."
+  model arc_furnace
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station arc_furnace
+  research silicon_refining
+  tier concrete
+  cost steel_plate 8
+  cost brick 24
+  cost wire 24
+  cost heating_element 6
+  hp 1200
+  slots 8
+  power -10
+  max_temperature 3200
+  heat 5000
+  light_radius 8
+  light_color 0.6 0.75 1
+  noise 35
+  load 6
+}
+piece electronics_bench {
+  name "Electronics bench"
+  desc "Fine tips and steady hands."
+  model electronics_bench
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station electronics
+  research electronics
+  tier concrete
+  cost steel_plate 3
+  cost silicon 4
+  cost wire 12
+  cost glass 2
+  hp 350
+  slots 8
+  power -10
+  light_radius 4
+  light_color 0.8 0.9 1
+  load 2
+}
+piece fabricator {
+  name "Fabricator"
+  desc "Prints matter in layers."
+  model fabricator
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station fabricator
+  research fabrication
+  tier composite
+  cost superalloy_ingot 6
+  cost processor 2
+  cost servo 8
+  cost laser_diode 4
+  cost titanium_plate 4
+  hp 900
+  slots 12
+  power -20
+  light_radius 5
+  light_color 0.3 0.8 1
+  noise 12
+  load 4
+}
+piece assembler {
+  name "Assembler"
+  desc "Bulk parts and ammunition while you sleep."
+  model assembler
+  shape prop
+  category production
+  device station
+  needs_support 1
+  strength 0
+  station assembler
+  research assembly_lines
+  tier composite
+  cost steel_plate 10
+  cost servo 10
+  cost processor 1
+  cost superalloy_ingot 4
+  hp 1000
+  slots 16
+  power -20
+  noise 25
+  load 5
+}
+piece research_table {
+  name "Research table"
+  desc "Opens scrap age research. Take things apart, write things down."
+  model research_table
+  shape prop
+  category production
+  device station
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  station research 1
+  cost plank 8
+  cost stick 6
+  cost stone 2
+  hp 180
+  slots 2
+}
+piece drafting_desk {
+  name "Drafting desk"
+  desc "Opens industrial research. Glass, light and straight lines."
+  model desk
+  shape prop
+  category production
+  device station
+  needs_support 1
+  load 1
+  strength 0
+  station research 2
+  research glassmaking
+  tier scrap
+  cost plank 8
+  cost glass 2
+  cost copper_ingot 2
+  cost nails 12
+  hp 220
+  slots 2
+}
+piece research_console {
+  name "Analysis console"
+  desc "Opens electronic research. Meters, probes and patience."
+  model console_panel
+  shape prop
+  category production
+  device station
+  needs_support 1
+  load 1
+  strength 0
+  station research 3
+  research batteries
+  tier concrete
+  cost steel_plate 2
+  cost glass 3
+  cost wire 16
+  cost plastic 4
+  cost electronic_scrap 6
+  hp 300
+  slots 2
+  power -60
+  light_radius 3
+  light_color 0.4 0.9 0.5
+}
+piece research_terminal {
+  name "Research terminal"
+  desc "Opens fusion research. Old knowledge, new questions."
+  model research_terminal
+  shape prop
+  category production
+  device station
+  needs_support 1
+  load 1
+  strength 0
+  station research 4
+  research advanced_computing
+  tier concrete
+  cost processor 1
+  cost circuit_basic 6
+  cost glass 2
+  cost aluminium_ingot 4
+  hp 300
+  slots 2
+  power -100
+  light_radius 4
+  light_color 0.3 0.7 1
+}
+
+# --- power ---
+piece generator {
+  name "Fuel generator"
+  desc "Coal, oil or wood into 1500 watts and a lot of noise."
+  model generator
+  shape prop
+  category power
+  tier scrap
+  needs_support 1
+  strength 0
+  device generator
+  research generators
+  cost iron_ingot 10
+  cost gear 4
+  cost wire 12
+  cost pipe 4
+  hp 400
+  slots 2
+  power 1500
+  heat 800
+  noise 45
+  load 2
+}
+piece battery {
+  name "Battery"
+  desc "A kilowatt-hour for the evening."
+  model battery
+  shape prop
+  category power
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device battery
+  research batteries
+  cost acid 4
+  cost scrap_metal 8
+  cost copper_ingot 4
+  cost plastic 3
+  hp 250
+  power_store 1000
+}
+piece battery_large {
+  name "Battery bank"
+  desc "Days without wind or sun."
+  model battery_large
+  shape prop
+  category power
+  needs_support 1
+  strength 0
+  device battery
+  research lithium_cells
+  tier concrete
+  cost energy_cell 8
+  cost aluminium_ingot 6
+  cost circuit_basic 3
+  cost wire 10
+  hp 450
+  power_store 8000
+  load 3
+}
+piece wind_turbine {
+  name "Wind turbine"
+  desc "600 watts in a good wind. Storms count as good."
+  model wind_turbine
+  shape prop
+  category power
+  tier scrap
+  needs_support 1
+  strength 0
+  device wind
+  research wind_power
+  cost electric_motor 2
+  cost aluminium_ingot 6
+  cost pipe 6
+  cost bearing 2
+  hp 350
+  power 600
+  noise 12
+  load 3
+}
+piece solar_panel {
+  name "Solar panel"
+  desc "250 watts at noon, less under dust."
+  model solar_panel
+  shape prop
+  category power
+  needs_support 1
+  load 1
+  strength 0
+  device solar
+  research solar_power
+  tier concrete
+  cost silicon 6
+  cost glass 3
+  cost aluminium_ingot 3
+  cost wire 6
+  hp 200
+  power 250
+}
+piece reactor {
+  name "Fusion reactor"
+  desc "Twenty kilowatts from a handful of fuel."
+  model reactor
+  shape prop
+  category power
+  needs_support 1
+  strength 0
+  device reactor
+  research fusion_power
+  tier composite
+  cost plasma_core 1
+  cost superalloy_ingot 12
+  cost superconductor 8
+  cost processor 2
+  cost fuel_rod 1
+  hp 2500
+  slots 2
+  power 20000
+  heat 2000
+  light_radius 10
+  light_color 0.45 0.6 1
+  noise 20
+  load 8
+}
+piece switch_box {
+  name "Switch"
+  desc "Cuts a line, or closes it."
+  model switch_box
+  shape prop
+  category power
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device switch
+  research wiring
+  cost wire 2
+  cost scrap_metal 2
+  hp 80
+}
+piece lamp_oil {
+  name "Oil lamp"
+  desc "Burns fat. Smells like it."
+  model lamp_oil
+  shape prop
+  needs_support 1
+  load 1
+  strength 0
+  device light
+  research oil_lamps
+  tier wood
+  category comfort
+  cost clay 2
+  cost fat 2
+  cost fiber 3
+  hp 40
+  light_radius 9
+  light_color 1 0.62 0.28
+}
+piece lamp_wall {
+  name "Wall lamp"
+  desc "Fifteen watts of comfort."
+  model lamp_wall
+  shape prop
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device light
+  research wiring
+  category comfort
+  cost wire 3
+  cost scrap_metal 2
+  hp 60
+  power -15
+  light_radius 12
+  light_color 1 0.86 0.66
+}
+piece flood_light {
+  name "Floodlight"
+  desc "Turns night raids into day raids."
+  model flood_light
+  shape prop
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device light
+  research base_security
+  category defence
+  cost aluminium_ingot 3
+  cost lens 2
+  cost wire 6
+  cost circuit_basic 1
+  hp 180
+  power -80
+  light_radius 28
+  light_color 0.85 0.93 1
+}
+
+# --- water and air ---
+piece rain_collector {
+  name "Rain collector"
+  desc "A funnel, a barrel and patience."
+  model rain_collector
+  shape prop
+  category water
+  needs_support 1
+  load 1
+  strength 0
+  device rain_collector
+  research rain_catching
+  tier wood
+  cost plank 8
+  cost fiber 16
+  cost resin 2
+  hp 150
+  water 3
+  water_store 60
+}
+piece water_tank {
+  name "Water tank"
+  desc "Half a tonne of safety."
+  model water_tank
+  shape prop
+  category water
+  tier scrap
+  needs_support 1
+  strength 0
+  device tank
+  research water_storage
+  cost metal_plate 6
+  cost pipe 2
+  cost resin 3
+  hp 500
+  water_store 500
+  load 4
+}
+piece water_pump {
+  name "Water pump"
+  desc "Lifts ground water, twenty litres a minute."
+  model water_pump
+  shape prop
+  category water
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device pump
+  research pumps_purifiers
+  needs_ground 1
+  cost electric_motor 1
+  cost pipe 5
+  cost bearing 1
+  cost rubber 2
+  hp 300
+  power -150
+  water 20
+  noise 18
+}
+piece purifier {
+  name "Water purifier"
+  desc "Dirty in, clean out."
+  model purifier
+  shape prop
+  category water
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device purifier
+  research pumps_purifiers
+  cost filter_basic 3
+  cost pipe 4
+  cost glass 2
+  cost electric_motor 1
+  hp 250
+  slots 2
+  power -100
+  water -6
+}
+piece air_filter {
+  name "Air filter"
+  desc "Cleans the air of a sealed room."
+  model air_filter
+  shape prop
+  category water
+  needs_support 1
+  load 1
+  strength 0
+  device air_filter
+  research air_filtration
+  tier concrete
+  cost filter_advanced 2
+  cost electric_motor 1
+  cost aluminium_ingot 4
+  cost circuit_basic 1
+  hp 250
+  power -120
+  range 12
+  noise 6
+}
+piece heater {
+  name "Electric heater"
+  desc "Holds back the Frost, one room at a time."
+  model heater
+  shape prop
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device heater
+  research climate_control
+  category comfort
+  cost heating_element 3
+  cost iron_ingot 3
+  cost wire 4
+  hp 180
+  power -600
+  heat 3000
+  light_radius 2
+  light_color 1 0.35 0.12
+}
+piece cooler {
+  name "Air cooler"
+  desc "Makes the Scorch someone else's problem."
+  model cooler
+  shape prop
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device cooler
+  research climate_control
+  category comfort
+  cost electric_motor 1
+  cost copper_ingot 6
+  cost pipe 3
+  cost wire 4
+  hp 220
+  power -600
+  heat -3000
+  noise 8
+}
+piece refrigerator {
+  name "Refrigerator"
+  desc "Food keeps while the current flows."
+  model locker
+  shape prop
+  tier scrap
+  needs_support 1
+  load 1
+  strength 0
+  device cooler
+  research climate_control
+  category storage
+  cost metal_plate 4
+  cost electric_motor 1
+  cost copper_ingot 4
+  cost wire 4
+  hp 300
+  slots 16
+  power -80
+  heat -100
+  noise 4
+}
+piece climate_core {
+  name "Climate core"
+  desc "The heart of the station. Five repairs wake it up."
+  model climate_core
+  shape prop
+  needs_support 1
+  load 1
+  strength 0
+  device climate_core
+  tier composite
+  category power
+  hp 100000
+  weather_resist 1
+  light_radius 14
+  light_color 0.35 0.75 1
+  range 200
+}
+piece farm_plot {
+  name "Raised bed"
+  desc "Soil you can trust, with a little water."
+  model farm_plot
+  shape prop
+  needs_support 1
+  strength 0
+  device farm_plot
+  research farming
+  tier wood
+  category production
+  cost plank 8
+  cost clay 4
+  cost bone 2
+  hp 150
+  slots 4
+  water -0.5
+  load 2
+}
+
+# --- storage and logistics ---
+piece chest_wood {
+  name "Wooden chest"
+  desc "Twelve slots and a creaking lid."
+  model chest_wood
+  shape prop
+  category storage
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  device container
+  cost plank 8
+  cost rope 1
+  hp 160
+  slots 12
+}
+piece crate_metal {
+  name "Metal crate"
+  desc "Twenty-four slots behind sheet steel."
+  model crate_metal
+  shape prop
+  category storage
+  needs_support 1
+  strength 0
+  device container
+  research scrap_building
+  tier scrap
+  cost metal_plate 3
+  cost nails 10
+  hp 500
+  slots 24
+  load 2
+}
+piece locker {
+  name "Locker"
+  desc "Thirty-two slots, standing."
+  model locker
+  shape prop
+  category storage
+  needs_support 1
+  strength 0
+  device container
+  research steelmaking
+  tier concrete
+  cost steel_plate 4
+  cost spring 2
+  hp 800
+  slots 32
+  load 2
+}
+piece shelf {
+  name "Shelf"
+  desc "Sixteen slots within reach."
+  model shelf
+  shape prop
+  category storage
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  device container
+  research furniture
+  cost plank 10
+  cost stick 4
+  hp 120
+  slots 16
+}
+piece conveyor {
+  name "Conveyor"
+  desc "Two items a second, always the same way."
+  model conveyor
+  shape prop
+  needs_support 1
+  load 1
+  strength 0
+  device conveyor
+  research automation
+  tier concrete
+  category production
+  cost steel_ingot 2
+  cost rubber 2
+  cost electric_motor 1
+  hp 250
+  power -20
+  item_rate 2
+  slots 4
+  noise 5
+}
+piece sorter {
+  name "Sorter"
+  desc "Lets one kind of thing through."
+  model sorter
+  shape prop
+  needs_support 1
+  load 1
+  strength 0
+  device sorter
+  research automation
+  tier concrete
+  category production
+  cost steel_ingot 2
+  cost circuit_basic 1
+  cost electric_motor 1
+  hp 250
+  power -20
+  item_rate 2
+  slots 4
+}
+
+# --- defence ---
+piece spike_trap {
+  name "Sharpened stakes"
+  desc "Something to run into."
+  model spike_trap
+  shape prop
+  category defence
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  research palisades
+  needs_ground 1
+  cost log 3
+  cost stick 6
+  hp 220
+}
+piece sandbags {
+  name "Sandbags"
+  desc "Cover that stops rifle rounds."
+  model sandbags
+  shape prop
+  category defence
+  tier wood
+  needs_support 1
+  load 1
+  strength 0
+  research palisades
+  needs_ground 1
+  cost sand 8
+  cost fiber 12
+  hp 700
+  resist bullet 0.7 pierce 0.8 explosive 0.3 fire 0.7
+}
+piece alarm {
+  name "Motion alarm"
+  desc "Wakes you before they do."
+  model alarm
+  shape prop
+  category defence
+  needs_support 1
+  load 1
+  strength 0
+  device alarm
+  research base_security
+  tier concrete
+  cost sensor 1
+  cost circuit_basic 1
+  cost wire 4
+  hp 80
+  power -5
+  range 40
+  noise 80
+  light_radius 6
+  light_color 1 0.1 0.05
+}
+piece turret_gun {
+  name "Gun turret"
+  desc "Rifle rounds, no hesitation."
+  model turret_gun
+  shape prop
+  category defence
+  needs_support 1
+  strength 0
+  device turret
+  research base_security
+  tier concrete
+  cost steel_plate 5
+  cost servo 3
+  cost sensor 2
+  cost auto_receiver 1
+  cost rifled_barrel 1
+  hp 600
+  slots 4
+  power -60
+  range 45
+  noise 120
+  load 2
+}
+piece turret_laser {
+  name "Laser turret"
+  desc "Needs only current."
+  model turret_laser
+  shape prop
+  category defence
+  needs_support 1
+  strength 0
+  device turret
+  research laser_turrets
+  tier composite
+  cost superalloy_ingot 3
+  cost servo 3
+  cost sensor 2
+  cost focus_barrel 1
+  cost energy_receiver 1
+  hp 900
+  power -400
+  range 60
+  noise 30
+  load 2
+}
+piece shield_generator {
+  name "Shield generator"
+  desc "A dome over everything you built."
+  model shield_generator
+  shape prop
+  category defence
+  needs_support 1
+  strength 0
+  device shield
+  research shielding
+  tier composite
+  cost plasma_core 1
+  cost superconductor 8
+  cost processor 2
+  cost superalloy_ingot 6
+  cost capacitor 12
+  hp 1500
+  power -3000
+  range 18
+  noise 20
+  light_radius 8
+  light_color 0.3 0.6 1
+  load 5
+}
+
+# --- comfort ---
+piece bed_roll {
+  name "Bedroll"
+  desc "Sleep, and wake up here if you must."
+  model bed_roll
+  shape prop
+  category comfort
+  tier wood
+  needs_support 1
+  load 0.5
+  strength 0
+  device bed
+  cost fiber 24
+  cost stick 4
+  hp 60
+}
+piece bed {
+  name "Bed"
+  desc "A mattress. An actual mattress."
+  model bed
+  shape prop
+  category comfort
+  tier wood
+  needs_support 1
+  load 0.5
+  strength 0
+  device bed
+  research furniture
+  cost plank 10
+  cost leather 2
+  cost fiber 20
+  hp 150
+}
+piece table {
+  name "Table"
+  desc "For maps and meals."
+  model table
+  shape prop
+  category comfort
+  tier wood
+  needs_support 1
+  load 0.5
+  strength 0
+  research furniture
+  cost plank 6
+  cost stick 4
+  hp 120
+}
+piece chair {
+  name "Chair"
+  desc "Sit down. You earned it."
+  model chair
+  shape prop
+  category comfort
+  tier wood
+  needs_support 1
+  load 0.5
+  strength 0
+  research furniture
+  cost plank 3
+  cost stick 3
+  hp 60
+}

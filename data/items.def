@@ -1,0 +1,3477 @@
+# Items. Defaults for stack, insight, glyph, colour and salvage are in docs/content.md.
+
+# --- raw and processed materials ---
+item stick {
+  name "Stick"
+  desc "A dry branch. Handles, tinder and the start of everything."
+  model stick_pile
+  weight 0.2
+  kind material
+  era stone
+  material wood
+  fuel 20
+}
+item log {
+  name "Log"
+  desc "Heavy timber, ready to be split into planks."
+  model item_log
+  weight 1.5
+  kind material
+  era stone
+  material wood
+  fuel 90
+  stack 50
+}
+item plank {
+  name "Plank"
+  desc "Split and squared wood for building."
+  model item_plank
+  weight 0.6
+  kind material
+  era stone
+  material wood
+  fuel 40
+}
+item stone {
+  name "Stone"
+  desc "Fits the hand, breaks when it matters."
+  model item_rock
+  weight 0.5
+  kind material
+  era stone
+  material stone
+}
+item flint {
+  name "Flint"
+  desc "Chips to a sharp, brittle edge."
+  model flint_small
+  weight 0.3
+  kind material
+  era stone
+  material flint
+}
+item fiber {
+  name "Plant fibre"
+  desc "Tough stalks that twist into cord."
+  model item_cloth
+  weight 0.05
+  kind material
+  era stone
+  material fiber
+  fuel 4
+}
+item bone {
+  name "Bone"
+  desc "Light, strong and easy to carve."
+  model bone_pile
+  weight 0.3
+  kind material
+  era stone
+  material bone
+}
+item hide {
+  name "Raw hide"
+  desc "Rots unless it is tanned."
+  model item_cloth
+  weight 0.8
+  kind material
+  era stone
+  material raw
+  color 0.4 0.24 0.16
+}
+item leather {
+  name "Leather"
+  desc "Tanned hide that keeps out wind and teeth."
+  model item_cloth
+  weight 0.5
+  kind material
+  era stone
+  material leather
+}
+item clay {
+  name "Clay"
+  desc "Wet and heavy. Fire it hot."
+  model item_rock
+  weight 0.6
+  kind material
+  era stone
+  material raw
+  color 0.45 0.25 0.15
+}
+item sand {
+  name "Quartz sand"
+  desc "Melts to glass in a kiln."
+  model item_bag
+  weight 0.5
+  kind material
+  era stone
+  material raw
+  color 0.7 0.6 0.42
+}
+item salt {
+  name "Salt"
+  desc "Preserves meat and tans hides."
+  model item_bag
+  weight 0.2
+  kind material
+  era stone
+  material chemical
+  color 0.85 0.85 0.82
+}
+item fat {
+  name "Animal fat"
+  desc "Burns slowly, greases well."
+  model item_meat
+  weight 0.3
+  kind material
+  era stone
+  material raw
+  fuel 45
+  color 0.75 0.65 0.45
+}
+item resin {
+  name "Tree resin"
+  desc "Sticky sap for glue and torches."
+  model item_bottle
+  weight 0.1
+  kind material
+  era stone
+  material raw
+  fuel 30
+  color 0.6 0.3 0.05
+}
+item feather {
+  name "Feather"
+  desc "Keeps an arrow straight."
+  model item_paper
+  weight 0.01
+  kind material
+  era stone
+  material raw
+  color 0.6 0.58 0.55
+}
+item charcoal {
+  name "Charcoal"
+  desc "Burns hotter than wood and cleans water."
+  model ore_coal
+  weight 0.2
+  kind material
+  era stone
+  material carbon
+  fuel 120
+}
+item scrap_metal {
+  name "Scrap metal"
+  desc "Rusted plate and bent bar from the old world."
+  model item_plate
+  weight 0.6
+  kind material
+  era scrap
+  material scrap
+}
+item copper_ore {
+  name "Copper ore"
+  desc "Green-stained rock."
+  model item_rock
+  weight 0.8
+  kind material
+  era scrap
+  material raw
+  color 0.25 0.42 0.3
+}
+item tin_ore {
+  name "Tin ore"
+  desc "Found beside copper. Makes bronze."
+  model item_rock
+  weight 0.8
+  kind material
+  era scrap
+  material raw
+  color 0.42 0.42 0.45
+}
+item iron_ore {
+  name "Iron ore"
+  desc "Red, heavy, stubborn."
+  model item_rock
+  weight 0.9
+  kind material
+  era scrap
+  material raw
+  color 0.42 0.16 0.1
+}
+item coal {
+  name "Coal"
+  desc "What started all this. Still burns."
+  model item_rock
+  weight 0.5
+  kind material
+  era scrap
+  material carbon
+  fuel 200
+}
+item crushed_copper {
+  name "Crushed copper ore"
+  desc "Milled ore gives more metal per load."
+  model item_bag
+  weight 0.5
+  kind material
+  era scrap
+  material raw
+  color 0.25 0.42 0.3
+}
+item crushed_iron {
+  name "Crushed iron ore"
+  desc "Milled and washed, ready for the forge."
+  model item_bag
+  weight 0.6
+  kind material
+  era scrap
+  material raw
+  color 0.42 0.16 0.1
+}
+item copper_ingot {
+  name "Copper ingot"
+  desc "Soft metal that carries current well."
+  model item_ingot
+  weight 0.8
+  kind material
+  era scrap
+  material copper
+}
+item bronze_ingot {
+  name "Bronze ingot"
+  desc "Harder than copper, melts in a kiln."
+  model item_ingot
+  weight 0.8
+  kind material
+  era scrap
+  material bronze
+}
+item iron_ingot {
+  name "Iron ingot"
+  desc "The backbone of any workshop."
+  model item_ingot
+  weight 0.8
+  kind material
+  era scrap
+  material iron
+}
+item cloth {
+  name "Cloth"
+  desc "Woven fabric for clothes, filters and bandages."
+  model item_cloth
+  weight 0.1
+  kind material
+  era scrap
+  material cloth
+  fuel 6
+}
+item brick {
+  name "Fired brick"
+  desc "Clay that no longer fears fire."
+  model item_rock
+  weight 0.8
+  kind material
+  era scrap
+  material ceramic
+}
+item glass {
+  name "Glass"
+  desc "Clear pane, sharp edges."
+  model item_plate
+  weight 0.5
+  kind material
+  era scrap
+  material glass
+}
+item rubber {
+  name "Rubber"
+  desc "Stripped from tyres or cooked from oil."
+  model item_bag
+  weight 0.4
+  kind material
+  era scrap
+  material rubber
+  fuel 60
+}
+item sulfur {
+  name "Sulfur"
+  desc "Yellow powder with a bad smell and worse uses."
+  model item_bag
+  weight 0.2
+  kind material
+  era scrap
+  material chemical
+  color 0.75 0.65 0.1
+}
+item saltpeter {
+  name "Saltpetre"
+  desc "White crystals from old nests."
+  model item_bag
+  weight 0.2
+  kind material
+  era scrap
+  material chemical
+  color 0.75 0.75 0.7
+}
+item gunpowder {
+  name "Gunpowder"
+  desc "Keep it dry and far from the campfire."
+  model item_can
+  weight 0.1
+  kind material
+  era scrap
+  material chemical
+  color 0.12 0.12 0.12
+}
+item steel_ingot {
+  name "Steel ingot"
+  desc "Iron with the right breath of carbon."
+  model item_ingot
+  weight 0.8
+  kind material
+  era industrial
+  material steel
+}
+item aluminium_ingot {
+  name "Aluminium ingot"
+  desc "Light metal reclaimed from wrecks."
+  model item_ingot
+  weight 0.35
+  kind material
+  era industrial
+  material aluminium
+}
+item crude_oil {
+  name "Crude oil"
+  desc "The last of it, thick and black."
+  model item_canister
+  weight 0.8
+  kind material
+  era industrial
+  material carbon
+  fuel 240
+}
+item plastic {
+  name "Plastic"
+  desc "Moulds into anything. Lasts for ever."
+  model item_plate
+  weight 0.2
+  kind material
+  era industrial
+  material plastic
+}
+item concrete_mix {
+  name "Concrete mix"
+  desc "Sand, stone and burnt lime. Add water."
+  model item_bag
+  weight 1
+  kind material
+  era industrial
+  material raw
+  color 0.4 0.4 0.39
+}
+item acid {
+  name "Acid"
+  desc "Etches metal and lungs."
+  model item_bottle
+  weight 0.4
+  kind material
+  era industrial
+  material chemical
+  color 0.6 0.75 0.15
+}
+item quartz {
+  name "Quartz crystal"
+  desc "Pure enough for silicon and lenses."
+  model crystal_quartz
+  weight 0.4
+  kind material
+  era industrial
+  material raw
+  color 0.7 0.72 0.78
+}
+item silicon {
+  name "Silicon wafer"
+  desc "A thin mirror that can be taught to think."
+  model item_circuit
+  weight 0.1
+  kind material
+  era electronic
+  material silicon
+}
+item lithium_ore {
+  name "Lithium ore"
+  desc "Pale rock from dry basins."
+  model item_rock
+  weight 0.6
+  kind material
+  era electronic
+  material raw
+  color 0.6 0.52 0.6
+}
+item lithium {
+  name "Lithium"
+  desc "Soft metal salt for cells. Keep it from water."
+  model item_can
+  weight 0.2
+  kind material
+  era electronic
+  material chemical
+  color 0.7 0.7 0.75
+}
+item titanium_ore {
+  name "Titanium ore"
+  desc "Black sand locked in hard rock."
+  model item_rock
+  weight 0.9
+  kind material
+  era electronic
+  material raw
+  color 0.16 0.15 0.17
+}
+item titanium_ingot {
+  name "Titanium ingot"
+  desc "Only an arc furnace can tame it."
+  model item_ingot
+  weight 0.5
+  kind material
+  era electronic
+  material titanium
+}
+item carbon_fiber {
+  name "Carbon fibre"
+  desc "Threads stronger than steel."
+  model item_cloth
+  weight 0.1
+  kind material
+  era electronic
+  material composite
+}
+item uranium_ore {
+  name "Uranium ore"
+  desc "Warm to the touch. Do not carry it for long."
+  model item_rock
+  weight 1.2
+  kind material
+  era fusion
+  material raw
+  color 0.3 0.42 0.1
+}
+item deuterium {
+  name "Deuterium"
+  desc "Heavy hydrogen, the fuel of small suns."
+  model item_canister
+  weight 0.5
+  kind material
+  era fusion
+  material chemical
+  color 0.2 0.5 0.8
+}
+item superalloy_ingot {
+  name "Superalloy ingot"
+  desc "Titanium, steel and patience at 3000 degrees."
+  model item_ingot
+  weight 0.6
+  kind material
+  era fusion
+  material superalloy
+}
+item nanoweave {
+  name "Nanoweave"
+  desc "Fabric that hardens when struck."
+  model item_cloth
+  weight 0.1
+  kind material
+  era fusion
+  material nanoweave
+}
+
+# --- components ---
+item rope {
+  name "Rope"
+  desc "Twisted fibre that holds a load."
+  model item_wire
+  weight 0.2
+  kind component
+  era stone
+  material fiber
+}
+item clay_pot {
+  name "Clay pot"
+  desc "Holds water over a fire."
+  model item_can
+  weight 0.6
+  kind component
+  era stone
+  material ceramic
+}
+item glue {
+  name "Resin glue"
+  desc "Resin, charcoal and fat, boiled down."
+  model item_bottle
+  weight 0.1
+  kind component
+  era stone
+  material raw
+  color 0.5 0.28 0.08
+}
+item nails {
+  name "Nails"
+  desc "Straightened, mostly."
+  model item_box
+  weight 0.02
+  kind component
+  era scrap
+  material iron
+  stack 200
+}
+item metal_plate {
+  name "Metal plate"
+  desc "Hammered sheet. Its metal decides how tough it is."
+  model item_plate
+  weight 1
+  kind component
+  era scrap
+}
+item wire {
+  name "Copper wire"
+  desc "Carries power where it is needed."
+  model item_wire
+  weight 0.1
+  kind component
+  era scrap
+  material copper
+  stack 100
+}
+item pipe {
+  name "Metal pipe"
+  desc "For water, gas and bad ideas."
+  model item_plate
+  weight 0.7
+  kind component
+  era scrap
+  material iron
+}
+item gear {
+  name "Gear"
+  desc "Teeth that never bite."
+  model item_gear
+  weight 0.4
+  kind component
+  era scrap
+  material iron
+}
+item spring {
+  name "Spring"
+  desc "Stores a little anger."
+  model item_gear
+  weight 0.1
+  kind component
+  era scrap
+  material iron
+}
+item filter_basic {
+  name "Charcoal filter"
+  desc "Cloth and charcoal between you and the air."
+  model item_can
+  weight 0.2
+  kind component
+  era scrap
+  material carbon
+}
+item electronic_scrap {
+  name "Electronic scrap"
+  desc "Dead boards with live parts."
+  model item_circuit
+  weight 0.3
+  kind component
+  era scrap
+  material plastic
+}
+item climate_part_1 {
+  name "Woven intake lining"
+  desc "Climate station repair 1: keeps grit out of the main intake."
+  model item_cloth
+  weight 6
+  kind component
+  era stone
+  material fiber
+  stack 1
+  insight 20
+}
+item climate_part_2 {
+  name "Condenser coil"
+  desc "Climate station repair 2: copper coils that draw water from the air."
+  model item_wire
+  weight 10
+  kind component
+  era scrap
+  material copper
+  stack 1
+  insight 30
+}
+item steel_plate {
+  name "Steel plate"
+  desc "Rolled flat and stamped true."
+  model item_plate
+  weight 1.2
+  kind component
+  era industrial
+  material steel
+}
+item bearing {
+  name "Bearing"
+  desc "Makes heavy things turn quietly."
+  model item_gear
+  weight 0.2
+  kind component
+  era industrial
+  material steel
+}
+item electric_motor {
+  name "Electric motor"
+  desc "Copper, magnets and motion."
+  model item_gear
+  weight 2
+  kind component
+  era industrial
+  material copper
+}
+item engine {
+  name "Combustion engine"
+  desc "Burns fuel, makes noise, does work."
+  model item_box
+  weight 8
+  kind component
+  era industrial
+  material iron
+  stack 5
+}
+item lens {
+  name "Ground lens"
+  desc "Polished quartz glass."
+  model item_plate
+  weight 0.1
+  kind component
+  era industrial
+  material glass
+}
+item heating_element {
+  name "Heating element"
+  desc "A coil that glows."
+  model item_wire
+  weight 0.3
+  kind component
+  era industrial
+  material iron
+}
+item insulation {
+  name "Insulation"
+  desc "Fibre and foam against heat and cold."
+  model item_cloth
+  weight 0.2
+  kind component
+  era industrial
+  material cloth
+}
+item climate_part_3 {
+  name "Pressure regulator"
+  desc "Climate station repair 3: steel valves for the stratospheric duct."
+  model item_box
+  weight 14
+  kind component
+  era industrial
+  material steel
+  stack 1
+  insight 40
+}
+item circuit_basic {
+  name "Circuit board"
+  desc "Simple logic, etched by hand."
+  model item_circuit
+  weight 0.1
+  kind component
+  era electronic
+  material silicon
+}
+item circuit_advanced {
+  name "Integrated circuit"
+  desc "Thousands of switches on one chip."
+  model item_circuit
+  weight 0.1
+  kind component
+  era electronic
+  material silicon
+}
+item processor {
+  name "Processor"
+  desc "Thinks faster than you do."
+  model item_circuit
+  weight 0.1
+  kind component
+  era electronic
+  material silicon
+}
+item capacitor {
+  name "Capacitor"
+  desc "Holds a charge and lets go all at once."
+  model item_cell
+  weight 0.2
+  kind component
+  era electronic
+  material aluminium
+}
+item magnet_coil {
+  name "Magnet coil"
+  desc "Wound tight for coilguns and motors."
+  model item_wire
+  weight 0.6
+  kind component
+  era electronic
+  material copper
+}
+item sensor {
+  name "Sensor"
+  desc "Sees heat, motion or poison."
+  model item_circuit
+  weight 0.1
+  kind component
+  era electronic
+  material silicon
+}
+item laser_diode {
+  name "Laser diode"
+  desc "Coherent light from a crumb of crystal."
+  model item_circuit
+  weight 0.1
+  kind component
+  era electronic
+  material silicon
+}
+item servo {
+  name "Servo"
+  desc "Precise muscle for machines and frames."
+  model item_gear
+  weight 0.8
+  kind component
+  era electronic
+  material steel
+}
+item filter_advanced {
+  name "Membrane filter"
+  desc "Stops spores, toxins and fine dust."
+  model item_can
+  weight 0.2
+  kind component
+  era electronic
+  material plastic
+}
+item titanium_plate {
+  name "Titanium plate"
+  desc "Light armour stock."
+  model item_plate
+  weight 0.7
+  kind component
+  era electronic
+  material titanium
+}
+item composite_plate {
+  name "Composite plate"
+  desc "Layered carbon, stiff and light."
+  model item_plate
+  weight 0.5
+  kind component
+  era electronic
+  material composite
+}
+item climate_part_4 {
+  name "Control matrix"
+  desc "Climate station repair 4: the mind that steers the cloud fleet."
+  model item_circuit
+  weight 8
+  kind component
+  era electronic
+  material silicon
+  stack 1
+  insight 50
+}
+item superconductor {
+  name "Superconductor"
+  desc "Current without loss."
+  model item_wire
+  weight 0.3
+  kind component
+  era fusion
+  material superalloy
+}
+item plasma_core {
+  name "Plasma core"
+  desc "A bottled storm."
+  model item_cell
+  weight 1
+  kind component
+  era fusion
+  material superalloy
+}
+item fuel_rod {
+  name "Fuel rod"
+  desc "Enriched, sealed and still dangerous."
+  model item_canister
+  weight 3
+  kind component
+  era fusion
+  material superalloy
+  fuel 14400
+}
+item climate_part_5 {
+  name "Atmospheric fusion core"
+  desc "Climate station repair 5: power to turn the sky around."
+  model item_cell
+  weight 20
+  kind component
+  era fusion
+  material superalloy
+  stack 1
+  insight 60
+}
+
+# --- weapon and tool parts: stats add to the item, scale multiplies ---
+item axe_head {
+  name "Axe head"
+  desc "Wide edge for wood."
+  model item_gear
+  weight 0.7
+  kind part
+  era scrap
+  part head
+  chop 0
+}
+item pick_head {
+  name "Pick head"
+  desc "Narrow point for rock."
+  model item_gear
+  weight 0.8
+  kind part
+  era scrap
+  part head
+  mine 0
+}
+item hammer_head {
+  name "Hammer head"
+  desc "A flat face and a claw."
+  model item_gear
+  weight 0.8
+  kind part
+  era scrap
+  part head
+  hammer 0
+}
+item blade {
+  name "Blade"
+  desc "Forged edge for knives, swords and machetes."
+  model item_plate
+  weight 0.6
+  kind part
+  era scrap
+  part head
+  scale penetration 1.05
+}
+item spear_head {
+  name "Spear head"
+  desc "Leaf-shaped and mean."
+  model item_plate
+  weight 0.3
+  kind part
+  era scrap
+  part head
+  scale penetration 1.1
+}
+item mace_head {
+  name "Mace head"
+  desc "Flanged weight for armoured targets."
+  model item_gear
+  weight 1.4
+  kind part
+  era scrap
+  part head
+  penetration 0.05
+}
+item wooden_haft {
+  name "Wooden haft"
+  desc "Smoothed and shaped to the hand."
+  model tool_hammer
+  weight 0.5
+  kind part
+  era stone
+  part haft
+  material wood
+}
+item wrapped_grip {
+  name "Wrapped grip"
+  desc "Cord and hide over wood."
+  model item_cloth
+  weight 0.1
+  kind part
+  era stone
+  part grip
+  material leather
+  scale recoil 0.95
+}
+item barbs {
+  name "Bone barbs"
+  desc "Tears on the way out."
+  model bone_pile
+  weight 0.1
+  kind part
+  era stone
+  part mod
+  material bone
+  damage 2
+  scale durability 0.9
+}
+item steel_haft {
+  name "Steel haft"
+  desc "Hollow, wrapped and hard to break."
+  model tool_hammer
+  weight 0.7
+  kind part
+  era industrial
+  part haft
+  material steel
+  scale durability 1.5
+  scale damage 1.05
+}
+item polymer_grip {
+  name "Polymer grip"
+  desc "Moulded for wet hands."
+  model item_plate
+  weight 0.15
+  kind part
+  era industrial
+  part grip
+  material plastic
+  scale recoil 0.8
+  scale spread 0.9
+}
+item composite_haft {
+  name "Composite haft"
+  desc "Swings like it is not there."
+  model tool_hammer
+  weight 0.3
+  kind part
+  era electronic
+  part haft
+  material composite
+  scale durability 2
+  scale rate 1.15
+  scale damage 1.1
+}
+item pipe_barrel {
+  name "Pipe barrel"
+  desc "Plumbing with ambitions."
+  model item_plate
+  weight 0.8
+  kind part
+  era scrap
+  part barrel
+  material scrap
+  scale spread 1.3
+  scale durability 0.8
+}
+item crude_receiver {
+  name "Crude receiver"
+  desc "Nail, spring and hope."
+  model item_gear
+  weight 0.7
+  kind part
+  era scrap
+  part receiver
+  material scrap
+  scale durability 0.8
+}
+item rifled_barrel {
+  name "Rifled barrel"
+  desc "Spins the bullet straight."
+  model item_plate
+  weight 1.1
+  kind part
+  era industrial
+  part barrel
+  material steel
+}
+item heavy_barrel {
+  name "Heavy barrel"
+  desc "Long, stiff and slow to heat."
+  model item_plate
+  weight 1.9
+  kind part
+  era industrial
+  part barrel
+  material steel
+  scale damage 1.1
+  scale range 1.25
+  scale spread 0.7
+}
+item steel_receiver {
+  name "Steel receiver"
+  desc "Machined action that feeds every time."
+  model item_gear
+  weight 1
+  kind part
+  era industrial
+  part receiver
+  material steel
+}
+item auto_receiver {
+  name "Automatic receiver"
+  desc "Keeps going while you hold on."
+  model item_gear
+  weight 1.3
+  kind part
+  era industrial
+  part receiver
+  material steel
+  scale rate 1.05
+}
+item scope {
+  name "Telescopic scope"
+  desc "Four power glass."
+  model item_can
+  weight 0.4
+  kind part
+  era industrial
+  part optic
+  material aluminium
+  zoom 4
+  scale spread 0.8
+}
+item suppressor {
+  name "Suppressor"
+  desc "Turns a crack into a cough."
+  model item_can
+  weight 0.4
+  kind part
+  era industrial
+  part mod
+  material steel
+  scale noise 0.3
+  scale damage 0.95
+}
+item extended_magazine {
+  name "Extended magazine"
+  desc "More before you need more."
+  model item_box
+  weight 0.4
+  kind part
+  era industrial
+  part mod
+  material steel
+  scale magazine 1.6
+  scale reload 1.15
+}
+item holo_sight {
+  name "Holographic sight"
+  desc "A red dot that never lies."
+  model item_circuit
+  weight 0.2
+  kind part
+  era electronic
+  part optic
+  material aluminium
+  zoom 1.5
+  scale spread 0.75
+}
+item energy_receiver {
+  name "Energy receiver"
+  desc "Feeds a weapon from a cell."
+  model item_circuit
+  weight 0.9
+  kind part
+  era electronic
+  part receiver
+  material aluminium
+}
+item coil_barrel {
+  name "Coil barrel"
+  desc "Magnets in sequence."
+  model item_wire
+  weight 1.6
+  kind part
+  era electronic
+  part barrel
+  material copper
+}
+item focus_barrel {
+  name "Focusing barrel"
+  desc "Mirrors and lenses in a sealed tube."
+  model item_can
+  weight 0.9
+  kind part
+  era electronic
+  part barrel
+  material titanium
+}
+item heatsink {
+  name "Heat sink"
+  desc "Fins that let an energy weapon breathe."
+  model item_plate
+  weight 0.4
+  kind part
+  era electronic
+  part mod
+  material aluminium
+  scale rate 1.15
+  scale energy_use 0.85
+}
+item energy_cell {
+  name "Energy cell"
+  desc "Lithium cell with a weapon-grade contact."
+  model item_cell
+  weight 0.4
+  kind part
+  era electronic
+  part cell
+  material aluminium
+  magazine 100
+  stack 20
+}
+item cell_dense {
+  name "High-density cell"
+  desc "Two and a half times the charge."
+  model item_cell
+  weight 0.5
+  kind part
+  era fusion
+  part cell
+  material titanium
+  magazine 250
+  stack 20
+}
+item cell_fusion {
+  name "Micro-fusion cell"
+  desc "A thumb-sized power plant."
+  model item_cell
+  weight 0.8
+  kind part
+  era fusion
+  part cell
+  material superalloy
+  magazine 800
+  scale damage 1.1
+  stack 5
+}
+
+# --- tools: chop, mine, cut, dig and hammer are the power per hit ---
+item hatchet_stone {
+  name "Stone hatchet"
+  desc "Slow, crude, and it fells trees."
+  model tool_hatchet_stone
+  weight 1.2
+  kind tool
+  era stone
+  attack melee
+  damage_type slash
+  damage 10
+  rate 1.2
+  reach 1.8
+  chop 2
+  durability 120
+}
+item pickaxe_stone {
+  name "Stone pickaxe"
+  desc "Breaks rock and copper ore."
+  model tool_pickaxe_stone
+  weight 1.6
+  kind tool
+  era stone
+  attack melee
+  damage_type pierce
+  damage 10
+  rate 1
+  reach 1.8
+  mine 2
+  durability 120
+}
+item knife_stone {
+  name "Flint knife"
+  desc "Cuts plants, hide and rope."
+  model tool_knife
+  weight 0.3
+  kind tool
+  era stone
+  attack melee
+  damage_type slash
+  damage 9
+  rate 2.2
+  reach 1.4
+  cut 2
+  durability 100
+  material flint
+}
+item hammer_stone {
+  name "Stone hammer"
+  desc "Builds, repairs and pries scrap apart."
+  model tool_hammer
+  weight 1.3
+  kind tool
+  era stone
+  attack melee
+  damage_type blunt
+  damage 9
+  rate 1.2
+  reach 1.7
+  hammer 2
+  durability 150
+}
+item shovel_wood {
+  name "Wooden shovel"
+  desc "Digs clay, sand and salt."
+  model tool_shovel
+  weight 1.3
+  kind tool
+  era stone
+  attack melee
+  damage_type blunt
+  damage 8
+  rate 1
+  reach 2
+  dig 2
+  durability 120
+  material wood
+}
+item torch {
+  name "Torch"
+  desc "Light and a little warmth for a few minutes."
+  model tool_torch
+  weight 0.5
+  kind tool
+  era stone
+  attack melee
+  damage_type fire
+  damage 6
+  rate 1.2
+  reach 1.6
+  light 9
+  durability 480
+  stack 5
+  material wood
+}
+item hatchet_metal {
+  name "Metal axe"
+  desc "Assembled from a head and a haft."
+  model tool_hatchet_metal
+  weight 0.4
+  kind tool
+  era scrap
+  attack melee
+  damage_type slash
+  damage 18
+  rate 1.3
+  reach 1.9
+  chop 4
+  durability 350
+  slot head required
+  slot haft required
+  slot grip optional
+}
+item pickaxe_metal {
+  name "Metal pickaxe"
+  desc "Bites into iron ore."
+  model tool_pickaxe_metal
+  weight 0.4
+  kind tool
+  era scrap
+  attack melee
+  damage_type pierce
+  damage 18
+  rate 1.1
+  reach 1.9
+  mine 4
+  durability 350
+  slot head required
+  slot haft required
+  slot grip optional
+}
+item hammer_metal {
+  name "Claw hammer"
+  desc "Builds faster and tears wrecks open."
+  model tool_hammer
+  weight 0.3
+  kind tool
+  era scrap
+  attack melee
+  damage_type blunt
+  damage 16
+  rate 1.3
+  reach 1.7
+  hammer 4
+  durability 450
+  slot head required
+  slot haft required
+}
+item shovel_metal {
+  name "Metal shovel"
+  desc "Moves twice the ground."
+  model tool_shovel
+  weight 1.8
+  kind tool
+  era scrap
+  attack melee
+  damage_type blunt
+  damage 15
+  rate 1.1
+  reach 2.1
+  dig 4
+  durability 350
+}
+item sickle {
+  name "Sickle"
+  desc "Harvests plants in wide sweeps."
+  model tool_sickle
+  weight 0.6
+  kind tool
+  era scrap
+  attack melee
+  damage_type slash
+  damage 12
+  rate 1.8
+  reach 1.7
+  cut 4
+  durability 300
+}
+item wrench {
+  name "Wrench"
+  desc "For wiring, pipes and machines."
+  model tool_wrench
+  weight 0.9
+  kind tool
+  era scrap
+  attack melee
+  damage_type blunt
+  damage 13
+  rate 1.6
+  reach 1.5
+  hammer 3
+  durability 500
+  material scrap
+}
+item flashlight {
+  name "Flashlight"
+  desc "Cold light without the smoke."
+  model tool_flashlight
+  weight 0.4
+  kind tool
+  era industrial
+  attack melee
+  damage_type blunt
+  damage 6
+  rate 1.8
+  reach 1.4
+  light 22
+  durability 3600
+  material aluminium
+}
+item chainsaw {
+  name "Chainsaw"
+  desc "Loud, hungry and very quick."
+  model tool_chainsaw
+  weight 6
+  kind tool
+  era industrial
+  attack melee
+  damage_type slash
+  damage 26
+  rate 3
+  reach 1.8
+  chop 7
+  noise 60
+  durability 1200
+  material steel
+}
+item drill {
+  name "Rock drill"
+  desc "Opens titanium and uranium veins."
+  model tool_drill
+  weight 7
+  kind tool
+  era industrial
+  attack melee
+  damage_type pierce
+  damage 20
+  rate 3
+  reach 1.8
+  mine 8
+  noise 60
+  durability 1200
+  material steel
+}
+item scanner {
+  name "Resource scanner"
+  desc "Marks ore and wrecks nearby."
+  model tool_scanner
+  weight 0.8
+  kind tool
+  era electronic
+  range 80
+  light 3
+  durability 600
+  material plastic
+}
+
+# --- weapons: damage per hit, rate per second, reach and range in metres, spread in degrees, reload in seconds, noise in metres ---
+item club {
+  name "Wooden club"
+  desc "A heavy branch with one job."
+  model wpn_club
+  weight 1.5
+  kind weapon
+  era stone
+  attack melee
+  damage_type blunt
+  damage 14
+  rate 1.2
+  reach 1.9
+  durability 140
+  slot mod optional
+  material wood
+}
+item bone_dagger {
+  name "Bone dagger"
+  desc "Fast and quiet."
+  model tool_knife
+  weight 0.3
+  kind weapon
+  era stone
+  attack melee
+  damage_type pierce
+  damage 12
+  rate 2.4
+  reach 1.4
+  penetration 0.1
+  durability 90
+  material bone
+}
+item spear_stone {
+  name "Stone spear"
+  desc "Keeps teeth at a distance."
+  model wpn_spear_stone
+  weight 1.4
+  kind weapon
+  era stone
+  attack melee
+  damage_type pierce
+  damage 19
+  rate 1
+  reach 2.8
+  penetration 0.1
+  durability 110
+}
+item sling {
+  name "Sling"
+  desc "A strip of hide that throws stones hard."
+  model wpn_sling
+  weight 0.2
+  kind weapon
+  era stone
+  attack bow
+  damage_type blunt
+  damage 16
+  rate 0.9
+  range 45
+  velocity 28
+  spread 2.5
+  magazine 1
+  noise 6
+  durability 160
+  ammo sling_stone
+  material fiber
+}
+item bow {
+  name "Hunting bow"
+  desc "Silent and patient."
+  model wpn_bow
+  weight 0.9
+  kind weapon
+  era stone
+  attack bow
+  damage_type pierce
+  damage 28
+  rate 0.8
+  range 80
+  velocity 45
+  spread 1.2
+  penetration 0.15
+  magazine 1
+  noise 6
+  durability 220
+  ammo arrow
+  material wood
+}
+item mace {
+  name "Flanged mace"
+  desc "Caves in scrap armour."
+  model wpn_mace
+  weight 0.8
+  kind weapon
+  era scrap
+  attack melee
+  damage_type blunt
+  damage 30
+  rate 0.95
+  reach 1.9
+  penetration 0.25
+  durability 400
+  slot head required
+  slot haft required
+  slot grip optional
+}
+item spear_metal {
+  name "Metal spear"
+  desc "Reach with a proper point."
+  model wpn_spear_metal
+  weight 0.6
+  kind weapon
+  era scrap
+  attack melee
+  damage_type pierce
+  damage 31
+  rate 1.05
+  reach 2.9
+  penetration 0.2
+  durability 320
+  slot head required
+  slot haft required
+  slot mod optional
+}
+item machete {
+  name "Machete"
+  desc "Clears brush and arguments."
+  model wpn_machete
+  weight 0.3
+  kind weapon
+  era scrap
+  attack melee
+  damage_type slash
+  damage 24
+  rate 1.7
+  reach 1.8
+  cut 3
+  durability 380
+  slot head required
+  slot grip required
+}
+item sword {
+  name "Sword"
+  desc "Old idea, new steel."
+  model wpn_sword
+  weight 0.7
+  kind weapon
+  era scrap
+  attack melee
+  damage_type slash
+  damage 33
+  rate 1.4
+  reach 2.2
+  penetration 0.1
+  durability 400
+  slot head required
+  slot haft required
+  slot grip optional
+  slot mod optional
+}
+item crossbow {
+  name "Crossbow"
+  desc "Slow to load, hard to ignore."
+  model wpn_crossbow
+  weight 3
+  kind weapon
+  era scrap
+  attack bow
+  damage_type pierce
+  damage 52
+  rate 0.5
+  range 100
+  velocity 65
+  spread 0.7
+  penetration 0.35
+  magazine 1
+  reload 2.6
+  noise 10
+  durability 300
+  ammo bolt
+  slot optic optional
+  material wood
+}
+item pipe_pistol {
+  name "Pipe pistol"
+  desc "Points away from you, usually."
+  model wpn_pipe_pistol
+  weight 0.4
+  kind weapon
+  era scrap
+  attack gun
+  damage_type bullet
+  damage 26
+  rate 1.2
+  range 40
+  velocity 260
+  spread 2.8
+  recoil 4
+  penetration 0.2
+  magazine 1
+  reload 2.2
+  noise 90
+  durability 160
+  ammo pistol_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  material scrap
+}
+item scattergun {
+  name "Pipe scattergun"
+  desc "Two pipes and a prayer."
+  model wpn_shotgun
+  weight 1.4
+  kind weapon
+  era scrap
+  attack gun
+  damage_type bullet
+  damage 9
+  pellets 8
+  rate 0.9
+  range 22
+  velocity 260
+  spread 6
+  recoil 8
+  penetration 0.1
+  magazine 2
+  reload 3
+  noise 110
+  durability 160
+  ammo shotgun_shell
+  slot barrel required
+  slot receiver required
+  slot grip optional
+  material scrap
+}
+item molotov {
+  name "Fire bottle"
+  desc "Oil, rag, regret."
+  model wpn_molotov
+  weight 0.6
+  kind weapon
+  era scrap
+  attack throw
+  damage_type fire
+  damage 40
+  rate 0.7
+  range 25
+  velocity 15
+  blast 3
+  noise 25
+  stack 10
+  material glass
+}
+item revolver {
+  name "Revolver"
+  desc "Six honest answers."
+  model wpn_revolver
+  weight 0.5
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 38
+  rate 2
+  range 60
+  velocity 330
+  spread 1.2
+  recoil 5
+  penetration 0.3
+  magazine 6
+  reload 2.8
+  noise 110
+  durability 600
+  ammo pistol_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic optional
+  material steel
+}
+item pistol {
+  name "Service pistol"
+  desc "Light, quick and dependable."
+  model wpn_pistol
+  weight 0.4
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 27
+  rate 4
+  range 50
+  velocity 340
+  spread 1.4
+  recoil 2.5
+  penetration 0.25
+  magazine 12
+  reload 1.7
+  noise 100
+  durability 700
+  ammo pistol_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic optional
+  slot mod optional
+  material steel
+}
+item smg {
+  name "Submachine gun"
+  desc "Empties itself with enthusiasm."
+  model wpn_smg
+  weight 0.8
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 21
+  rate 11
+  range 45
+  velocity 340
+  spread 2.4
+  recoil 1.6
+  penetration 0.2
+  magazine 30
+  reload 2.2
+  noise 100
+  durability 1200
+  ammo pistol_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic optional
+  slot mod optional
+  material steel
+}
+item shotgun {
+  name "Pump shotgun"
+  desc "Clears rooms."
+  model wpn_shotgun
+  weight 1.4
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 11
+  pellets 9
+  rate 1.1
+  range 30
+  velocity 380
+  spread 4
+  recoil 7
+  penetration 0.15
+  magazine 6
+  reload 3.6
+  noise 120
+  durability 600
+  ammo shotgun_shell
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot mod optional
+  material steel
+}
+item rifle_bolt {
+  name "Bolt-action rifle"
+  desc "One careful shot at a time."
+  model wpn_rifle_bolt
+  weight 1.5
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 62
+  rate 0.8
+  range 220
+  velocity 780
+  spread 0.3
+  recoil 6
+  penetration 0.5
+  magazine 5
+  reload 3
+  noise 150
+  durability 600
+  ammo rifle_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic optional
+  slot mod optional
+  material steel
+}
+item rifle_auto {
+  name "Assault rifle"
+  desc "The argument that ended many towns."
+  model wpn_rifle_auto
+  weight 1.5
+  kind weapon
+  era industrial
+  attack gun
+  damage_type bullet
+  damage 42
+  rate 8
+  range 160
+  velocity 720
+  spread 1
+  recoil 2.4
+  penetration 0.4
+  magazine 30
+  reload 2.5
+  noise 140
+  durability 1400
+  ammo rifle_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic optional
+  slot mod optional
+  material steel
+}
+item flamethrower {
+  name "Flamethrower"
+  desc "Clears nests. Mind the wind."
+  model wpn_flamethrower
+  weight 7
+  kind weapon
+  era industrial
+  attack gun
+  damage_type fire
+  damage 9
+  rate 12
+  range 14
+  velocity 18
+  spread 6
+  recoil 0.3
+  magazine 60
+  reload 3.5
+  noise 40
+  durability 2000
+  ammo fuel_tank
+  material steel
+}
+item launcher {
+  name "Rocket launcher"
+  desc "For doors that will not listen."
+  model wpn_launcher
+  weight 7
+  kind weapon
+  era industrial
+  attack gun
+  damage_type explosive
+  damage 160
+  rate 0.4
+  range 180
+  velocity 55
+  spread 0.8
+  recoil 9
+  penetration 0.6
+  blast 5
+  magazine 1
+  reload 4
+  noise 200
+  durability 120
+  ammo rocket
+  slot optic optional
+  material steel
+}
+item grenade {
+  name "Frag grenade"
+  desc "Pull, throw, hide."
+  model wpn_grenade
+  weight 0.5
+  kind weapon
+  era industrial
+  attack throw
+  damage_type explosive
+  damage 95
+  rate 0.7
+  range 30
+  velocity 17
+  blast 5
+  noise 180
+  stack 10
+  material iron
+}
+item landmine {
+  name "Land mine"
+  desc "Waits longer than you can."
+  model wpn_mine
+  weight 1.5
+  kind weapon
+  era industrial
+  attack throw
+  damage_type explosive
+  damage 130
+  rate 0.5
+  range 3
+  velocity 3
+  blast 4
+  noise 180
+  stack 10
+  material steel
+}
+item bow_compound {
+  name "Compound bow"
+  desc "Cams, cables and silence."
+  model wpn_bow_compound
+  weight 1.6
+  kind weapon
+  era industrial
+  attack bow
+  damage_type pierce
+  damage 46
+  rate 1
+  range 120
+  velocity 75
+  spread 0.5
+  penetration 0.35
+  magazine 1
+  noise 6
+  durability 700
+  ammo arrow
+  slot optic optional
+  material steel
+}
+item sniper {
+  name "Marksman rifle"
+  desc "Reaches across a valley."
+  model wpn_sniper
+  weight 2.2
+  kind weapon
+  era electronic
+  attack gun
+  damage_type bullet
+  damage 105
+  rate 0.6
+  range 450
+  velocity 950
+  spread 0.1
+  recoil 9
+  penetration 0.7
+  magazine 5
+  reload 3.4
+  noise 180
+  durability 500
+  ammo rifle_round
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot optic required
+  slot mod optional
+  material steel
+}
+item arc_blade {
+  name "Arc blade"
+  desc "Steel that hums and bites twice."
+  model wpn_arc_blade
+  weight 0.8
+  kind weapon
+  era electronic
+  attack melee
+  damage_type shock
+  damage 48
+  rate 1.6
+  reach 2.1
+  penetration 0.4
+  energy_use 1
+  light 3
+  noise 12
+  durability 900
+  slot head required
+  slot grip required
+  slot cell required
+}
+item coilgun {
+  name "Coilgun"
+  desc "Quiet, flat and brutal."
+  model wpn_coilgun
+  weight 1.8
+  kind weapon
+  era electronic
+  attack gun
+  damage_type bullet
+  damage 58
+  rate 3
+  range 260
+  velocity 1100
+  spread 0.4
+  recoil 2
+  penetration 0.75
+  energy_use 2
+  noise 45
+  durability 1000
+  magazine 0
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot cell required
+  slot optic optional
+  slot mod optional
+  material copper
+}
+item laser_pistol {
+  name "Laser pistol"
+  desc "No recoil, no wind, no warning."
+  model wpn_laser_pistol
+  weight 0.5
+  kind weapon
+  era electronic
+  attack beam
+  damage_type energy
+  damage 30
+  rate 3.5
+  range 80
+  spread 0.3
+  penetration 0.4
+  energy_use 2
+  noise 25
+  durability 900
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot cell required
+  slot optic optional
+  slot mod optional
+  material titanium
+}
+item laser_rifle {
+  name "Laser rifle"
+  desc "Straight lines through trouble."
+  model wpn_laser_rifle
+  weight 1.4
+  kind weapon
+  era electronic
+  attack beam
+  damage_type energy
+  damage 46
+  rate 5
+  range 200
+  spread 0.15
+  penetration 0.5
+  energy_use 3
+  noise 30
+  durability 1200
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot cell required
+  slot optic optional
+  slot mod optional
+  material titanium
+}
+item tesla {
+  name "Tesla projector"
+  desc "Lightning on a leash."
+  model wpn_tesla
+  weight 4
+  kind weapon
+  era fusion
+  attack beam
+  damage_type shock
+  damage 24
+  rate 10
+  range 18
+  spread 4
+  penetration 0.6
+  energy_use 3
+  noise 60
+  light 4
+  durability 1400
+  slot barrel required
+  slot receiver required
+  slot cell required
+  slot mod optional
+  material copper
+}
+item plasma_rifle {
+  name "Plasma rifle"
+  desc "Throws small, short-lived suns."
+  model wpn_plasma_rifle
+  weight 2.4
+  kind weapon
+  era fusion
+  attack gun
+  damage_type energy
+  damage 64
+  rate 4
+  range 140
+  velocity 90
+  spread 0.6
+  recoil 1.5
+  penetration 0.65
+  blast 1.2
+  energy_use 6
+  noise 60
+  durability 1300
+  slot barrel required
+  slot receiver required
+  slot grip required
+  slot cell required
+  slot optic optional
+  slot mod optional
+  material titanium
+}
+item railgun {
+  name "Railgun"
+  desc "What it hits, and what stood behind it."
+  model wpn_railgun
+  weight 5
+  kind weapon
+  era fusion
+  attack gun
+  damage_type bullet
+  damage 230
+  rate 0.5
+  range 600
+  velocity 2400
+  spread 0.05
+  recoil 8
+  penetration 0.95
+  magazine 4
+  reload 3.5
+  noise 160
+  durability 300
+  ammo rail_slug
+  slot optic optional
+  material superalloy
+}
+
+# --- ammunition ---
+item sling_stone {
+  name "Sling stone"
+  desc "Smooth and heavy for its size."
+  model stone_small
+  weight 0.1
+  kind ammo
+  era stone
+  material stone
+}
+item arrow {
+  name "Arrow"
+  desc "The head is as good as what it is made of."
+  model ammo_arrow
+  weight 0.05
+  kind ammo
+  era stone
+  damage_type pierce
+  damage 5
+}
+item bolt {
+  name "Crossbow bolt"
+  desc "Short, thick and heavy."
+  model ammo_bolt
+  weight 0.08
+  kind ammo
+  era scrap
+  damage_type pierce
+  damage 5
+}
+item pistol_round {
+  name "Pistol round"
+  desc "Reloaded brass."
+  model item_box
+  weight 0.015
+  kind ammo
+  era scrap
+  material copper
+  stack 200
+}
+item shotgun_shell {
+  name "Shotgun shell"
+  desc "Packed with whatever is sharp."
+  model item_box
+  weight 0.04
+  kind ammo
+  era scrap
+  material plastic
+}
+item rifle_round {
+  name "Rifle round"
+  desc "Long case, long reach."
+  model item_box
+  weight 0.025
+  kind ammo
+  era industrial
+  material copper
+  stack 200
+  damage_type bullet
+  damage 3
+  penetration 0.05
+}
+item fuel_tank {
+  name "Flame fuel"
+  desc "Thickened oil under pressure. One unit, one burst."
+  model item_canister
+  weight 0.03
+  kind ammo
+  era industrial
+  material carbon
+  stack 200
+}
+item rocket {
+  name "Rocket"
+  desc "A stick with a very loud end."
+  model item_canister
+  weight 1.5
+  kind ammo
+  era industrial
+  material steel
+  stack 10
+}
+item rail_slug {
+  name "Rail slug"
+  desc "A dart of superalloy."
+  model item_ingot
+  weight 0.15
+  kind ammo
+  era fusion
+  material superalloy
+  stack 50
+}
+
+# --- wearables: armor, water, dust, toxin and radiation in percent, cold and heat in degrees, speed in m/s, carry in kg ---
+item hood_fiber {
+  name "Woven hood"
+  desc "Shade for a scorched day."
+  model wear_hood
+  weight 0.3
+  kind wearable
+  wear head
+  era stone
+  material fiber
+  armor 1
+  heat 3
+  cold 1
+  dust 5
+  durability 200
+}
+item hood_fur {
+  name "Fur hood"
+  desc "Warm ears, poor hearing."
+  model wear_hood
+  weight 0.6
+  kind wearable
+  wear head
+  era stone
+  material leather
+  armor 2
+  cold 5
+  heat -2
+  water 5
+  durability 300
+}
+item helmet_bone {
+  name "Bone helmet"
+  desc "Scares deer. Stops a claw."
+  model wear_helmet_scrap
+  weight 1.1
+  kind wearable
+  wear head
+  era stone
+  material bone
+  armor 5
+  cold 1
+  durability 220
+}
+item helmet_scrap {
+  name "Plate helmet"
+  desc "Hammered from any metal you had."
+  model wear_helmet_scrap
+  weight 2
+  kind wearable
+  wear head
+  era scrap
+  armor 8
+  heat -1
+  durability 400
+}
+item helmet_combat {
+  name "Combat helmet"
+  desc "Padded steel shell."
+  model wear_helmet_combat
+  weight 1.6
+  kind wearable
+  wear head
+  era industrial
+  material steel
+  armor 11
+  cold 1
+  durability 700
+}
+item helmet_lamp {
+  name "Miner's helmet"
+  desc "Light where you look."
+  model wear_helmet_combat
+  weight 1.3
+  kind wearable
+  wear head
+  era industrial
+  material plastic
+  armor 6
+  light 16
+  durability 500
+}
+item helmet_composite {
+  name "Composite helmet"
+  desc "Half the weight, all the comfort."
+  model wear_helmet_combat
+  weight 0.9
+  kind wearable
+  wear head
+  era electronic
+  material composite
+  armor 14
+  cold 2
+  heat 1
+  durability 1000
+}
+item helmet_sealed {
+  name "Sealed helmet"
+  desc "Its own small climate."
+  model wear_helmet_sealed
+  weight 1.8
+  kind wearable
+  wear head
+  era fusion
+  material nanoweave
+  armor 16
+  cold 5
+  heat 5
+  water 15
+  dust 25
+  toxin 25
+  radiation 12
+  light 14
+  durability 1500
+}
+item bandana {
+  name "Bandana"
+  desc "Better than breathing it raw."
+  model wear_bandana
+  weight 0.05
+  kind wearable
+  wear face
+  era stone
+  material fiber
+  dust 15
+  toxin 3
+  durability 150
+}
+item goggles {
+  name "Dust goggles"
+  desc "Keeps the storm out of your eyes."
+  model wear_goggles
+  weight 0.2
+  kind wearable
+  wear face
+  era scrap
+  material rubber
+  dust 25
+  armor 1
+  durability 300
+}
+item dust_mask {
+  name "Filter mask"
+  desc "Charcoal and cloth, tied tight."
+  model wear_bandana
+  weight 0.2
+  kind wearable
+  wear face
+  era scrap
+  material cloth
+  dust 35
+  toxin 15
+  durability 250
+}
+item gasmask {
+  name "Gas mask"
+  desc "Smells of rubber. Better than the marsh."
+  model wear_gasmask
+  weight 0.7
+  kind wearable
+  wear face
+  era scrap
+  material rubber
+  armor 2
+  dust 45
+  toxin 40
+  heat -1
+  durability 450
+}
+item respirator {
+  name "Membrane respirator"
+  desc "Clean air for days."
+  model wear_gasmask
+  weight 0.5
+  kind wearable
+  wear face
+  era electronic
+  material plastic
+  armor 3
+  dust 55
+  toxin 60
+  radiation 5
+  durability 900
+}
+item night_goggles {
+  name "Night goggles"
+  desc "The dark turns green."
+  model wear_goggles
+  weight 0.4
+  kind wearable
+  wear face
+  era electronic
+  material plastic
+  dust 25
+  light 30
+  durability 700
+}
+item tunic_fiber {
+  name "Woven tunic"
+  desc "Light and airy."
+  model wear_vest
+  weight 0.5
+  kind wearable
+  wear torso
+  era stone
+  material fiber
+  armor 2
+  heat 4
+  cold 2
+  durability 250
+}
+item vest_hide {
+  name "Hide vest"
+  desc "Stiff leather over the ribs."
+  model wear_vest
+  weight 1.6
+  kind wearable
+  wear torso
+  era stone
+  material leather
+  armor 8
+  cold 4
+  durability 400
+}
+item coat_fur {
+  name "Fur coat"
+  desc "For the Frost. Not for running."
+  model wear_coat
+  weight 3.2
+  kind wearable
+  wear torso
+  era stone
+  material leather
+  armor 7
+  cold 13
+  heat -6
+  water 10
+  speed -0.1
+  durability 500
+}
+item coat_dust {
+  name "Dust coat"
+  desc "Long cloth that sheds sand and sun."
+  model wear_coat
+  weight 1.1
+  kind wearable
+  wear torso
+  era scrap
+  material cloth
+  armor 3
+  heat 7
+  cold 3
+  dust 20
+  durability 400
+}
+item coat_rain {
+  name "Rubber raincoat"
+  desc "Acid beads and rolls off."
+  model wear_coat
+  weight 1.6
+  kind wearable
+  wear torso
+  era scrap
+  material rubber
+  armor 3
+  water 50
+  toxin 10
+  cold 3
+  heat -3
+  durability 450
+}
+item armor_scrap {
+  name "Plate cuirass"
+  desc "Any metal, bent around a person."
+  model wear_plate_armor
+  weight 8
+  kind wearable
+  wear torso
+  era scrap
+  armor 20
+  heat -3
+  cold -1
+  speed -0.3
+  durability 700
+}
+item coat_insulated {
+  name "Insulated parka"
+  desc "Foam and cloth against a blizzard."
+  model wear_coat
+  weight 2.4
+  kind wearable
+  wear torso
+  era industrial
+  material cloth
+  armor 6
+  cold 19
+  heat -5
+  water 30
+  durability 700
+}
+item vest_combat {
+  name "Combat vest"
+  desc "Steel plates in a cloth carrier."
+  model wear_vest
+  weight 6
+  kind wearable
+  wear torso
+  era industrial
+  material steel
+  armor 27
+  heat -2
+  carry 4
+  speed -0.15
+  durability 1000
+}
+item hazmat_suit {
+  name "Hazmat suit"
+  desc "Hot, clumsy and alive."
+  model wear_hazmat
+  weight 3.5
+  kind wearable
+  wear torso
+  era industrial
+  material plastic
+  armor 4
+  heat -4
+  cold 4
+  water 60
+  dust 30
+  toxin 40
+  radiation 45
+  speed -0.15
+  durability 600
+}
+item armor_composite {
+  name "Composite armour"
+  desc "Stops rifles, forgives sprints."
+  model wear_plate_armor
+  weight 5
+  kind wearable
+  wear torso
+  era electronic
+  material composite
+  armor 34
+  cold 4
+  heat 1
+  water 15
+  durability 1600
+}
+item suit_cooling {
+  name "Cooling suit"
+  desc "Pumped water against the Scorch."
+  model wear_hazmat
+  weight 3
+  kind wearable
+  wear torso
+  era electronic
+  material plastic
+  armor 6
+  heat 20
+  cold 2
+  dust 15
+  durability 800
+}
+item suit_nano {
+  name "Nanoweave suit"
+  desc "Thin as a shirt until it is hit."
+  model wear_vest
+  weight 1.5
+  kind wearable
+  wear torso
+  era fusion
+  material nanoweave
+  armor 36
+  cold 12
+  heat 12
+  water 40
+  dust 20
+  toxin 20
+  radiation 20
+  speed 0.2
+  durability 2500
+}
+item exosuit {
+  name "Powered exosuit"
+  desc "You wear it, or it wears you."
+  model wear_exosuit
+  weight 14
+  kind wearable
+  wear torso
+  era fusion
+  material superalloy
+  armor 46
+  cold 14
+  heat 10
+  water 50
+  dust 30
+  toxin 30
+  radiation 35
+  carry 35
+  speed 0.3
+  durability 3500
+}
+item hand_wraps {
+  name "Hand wraps"
+  desc "Saves a few blisters."
+  model wear_gloves
+  weight 0.1
+  kind wearable
+  wear hands
+  era stone
+  material fiber
+  armor 0.5
+  cold 1
+  durability 200
+}
+item gloves_leather {
+  name "Leather gloves"
+  desc "A firm grip on sharp things."
+  model wear_gloves
+  weight 0.3
+  kind wearable
+  wear hands
+  era stone
+  material leather
+  armor 2
+  cold 2
+  durability 400
+}
+item gauntlets_scrap {
+  name "Plate gauntlets"
+  desc "Metal knuckles, clumsy fingers."
+  model wear_gauntlets
+  weight 1.4
+  kind wearable
+  wear hands
+  era scrap
+  armor 5
+  heat -0.5
+  durability 500
+}
+item gloves_insulated {
+  name "Insulated gloves"
+  desc "Warm to well below zero."
+  model wear_gloves
+  weight 0.4
+  kind wearable
+  wear hands
+  era industrial
+  material cloth
+  armor 2
+  cold 5
+  heat -1
+  water 8
+  durability 500
+}
+item gloves_hazmat {
+  name "Sealed gloves"
+  desc "Taped at the wrist."
+  model wear_gloves
+  weight 0.4
+  kind wearable
+  wear hands
+  era industrial
+  material rubber
+  armor 1
+  water 12
+  toxin 10
+  radiation 10
+  durability 450
+}
+item gauntlets_power {
+  name "Power gauntlets"
+  desc "A grip like a vice."
+  model wear_gauntlets
+  weight 1.6
+  kind wearable
+  wear hands
+  era fusion
+  material superalloy
+  armor 9
+  cold 4
+  heat 2
+  radiation 5
+  carry 8
+  durability 2000
+}
+item trousers_fiber {
+  name "Woven trousers"
+  desc "Mostly holes, politely arranged."
+  model wear_trousers
+  weight 0.4
+  kind wearable
+  wear legs
+  era stone
+  material fiber
+  armor 1
+  heat 2
+  cold 2
+  durability 250
+}
+item trousers_hide {
+  name "Hide trousers"
+  desc "Thorns give up first."
+  model wear_trousers
+  weight 1.2
+  kind wearable
+  wear legs
+  era stone
+  material leather
+  armor 5
+  cold 4
+  heat -1
+  durability 450
+}
+item greaves_scrap {
+  name "Plate greaves"
+  desc "Clank included."
+  model wear_leg_armor
+  weight 4
+  kind wearable
+  wear legs
+  era scrap
+  armor 11
+  heat -1.5
+  speed -0.15
+  durability 600
+}
+item trousers_insulated {
+  name "Insulated trousers"
+  desc "Quilted and dull."
+  model wear_trousers
+  weight 1.2
+  kind wearable
+  wear legs
+  era industrial
+  material cloth
+  armor 3
+  cold 10
+  heat -3
+  water 15
+  durability 600
+}
+item greaves_combat {
+  name "Combat leg armour"
+  desc "Knee plates that bend with you."
+  model wear_leg_armor
+  weight 3
+  kind wearable
+  wear legs
+  era industrial
+  material steel
+  armor 14
+  heat -1
+  speed -0.05
+  durability 900
+}
+item exo_legs {
+  name "Exo leg frame"
+  desc "Run all day, carry a fridge."
+  model wear_leg_armor
+  weight 5
+  kind wearable
+  wear legs
+  era fusion
+  material superalloy
+  armor 20
+  cold 6
+  heat 3
+  radiation 8
+  carry 15
+  speed 0.7
+  durability 2500
+}
+item sandals {
+  name "Fibre sandals"
+  desc "Hot sand, cool feet."
+  model wear_boots
+  weight 0.2
+  kind wearable
+  wear feet
+  era stone
+  material fiber
+  armor 0.5
+  heat 1.5
+  speed 0.05
+  durability 250
+}
+item boots_hide {
+  name "Hide boots"
+  desc "Lined with fur."
+  model wear_boots
+  weight 0.9
+  kind wearable
+  wear feet
+  era stone
+  material leather
+  armor 3
+  cold 4
+  water 5
+  speed 0.1
+  durability 500
+}
+item boots_rubber {
+  name "Rubber boots"
+  desc "For floods and acid puddles."
+  model wear_boots_sealed
+  weight 1.2
+  kind wearable
+  wear feet
+  era scrap
+  material rubber
+  armor 3
+  water 18
+  toxin 8
+  cold 1
+  durability 600
+}
+item boots_insulated {
+  name "Insulated boots"
+  desc "Toes stay attached."
+  model wear_boots
+  weight 1.3
+  kind wearable
+  wear feet
+  era industrial
+  material leather
+  armor 4
+  cold 7
+  heat -1.5
+  water 12
+  durability 700
+}
+item boots_combat {
+  name "Combat boots"
+  desc "Steel toes, long miles."
+  model wear_boots
+  weight 1.5
+  kind wearable
+  wear feet
+  era industrial
+  material steel
+  armor 7
+  cold 3
+  water 8
+  speed 0.15
+  durability 1000
+}
+item boots_exo {
+  name "Exo boots"
+  desc "Springs in every step."
+  model wear_boots_sealed
+  weight 2
+  kind wearable
+  wear feet
+  era fusion
+  material superalloy
+  armor 9
+  cold 5
+  heat 3
+  water 20
+  radiation 5
+  speed 0.5
+  durability 2000
+}
+item basket {
+  name "Back basket"
+  desc "Woven, light, creaking."
+  model wear_backpack_small
+  weight 0.8
+  kind wearable
+  wear back
+  era stone
+  material fiber
+  carry 10
+  durability 300
+}
+item pack_hide {
+  name "Hide pack"
+  desc "Room for a deer and the tools to thank it."
+  model wear_backpack_small
+  weight 1.4
+  kind wearable
+  wear back
+  era stone
+  material leather
+  carry 18
+  durability 600
+}
+item pack_large {
+  name "Large backpack"
+  desc "Frame, straps and too many pockets."
+  model wear_backpack_large
+  weight 2.2
+  kind wearable
+  wear back
+  era scrap
+  material cloth
+  carry 30
+  speed -0.1
+  durability 800
+}
+item pack_frame {
+  name "Servo carry frame"
+  desc "Motors take the load off your spine."
+  model wear_jetpack_frame
+  weight 5
+  kind wearable
+  wear back
+  era electronic
+  material titanium
+  carry 55
+  speed -0.05
+  armor 3
+  durability 1800
+}
+
+# --- food and drink: food, drink, heal and stamina in points of 100 ---
+item berries {
+  name "Berries"
+  desc "Sour, but nothing died of them."
+  model mushroom_cluster
+  weight 0.05
+  kind consumable
+  era stone
+  food 5
+  drink 4
+  spoil_hours 48
+  color 0.5 0.05 0.12
+}
+item mushroom {
+  name "Mushroom"
+  desc "Probably the good kind."
+  model mushroom_cluster
+  weight 0.05
+  kind consumable
+  era stone
+  food 6
+  drink 1
+  cure_toxin -3
+  spoil_hours 48
+}
+item wild_root {
+  name "Wild root"
+  desc "Bitter and full of water."
+  model item_log
+  weight 0.15
+  kind consumable
+  era stone
+  food 6
+  drink 5
+  spoil_hours 160
+  color 0.5 0.35 0.2
+}
+item coconut {
+  name "Coconut"
+  desc "A drink that comes with a lid."
+  model item_rock
+  weight 0.6
+  kind consumable
+  era stone
+  food 9
+  drink 22
+  spoil_hours 240
+  color 0.3 0.2 0.1
+}
+item cactus_fruit {
+  name "Cactus fruit"
+  desc "Mind the needles."
+  model mushroom_cluster
+  weight 0.2
+  kind consumable
+  era stone
+  food 6
+  drink 16
+  spoil_hours 96
+  color 0.6 0.1 0.25
+}
+item aloe_leaf {
+  name "Aloe leaf"
+  desc "Cools burns and settles a dry throat."
+  model aloe
+  weight 0.1
+  kind consumable
+  era stone
+  drink 6
+  heal 3
+  spoil_hours 96
+  color 0.25 0.45 0.2
+}
+item red_herb {
+  name "Red herb"
+  desc "The base of most field medicine."
+  model herb_red
+  weight 0.02
+  kind consumable
+  era stone
+  food 1
+  heal 1
+  cure_infection 4
+  color 0.55 0.08 0.08
+}
+item kelp {
+  name "Kelp"
+  desc "Salty, slimy, full of iodine."
+  model kelp
+  weight 0.2
+  kind consumable
+  era stone
+  food 7
+  drink -3
+  cure_radiation 3
+  spoil_hours 60
+  color 0.15 0.25 0.08
+}
+item egg {
+  name "Egg"
+  desc "Someone will miss it."
+  model stone_small
+  weight 0.06
+  kind consumable
+  era stone
+  food 7
+  drink 2
+  cure_infection -3
+  spoil_hours 96
+  color 0.75 0.7 0.6
+}
+item raw_meat {
+  name "Raw meat"
+  desc "Cook it. Really."
+  model item_meat
+  weight 0.4
+  kind consumable
+  era stone
+  food 12
+  cure_infection -15
+  cure_toxin -5
+  spoil_hours 20
+  color 0.55 0.12 0.1
+}
+item cooked_meat {
+  name "Cooked meat"
+  desc "Smoke, salt and silence."
+  model item_meat
+  weight 0.3
+  kind consumable
+  era stone
+  food 32
+  stamina 10
+  warmth 0.5
+  spoil_hours 60
+  color 0.35 0.16 0.07
+}
+item cooked_egg {
+  name "Fried egg"
+  desc "Breakfast survived the collapse."
+  model item_meat
+  weight 0.06
+  kind consumable
+  era stone
+  food 14
+  stamina 5
+  spoil_hours 40
+  color 0.8 0.65 0.25
+}
+item jerky {
+  name "Jerky"
+  desc "Lasts longer than its maker."
+  model item_meat
+  weight 0.15
+  kind consumable
+  era stone
+  food 22
+  drink -4
+  stamina 10
+  spoil_hours 900
+  color 0.3 0.1 0.06
+}
+item stew {
+  name "Hunter's stew"
+  desc "Everything you found, one pot."
+  model item_can
+  weight 0.6
+  kind consumable
+  era stone
+  food 55
+  drink 20
+  stamina 25
+  warmth 1.5
+  heal 5
+  spoil_hours 48
+  color 0.45 0.22 0.08
+}
+item dirty_water {
+  name "Dirty water"
+  desc "Wet. That is all it promises."
+  model item_bottle
+  weight 0.4
+  kind consumable
+  era stone
+  drink 25
+  cure_toxin -8
+  cure_infection -8
+  color 0.35 0.32 0.2
+}
+item clean_water {
+  name "Clean water"
+  desc "Boiled or filtered, safe either way."
+  model item_bottle
+  weight 0.4
+  kind consumable
+  era stone
+  drink 40
+  color 0.4 0.6 0.75
+}
+item herbal_tea {
+  name "Herbal tea"
+  desc "Hot, red and good for you."
+  model item_bottle
+  weight 0.4
+  kind consumable
+  era stone
+  drink 35
+  warmth 2
+  heal 5
+  cure_infection 10
+  stamina 15
+  spoil_hours 48
+  color 0.5 0.18 0.08
+}
+item ice_chunk {
+  name "Ice chunk"
+  desc "Old snow. Melt it first."
+  model ice_block
+  weight 0.5
+  kind consumable
+  era stone
+  drink 10
+  warmth -2
+  color 0.65 0.8 0.9
+}
+item canned_food {
+  name "Canned food"
+  desc "Best before the collapse."
+  model item_can
+  weight 0.4
+  kind consumable
+  era scrap
+  food 35
+  drink 5
+}
+item field_ration {
+  name "Field ration"
+  desc "Dense, dry and dependable."
+  model item_box
+  weight 0.3
+  kind consumable
+  era industrial
+  food 50
+  drink -5
+  stamina 30
+}
+# medicine
+item bandage {
+  name "Fibre bandage"
+  desc "Slows the bleeding."
+  model item_cloth
+  weight 0.05
+  kind consumable
+  era stone
+  heal 5
+  stop_bleeding 40
+}
+item splint {
+  name "Splint"
+  desc "Two sticks and a promise."
+  model stick_pile
+  weight 0.4
+  kind consumable
+  era stone
+  splint 1
+}
+item poultice {
+  name "Herbal poultice"
+  desc "Draws out rot and heat."
+  model item_medkit
+  weight 0.1
+  kind consumable
+  era stone
+  heal 12
+  cure_infection 30
+  stop_bleeding 15
+}
+item charcoal_tablet {
+  name "Charcoal tablets"
+  desc "Binds what you should not have eaten."
+  model item_can
+  weight 0.05
+  kind consumable
+  era stone
+  cure_toxin 30
+}
+item bandage_sterile {
+  name "Sterile bandage"
+  desc "Boiled cloth and antiseptic."
+  model item_medkit
+  weight 0.05
+  kind consumable
+  era scrap
+  heal 12
+  stop_bleeding 90
+  cure_infection 10
+}
+item antiseptic {
+  name "Antiseptic"
+  desc "Stings, so it works."
+  model item_bottle
+  weight 0.2
+  kind consumable
+  era scrap
+  heal 3
+  cure_infection 40
+}
+item antitoxin {
+  name "Antitoxin"
+  desc "Aloe, herb and charcoal in measured doses."
+  model item_bottle
+  weight 0.1
+  kind consumable
+  era scrap
+  cure_toxin 65
+}
+item iodine {
+  name "Iodine tablets"
+  desc "Kelp ash against the invisible."
+  model item_can
+  weight 0.05
+  kind consumable
+  era scrap
+  cure_radiation 25
+}
+item antibiotics {
+  name "Antibiotics"
+  desc "Grown on something you would rather not see."
+  model item_can
+  weight 0.05
+  kind consumable
+  era industrial
+  cure_infection 90
+  heal 5
+}
+item medkit {
+  name "Medical kit"
+  desc "Everything for a very bad hour."
+  model item_medkit
+  weight 0.8
+  kind consumable
+  era industrial
+  heal 55
+  stop_bleeding 100
+  cure_infection 30
+  splint 1
+}
+item stimulant {
+  name "Stimulant"
+  desc "Borrowed strength, due tomorrow."
+  model item_medkit
+  weight 0.05
+  kind consumable
+  era electronic
+  stamina 100
+  heal 15
+  drink -10
+}
+item chelator {
+  name "Chelation injector"
+  desc "Pulls heavy metal out of the blood."
+  model item_medkit
+  weight 0.1
+  kind consumable
+  era electronic
+  cure_radiation 80
+  cure_toxin 30
+}
+item nanite_injector {
+  name "Nanite injector"
+  desc "Millions of tiny surgeons."
+  model item_medkit
+  weight 0.1
+  kind consumable
+  era fusion
+  heal 100
+  stop_bleeding 100
+  cure_infection 100
+  cure_toxin 60
+  cure_radiation 40
+  splint 1
+}
+
+# --- blueprints and keepsakes ---
+item bp_scattergun {
+  name "Blueprint: scattergun"
+  desc "A greasy sketch of two pipes."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era scrap
+  teaches scatterguns
+}
+item bp_smg {
+  name "Blueprint: submachine gun"
+  desc "Factory drawings, coffee stained."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era industrial
+  teaches submachine_guns
+}
+item bp_launcher {
+  name "Blueprint: rocket launcher"
+  desc "Military. Do not fold."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era industrial
+  teaches rocketry
+}
+item bp_flamethrower {
+  name "Blueprint: flamethrower"
+  desc "Pest control manual, volume 3."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era industrial
+  teaches flamethrowers
+}
+item bp_sniper {
+  name "Blueprint: marksman rifle"
+  desc "Tolerances written in red."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era electronic
+  teaches marksman_rifles
+}
+item bp_night {
+  name "Blueprint: night goggles"
+  desc "Printed in very pale green."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era electronic
+  teaches night_vision
+}
+item bp_tesla {
+  name "Blueprint: tesla projector"
+  desc "Half of it is warnings."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era fusion
+  teaches tesla_weapons
+}
+item bp_railgun {
+  name "Blueprint: railgun"
+  desc "A naval project, never finished."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era fusion
+  teaches railguns
+}
+item bp_exosuit {
+  name "Blueprint: exosuit"
+  desc "Signed by someone who tested it."
+  model item_paper
+  weight 0.05
+  kind blueprint
+  material plastic
+  era fusion
+  teaches exosuits
+}
+item old_book {
+  name "Old book"
+  desc "How they lived. Worth taking apart for what it knows."
+  model item_paper
+  weight 0.4
+  kind misc
+  era scrap
+  insight 20
+  fuel 20
+}
+item lab_notes {
+  name "Lab notes"
+  desc "Climate station staff, last winter."
+  model item_paper
+  weight 0.1
+  kind misc
+  era industrial
+  insight 35
+  fuel 5
+}
+item data_drive {
+  name "Data drive"
+  desc "Terabytes from a drowned world."
+  model item_circuit
+  weight 0.1
+  kind misc
+  era electronic
+  insight 60
+  salvage electronic_scrap 1
+}
+item drone_brain {
+  name "Drone brain"
+  desc "Still humming its last order."
+  model item_circuit
+  weight 0.4
+  kind misc
+  era electronic
+  insight 40
+  salvage circuit_basic 2
+  salvage sensor 1
+}

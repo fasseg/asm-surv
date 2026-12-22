@@ -1,0 +1,249 @@
+#include "phys/phys.h"
+#include "sim/content.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+static int failures;
+#define CHECK(c, ...) do { if (!(c)) { if (++failures < 60) { printf("%s:%d: %s: ", __FILE__, __LINE__, #c); printf(__VA_ARGS__); putchar('\n'); } } } while (0)
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6; }
+static content con;
+static u32 mix(u32 h, const void *p, size_t n) { const u8 *b = p; while (n--) h = (h ^ *b++) * 16777619u; return h; }
+
+/* ---- picture: ground, hill shade, water, and a dot for everything placed ---- */
+static void dot(u8 *img, int n, float x, float z, float scale, float x0, float z0, int size, u32 rgb) {
+    const int px = (int)((x - x0) * scale), pz = (int)((z - z0) * scale);
+    for (int j = 0; j < size; j++) for (int i = 0; i < size; i++) if (px + i >= 0 && pz + j >= 0 && px + i < n && pz + j < n) {
+        u8 *o = img + ((pz + j) * n + px + i) * 3; o[0] = (u8)(rgb >> 16); o[1] = (u8)(rgb >> 8); o[2] = (u8)rgb; }
+}
+static void picture(const char *file, const terrain *t, const world_layout *l, float cx, float cz, float span, int biomes) {
+    static const float ground_rgb[GROUND_COUNT][3] = { { 205, 190, 140 }, { 190, 150, 105 }, { 120, 130, 70 }, { 85, 80, 50 }, { 125, 120, 115 }, { 240, 245, 250 }, { 80, 70, 50 }, { 60, 60, 66 } };
+    static const float biome_rgb[BIOME_COUNT][3] = { { 90, 140, 200 }, { 220, 180, 100 }, { 90, 130, 60 }, { 230, 230, 240 }, { 120, 70, 130 } };
+    enum { N = 1024 }; u8 *img = malloc(N * N * 3); const float scale = N / span, x0 = cx - span / 2, z0 = cz - span / 2; const vec3 light = v3_norm(v3(-1, 1.1f, -1));
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        const float wx = x0 + ((float)x + 0.5f) / scale, wz = z0 + ((float)y + 0.5f) / scale, h = terrain_height(t, wx, wz); float c[3] = { 0 };
+        const u32 s = t->splat[clampi((int)((wz + WORLD_HALF) / 2 + 0.5f), 0, TERRAIN_N - 1) * TERRAIN_N + clampi((int)((wx + WORLD_HALF) / 2 + 0.5f), 0, TERRAIN_N - 1)];
+        for (int k = 0; k < 3; k++) { if (biomes) c[k] = biome_rgb[terrain_biome(t, wx, wz)][k]; else for (int i = 0; i < GROUND_COUNT; i++) c[k] += (float)(s >> 4 * i & 15) / 15 * ground_rgb[i][k]; }
+        const float shade = clampf(0.25f + 0.95f * v3_dot(terrain_normal(t, wx, wz), light), 0.1f, 1.3f), wet = h < 0 ? clampf(0.45f - h * 0.1f, 0, 0.92f) : 0;
+        static const float water[3] = { 30, 75, 120 };
+        for (int k = 0; k < 3; k++) img[(y * N + x) * 3 + k] = (u8)clampf(lerpf(c[k] * shade, water[k], wet), 0, 255);
+    }
+    if (l) {
+        for (int i = 0; i < l->node_count; i++) { const node_def *d = con.nodes + l->nodes[i].type; dot(img, N, l->nodes[i].pos.x, l->nodes[i].pos.z, scale, x0, z0, span < 1000 ? 3 : 1, d->pickup ? 0xb0d060 : d->tool == TOOL_CHOP ? 0x204010 : d->tool == TOOL_MINE ? 0xd06020 : 0x90a0a0); }
+        for (int i = 0; i < l->prop_count; i++) {
+            const prop *p = l->props + i; const model_def *m = con.models + p->model;
+            for (int b = 0; b < m->box_count; b++) { const box *q = con.boxes + m->box_first + b; const int k = (int)(maxf(q->half.x, q->half.z) * p->scale * scale * 1.5f) + 1;
+                for (int v = -k; v <= k; v++) for (int u = -k; u <= k; u++) { const vec3 a = yaw_rotate(v3_mul(v3(q->center.x + q->half.x * (float)u / (float)k, 0, q->center.z + q->half.z * (float)v / (float)k), p->scale), p->yaw);
+                    dot(img, N, p->pos.x + a.x, p->pos.z + a.z, scale, x0, z0, 1, q->half.y < 0.25f ? 0xc0b8a8 : 0x501818); } }
+        }
+        for (int i = 0; i < l->loot_count; i++) dot(img, N, l->loot[i].pos.x, l->loot[i].pos.z, scale, x0, z0, span < 1000 ? 5 : 2, 0xffe000);
+    }
+    FILE *f = fopen(file, "wb"); if (f) { fprintf(f, "P6 %d %d 255\n", N, N); fwrite(img, 3, N * N, f); fclose(f); }
+    free(img);
+}
+
+/* ---- terrain ---- */
+static void check_queries(const terrain *t) {
+    rng r = rng_seed(5);
+    for (int i = 0; i < 200000; i++) {
+        const int x = (int)rng_below(&r, TERRAIN_N - 1), z = (int)rng_below(&r, TERRAIN_N - 1); const float fx = rng_f(&r), fz = rng_f(&r);
+        const float *h = t->height + z * TERRAIN_N + x, wx = (float)x * 2 - WORLD_HALF, wz = (float)z * 2 - WORLD_HALF;
+        CHECK(terrain_height(t, wx, wz) == h[0] && terrain_height(t, wx + 2, wz + 2) == h[TERRAIN_N + 1], "sample %d %d", x, z);
+        /* Inside a triangle the height is the plane through its corners, and the normal is that plane's. */
+        const float lo = minf(minf(h[0], h[1]), minf(h[TERRAIN_N], h[TERRAIN_N + 1])), hi = maxf(maxf(h[0], h[1]), maxf(h[TERRAIN_N], h[TERRAIN_N + 1])), at = terrain_height(t, wx + fx * 2, wz + fz * 2);
+        const float expect = fx + fz <= 1 ? h[0] * (1 - fx - fz) + h[1] * fx + h[TERRAIN_N] * fz : h[TERRAIN_N + 1] * (fx + fz - 1) + h[TERRAIN_N] * (1 - fx) + h[1] * (1 - fz);
+        CHECK(at >= lo - 1e-3f && at <= hi + 1e-3f && fabsf(at - expect) < 3e-3f * (1 + hi - lo), "cell %d %d: %f, expected %f", x, z, at, expect);
+        if (fx > 0.05f && fx < 0.95f && fz > 0.05f && fabsf(fx + fz - 1) > 0.05f && fx + fz < 1.9f) {
+            const vec3 n = terrain_normal(t, wx + fx * 2, wz + fz * 2); const float e = 0.02f, base = fx + fz <= 1 ? 1 : -1;
+            const float dx = (terrain_height(t, wx + fx * 2 - e * base, wz + fz * 2) - at) / (-e * base);
+            CHECK(fabsf(-n.x / n.y - dx) < 0.03f + fabsf(dx) * 0.02f, "normal at %d %d: %f, slope %f", x, z, -n.x / n.y, dx);
+        }
+    }
+    CHECK(terrain_height(t, 9000, 9000) == t->height[TERRAIN_N * TERRAIN_N - 1] && terrain_height(t, -9000, 0) == terrain_height(t, -WORLD_HALF, 0), "not clamped");
+    CHECK(isfinite(terrain_height(t, WORLD_HALF, WORLD_HALF)), "corner");
+}
+
+/* Where can one walk to from the start? Slopes under 42 degrees, wading up to 1.2 m. */
+enum { WALK_N = 1025 };
+static u8 *walkable_from_start(const terrain *t, const poi *start) {
+    u8 *seen = calloc(WALK_N * WALK_N, 1); int *queue = malloc(sizeof(int) * WALK_N * WALK_N), n = 0;
+#define AT(c) terrain_height(t, (float)((c) % WALK_N) * 4 - WORLD_HALF, (float)((c) / WALK_N) * 4 - WORLD_HALF)
+    const int first = (int)((start->pos.z + WORLD_HALF) / 4 + 0.5f) * WALK_N + (int)((start->pos.x + WORLD_HALF) / 4 + 0.5f);
+    seen[first] = 1; queue[n++] = first;
+    for (int i = 0; i < n; i++) {
+        const int c = queue[i], x = c % WALK_N, z = c / WALK_N; const float h = AT(c);
+        static const int step[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        for (int k = 0; k < 4; k++) {
+            const int nx = x + step[k][0], nz = z + step[k][1], o = nz * WALK_N + nx;
+            if (nx < 0 || nz < 0 || nx >= WALK_N || nz >= WALK_N || seen[o]) continue;
+            const float to = AT(o), mid = terrain_height(t, (float)(x + nx) * 2 - WORLD_HALF, (float)(z + nz) * 2 - WORLD_HALF);
+            if (to < -1.2f || fabsf(mid - h) > 1.8f || fabsf(to - mid) > 1.8f) continue;
+            seen[o] = 1; queue[n++] = o;
+        }
+    }
+    free(queue); return seen;
+}
+
+static u32 check_world(u64 seed, int pictures) {
+    terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
+    const double a = now(); terrain_generate(t, seed); const double b = now(); world_populate(l, t, &con); const double c = now();
+    printf("seed %llu: generate %.0f ms, populate %.0f ms, %d pois, %d props, %d loot, %d nodes\n", (unsigned long long)seed, b - a, c - b, l->poi_count, l->prop_count, l->loot_count, l->node_count);
+
+    long count[BIOME_COUNT] = { 0 }; float top = -1e9f, bottom = 1e9f; long wet = 0, flat_city = 0, city = 0;
+    for (int i = 0; i < TERRAIN_N * TERRAIN_N; i++) {
+        const u32 s = t->splat[i]; int sum = 0; for (int k = 0; k < 8; k++) sum += (int)(s >> 4 * k & 15);
+        if (sum != 15 || t->biome[i] >= BIOME_COUNT || !isfinite(t->height[i])) { CHECK(0, "sample %d: weights %d, biome %d", i, sum, t->biome[i]); break; }
+        count[t->biome[i]]++; top = maxf(top, t->height[i]); bottom = minf(bottom, t->height[i]);
+        if (t->biome[i] == BIOME_COAST && t->height[i] > -5) { city++; wet += t->height[i] < 0; flat_city += fabsf(t->height[i]) < 4; }
+    }
+    for (int k = 0; k < BIOME_COUNT; k++) CHECK(count[k] > TERRAIN_N * TERRAIN_N / 25, "%s covers only %ld samples", biome_names[k], count[k]);
+    CHECK(top > 280 && top < 430 && bottom > -20, "heights %f..%f", bottom, top);
+    CHECK(flat_city > city * 13 / 20 && wet > city / 5, "city: %ld flat, %ld wet of %ld", flat_city, wet, city);
+    CHECK(terrain_biome(t, -1500, 0) == BIOME_DESERT && terrain_biome(t, 0, -1800) == BIOME_HIGHLAND && terrain_biome(t, 1500, 1500) == BIOME_MARSH && terrain_biome(t, -200, 1650) == BIOME_COAST, "biomes in the wrong place");
+    check_queries(t);
+
+    poi again[MAX_POIS]; const int n = terrain_pois(t, again);
+    CHECK(n == l->poi_count && !memcmp(again, l->pois, sizeof(poi) * (size_t)n), "terrain_pois and world_populate disagree");
+    CHECK(n >= 25 && n <= 35 && l->pois[0].kind == POI_START && l->pois[1].kind == POI_CLIMATE_STATION && l->pois[1].biome == BIOME_HIGHLAND, "%d pois", n);
+    int kinds = 0, biomes = 0;
+    u8 *seen = walkable_from_start(t, l->pois);
+    for (int i = 0; i < n; i++) {
+        const poi *p = l->pois + i; kinds |= 1 << p->kind; biomes |= 1 << p->biome;
+        const int at = (int)((p->pos.z + WORLD_HALF) / 4 + 0.5f) * WALK_N + (int)((p->pos.x + WORLD_HALF) / 4 + 0.5f);
+        CHECK(seen[at], "%s at %.0f %.0f can't be reached", poi_names[p->kind], p->pos.x, p->pos.z);
+        for (int k = 0; k < 32; k++) {
+            const float an = (float)k * 0.196f, r = p->radius * 0.8f * (float)(k % 4 + 1) / 4, h = terrain_height(t, p->pos.x + r * cosf(an), p->pos.z + r * sinf(an));
+            CHECK(fabsf(h - p->pos.y) < 0.6f, "%s at %.0f %.0f not flat: %f", poi_names[p->kind], p->pos.x, p->pos.z, h - p->pos.y);
+        }
+        for (int k = 0; k < i; k++) CHECK(v3_dist(p->pos, l->pois[k].pos) > p->radius + l->pois[k].radius + 5, "%s and %s overlap", poi_names[p->kind], poi_names[l->pois[k].kind]);
+        int props = 0, loot = 0;
+        for (int k = 0; k < l->prop_count; k++) props += l->props[k].poi == i;
+        for (int k = 0; k < l->loot_count; k++) loot += l->loot[k].poi == i;
+        CHECK(props >= 8 && loot >= 3, "%s at %.0f %.0f: %d props, %d loot", poi_names[p->kind], p->pos.x, p->pos.z, props, loot);
+        if (pictures) printf("  %-16s %-15s %6.0f %6.0f  h %6.1f  %3d props %2d loot\n", poi_names[p->kind], biome_names[p->biome], p->pos.x, p->pos.z, p->pos.y, props, loot);
+    }
+    CHECK(kinds == (1 << POI_KIND_COUNT) - 1 && biomes == (1 << BIOME_COUNT) - 1, "kinds %x biomes %x", kinds, biomes);
+    /* Nobody walks off the map: every reachable edge cell would be a hole in the rim. */
+    for (int i = 0; i < WALK_N; i++) CHECK(!seen[i] && !seen[i * WALK_N] && !seen[(WALK_N - 1) * WALK_N + i] && !seen[i * WALK_N + WALK_N - 1], "the edge can be reached at %d: %d %d %d %d", i, seen[i], seen[i * WALK_N], seen[(WALK_N - 1) * WALK_N + i], seen[i * WALK_N + WALK_N - 1]);
+    int water = 0; for (float x = -150; x <= 150; x += 4) for (float z = -150; z <= 150; z += 4) water |= terrain_height(t, l->pois[0].pos.x + x, l->pois[0].pos.z + z) < -0.6f;
+    CHECK(water && terrain_biome(t, l->pois[0].pos.x, l->pois[0].pos.z) == BIOME_FOREST, "the start is not in the forest near water");
+    free(seen);
+
+    /* Everything together in the physics: loot lies free and on a floor, nodes grow outside of buildings. */
+    phys *p = phys_create(t);
+    for (int i = 0; i < l->prop_count; i++) {
+        const prop *q = l->props + i; const model_def *m = con.models + q->model;
+        CHECK(q->model < con.model_count && fabsf(q->pos.x) < WORLD_HALF && fabsf(q->pos.z) < WORLD_HALF && q->scale > 0, "prop %d", i);
+        CHECK(phys_add(p, BODY_PROP, (u32)i, q->pos, q->yaw, q->scale, con.boxes + m->box_first, m->box_count) != PHYS_NONE, "physics full");
+        CHECK(fabsf(q->pos.y - terrain_height(t, q->pos.x, q->pos.z)) < 3, "%s floats by %f", m->id, q->pos.y - terrain_height(t, q->pos.x, q->pos.z));
+    }
+    for (int i = 0; i < l->loot_count; i++) {
+        const loot_spawn *s = l->loot + i; const model_def *m = con.models + con.loot[s->table].model; u32 hit;
+        CHECK(s->table < con.loot_count, "loot %d", i);
+        if (phys_overlap(p, v3_add(s->pos, v3(0, 0.02f, 0)), s->yaw, con.boxes + m->box_first, m->box_count, BODY_SOLID, 0.03f, &hit, 1)) CHECK(0, "loot %s of %s inside %s", m->id, s->poi < n ? poi_names[l->pois[s->poi].kind] : "a road", con.models[l->props[phys_get(p, hit)->owner].model].id);
+        ray_hit h; CHECK(phys_raycast(p, v3_add(s->pos, v3(0, 0.3f, 0)), v3(0, -1, 0), 2, BODY_SOLID, PHYS_NONE, &h) && fabsf(h.pos.y - s->pos.y) < 0.12f, "loot %s of %s hangs %f above the floor", m->id, s->poi < n ? poi_names[l->pois[s->poi].kind] : "a road", s->pos.y - h.pos.y);
+    }
+    int per_kind[MAX_NODE_DEFS] = { 0 };
+    for (int i = 0; i < l->node_count; i++) {
+        const node_spawn *s = l->nodes + i; const node_def *d = con.nodes + s->type; per_kind[s->type]++;
+        CHECK(s->type < con.node_count && s->pos.y >= minf(d->min_height, 0) - 1.5f && s->pos.y <= d->max_height, "node %s at height %f", d->id, s->pos.y);
+        if (d->min_height >= 0) CHECK(terrain_height(t, s->pos.x, s->pos.z) > 0, "%s in the water", d->id);
+        CHECK(d->grounds >> terrain_ground(t, s->pos.x, s->pos.z) & 1, "%s on %d", d->id, terrain_ground(t, s->pos.x, s->pos.z));
+        u32 hit; if (phys_sphere(p, v3_add(s->pos, v3(0, 0.6f, 0)), 0.3f, BODY_SOLID, &hit, 1)) CHECK(0, "%s inside %s", d->id, con.models[l->props[phys_get(p, hit)->owner].model].id);
+    }
+    if (pictures) for (int i = 0; i < con.node_count; i++) printf("  %-18s %d\n", con.nodes[i].id, per_kind[i]);
+    /* A walker gets out of the start, and through the door of every house. */
+    int doors = 0, open = 0;
+    for (int i = 0; i < l->prop_count; i++) {
+        const prop *q = l->props + i; const char *id = con.models[q->model].id; float depth;
+        if (!strcmp(id, "house_ruin")) depth = 3.5f; else if (!strcmp(id, "shop_ruin")) depth = 4; else if (!strcmp(id, "bunker_shell")) depth = 5; else if (!strcmp(id, "factory_hall")) depth = 7; else if (!strcmp(id, "hospital_block")) depth = 6; else if (!strcmp(id, "climate_station_hall")) depth = 9; else continue;
+        capsule_state s = { .pos = v3_add(q->pos, yaw_rotate(v3(0, 0.05f, depth + 1), q->yaw)) }; s.pos.y = maxf(s.pos.y, terrain_height(t, s.pos.x, s.pos.z));
+        const vec3 go = yaw_rotate(v3(0, 0, -3), q->yaw);
+        for (int k = 0; k < 70; k++) { s.vel = v3(go.x, s.vel.y - 0.3f, go.z); phys_capsule_move(p, &s, 0.35f, 1.8f, 0.35f, 1 / 60.f, BODY_SOLID, PHYS_NONE); }
+        doors++; open += yaw_rotate(v3_sub(s.pos, q->pos), -q->yaw).z < depth - 0.8f;
+    }
+    printf("  %d of %d doors are open to walk in\n", open, doors);
+    CHECK(doors > 30 && open >= doors * 95 / 100, "blocked doors");
+    phys_destroy(p);
+
+    if (pictures) {
+        char name[64];
+        snprintf(name, sizeof name, "build/world_%llu.ppm", (unsigned long long)seed); picture(name, t, l, 0, 0, 4096, 0);
+        snprintf(name, sizeof name, "build/world_%llu_biomes.ppm", (unsigned long long)seed); picture(name, t, 0, 0, 0, 4096, 1);
+        int done = 0;
+        for (int i = 0; i < n; i++) if (!(done >> l->pois[i].kind & 1)) { done |= 1 << l->pois[i].kind; snprintf(name, sizeof name, "build/world_%llu_poi%d.ppm", (unsigned long long)seed, l->pois[i].kind); picture(name, t, l, l->pois[i].pos.x, l->pois[i].pos.z, 200, 0); }
+    }
+    u32 h = mix(2166136261u, t->height, sizeof t->height); h = mix(h, t->splat, sizeof t->splat);
+    h = mix(h, l->props, sizeof l->props); h = mix(h, l->loot, sizeof l->loot); h = mix(h, l->nodes, sizeof l->nodes);
+    free(t); free(l);
+    return h;
+}
+
+/* Rows in any order and split give the same terrain. */
+static void test_rows(void) {
+    terrain *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b);
+    terrain_generate(a, 3);
+    for (int part = 7; part >= 0; part--) terrain_rows(b, 3, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
+    terrain_finish(b);
+    CHECK(!memcmp(a, b, sizeof *a), "rows in parts differ");
+    free(a); free(b);
+}
+static void test_empty_content(void) {
+    static content none; terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
+    terrain_generate(t, 3); world_populate(l, t, &none);
+    CHECK(l->poi_count > 25 && !l->prop_count && !l->node_count && !l->loot_count, "empty content");
+    free(t); free(l);
+}
+
+static void test_weather(void) {
+    CHECK(fabsf(day_fraction(0) - 0.33f) < 1e-6f && day_index(0) == 0 && day_index(DAY_SECONDS) == 1 && day_index(DAY_SECONDS * 0.68) == 1, "clock");
+    for (double s = 0; s < DAY_SECONDS * 2; s += 7) {
+        const vec3 d = sun_direction(s); const float f = day_fraction(s);
+        CHECK(f >= 0 && f < 1 && fabsf(v3_len(d) - 1) < 1e-4f && (d.y > 0) == (sun_height(s) > 0) , "sun at %f", f);
+    }
+    CHECK(fabsf(sun_height((0.5 - 0.33) * DAY_SECONDS) - 1) < 1e-4f, "noon");
+    const double noonish = (0.6 - 0.33) * DAY_SECONDS, night = (1.1 - 0.33) * DAY_SECONDS, year = 4.0 * DAY_SECONDS * SEASON_DAYS, quarter = year / 4;
+    const weather clear = { .cloud = 0.12f, .intensity = 1 };
+    const struct { biome b; double time; float altitude, low, high; } want[] = {
+        { BIOME_FOREST, noonish, 25, 13, 15 }, { BIOME_FOREST, night, 25, 1, 3 }, { BIOME_DESERT, quarter + noonish, 30, 42, 48 }, { BIOME_HIGHLAND, 3 * quarter + night, 170, -31, -28 }, { BIOME_DESERT, quarter + night, 30, 12, 20 },
+    };
+    for (size_t i = 0; i < COUNT(want); i++) { const float v = air_temperature(&clear, want[i].b, want[i].time, want[i].altitude); CHECK(v >= want[i].low && v <= want[i].high, "temperature %zu: %f", i, v); }
+    weather hot = clear; hot.kind = WEATHER_HEAT_WAVE; CHECK(air_temperature(&hot, BIOME_DESERT, quarter + noonish, 30) <= 48.5f && air_temperature(&hot, BIOME_FOREST, quarter + noonish, 30) > air_temperature(&clear, BIOME_FOREST, quarter + noonish, 30) + 3, "heat wave");
+    CHECK(biome_toxicity(&clear, BIOME_MARSH, 1) > 0.2f && biome_toxicity(&clear, BIOME_FOREST, 20) == 0 && biome_radiation(BIOME_MARSH) > biome_radiation(BIOME_FOREST), "toxicity");
+
+    for (u64 seed = 1; seed <= 12; seed++) {
+        rng r = rng_seed(seed); weather w; weather_init(&w, &r); long ticks[SEASON_COUNT][WEATHER_KIND_COUNT] = { 0 }; float top = 0;
+        weather last = w; const float dt = 0.1f; int seen_next = 1;
+        for (double s = 0; s < year; s += dt) {
+            weather_tick(&w, &r, s, dt); if (day_index(s) % SEASON_DAYS) ticks[w.season][w.kind]++;   /* the last weather may run into a new season */ top = maxf(top, w.flood);
+            CHECK(w.season == (int)(day_index(s) / SEASON_DAYS % SEASON_COUNT), "season %d", w.season);
+            CHECK(w.intensity >= 0 && w.intensity <= 1 && w.cloud >= 0 && w.cloud <= 1 && w.rain >= 0 && w.rain <= 1 && w.wind >= 0 && w.wind < 40 && w.flood >= 0 && w.flood <= 2, "range");
+            CHECK(fabsf(w.rain - last.rain) < 0.02f && fabsf(w.cloud - last.cloud) < 0.02f && fabsf(w.flood - last.flood) < 0.005f && fabsf(w.intensity - last.intensity) < 0.01f + (w.kind != last.kind), "jump in %s", weather_names[w.kind]);
+            if (w.kind != last.kind) seen_next &= w.kind == last.next;
+            const float air = air_temperature(&w, BIOME_FOREST, s, 25), before = air_temperature(&last, BIOME_FOREST, s - dt, 25); CHECK(fabsf(air - before) < 0.4f || s < 1, "temperature jumps %f", air - before);
+            last = w;
+        }
+        CHECK(seen_next, "the forecast was wrong");
+        CHECK(!ticks[SEASON_SCORCH][WEATHER_BLIZZARD] && !ticks[SEASON_FROST][WEATHER_HEAT_WAVE] && !ticks[SEASON_FROST][WEATHER_RAIN], "weather out of season");
+        CHECK(ticks[SEASON_FROST][WEATHER_BLIZZARD] && ticks[SEASON_SCORCH][WEATHER_HEAT_WAVE] && ticks[SEASON_STORM][WEATHER_RAIN], "seed %llu: a season without its weather", (unsigned long long)seed);
+        if (seed == 1) for (int k = 0; k < SEASON_COUNT; k++) { printf("  %-7s", season_names[k]); for (int i = 0; i < WEATHER_KIND_COUNT; i++) printf(" %s %.0f%%", weather_names[i], (double)ticks[k][i] * 100 * dt / quarter * 1.2); printf("\n"); }
+        weather_force(&w, WEATHER_FLOOD, 500); for (int i = 0; i < 3000; i++) weather_tick(&w, &r, 100, dt);
+        CHECK(w.kind == WEATHER_FLOOD && w.intensity == 1 && w.flood > 1.5f, "forced flood %f", w.flood);
+        weather_force(&w, WEATHER_CLEAR, 1e6f); for (int i = 0; i < 6000; i++) weather_tick(&w, &r, 100, dt);
+        CHECK(w.kind == WEATHER_CLEAR && w.flood < 0.05f && w.rain == 0, "after the flood %f", w.flood);
+        weather_tick(&w, &r, 100, 2e6f); CHECK(w.remaining > 0, "long tick");
+    }
+}
+
+int main(int argc, char **argv) {
+    if (content_load(&con, "data")) { printf("content: %s\n", con.error); return 1; }
+    test_weather();
+    if (argc > 1) check_world(strtoull(argv[1], 0, 0), 1);
+    else {
+        const u32 a = check_world(1, 1), b = check_world(1, 0), c = check_world(2, 0);
+        CHECK(a == b, "not deterministic"); CHECK(a != c, "seeds do not matter");
+        test_rows(); test_empty_content();
+    }
+    printf("test_world: %d failures\n", failures);
+    return failures != 0;
+}

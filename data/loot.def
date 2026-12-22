@@ -1,0 +1,300 @@
+# Loot tables. drop ITEM MIN MAX WEIGHT, rolled `rolls` times. Tables called creature_* are dropped on death, the rest fill containers.
+loot loot_crate {
+  model loot_crate
+  rolls 2 4
+  drop scrap_metal 3 8 10
+  drop rope 1 3 6
+  drop cloth 1 4 6
+  drop canned_food 1 2 6
+  drop nails 6 20 6
+  drop leather 1 2 3
+  drop clean_water 1 2 5
+  drop spring 1 3 3
+  drop glue 1 2 3
+  drop old_book 1 1 3
+  drop electronic_scrap 1 3 3
+}
+loot loot_barrel {
+  model loot_barrel
+  rolls 1 3
+  drop crude_oil 1 3 6
+  drop scrap_metal 2 5 8
+  drop dirty_water 1 3 6
+  drop rubber 1 3 5
+  drop charcoal 3 8 5
+  drop sulfur 1 3 3
+  drop acid 1 2 2
+}
+loot loot_locker {
+  model loot_locker
+  rolls 1 3
+  drop cloth 2 5 8
+  drop bandana 1 1 4
+  drop goggles 1 1 3
+  drop gloves_leather 1 1 3
+  drop boots_rubber 1 1 2
+  drop coat_dust 1 1 2
+  drop dust_mask 1 1 3
+  drop flashlight 1 1 2
+  drop old_book 1 1 3
+  drop helmet_lamp 1 1 1
+  drop pistol_round 4 10 3
+  drop bp_night 1 1 0.7
+}
+loot loot_medkit {
+  model loot_medkit
+  rolls 2 3
+  drop bandage_sterile 1 3 10
+  drop antiseptic 1 2 7
+  drop splint 1 1 4
+  drop charcoal_tablet 1 3 5
+  drop iodine 1 2 4
+  drop antitoxin 1 1 3
+  drop antibiotics 1 1 2
+  drop medkit 1 1 0.8
+}
+loot loot_toolbox {
+  model loot_toolbox
+  rolls 2 4
+  drop nails 8 25 9
+  drop wire 3 8 7
+  drop spring 1 4 6
+  drop gear 1 3 6
+  drop pipe 1 2 5
+  drop glue 1 2 4
+  drop wrench 1 1 2
+  drop bearing 1 2 2
+  drop flashlight 1 1 1.5
+  drop electric_motor 1 1 1
+  drop bp_flamethrower 1 1 0.5
+}
+loot loot_safe {
+  model loot_safe
+  rolls 2 3
+  drop data_drive 1 1 5
+  drop lab_notes 1 2 6
+  drop pistol_round 6 18 5
+  drop bp_scattergun 1 1 3
+  drop bp_smg 1 1 2
+  drop bp_flamethrower 1 1 2
+  drop bp_sniper 1 1 1.5
+  drop bp_night 1 1 1.5
+  drop medkit 1 1 2
+  drop revolver 1 1 0.6
+}
+loot corpse_bag {
+  model corpse_bag
+  rolls 1 3
+  drop cloth 1 3 7
+  drop canned_food 1 1 5
+  drop bandage 1 2 6
+  drop pistol_round 2 6 4
+  drop old_book 1 1 4
+  drop bandana 1 1 3
+  drop leather 1 2 4
+  drop bp_scattergun 1 1 1
+  drop bone 1 3 4
+}
+loot loot_military {
+  model loot_crate
+  rolls 2 4
+  drop rifle_round 8 24 8
+  drop pistol_round 10 30 8
+  drop shotgun_shell 4 12 7
+  drop grenade 1 2 3
+  drop steel_plate 1 3 5
+  drop gunpowder 4 10 5
+  drop medkit 1 1 2
+  drop field_ration 1 3 6
+  drop scope 1 1 1.5
+  drop suppressor 1 1 1
+  drop bp_smg 1 1 2
+  drop bp_launcher 1 1 1.5
+  drop bp_sniper 1 1 1.5
+  drop bp_railgun 1 1 0.6
+  drop bp_exosuit 1 1 0.5
+  drop pistol 1 1 1
+}
+loot loot_industrial {
+  model loot_toolbox
+  rolls 2 4
+  drop steel_ingot 1 4 7
+  drop aluminium_ingot 1 4 6
+  drop bearing 1 4 5
+  drop electric_motor 1 1 4
+  drop pipe 2 5 6
+  drop gear 2 5 6
+  drop engine 1 1 1.5
+  drop wire 4 12 6
+  drop plastic 2 6 5
+  drop acid 1 3 3
+  drop lab_notes 1 1 2
+  drop bp_flamethrower 1 1 1
+}
+loot loot_hospital {
+  model loot_medkit
+  rolls 2 4
+  drop bandage_sterile 1 4 8
+  drop antibiotics 1 3 6
+  drop medkit 1 2 4
+  drop stimulant 1 2 3
+  drop chelator 1 1 2
+  drop antiseptic 1 3 7
+  drop gloves_hazmat 1 1 2
+  drop cloth 2 5 5
+  drop lab_notes 1 1 3
+  drop glass 1 3 3
+}
+loot loot_electronics {
+  model loot_locker
+  rolls 2 4
+  drop electronic_scrap 3 8 9
+  drop wire 4 12 7
+  drop circuit_basic 1 3 5
+  drop capacitor 1 3 4
+  drop sensor 1 1 2.5
+  drop data_drive 1 1 4
+  drop energy_cell 1 1 1.5
+  drop silicon 1 3 3
+  drop lens 1 2 3
+  drop bp_night 1 1 1.5
+}
+loot loot_climate {
+  model loot_safe
+  rolls 3 4
+  drop lab_notes 1 3 8
+  drop data_drive 1 2 6
+  drop circuit_advanced 1 2 3
+  drop filter_basic 1 3 5
+  drop hazmat_suit 1 1 1.5
+  drop respirator 1 1 1
+  drop bp_tesla 1 1 1.5
+  drop bp_railgun 1 1 1.2
+  drop bp_exosuit 1 1 1.2
+  drop iodine 1 3 4
+  drop energy_cell 1 2 2
+}
+loot loot_kitchen {
+  model loot_crate
+  rolls 1 3
+  drop canned_food 1 4 10
+  drop clean_water 1 3 8
+  drop salt 1 4 6
+  drop field_ration 1 1 2
+  drop glass 1 2 3
+  drop fat 1 2 3
+}
+loot loot_camp {
+  model loot_crate
+  rolls 2 3
+  drop cooked_meat 1 3 6
+  drop jerky 1 4 6
+  drop arrow 3 8 5
+  drop bolt 2 6 4
+  drop pistol_round 3 9 5
+  drop shotgun_shell 2 6 4
+  drop molotov 1 2 3
+  drop leather 1 3 5
+  drop scrap_metal 3 8 6
+  drop bandage 1 3 6
+  drop bp_scattergun 1 1 2
+  drop crossbow 1 1 0.8
+}
+loot creature_wolf {
+  model corpse_bag
+  rolls 2 3
+  drop raw_meat 1 2 10
+  drop hide 1 1 8
+  drop bone 1 2 6
+  drop fat 1 1 3
+}
+loot creature_boar {
+  model corpse_bag
+  rolls 3 4
+  drop raw_meat 2 4 10
+  drop hide 1 2 7
+  drop fat 1 3 8
+  drop bone 1 2 5
+}
+loot creature_deer {
+  model corpse_bag
+  rolls 3 4
+  drop raw_meat 2 4 10
+  drop hide 1 2 9
+  drop bone 1 3 6
+  drop fat 1 1 3
+}
+loot creature_bear {
+  model corpse_bag
+  rolls 4 6
+  drop raw_meat 3 6 10
+  drop hide 2 4 9
+  drop fat 2 4 8
+  drop bone 2 4 6
+}
+loot creature_crawler {
+  model corpse_bag
+  rolls 1 3
+  drop raw_meat 1 1 5
+  drop bone 1 3 6
+  drop resin 1 2 5
+  drop saltpeter 1 2 4
+  drop hide 1 1 3
+}
+loot creature_mutant {
+  model corpse_bag
+  rolls 1 3
+  drop bone 1 3 6
+  drop cloth 1 2 5
+  drop hide 1 2 4
+  drop uranium_ore 1 1 0.5
+  drop old_book 1 1 1
+  drop antitoxin 1 1 2
+}
+loot creature_scavenger {
+  model corpse_bag
+  rolls 1 3
+  drop pistol_round 2 8 8
+  drop bandage 1 2 6
+  drop scrap_metal 2 5 6
+  drop cloth 1 2 5
+  drop canned_food 1 1 5
+  drop bandana 1 1 2
+  drop pipe_pistol 1 1 1
+  drop bp_scattergun 1 1 1
+}
+loot creature_scavenger_heavy {
+  model corpse_bag
+  rolls 2 4
+  drop shotgun_shell 3 9 8
+  drop rifle_round 4 12 5
+  drop steel_plate 1 2 4
+  drop medkit 1 1 1.5
+  drop scattergun 1 1 1.5
+  drop grenade 1 1 2
+  drop bp_smg 1 1 1
+  drop bp_launcher 1 1 0.8
+  drop leather 1 3 4
+}
+loot creature_drone_scout {
+  model corpse_bag
+  rolls 1 3
+  drop electronic_scrap 1 3 8
+  drop wire 2 5 6
+  drop sensor 1 1 2
+  drop aluminium_ingot 1 1 5
+  drop lens 1 1 2
+  drop drone_brain 1 1 1
+}
+loot creature_drone_assault {
+  model corpse_bag
+  rolls 3 4
+  drop electronic_scrap 3 6 7
+  drop circuit_basic 1 3 5
+  drop aluminium_ingot 2 4 6
+  drop servo 1 2 3
+  drop energy_cell 1 1 3
+  drop drone_brain 1 1 3
+  drop laser_diode 1 1 1
+  drop bp_tesla 1 1 0.8
+}

@@ -1,0 +1,277 @@
+# What things are made of. Properties run from 0 to 10. A class ingredient matches items of kind material by these.
+# Raw matter has no class, so unprocessed ore or hide never passes for metal or leather.
+
+material wood {
+  name "Wood"
+  class wood organic
+  hardness 2
+  flexibility 4
+  conductivity 0.2
+  heat_resist 1.5
+  density 1.2
+  insulation 5
+  color 0.31 0.19 0.1
+}
+material stone {
+  name "Stone"
+  class stone
+  hardness 4
+  flexibility 0
+  conductivity 1
+  heat_resist 6
+  density 4
+  insulation 2
+  color 0.3 0.29 0.27
+}
+material flint {
+  name "Flint"
+  class stone
+  hardness 5
+  flexibility 0
+  conductivity 1
+  heat_resist 5
+  density 3.8
+  insulation 2
+  color 0.12 0.12 0.13
+}
+material bone {
+  name "Bone"
+  class bone organic
+  hardness 3
+  flexibility 2
+  conductivity 0.5
+  heat_resist 2
+  density 2
+  insulation 3
+  color 0.68 0.6 0.45
+}
+material ceramic {
+  name "Fired clay"
+  class ceramic
+  hardness 5
+  flexibility 0
+  conductivity 0.5
+  heat_resist 8.5
+  density 3
+  insulation 5
+  color 0.45 0.17 0.09
+}
+material glass {
+  name "Glass"
+  class glass
+  hardness 5
+  flexibility 0
+  conductivity 0.1
+  heat_resist 5
+  density 3.5
+  insulation 3
+  color 0.55 0.7 0.68
+}
+material scrap {
+  name "Scrap metal"
+  class metal
+  hardness 3
+  flexibility 2
+  conductivity 4
+  heat_resist 4
+  density 5.5
+  insulation 0.5
+  color 0.3 0.17 0.1
+}
+material copper {
+  name "Copper"
+  class metal
+  hardness 3
+  flexibility 5
+  conductivity 9.5
+  heat_resist 4
+  density 7
+  insulation 0
+  color 0.75 0.3 0.15
+}
+material bronze {
+  name "Bronze"
+  class metal
+  hardness 4.5
+  flexibility 3
+  conductivity 5
+  heat_resist 4
+  density 6.8
+  insulation 0
+  color 0.6 0.36 0.12
+}
+material iron {
+  name "Iron"
+  class metal
+  hardness 5.5
+  flexibility 3
+  conductivity 5
+  heat_resist 6
+  density 6.2
+  insulation 0
+  color 0.38 0.37 0.36
+}
+material steel {
+  name "Steel"
+  class metal
+  hardness 7
+  flexibility 4
+  conductivity 4
+  heat_resist 6.5
+  density 6.2
+  insulation 0
+  color 0.5 0.52 0.54
+}
+material aluminium {
+  name "Aluminium"
+  class metal
+  hardness 4
+  flexibility 4
+  conductivity 8
+  heat_resist 3.5
+  density 2.4
+  insulation 0
+  color 0.72 0.73 0.75
+}
+material titanium {
+  name "Titanium"
+  class metal
+  hardness 8
+  flexibility 5
+  conductivity 2.5
+  heat_resist 8
+  density 3.8
+  insulation 0.5
+  color 0.46 0.44 0.43
+}
+material superalloy {
+  name "Superalloy"
+  class metal
+  hardness 9.5
+  flexibility 5
+  conductivity 4
+  heat_resist 9.5
+  density 5
+  insulation 0.5
+  color 0.28 0.33 0.42
+}
+material fiber {
+  name "Plant fibre"
+  class fiber organic
+  hardness 0.5
+  flexibility 8
+  conductivity 0
+  heat_resist 1
+  density 0.7
+  insulation 4
+  color 0.42 0.4 0.18
+}
+material cloth {
+  name "Cloth"
+  class fiber
+  hardness 1
+  flexibility 9
+  conductivity 0
+  heat_resist 1.5
+  density 0.7
+  insulation 6
+  color 0.46 0.41 0.33
+}
+material leather {
+  name "Leather"
+  class leather
+  hardness 2
+  flexibility 7
+  conductivity 0
+  heat_resist 3
+  density 1.1
+  insulation 6
+  color 0.28 0.13 0.06
+}
+material rubber {
+  name "Rubber"
+  class polymer
+  hardness 1.5
+  flexibility 9
+  conductivity 0
+  heat_resist 2.5
+  density 1.3
+  insulation 6
+  color 0.04 0.04 0.045
+}
+material plastic {
+  name "Plastic"
+  class polymer
+  hardness 2.5
+  flexibility 6
+  conductivity 0
+  heat_resist 2
+  density 1.2
+  insulation 5
+  color 0.5 0.52 0.48
+}
+material composite {
+  name "Carbon composite"
+  class composite
+  hardness 8
+  flexibility 6
+  conductivity 2
+  heat_resist 6
+  density 1.8
+  insulation 4
+  color 0.05 0.055 0.065
+}
+material nanoweave {
+  name "Nanoweave"
+  class composite fiber
+  hardness 9
+  flexibility 9
+  conductivity 3
+  heat_resist 8
+  density 1
+  insulation 8
+  color 0.1 0.2 0.24
+}
+material silicon {
+  name "Silicon"
+  class circuit
+  hardness 6
+  flexibility 0.5
+  conductivity 6
+  heat_resist 5
+  density 2.6
+  insulation 1
+  color 0.08 0.2 0.12
+}
+material carbon {
+  name "Carbon fuel"
+  class fuel
+  hardness 1
+  flexibility 0
+  conductivity 2
+  heat_resist 2
+  density 1.5
+  insulation 3
+  color 0.03 0.03 0.03
+}
+material chemical {
+  name "Chemical"
+  class chemical
+  hardness 0.5
+  flexibility 0
+  conductivity 1
+  heat_resist 2
+  density 2
+  insulation 2
+  color 0.62 0.58 0.25
+}
+material raw {
+  name "Raw matter"
+  hardness 1
+  flexibility 1
+  conductivity 1
+  heat_resist 2
+  density 3
+  insulation 2
+  color 0.36 0.26 0.18
+}

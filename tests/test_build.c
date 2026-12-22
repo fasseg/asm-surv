@@ -1,0 +1,410 @@
+#include "base_fixture.h"
+
+#define Y 10.1f                    /* top of a foundation on the flat ground */
+#define Q (PI_F * 0.5f)
+
+static int alive_count(const sim *s) { int n = 0; for (int i = 0; i < s->piece_top; i++) n += s->pieces[i].used; return n; }
+
+static placement aim(sim *s, const char *id, vec3 from, vec3 at, float yaw) {
+    placement p;
+    build_snap(s, P(id), from, v3_norm(v3_sub(at, from)), yaw, &p);
+    return p;
+}
+static void expect_at(placement p, vec3 pos, float yaw, int line) {
+    if (!p.ok || v3_dist(p.pos, pos) > 0.01f || fabsf(remainderf(p.yaw - yaw, 2 * PI_F)) > 0.002f) {
+        failures++;
+        printf("line %d: ok %d (%s) at %.3f %.3f %.3f yaw %.3f, expected %.3f %.3f %.3f yaw %.3f\n", line, p.ok, p.why, (double)p.pos.x, (double)p.pos.y, (double)p.pos.z, (double)p.yaw,
+               (double)pos.x, (double)pos.y, (double)pos.z, (double)yaw);
+    }
+}
+#define EXPECT_AT(p, pos, yaw) expect_at(p, pos, yaw, __LINE__)
+
+/* A closed house of w x d modules with a door in the first wall and floors as roof. Returns the doorway's door. */
+static int house(sim *s, vec3 at, float yaw, int w, int d, int storeys, const char *tier) {
+    char foundation[40], wall[40], doorway[40], door[40], floor[40];
+    snprintf(foundation, 40, "foundation_%s", tier); snprintf(wall, 40, "wall_%s", tier); snprintf(doorway, 40, "doorway_%s", tier);
+    snprintf(door, 40, "door_%s", tier); snprintf(floor, 40, "floor_%s", tier);
+    int leaf = -1;
+    for (int l = 0; l <= storeys; l++) {
+        for (int z = 0; z < d; z++) for (int x = 0; x < w; x++)
+            CHECK(put(s, l ? floor : foundation, v3_add(at, yaw_rotate(v3(3 * (float)x, 3 * (float)l, 3 * (float)z), yaw)), yaw) >= 0, "%s", last_message(s));
+        if (l == storeys) break;
+        for (int x = 0; x < w; x++) for (int side = 0; side < 2; side++) {
+            const vec3 p = v3_add(at, yaw_rotate(v3(3 * (float)x, 3 * (float)l, side ? 3 * (float)d - 1.5f : -1.5f), yaw));
+            const int entry = !l && !x && !side;
+            CHECK(put(s, entry ? doorway : wall, p, yaw) >= 0, "%s", last_message(s));
+            if (entry) CHECK((leaf = put(s, door, p, yaw)) >= 0, "%s", last_message(s));
+        }
+        for (int z = 0; z < d; z++) for (int side = 0; side < 2; side++)
+            CHECK(put(s, wall, v3_add(at, yaw_rotate(v3(side ? 3 * (float)w - 1.5f : -1.5f, 3 * (float)l, 3 * (float)z), yaw)), yaw + Q) >= 0, "%s", last_message(s));
+    }
+    return leaf;
+}
+
+static void test_snap(void) {
+    sim *s = make_sim(flat);
+    stand(s, 0, 10, 6);
+    const vec3 eye = v3(0, 11.65f, 4.5f);
+    placement p = aim(s, "foundation_wood", eye, v3(0, 10, 0), 0);
+    EXPECT_AT(p, v3(0, Y, 0), 0);
+    const float yaw = 0.4f;
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), yaw) >= 0);
+    tick(s);
+#define LOCAL(x, y, z) v3_add(v3(0, Y, 0), yaw_rotate(v3(x, y, z), yaw))
+    const vec3 near_eye = v3(0, 11.65f, 3.5f);
+    p = aim(s, "foundation_wood", v3_add(LOCAL(3.4f, 0, 0), v3(0, 1.6f, 3)), v3_add(LOCAL(3.2f, 0, 0), v3(0, -0.1f, 0)), 0.3f);
+    EXPECT_AT(p, LOCAL(3, 0, 0), yaw);
+    CHECK(put(s, "foundation_wood", p.pos, p.yaw) >= 0);
+    p = aim(s, "wall_wood", near_eye, LOCAL(0, 0, -1.3f), 0.1f);
+    EXPECT_AT(p, LOCAL(0, 0, -1.5f), yaw);
+    p = aim(s, "wall_wood", near_eye, LOCAL(0, 0, -1.3f), PI_F);                    /* turned by the player */
+    EXPECT_AT(p, LOCAL(0, 0, -1.5f), yaw + PI_F);
+    p = aim(s, "doorway_wood", near_eye, LOCAL(-1.3f, 0, 0), yaw + Q);
+    EXPECT_AT(p, LOCAL(-1.5f, 0, 0), yaw + Q);
+    const int gate = put(s, "doorway_wood", p.pos, p.yaw);
+    CHECK(gate >= 0);
+    p = aim(s, "door_wood", near_eye, LOCAL(-1.5f, 2.6f, 0), yaw + Q);
+    EXPECT_AT(p, LOCAL(-1.5f, 0, 0), yaw + Q);
+    p = aim(s, "door_wood", v3(20, 12, 20), v3(20, 10, 18), 0);
+    CHECK(!p.ok && !strcmp(p.why, "Needs a doorway"), "%s", p.why);
+    p = aim(s, "pillar_wood", near_eye, LOCAL(1.3f, 0, -1.3f), 0);
+    CHECK(p.ok && v3_dist(p.pos, LOCAL(1.5f, 0, -1.5f)) < 0.01f, "%s", p.why);
+    CHECK(put(s, "wall_wood", LOCAL(0, 0, -1.5f), yaw) >= 0);
+    /* Looking at the inner face of the wall's top puts the floor on the near side. */
+    p = aim(s, "floor_wood", near_eye, LOCAL(0, 2.8f, -1.4f), yaw);
+    EXPECT_AT(p, LOCAL(0, 3, 0), yaw);
+    p = aim(s, "roof_wood", near_eye, LOCAL(0, 2.8f, -1.4f), yaw + PI_F);
+    EXPECT_AT(p, LOCAL(0, 3, 0), yaw + PI_F);
+    p = aim(s, "wall_wood", near_eye, LOCAL(0, 2.85f, -1.4f), yaw);
+    EXPECT_AT(p, LOCAL(0, 3, -1.5f), yaw);
+    p = aim(s, "stairs_wood", near_eye, LOCAL(0, 0, 0), yaw + Q);
+    EXPECT_AT(p, LOCAL(0, 0, 0), yaw + Q);
+    /* Props turn freely, stand on floors and ground, small ones hang on walls */
+    p = aim(s, "table", near_eye, LOCAL(0, 0, 0.2f), 1.234f);
+    EXPECT_AT(p, LOCAL(0, 0, 0.2f), 1.234f);
+    p = aim(s, "lamp", near_eye, LOCAL(0.2f, 1.8f, -1.4f), 0);
+    CHECK(p.ok && fabsf(p.pos.y - (Y + 1.7f)) < 0.05f, "%s", p.why);
+    CHECK(put(s, "lamp", p.pos, p.yaw) >= 0, "%s", last_message(s));
+    p = aim(s, "table", v3(20, 12, 20), v3(20, 10, 18), 0.5f);
+    EXPECT_AT(p, v3(20, 10, 18), 0.5f);
+    p = aim(s, "table", v3(20, 12, 20), v3(20, 12, 0), 0.5f);
+    CHECK(p.pos.y < 10.01f);                                                       /* falls down onto the ground ahead */
+    p = aim(s, "floor_wood", v3(20, 12, 20), v3(20, 10, 18), 0);
+    CHECK(!p.ok && p.why[0]);
+    /* Refusals */
+    CHECK(put(s, "wall_wood", LOCAL(0, 0, -1.5f), yaw) < 0);
+    CHECK(!strcmp(last_message(s), "Already built here"), "%s", last_message(s));
+    CHECK(put(s, "foundation_wood", v3(1, Y, 1), 0) < 0);
+    CHECK(put(s, "table", v3(30, 14, 30), 0) < 0);
+    s->player.body.pos = LOCAL(0, 0, 0);
+    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = LOCAL(0, 0, 0.2f) });
+    CHECK(!strcmp(last_message(s), "You are in the way"), "%s", last_message(s));
+    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(12, 10, 0) });
+    CHECK(!strcmp(last_message(s), "Too far away"), "%s", last_message(s));
+    build_command(s, &(sim_cmd){ .kind = CMD_BUILD, .a = (u32)P("table"), .pos = v3(NAN, 10, 0) });
+    CHECK(!strcmp(last_message(s), "Outside the region"), "%s", last_message(s));
+    s->creatures[0] = (creature){ .used = 1, .body.pos = LOCAL(3, 0, 0) };
+    C.creatures[0].radius = 0.4f; C.creatures[0].height = 1;
+    CHECK(put(s, "table", LOCAL(3, 0, 0), 0) < 0);
+    s->creatures[0].used = 0;
+#undef LOCAL
+    free_sim(s);
+}
+
+static float slope_ground(float x, float z) { (void)z; return x < 0 ? 10 : 10 + x * 0.25f; }
+static float steep_ground(float x, float z) { (void)z; return 10 + x; }
+static void test_ground(void) {
+    sim *s = make_sim(slope_ground);
+    placement p = aim(s, "foundation_wood", v3(20, 17.5f, 4), v3(20, 15, 0), 0);
+    EXPECT_AT(p, v3(20, 15.475f, 0), 0);                                          /* 0.1 m above its highest corner */
+    CHECK(put(s, "foundation_wood", p.pos, 0) >= 0, "%s", last_message(s));
+    CHECK(put(s, "foundation_wood", v3(23, p.pos.y, 0), 0) < 0);
+    CHECK(!strcmp(last_message(s), "Ground is too high"), "%s", last_message(s));
+    CHECK(put(s, "foundation_wood", v3(17, p.pos.y, 0), 0) < 0);
+    CHECK(!strcmp(last_message(s), "Ground is too low"), "%s", last_message(s));
+    free_sim(s);
+    s = make_sim(steep_ground);
+    p = aim(s, "foundation_wood", v3(0, 13, 4), v3(0, 10, 0), 0);
+    CHECK(!p.ok && !strcmp(p.why, "Ground is too steep"), "%s", p.why);
+    free_sim(s);
+}
+
+static void test_costs(void) {
+    sim *s = make_sim(flat);
+    s->cheats.build_free = 0;
+    s->player.bag[0] = stack_make(&C, I_WOOD, 30, 50);
+    const int f = put(s, "foundation_wood", v3(0, Y, 0), 0);
+    CHECK(f >= 0, "%s", last_message(s));
+    CHECK(slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 26);
+    CHECK(s->player.skill[SKILL_BUILDING] > 0);
+    CHECK(s->stats.built == 1);
+    stand(s, 3, 10, 0);
+    s->pieces[f].hp = 100;
+    build_command(s, &(sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = (u32)f });
+    CHECK(s->pieces[f].hp == 200 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 24);
+    build_command(s, &(sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = (u32)f });
+    CHECK(s->pieces[f].def == P("foundation_scrap") && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 20);
+    build_command(s, &(sim_cmd){ .kind = CMD_REMOVE_PIECE, .a = (u32)f });
+    CHECK(alive_count(s) == 0 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 22);
+    slots_take(s->player.bag, BAG_SLOTS, I_WOOD, 20);
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) < 0 && slots_count(s->player.bag, BAG_SLOTS, I_WOOD) == 2 && s->piece_top == 0);
+    C.pieces[P("table")].research = 0;
+    CHECK(put(s, "table", v3(5, 10, 0), 0) < 0 && !strcmp(last_message(s), "Not researched yet"), "%s", last_message(s));
+    C.pieces[P("table")].research = NONE16;
+    /* What a chest held falls out when it breaks */
+    s->cheats.build_free = 1;
+    const int chest = put(s, "chest", v3(5, 10, 0), 0);
+    s->containers[dev(s, chest)->container].slot[3] = stack_make(&C, I_STEEL, 7, 50);
+    piece_damage(s, (u32)chest, 1000, DMG_BLUNT);
+    int steel = 0;
+    for (int i = 0; i < MAX_DROPS; i++) if (s->drops[i].used && s->drops[i].stack.item == I_STEEL) steel += s->drops[i].stack.count;
+    CHECK(steel == 7 && !s->devices[0].used && !s->containers[0].used);
+    const int wall = put(s, "table", v3(8, 10, 0), 0);
+    C.pieces[P("table")].resist[DMG_FIRE] = 0.5f;
+    piece_damage(s, (u32)wall, 100, DMG_FIRE);
+    NEAR(s->pieces[wall].hp, 150, 0.01f);
+    free_sim(s);
+}
+
+static void test_house_and_collapse(void) {
+    sim *s = make_sim(flat);
+    const int door = house(s, v3(0, Y, 0), 0.7f, 3, 3, 2, "wood");
+    run(s, 0.2f);
+    const int total = alive_count(s);
+    CHECK(total == 9 + 9 + 9 + 24 + 1, "%d", total);
+    for (int i = 0; i < s->piece_top; i++) CHECK(s->pieces[i].stability > 0.05f, "piece %d %g", i, (double)s->pieces[i].stability);
+    CHECK(s->room_count == 2, "%d rooms", s->room_count);
+    CHECK(is_sheltered(s, v3(0, Y, 0)) && !is_sheltered(s, v3(-8, 10, 0)));
+    /* The door: open lets the player through */
+    vec3 hinge; float yaw;
+    piece_pose(&s->pieces[door], &C.pieces[s->pieces[door].def], &hinge, &yaw);
+    NEAR(v3_dist(hinge, s->pieces[door].pos), 0.6f, 1e-3f);
+    /* The middle foundation goes: inner floors stay up, held by the walls around */
+    for (int i = 0; i < 9; i++) if (v3_dist(s->pieces[i].pos, v3_add(v3(0, Y, 0), yaw_rotate(v3(3, 0, 3), 0.7f))) < 0.1f) { piece_destroy(s, (u32)i, 0); break; }
+    run(s, 0.5f);
+    CHECK(alive_count(s) == total - 1, "%d", alive_count(s));
+    /* Without any foundation everything comes down, over several ticks, with parts left over */
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FOUNDATION) piece_destroy(s, (u32)i, 0);
+    int ticks = 0, events = 0;
+    while (alive_count(s) && ticks < 300) { tick(s); ticks++; events += count_events(s, EV_PIECE_COLLAPSED); }
+    CHECK(ticks > 3 && ticks < 60, "%d ticks", ticks);
+    CHECK(events == total - 9, "%d", events);
+    int drops = 0;
+    for (int i = 0; i < MAX_DROPS; i++) drops += s->drops[i].used;
+    CHECK(drops > 0 && s->structure_dirty == 0);
+    /* A lone tower only takes along what it carried */
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) >= 0 && put(s, "foundation_wood", v3(9, Y, 0), 0) >= 0);
+    CHECK(put(s, "wall_wood", v3(0, Y, 1.5f), 0) >= 0 && put(s, "wall_wood", v3(0, Y + 3, 1.5f), 0) >= 0 && put(s, "wall_wood", v3(9, Y, 1.5f), 0) >= 0);
+    CHECK(put(s, "chest", v3(9, Y, 0), 0) >= 0);
+    tick(s);
+    for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && v3_dist(s->pieces[i].pos, v3(0, Y, 0)) < 0.1f) piece_destroy(s, (u32)i, 0);
+    run(s, 0.5f);
+    CHECK(alive_count(s) == 3, "%d", alive_count(s));
+    free_sim(s);
+}
+
+static void test_spans(void) {
+    static const char *const tiers[4] = { "wood", "scrap", "concrete", "composite" };
+    int span[4];
+    for (int t = 0; t < 4; t++) {
+        sim *s = make_sim(flat);
+        char id[40];
+        snprintf(id, 40, "foundation_%s", tiers[t]); CHECK(put(s, id, v3(0, Y, 0), 0) >= 0);
+        snprintf(id, 40, "wall_%s", tiers[t]); CHECK(put(s, id, v3(1.5f, Y, 0), Q) >= 0);
+        snprintf(id, 40, "floor_%s", tiers[t]);
+        span[t] = 0;
+        while (span[t] < 60 && put(s, id, v3(3 + 3 * (float)span[t], Y + 3, 0), 0) >= 0) span[t]++;
+        CHECK(!strcmp(last_message(s), "Too far from support"), "%s", last_message(s));
+        run(s, 0.3f);                                                             /* what may be built also holds */
+        CHECK(alive_count(s) == span[t] + 2, "%s: %d of %d", tiers[t], alive_count(s), span[t] + 2);
+        free_sim(s);
+    }
+    printf("spans from a wall: wood %d, scrap %d, concrete %d, composite %d modules\n", span[0], span[1], span[2], span[3]);
+    CHECK(span[0] >= 2 && span[0] < span[1] && span[1] <= span[2] && span[2] < span[3]);
+}
+
+/* Walks at the door from outside. Returns how far behind it the way ends. */
+static float walk(const sim *s, vec3 door, float yaw) {
+    capsule_state c = { .pos = v3_add(door, yaw_rotate(v3(0, 0.05f, -1.2f), yaw)) };
+    for (int i = 0; i < 90; i++) {
+        c.vel = yaw_rotate(v3(0, -1, 2), yaw);
+        phys_capsule_move(s->phys, &c, 0.35f, 1.8f, 0.4f, SIM_DT, BODY_SOLID, PHYS_NONE);
+    }
+    return yaw_rotate(v3_sub(c.pos, door), -yaw).z;
+}
+
+static void test_rooms(void) {
+    for (int turn = 0; turn < 3; turn++) {
+        sim *s = make_sim(flat);
+        const float yaw = (float)turn * 0.9f;
+        const vec3 at = v3(-37.3f, Y, 51.7f);
+        const int door = house(s, at, yaw, 2, 2, 1, "scrap");
+        run(s, 0.1f);
+        const vec3 in = v3_add(at, yaw_rotate(v3(1, 0, 1), yaw));
+        const room *r = room_at(s, in);
+        CHECK(r && r->airtight && r->cells == 4, "turn %d, rooms %d", turn, s->room_count);
+        CHECK(!room_at(s, v3_add(in, v3(0, 3.2f, 0))) && !room_at(s, v3_add(at, yaw_rotate(v3(-3, 0, 0), yaw))));
+        stand(s, s->pieces[door].pos.x + 1, Y, s->pieces[door].pos.z + 1);
+        build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+        CHECK(s->pieces[door].open);
+        run(s, 0.1f);
+        r = room_at(s, in);
+        CHECK(r && !r->airtight, "open door");
+        CHECK(walk(s, s->pieces[door].pos, yaw) > 1);
+        build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = (u32)door });
+        run(s, 0.1f);
+        CHECK(room_at(s, in) && room_at(s, in)->airtight);
+        CHECK(walk(s, s->pieces[door].pos, yaw) < 0);
+        /* A hole in the roof ends the room */
+        for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used && C.pieces[s->pieces[i].def].shape == SHAPE_FLOOR) { piece_destroy(s, (u32)i, 0); break; }
+        run(s, 0.1f);
+        CHECK(!room_at(s, in));
+        free_sim(s);
+    }
+    /* Pitched roofs over a house two modules deep, ridge in the middle */
+    sim *s = make_sim(flat);
+    for (int z = 0; z < 2; z++) CHECK(put(s, "foundation_wood", v3(0, Y, 3 * (float)z), 0) >= 0);
+    CHECK(put(s, "wall_wood", v3(0, Y, -1.5f), 0) >= 0 && put(s, "wall_wood", v3(0, Y, 4.5f), 0) >= 0);
+    for (int z = 0; z < 2; z++) for (int x = 0; x < 2; x++) CHECK(put(s, "wall_wood", v3(x ? 1.5f : -1.5f, Y, 3 * (float)z), Q) >= 0);
+    CHECK(put(s, "roof_wood", v3(0, Y + 3, 0), PI_F) >= 0, "%s", last_message(s));
+    CHECK(put(s, "roof_wood", v3(0, Y + 3, 3), 0) >= 0, "%s", last_message(s));
+    run(s, 0.1f);
+    CHECK(room_at(s, v3(0, Y, 0)) && room_at(s, v3(0, Y, 0))->airtight && room_at(s, v3(0, Y, 0))->cells == 4);
+    CHECK(is_sheltered(s, v3(0, Y, 0)));
+    /* Two games side by side don't mix up their rooms */
+    sim *other = make_sim(flat);
+    run(other, 0.1f);
+    CHECK(!room_at(other, v3(0, Y, 0)) && room_at(s, v3(0, Y, 0)));
+    free_sim(other);
+    free_sim(s);
+}
+
+static void test_weather(void) {
+    sim *s = make_sim(flat);
+    house(s, v3(0, Y, 0), 0, 1, 1, 1, "wood");
+    const int inside = put(s, "table", v3(0, Y, 0), 0), outside = put(s, "table", v3(6, 10, 0), 0);
+    s->weather.acid = 1; s->weather.wind = 25;
+    run(s, 61);
+    CHECK(s->pieces[inside].hp == 200 && s->pieces[outside].hp < 192 && s->pieces[outside].hp > 150, "%g %g", (double)s->pieces[inside].hp, (double)s->pieces[outside].hp);
+    s->cheats.no_weather = 1;
+    const float hp = s->pieces[outside].hp;
+    run(s, 11);
+    CHECK(s->pieces[outside].hp == hp);
+    free_sim(s);
+}
+
+static void test_speed(void) {
+    sim *s = make_sim(flat);
+    s->cheats.no_weather = 0; s->weather.acid = 1;
+    double t = now_ms();
+    for (int k = 0; s->piece_top < 2000 && k < 40; k++) house(s, v3(-150 + 32 * (float)(k % 8), Y, -150 + 32 * (float)(k / 8)), (float)k * 0.1f, 5, 5, 2, "concrete");
+    const int n = alive_count(s);
+    printf("%d pieces placed, %.3f ms each\n", n, (now_ms() - t) / n);
+    CHECK(n >= 2000);
+    run(s, 0.1f);
+    t = now_ms();
+    double worst = 0;
+    const int ticks = 600;
+    for (int i = 0; i < ticks; i++) {
+        if (i % 30 == 0) s->structure_dirty = s->rooms_dirty = 1;
+        const double a = now_ms();
+        tick(s);
+        worst = fmax(worst, now_ms() - a);
+    }
+    const double mean = (now_ms() - t) / ticks;
+    printf("%d pieces, changed twice a second: %.3f ms per tick, worst %.3f ms\n", n, mean, worst);
+    CHECK(mean < 1);
+    t = now_ms();
+    int ok = 0;
+    for (int i = 0; i < 1000; i++) {
+        placement p;
+        build_snap(s, P(i & 1 ? "wall_wood" : "floor_wood"), v3(-150, Y + 1.6f, -150), look_dir((float)i * 0.01f, sinf((float)i) * 0.8f), 0, &p);
+        ok += p.ok;
+    }
+    printf("build_snap %.4f ms, %d of 1000 valid\n", (now_ms() - t) / 1000, ok);
+    free_sim(s);
+}
+
+/* Working everything out again after loading must not change what happens next. */
+static u64 play(int reload) {
+    sim *s = make_sim(flat);
+    const int door = house(s, v3(0, Y, 0), 0.2f, 3, 2, 1, "wood");
+    const int bat = put(s, "battery", v3(0, Y, 3), 0), heat = put(s, "heater", v3(3, Y, 3), 0), sun = put(s, "solar", v3(-6, 10, 0), 0);
+    wire(s, bat, heat, LINK_POWER); wire(s, sun, bat, LINK_POWER);
+    dev(s, bat)->stored = 100;
+    s->pieces[door].open = 1; s->rooms_dirty = 1;
+    s->weather.acid = 1;
+    run(s, 15);
+    for (int i = 0; i < 3; i++) piece_destroy(s, (u32)i, 0);
+    run(s, 0.1f);
+    if (reload) sim_rebuild(s);
+    s->player.life.sleeping = 1;
+    run(s, 20);
+    s->player.life.sleeping = 0;
+    run(s, 10);
+    u64 h = sim_hash(s);
+    h = hash_bytes(s->rooms, sizeof s->rooms, h);
+    for (int i = 0; i < s->piece_top; i++) h = hash_bytes(&s->pieces[i].stability, 4, h);
+    free_sim(s);
+    return h;
+}
+
+/* The game's own data: every piece can be placed and all devices run together. */
+static void test_real_content(void) {
+    if (content_load(&C, "data")) { failures++; printf("%s\n", C.error); return; }
+    sim *s = make_sim(flat);
+    s->player.life.health = 100;
+    int n = 0, last = -1;
+    for (int i = 0; i < C.piece_count; i++) {
+        const piece_def *d = &C.pieces[i];
+        const vec3 at = v3(-60 + 8 * (float)(n % 12), Y, -60 + 8 * (float)(n / 12));
+        if (d->shape != SHAPE_PROP && d->shape != SHAPE_FOUNDATION && d->shape != SHAPE_FENCE) continue;
+        const vec3 spot = d->shape == SHAPE_FOUNDATION ? at : v3(at.x, 10, at.z);
+        const int k = put(s, d->id, spot, 0.3f);
+        CHECK(k >= 0, "%s: %s", d->id, last_message(s));
+        if (k < 0) continue;
+        n++;
+        if (s->pieces[k].device == NONE16) continue;
+        if (last >= 0) for (int kind = 0; kind < 3; kind++) wire(s, last, k, kind);
+        last = k;
+    }
+    static const char *const tiers[4] = { "wood", "scrap", "concrete", "composite" };
+    for (int i = 0; i < 4; i++) {
+        const int before = alive_count(s);
+        house(s, v3(60, Y, -60 + 30 * (float)i), 0.5f, 4, 3, 2, tiers[i]);
+        run(s, 0.5f);
+        CHECK(alive_count(s) == before + 12 * 3 + 14 * 2 + 1, "%s: %d", tiers[i], alive_count(s) - before);
+        const room *r = room_at(s, v3(60, Y, -60 + 30 * (float)i));
+        CHECK(r && r->cells == 12 && r->airtight == (i > 1), "%s", tiers[i]);
+    }
+    run(s, 20);
+    const int plot = put(s, "farm_plot", v3(-80, 10, -80), 0);
+    container *bed = &s->containers[dev(s, plot)->container];
+    const int egg = content_find_item(&C, "egg"), berries = content_find_item(&C, "berries");
+    bed->slot[0] = stack_make(&C, egg, 1, 50);
+    bed->slot[1] = stack_make(&C, berries, 1, 50);
+    run(s, 0.5f);
+    CHECK(slots_count(bed->slot, 4, egg) == 1 && slots_count(bed->slot, 4, berries) == 0);
+    const int before = alive_count(s);
+    for (int i = 0; i < s->piece_top; i += 2) piece_damage(s, (u32)i, 1e7f, DMG_EXPLOSIVE);
+    run(s, 2);
+    CHECK(alive_count(s) < before / 2 + 20);
+    printf("real content: %d kinds placed, %d pieces left after the bang\n", n, alive_count(s));
+    free_sim(s);
+}
+
+int main(void) {
+    make_content();
+    test_snap();
+    test_ground();
+    test_costs();
+    test_house_and_collapse();
+    test_spans();
+    test_rooms();
+    test_weather();
+    test_speed();
+    CHECK(play(0) == play(0) && play(0) == play(1));
+    test_real_content();
+    printf("build: %d failures\n", failures);
+    return failures != 0;
+}

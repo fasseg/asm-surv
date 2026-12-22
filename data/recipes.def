@@ -1,0 +1,2648 @@
+# Recipes. `role` marks the input whose material the result takes. Temperatures: campfire 600, kiln 1100, forge 1500, arc furnace 3200.
+
+# --- by hand, known from the start ---
+recipe plank {
+  station hand
+  skill crafting
+  input log 1
+  output plank 2
+  seconds 3
+}
+recipe sticks_from_log {
+  station hand
+  skill crafting
+  name "Split sticks"
+  input log 1
+  output stick 4
+  seconds 2
+}
+recipe rope {
+  station hand
+  skill crafting
+  input fiber 5
+  output rope 1
+  seconds 3
+}
+recipe hatchet_stone {
+  station hand
+  skill crafting
+  input any stone 2 hardness 4 role
+  input stick 2
+  input fiber 4
+  output hatchet_stone 1
+  seconds 6
+}
+recipe pickaxe_stone {
+  station hand
+  skill crafting
+  input any stone 3 hardness 4 role
+  input stick 2
+  input fiber 4
+  output pickaxe_stone 1
+  seconds 7
+}
+recipe knife_stone {
+  station hand
+  skill crafting
+  input flint 1 role
+  input stick 1
+  input fiber 2
+  output knife_stone 1
+  seconds 4
+}
+recipe hammer_stone {
+  station hand
+  skill crafting
+  input any stone 3 hardness 4 role
+  input stick 1
+  input fiber 4
+  output hammer_stone 1
+  seconds 6
+}
+recipe torch {
+  station hand
+  skill crafting
+  input stick 1 role
+  input fiber 3
+  output torch 1
+  seconds 3
+}
+recipe club {
+  station hand
+  skill crafting
+  input stick 4 role
+  input fiber 2
+  output club 1
+  seconds 5
+}
+recipe bandage {
+  station hand
+  skill chemistry
+  input fiber 4
+  output bandage 1
+  seconds 3
+}
+recipe splint {
+  station hand
+  skill chemistry
+  input stick 2
+  input fiber 4
+  output splint 1
+  seconds 4
+}
+recipe hand_wraps {
+  station hand
+  skill crafting
+  input fiber 8
+  output hand_wraps 1
+  seconds 5
+}
+recipe bandana {
+  station hand
+  skill crafting
+  input fiber 8
+  output bandana 1
+  seconds 5
+}
+recipe root_water {
+  station hand
+  name "Press roots"
+  skill cooking
+  input wild_root 4
+  output dirty_water 1
+  seconds 6
+}
+recipe tanbark_resin {
+  station hand
+  name "Scrape resin"
+  skill gathering
+  input log 2
+  output resin 1
+  seconds 6
+}
+
+# --- campfire ---
+recipe cooked_meat {
+  station campfire
+  skill cooking
+  temperature 100
+  input raw_meat 1
+  output cooked_meat 1
+  seconds 10
+}
+recipe cooked_egg {
+  station campfire
+  skill cooking
+  temperature 100
+  input egg 1
+  output cooked_egg 1
+  seconds 6
+}
+recipe boiled_water {
+  station campfire
+  skill cooking
+  temperature 100
+  name "Boil water"
+  input dirty_water 1
+  output clean_water 1
+  seconds 8
+}
+recipe melted_ice {
+  station campfire
+  skill cooking
+  temperature 100
+  name "Melt ice"
+  input ice_chunk 3
+  output clean_water 1
+  seconds 8
+}
+recipe herbal_tea {
+  station campfire
+  skill cooking
+  temperature 100
+  research herbalism
+  input clean_water 1
+  input red_herb 2
+  output herbal_tea 1
+  seconds 8
+}
+recipe jerky {
+  station campfire
+  skill cooking
+  temperature 100
+  research food_preserving
+  input raw_meat 2
+  input salt 1
+  output jerky 3
+  seconds 30
+}
+recipe stew {
+  station campfire
+  skill cooking
+  temperature 100
+  research food_preserving
+  input cooked_meat 1
+  input wild_root 2
+  input mushroom 2
+  input clean_water 1
+  output stew 2
+  seconds 20
+}
+recipe vegetable_stew {
+  station campfire
+  skill cooking
+  temperature 100
+  name "Root stew"
+  research food_preserving
+  input wild_root 4
+  input mushroom 4
+  input salt 1
+  input clean_water 1
+  output stew 1
+  seconds 20
+}
+recipe charcoal {
+  station campfire
+  research charcoal_burning
+  skill smithing
+  temperature 400
+  input log 2
+  output charcoal 3
+  seconds 20
+}
+recipe charcoal_from_sticks {
+  station campfire
+  name "Char sticks"
+  research charcoal_burning
+  skill smithing
+  temperature 400
+  input stick 10
+  output charcoal 2
+  seconds 20
+}
+recipe glue {
+  station campfire
+  temperature 100
+  research hafting
+  skill crafting
+  input resin 2
+  input fat 1
+  output glue 2
+  seconds 10
+}
+recipe bone_glue {
+  station campfire
+  temperature 100
+  name "Bone glue"
+  research hafting
+  skill crafting
+  input bone 2
+  input resin 1
+  output glue 1
+  seconds 12
+}
+recipe evaporated_salt {
+  station campfire
+  skill cooking
+  temperature 100
+  name "Burn kelp for salt"
+  research food_preserving
+  input kelp 4
+  output salt 1
+  seconds 15
+}
+
+# --- herbal medicine and field medicine ---
+recipe poultice {
+  skill chemistry
+  station hand
+  research herbalism
+  input red_herb 3
+  input aloe_leaf 1
+  input fiber 3
+  output poultice 1
+  seconds 6
+}
+recipe poultice_mushroom {
+  skill chemistry
+  name "Mushroom poultice"
+  station hand
+  research herbalism
+  input red_herb 3
+  input mushroom 3
+  input fiber 3
+  output poultice 1
+  seconds 8
+}
+recipe charcoal_tablet {
+  station workbench
+  skill chemistry
+  research herbalism
+  input charcoal 1
+  input clay 1
+  output charcoal_tablet 2
+  seconds 8
+}
+recipe antiseptic {
+  station workbench
+  skill chemistry
+  research field_medicine
+  input red_herb 4
+  input salt 1
+  input clean_water 1
+  output antiseptic 2
+  seconds 10
+}
+recipe bandage_sterile {
+  station workbench
+  skill chemistry
+  research field_medicine
+  input cloth 2
+  input antiseptic 1
+  output bandage_sterile 3
+  seconds 6
+}
+recipe antitoxin {
+  station workbench
+  skill chemistry
+  research field_medicine
+  input charcoal_tablet 1
+  input red_herb 3
+  input mushroom 2
+  output antitoxin 1
+  seconds 12
+}
+recipe iodine {
+  station workbench
+  skill chemistry
+  research field_medicine
+  input kelp 6
+  input clean_water 1
+  output iodine 3
+  seconds 15
+}
+
+# --- stone age workbench ---
+recipe shovel_wood {
+  station workbench
+  skill crafting
+  research digging_tools
+  input plank 2 role
+  input stick 2
+  input rope 1
+  output shovel_wood 1
+  seconds 8
+}
+recipe wooden_haft {
+  station workbench
+  skill crafting
+  research hafting
+  input any wood 2 role
+  input rope 1
+  output wooden_haft 1
+  seconds 6
+}
+recipe wrapped_grip {
+  station workbench
+  skill crafting
+  research hafting
+  input stick 1
+  input any leather+fiber 3 flexibility 7
+  input glue 1
+  output wrapped_grip 1
+  seconds 6
+}
+recipe barbs {
+  station workbench
+  skill crafting
+  research spears
+  input bone 3
+  input rope 1
+  output barbs 1
+  seconds 8
+}
+recipe bone_dagger {
+  station workbench
+  skill crafting
+  research spears
+  input bone 3 role
+  input rope 1
+  output bone_dagger 1
+  seconds 8
+}
+recipe spear_stone {
+  skill crafting
+  station hand
+  research spears
+  input any stone+bone 2 hardness 3 role
+  input stick 4
+  input rope 1
+  output spear_stone 1
+  seconds 8
+}
+recipe sling {
+  skill crafting
+  research slings
+  station hand
+  input rope 2
+  input fiber 4 role
+  output sling 1
+  seconds 6
+}
+recipe sling_stone {
+  skill crafting
+  research slings
+  station hand
+  input stone 2
+  output sling_stone 6
+  seconds 3
+}
+recipe bow {
+  station workbench
+  skill crafting
+  research bowyer
+  input stick 5 role
+  input rope 3
+  input resin 1
+  output bow 1
+  seconds 14
+}
+recipe arrow {
+  station workbench
+  skill crafting
+  research bowyer
+  input stick 4
+  input feather 4
+  input any stone+bone+metal 2 hardness 3 role
+  output arrow 8
+  seconds 8
+}
+recipe arrow_plain {
+  station workbench
+  skill crafting
+  name "Fletch with fibre"
+  research bowyer
+  input stick 4
+  input fiber 8
+  input any stone+bone+metal 2 hardness 3 role
+  output arrow 5
+  seconds 10
+}
+recipe hood_fiber {
+  station workbench
+  skill crafting
+  research weaving
+  input fiber 12
+  input rope 1
+  output hood_fiber 1
+  seconds 8
+}
+recipe tunic_fiber {
+  station workbench
+  skill crafting
+  research weaving
+  input fiber 24
+  input rope 2
+  output tunic_fiber 1
+  seconds 14
+}
+recipe trousers_fiber {
+  station workbench
+  skill crafting
+  research weaving
+  input fiber 18
+  input rope 1
+  output trousers_fiber 1
+  seconds 12
+}
+recipe sandals {
+  station workbench
+  skill crafting
+  research weaving
+  input fiber 8
+  input rope 1
+  output sandals 1
+  seconds 7
+}
+recipe basket {
+  station workbench
+  skill crafting
+  research weaving
+  input fiber 20
+  input stick 6
+  input rope 2
+  output basket 1
+  seconds 14
+}
+recipe climate_part_1 {
+  station workbench
+  skill crafting
+  research intake_lining
+  input rope 12
+  input fiber 60
+  input glue 6
+  input leather 4
+  output climate_part_1 1
+  seconds 60
+}
+
+# --- leather ---
+recipe leather {
+  station tannery
+  skill crafting
+  research tanning
+  input hide 1
+  input salt 1
+  output leather 1
+  seconds 40
+}
+recipe leather_fat {
+  station tannery
+  skill crafting
+  research tanning
+  name "Fat-tanned leather"
+  input hide 2
+  input fat 2
+  output leather 2
+  seconds 70
+}
+recipe vest_hide {
+  station workbench
+  skill crafting
+  research tanning
+  input leather 5
+  input rope 2
+  output vest_hide 1
+  seconds 16
+}
+recipe trousers_hide {
+  station workbench
+  skill crafting
+  research tanning
+  input leather 4
+  input rope 1
+  output trousers_hide 1
+  seconds 14
+}
+recipe gloves_leather {
+  station workbench
+  skill crafting
+  research tanning
+  input leather 2
+  input rope 1
+  output gloves_leather 1
+  seconds 10
+}
+recipe pack_hide {
+  station workbench
+  skill crafting
+  research tanning
+  input leather 6
+  input rope 3
+  input stick 4
+  output pack_hide 1
+  seconds 20
+}
+recipe helmet_bone {
+  station workbench
+  skill crafting
+  input bone 8
+  input leather 1
+  input glue 1
+  output helmet_bone 1
+  seconds 14
+  research hafting
+}
+recipe hood_fur {
+  station workbench
+  skill crafting
+  research fur_clothing
+  input hide 1
+  input leather 1
+  input rope 1
+  output hood_fur 1
+  seconds 12
+}
+recipe coat_fur {
+  station workbench
+  skill crafting
+  research fur_clothing
+  input hide 4
+  input leather 3
+  input rope 3
+  output coat_fur 1
+  seconds 24
+}
+recipe boots_hide {
+  station workbench
+  skill crafting
+  research fur_clothing
+  input leather 2
+  input hide 1
+  input rope 1
+  output boots_hide 1
+  seconds 14
+}
+
+# --- kiln ---
+recipe brick {
+  station kiln
+  skill smithing
+  research pottery
+  temperature 900
+  input clay 2
+  output brick 2
+  seconds 15
+}
+recipe clay_pot {
+  station kiln
+  skill smithing
+  research pottery
+  temperature 900
+  input clay 3
+  output clay_pot 1
+  seconds 15
+}
+recipe kiln_charcoal {
+  station kiln
+  skill smithing
+  name "Kiln charcoal"
+  research pottery
+  temperature 500
+  input log 4
+  output charcoal 8
+  seconds 25
+}
+recipe copper_from_ore {
+  station kiln
+  skill smithing
+  name "Smelt copper"
+  research copper_smelting
+  temperature 1090
+  input copper_ore 2
+  input charcoal 1
+  output copper_ingot 1
+  seconds 20
+}
+recipe copper_from_crushed {
+  station kiln
+  skill smithing
+  name "Smelt crushed copper"
+  research ore_crushing
+  temperature 1090
+  input crushed_copper 2
+  input charcoal 1
+  output copper_ingot 2
+  seconds 20
+}
+recipe bronze_ingot {
+  station kiln
+  skill smithing
+  research bronze_casting
+  temperature 1000
+  input copper_ingot 3
+  input tin_ore 2
+  input charcoal 1
+  output bronze_ingot 4
+  seconds 25
+}
+recipe glass {
+  station kiln
+  skill smithing
+  research glassmaking
+  temperature 1100
+  input sand 3
+  input salt 1
+  output glass 2
+  seconds 20
+}
+
+# --- crusher ---
+recipe crushed_copper {
+  station crusher
+  skill smithing
+  research ore_crushing
+  power 200
+  input copper_ore 2
+  output crushed_copper 3
+  seconds 8
+}
+recipe crushed_iron {
+  station crusher
+  skill smithing
+  research ore_crushing
+  power 200
+  input iron_ore 2
+  output crushed_iron 3
+  seconds 8
+}
+recipe crushed_stone {
+  station crusher
+  skill smithing
+  research ore_crushing
+  power 200
+  name "Crush stone to sand"
+  input stone 4
+  output sand 3
+  seconds 8
+}
+
+# --- forge ---
+recipe iron_from_ore {
+  station forge
+  skill smithing
+  research iron_smelting
+  name "Smelt iron"
+  temperature 1250
+  input iron_ore 2
+  input charcoal 2
+  output iron_ingot 1
+  seconds 25
+}
+recipe iron_from_crushed {
+  station forge
+  skill smithing
+  name "Smelt crushed iron"
+  research ore_crushing
+  temperature 1250
+  input crushed_iron 2
+  input charcoal 1
+  output iron_ingot 2
+  seconds 25
+}
+recipe iron_from_scrap {
+  station forge
+  skill smithing
+  name "Reforge scrap"
+  research salvaging
+  temperature 1200
+  input scrap_metal 4
+  input charcoal 1
+  output iron_ingot 1
+  seconds 20
+}
+recipe metal_plate {
+  station forge
+  skill smithing
+  research iron_smelting
+  temperature 800
+  input any metal 2 hardness 3 role
+  output metal_plate 1
+  seconds 10
+}
+recipe nails {
+  station forge
+  skill smithing
+  research iron_smelting
+  temperature 800
+  input iron_ingot 1
+  output nails 20
+  seconds 8
+}
+recipe nails_scrap {
+  station forge
+  skill smithing
+  research iron_smelting
+  name "Nails from scrap"
+  temperature 700
+  input scrap_metal 2
+  output nails 12
+  seconds 8
+}
+recipe pipe {
+  station forge
+  skill smithing
+  research iron_smelting
+  temperature 900
+  input iron_ingot 2
+  output pipe 2
+  seconds 12
+}
+recipe gear {
+  station forge
+  skill smithing
+  research iron_smelting
+  temperature 900
+  input iron_ingot 1
+  output gear 2
+  seconds 12
+}
+recipe spring {
+  station forge
+  skill smithing
+  research iron_smelting
+  temperature 900
+  input iron_ingot 1
+  output spring 4
+  seconds 10
+}
+recipe steel_from_iron {
+  station forge
+  skill smithing
+  name "Steel"
+  research steelmaking
+  temperature 1450
+  input iron_ingot 3
+  input coal 2
+  input sand 1
+  output steel_ingot 2
+  seconds 35
+}
+recipe steel_charcoal {
+  station forge
+  skill smithing
+  name "Charcoal steel"
+  research steelmaking
+  temperature 1450
+  input iron_ingot 3
+  input charcoal 6
+  input sand 1
+  output steel_ingot 2
+  seconds 45
+}
+recipe steel_plate {
+  station forge
+  skill smithing
+  research steelmaking
+  temperature 1100
+  input steel_ingot 2
+  output steel_plate 1
+  seconds 12
+}
+recipe steel_haft {
+  station forge
+  skill smithing
+  research steelmaking
+  temperature 1100
+  input steel_ingot 2
+  input leather 1
+  output steel_haft 1
+  seconds 14
+}
+recipe aluminium_from_scrap {
+  station forge
+  skill smithing
+  name "Melt circuit frames"
+  research aluminium_recycling
+  temperature 700
+  input electronic_scrap 3
+  input charcoal 1
+  output aluminium_ingot 1
+  seconds 15
+}
+recipe concrete_mix {
+  station forge
+  skill smithing
+  research concrete_building
+  temperature 900
+  input stone 4
+  input sand 3
+  input clay 1
+  output concrete_mix 6
+  seconds 20
+}
+recipe axe_head {
+  station forge
+  skill smithing
+  research metal_tools
+  temperature 900
+  input any metal 2 hardness 3 role
+  output axe_head 1
+  seconds 12
+}
+recipe pick_head {
+  station forge
+  skill smithing
+  research metal_tools
+  temperature 900
+  input any metal 2 hardness 4 role
+  output pick_head 1
+  seconds 12
+}
+recipe hammer_head {
+  station forge
+  skill smithing
+  research metal_tools
+  temperature 900
+  input any metal 2 hardness 3 role
+  output hammer_head 1
+  seconds 12
+}
+recipe blade {
+  station forge
+  skill smithing
+  research metal_melee
+  temperature 900
+  input any metal 2 hardness 4 role
+  output blade 1
+  seconds 16
+}
+recipe spear_head {
+  station forge
+  skill smithing
+  research metal_melee
+  temperature 900
+  input any metal 1 hardness 3 role
+  output spear_head 1
+  seconds 10
+}
+recipe mace_head {
+  station forge
+  skill smithing
+  research metal_melee
+  temperature 900
+  input any metal 4 hardness 3 role
+  output mace_head 1
+  seconds 16
+}
+# the same heads cast in a kiln from low-melting metal, so bronze comes before the forge
+recipe cast_axe_head {
+  skill smithing
+  name "Cast axe head"
+  station kiln
+  research metal_tools
+  temperature 1090
+  input any metal 3 conductivity 5 hardness 3 role
+  output axe_head 1
+  seconds 20
+}
+recipe cast_pick_head {
+  skill smithing
+  name "Cast pick head"
+  station kiln
+  research metal_tools
+  temperature 1090
+  input any metal 3 conductivity 5 hardness 3 role
+  output pick_head 1
+  seconds 20
+}
+recipe cast_hammer_head {
+  skill smithing
+  name "Cast hammer head"
+  station kiln
+  research metal_tools
+  temperature 1090
+  input any metal 3 conductivity 5 hardness 3 role
+  output hammer_head 1
+  seconds 20
+}
+
+# --- scrap age workbench ---
+recipe hatchet_metal {
+  station workbench
+  skill smithing
+  research metal_tools
+  assembles 1
+  input axe_head 1 role
+  input wooden_haft 1
+  output hatchet_metal 1
+  seconds 8
+}
+recipe pickaxe_metal {
+  station workbench
+  skill smithing
+  research metal_tools
+  assembles 1
+  input pick_head 1 role
+  input wooden_haft 1
+  output pickaxe_metal 1
+  seconds 8
+}
+recipe hammer_metal {
+  station workbench
+  skill smithing
+  research metal_tools
+  assembles 1
+  input hammer_head 1 role
+  input wooden_haft 1
+  output hammer_metal 1
+  seconds 8
+}
+recipe shovel_metal {
+  station workbench
+  skill smithing
+  research metal_tools
+  input any metal 3 hardness 3 role
+  input wooden_haft 1
+  output shovel_metal 1
+  seconds 10
+}
+recipe sickle {
+  station workbench
+  skill smithing
+  research metal_tools
+  input any metal 2 hardness 3 role
+  input wooden_haft 1
+  output sickle 1
+  seconds 10
+}
+recipe wrench {
+  station workbench
+  skill smithing
+  research salvaging
+  input scrap_metal 5 role
+  input glue 1
+  output wrench 1
+  seconds 12
+}
+recipe mace {
+  station workbench
+  skill smithing
+  research metal_melee
+  assembles 1
+  input mace_head 1 role
+  input wooden_haft 1
+  output mace 1
+  seconds 10
+}
+recipe spear_metal {
+  station workbench
+  skill smithing
+  research metal_melee
+  assembles 1
+  input spear_head 1 role
+  input wooden_haft 1
+  output spear_metal 1
+  seconds 10
+}
+recipe machete {
+  station workbench
+  skill smithing
+  research metal_melee
+  assembles 1
+  input blade 1 role
+  input wrapped_grip 1
+  output machete 1
+  seconds 10
+}
+recipe sword {
+  station workbench
+  skill smithing
+  research metal_melee
+  assembles 1
+  input blade 1 role
+  input wooden_haft 1
+  input wrapped_grip 1
+  output sword 1
+  seconds 14
+}
+recipe crossbow {
+  station workbench
+  skill smithing
+  research crossbows
+  input plank 3 role
+  input spring 4
+  input rope 2
+  input iron_ingot 1
+  output crossbow 1
+  seconds 24
+}
+recipe bolt {
+  station workbench
+  skill smithing
+  research crossbows
+  input stick 3
+  input any metal 1 hardness 3 role
+  output bolt 6
+  seconds 8
+}
+recipe gunpowder {
+  station workbench
+  research black_powder
+  skill chemistry
+  input saltpeter 3
+  input charcoal 1
+  input sulfur 1
+  output gunpowder 5
+  seconds 12
+}
+recipe molotov {
+  station workbench
+  research black_powder
+  skill chemistry
+  input clay_pot 1
+  input fat 2
+  input resin 2
+  input fiber 4
+  output molotov 2
+  seconds 10
+}
+recipe molotov_oil {
+  station workbench
+  name "Oil fire bottle"
+  research black_powder
+  skill chemistry
+  input glass 1
+  input crude_oil 1
+  input cloth 1
+  output molotov 3
+  seconds 10
+}
+recipe pipe_barrel {
+  station workbench
+  skill smithing
+  research pipe_guns
+  input pipe 1
+  input scrap_metal 2
+  output pipe_barrel 1
+  seconds 12
+}
+recipe crude_receiver {
+  station workbench
+  skill smithing
+  research pipe_guns
+  input scrap_metal 4
+  input spring 2
+  input nails 6
+  output crude_receiver 1
+  seconds 16
+}
+recipe pipe_pistol {
+  station workbench
+  skill smithing
+  research pipe_guns
+  assembles 1
+  input pipe_barrel 1 role
+  input crude_receiver 1
+  input wrapped_grip 1
+  output pipe_pistol 1
+  seconds 16
+}
+recipe pistol_round {
+  station workbench
+  skill smithing
+  research pipe_guns
+  input copper_ingot 1
+  input gunpowder 3
+  input scrap_metal 1
+  output pistol_round 12
+  seconds 10
+}
+recipe scattergun {
+  station workbench
+  skill smithing
+  research scatterguns
+  assembles 1
+  input pipe_barrel 1 role
+  input crude_receiver 1
+  output scattergun 1
+  seconds 18
+}
+recipe shotgun_shell {
+  station workbench
+  skill smithing
+  research pipe_guns
+  input scrap_metal 2
+  input gunpowder 3
+  input resin 1
+  output shotgun_shell 6
+  seconds 10
+}
+recipe wire {
+  station workbench
+  skill smithing
+  research wiring
+  input copper_ingot 1
+  output wire 6
+  seconds 8
+}
+recipe filter_basic {
+  station workbench
+  research breathing_masks
+  skill crafting
+  input cloth 1
+  input charcoal 3
+  output filter_basic 1
+  seconds 8
+}
+recipe climate_part_2 {
+  station workbench
+  skill smithing
+  research condenser_coils
+  input copper_ingot 16
+  input wire 24
+  input bronze_ingot 6
+  input clay_pot 4
+  output climate_part_2 1
+  seconds 90
+}
+recipe rubber_strips {
+  name "Boil resin to rubber"
+  research rubber_working
+  skill chemistry
+  station campfire
+  temperature 100
+  input resin 4
+  input sulfur 1
+  output rubber 1
+  seconds 20
+}
+
+# --- loom and scrap age clothing ---
+recipe cloth {
+  station loom
+  skill crafting
+  research loom_weaving
+  input fiber 8
+  output cloth 2
+  seconds 12
+}
+recipe coat_dust {
+  station loom
+  skill crafting
+  research loom_weaving
+  input cloth 8
+  input rope 1
+  output coat_dust 1
+  seconds 24
+}
+recipe pack_large {
+  station loom
+  skill crafting
+  research loom_weaving
+  input cloth 8
+  input leather 4
+  input rope 4
+  input stick 6
+  output pack_large 1
+  seconds 30
+}
+recipe helmet_scrap {
+  station workbench
+  skill smithing
+  research scrap_armor
+  input metal_plate 2 role
+  input leather 1
+  output helmet_scrap 1
+  seconds 18
+}
+recipe armor_scrap {
+  station workbench
+  skill smithing
+  research scrap_armor
+  input metal_plate 5 role
+  input leather 4
+  input rope 2
+  output armor_scrap 1
+  seconds 30
+}
+recipe gauntlets_scrap {
+  station workbench
+  skill smithing
+  research scrap_armor
+  input metal_plate 1 role
+  input gloves_leather 1
+  output gauntlets_scrap 1
+  seconds 16
+}
+recipe greaves_scrap {
+  station workbench
+  skill smithing
+  research scrap_armor
+  input metal_plate 3 role
+  input leather 3
+  output greaves_scrap 1
+  seconds 22
+}
+recipe goggles {
+  station workbench
+  skill crafting
+  research breathing_masks
+  input any glass+polymer 2
+  input leather 1
+  input cloth 1
+  output goggles 1
+  seconds 12
+}
+recipe dust_mask {
+  station workbench
+  skill crafting
+  research breathing_masks
+  input filter_basic 1
+  input cloth 2
+  output dust_mask 1
+  seconds 8
+}
+recipe gasmask {
+  station workbench
+  skill crafting
+  research breathing_masks
+  input rubber 3
+  input filter_basic 2
+  input glass 1
+  output gasmask 1
+  seconds 20
+}
+recipe coat_rain {
+  station workbench
+  skill crafting
+  research rubber_working
+  input rubber 6
+  input cloth 3
+  output coat_rain 1
+  seconds 24
+}
+recipe boots_rubber {
+  station workbench
+  skill crafting
+  research rubber_working
+  input rubber 4
+  input leather 1
+  output boots_rubber 1
+  seconds 16
+}
+
+# --- chemistry lab ---
+recipe plastic {
+  station chem_lab
+  skill chemistry
+  power 100
+  research petrochemistry
+  input crude_oil 1
+  output plastic 3
+  seconds 15
+}
+recipe plastic_from_coal {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Plastic from coal"
+  research petrochemistry
+  input coal 4
+  input resin 2
+  output plastic 2
+  seconds 25
+}
+recipe rubber_synthetic {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Synthetic rubber"
+  research petrochemistry
+  input crude_oil 1
+  input sulfur 1
+  output rubber 3
+  seconds 15
+}
+recipe acid {
+  station chem_lab
+  skill chemistry
+  power 100
+  research petrochemistry
+  input sulfur 2
+  input clean_water 1
+  output acid 2
+  seconds 12
+}
+recipe coal_oil {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Coal liquefaction"
+  research petrochemistry
+  input coal 6
+  output crude_oil 1
+  seconds 40
+}
+recipe gunpowder_bulk {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Milled gunpowder"
+  research explosives
+  input saltpeter 5
+  input charcoal 2
+  input sulfur 1
+  output gunpowder 12
+  seconds 15
+}
+recipe antibiotics {
+  station chem_lab
+  skill chemistry
+  power 100
+  research antibiotics
+  input mushroom 6
+  input red_herb 4
+  input clean_water 1
+  input acid 1
+  output antibiotics 2
+  seconds 30
+}
+recipe medkit {
+  station chem_lab
+  skill chemistry
+  power 100
+  research antibiotics
+  input bandage_sterile 3
+  input antibiotics 1
+  input splint 1
+  input plastic 1
+  output medkit 1
+  seconds 15
+}
+recipe field_ration {
+  research field_rations
+  power 0
+  station workbench
+  skill cooking
+  input jerky 2
+  input wild_root 3
+  input berries 6
+  input fat 1
+  output field_ration 3
+  seconds 20
+}
+recipe fuel_tank {
+  station chem_lab
+  skill chemistry
+  power 100
+  research flamethrowers
+  input crude_oil 2
+  input rubber 1
+  output fuel_tank 60
+  seconds 15
+}
+recipe stimulant {
+  station chem_lab
+  skill chemistry
+  power 100
+  research trauma_care
+  input red_herb 6
+  input salt 1
+  input acid 1
+  input plastic 1
+  output stimulant 2
+  seconds 20
+}
+recipe chelator {
+  station chem_lab
+  skill chemistry
+  power 100
+  research radiation_medicine
+  input iodine 2
+  input acid 1
+  input antitoxin 1
+  input plastic 1
+  output chelator 2
+  seconds 25
+}
+recipe filter_advanced {
+  station chem_lab
+  skill chemistry
+  power 100
+  research air_filtration
+  input filter_basic 1
+  input plastic 2
+  input carbon_fiber 1
+  output filter_advanced 1
+  seconds 18
+}
+recipe filter_membrane {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Membrane from plastic"
+  research air_filtration
+  input plastic 4
+  input acid 1
+  input charcoal 4
+  output filter_advanced 1
+  seconds 30
+}
+recipe lithium {
+  station chem_lab
+  skill chemistry
+  power 100
+  research lithium_cells
+  input lithium_ore 2
+  input acid 1
+  output lithium 1
+  seconds 20
+}
+recipe deuterium {
+  station chem_lab
+  skill chemistry
+  research isotope_separation
+  power 800
+  input clean_water 10
+  input lithium 1
+  output deuterium 1
+  seconds 60
+}
+recipe nanite_injector {
+  station chem_lab
+  skill chemistry
+  power 100
+  research nanomedicine
+  input processor 1
+  input medkit 1
+  input stimulant 1
+  input deuterium 1
+  output nanite_injector 2
+  seconds 45
+}
+
+# --- machine shop ---
+recipe bearing {
+  station machine_shop
+  skill smithing
+  power 300
+  research machining
+  input steel_ingot 1
+  input fat 1
+  output bearing 4
+  seconds 10
+}
+recipe electric_motor {
+  station machine_shop
+  skill smithing
+  power 300
+  research machining
+  input wire 8
+  input iron_ingot 2
+  input bearing 1
+  output electric_motor 1
+  seconds 18
+}
+recipe engine {
+  station machine_shop
+  skill smithing
+  power 300
+  research machining
+  input steel_ingot 4
+  input gear 3
+  input spring 2
+  input pipe 2
+  input bearing 2
+  output engine 1
+  seconds 35
+}
+recipe heating_element {
+  station machine_shop
+  skill smithing
+  power 300
+  research climate_control
+  input wire 4
+  input iron_ingot 1
+  input brick 1
+  output heating_element 1
+  seconds 10
+}
+recipe lens {
+  station machine_shop
+  skill smithing
+  power 300
+  research weapon_mods
+  input glass 1
+  input quartz 1
+  output lens 2
+  seconds 14
+}
+recipe chainsaw {
+  station machine_shop
+  skill smithing
+  power 300
+  research power_tools
+  input engine 1
+  input steel_plate 2 role
+  input bearing 2
+  input plastic 2
+  output chainsaw 1
+  seconds 30
+}
+recipe drill {
+  station machine_shop
+  skill smithing
+  power 300
+  research power_tools
+  input engine 1
+  input steel_ingot 5 role
+  input gear 3
+  input bearing 2
+  output drill 1
+  seconds 35
+}
+recipe rifled_barrel {
+  station machine_shop
+  skill smithing
+  power 300
+  research firearms
+  input steel_ingot 2
+  output rifled_barrel 1
+  seconds 20
+}
+recipe heavy_barrel {
+  station machine_shop
+  skill smithing
+  power 300
+  research rifles
+  input steel_ingot 4
+  output heavy_barrel 1
+  seconds 30
+}
+recipe steel_receiver {
+  station machine_shop
+  skill smithing
+  power 300
+  research firearms
+  input steel_ingot 2
+  input spring 3
+  output steel_receiver 1
+  seconds 22
+}
+recipe auto_receiver {
+  station machine_shop
+  skill smithing
+  power 300
+  research rifles
+  input steel_ingot 3
+  input spring 5
+  input bearing 1
+  output auto_receiver 1
+  seconds 30
+}
+recipe auto_receiver_smg {
+  station machine_shop
+  skill smithing
+  power 300
+  name "Open-bolt receiver"
+  research submachine_guns
+  input steel_plate 1
+  input spring 4
+  output auto_receiver 1
+  seconds 20
+}
+recipe polymer_grip {
+  station machine_shop
+  skill smithing
+  power 300
+  research firearms
+  input plastic 2
+  output polymer_grip 1
+  seconds 8
+}
+recipe scope {
+  station machine_shop
+  skill smithing
+  power 300
+  research weapon_mods
+  input lens 2
+  input any metal 1 hardness 4
+  input rubber 1
+  output scope 1
+  seconds 20
+}
+recipe suppressor {
+  station machine_shop
+  skill smithing
+  power 300
+  research weapon_mods
+  input steel_ingot 1
+  input pipe 1
+  input cloth 2
+  output suppressor 1
+  seconds 18
+}
+recipe extended_magazine {
+  station machine_shop
+  skill smithing
+  power 300
+  research weapon_mods
+  input steel_plate 1
+  input spring 2
+  output extended_magazine 1
+  seconds 14
+}
+recipe rifle_round {
+  station machine_shop
+  skill smithing
+  power 300
+  research rifles
+  input copper_ingot 1
+  input gunpowder 5
+  input any metal 1 hardness 4
+  output rifle_round 12
+  seconds 10
+}
+recipe grenade {
+  station machine_shop
+  skill smithing
+  power 300
+  research explosives
+  input iron_ingot 1
+  input gunpowder 6
+  input spring 1
+  output grenade 2
+  seconds 12
+}
+recipe landmine {
+  station machine_shop
+  skill smithing
+  power 300
+  research explosives
+  input steel_plate 1
+  input gunpowder 10
+  input spring 2
+  output landmine 2
+  seconds 16
+}
+recipe rocket {
+  station machine_shop
+  skill smithing
+  power 300
+  research rocketry
+  input steel_plate 1
+  input gunpowder 12
+  input pipe 1
+  input plastic 1
+  output rocket 2
+  seconds 20
+}
+recipe launcher {
+  station machine_shop
+  skill smithing
+  power 300
+  research rocketry
+  input pipe 4
+  input steel_plate 3 role
+  input spring 4
+  input polymer_grip 1
+  output launcher 1
+  seconds 40
+}
+recipe flamethrower {
+  station machine_shop
+  skill smithing
+  power 300
+  research flamethrowers
+  input pipe 4
+  input steel_plate 2 role
+  input rubber 3
+  input polymer_grip 1
+  output flamethrower 1
+  seconds 35
+}
+recipe climate_part_3 {
+  station machine_shop
+  skill smithing
+  power 300
+  research pressure_regulation
+  input steel_plate 8
+  input pipe 8
+  input bearing 6
+  input electric_motor 3
+  input rubber 6
+  output climate_part_3 1
+  seconds 120
+}
+recipe servo {
+  station machine_shop
+  skill smithing
+  power 300
+  research sensors
+  input electric_motor 1
+  input circuit_basic 1
+  input gear 1
+  output servo 2
+  seconds 18
+}
+recipe rail_slug {
+  station machine_shop
+  skill smithing
+  power 300
+  research railguns
+  input superalloy_ingot 1
+  input steel_ingot 1
+  output rail_slug 6
+  seconds 14
+}
+recipe magnet_coil {
+  station machine_shop
+  skill smithing
+  power 300
+  research coil_weapons
+  input wire 12
+  input iron_ingot 1
+  output magnet_coil 1
+  seconds 14
+}
+recipe composite_haft {
+  station machine_shop
+  skill smithing
+  power 300
+  research carbon_fibre
+  input carbon_fiber 4
+  input glue 2
+  output composite_haft 1
+  seconds 16
+}
+recipe composite_plate {
+  station machine_shop
+  skill smithing
+  power 300
+  research carbon_fibre
+  input carbon_fiber 4
+  input plastic 2
+  output composite_plate 1
+  seconds 16
+}
+recipe titanium_plate {
+  station machine_shop
+  skill smithing
+  power 300
+  research arc_smelting
+  input titanium_ingot 2
+  output titanium_plate 1
+  seconds 14
+}
+
+# --- workbench tier 2: assembling guns and clothes ---
+recipe revolver {
+  station workbench 2
+  skill smithing
+  research firearms
+  assembles 1
+  input rifled_barrel 1 role
+  input steel_receiver 1
+  input polymer_grip 1
+  output revolver 1
+  seconds 20
+}
+recipe pistol {
+  station workbench 2
+  skill smithing
+  research firearms
+  assembles 1
+  input rifled_barrel 1 role
+  input steel_receiver 1
+  input polymer_grip 1
+  output pistol 1
+  seconds 20
+}
+recipe smg {
+  station workbench 2
+  skill smithing
+  research submachine_guns
+  assembles 1
+  input rifled_barrel 1 role
+  input auto_receiver 1
+  input polymer_grip 1
+  output smg 1
+  seconds 26
+}
+recipe shotgun {
+  station workbench 2
+  skill smithing
+  research shotguns
+  assembles 1
+  input heavy_barrel 1 role
+  input steel_receiver 1
+  input polymer_grip 1
+  output shotgun 1
+  seconds 26
+}
+recipe shotgun_barrel {
+  station workbench 2
+  skill smithing
+  name "Smooth heavy barrel"
+  research shotguns
+  input steel_ingot 3
+  output heavy_barrel 1
+  seconds 20
+}
+recipe rifle_bolt {
+  station workbench 2
+  skill smithing
+  research rifles
+  assembles 1
+  input rifled_barrel 1 role
+  input steel_receiver 1
+  input polymer_grip 1
+  output rifle_bolt 1
+  seconds 26
+}
+recipe rifle_auto {
+  station workbench 2
+  skill smithing
+  research rifles
+  assembles 1
+  input rifled_barrel 1 role
+  input auto_receiver 1
+  input polymer_grip 1
+  output rifle_auto 1
+  seconds 30
+}
+recipe sniper {
+  station workbench 2
+  skill smithing
+  research marksman_rifles
+  assembles 1
+  input heavy_barrel 1 role
+  input steel_receiver 1
+  input polymer_grip 1
+  input scope 1
+  output sniper 1
+  seconds 36
+}
+recipe arc_blade {
+  station workbench 2
+  skill smithing
+  research arc_blades
+  assembles 1
+  input blade 1 role
+  input polymer_grip 1
+  input energy_cell 1
+  output arc_blade 1
+  seconds 30
+}
+recipe coilgun {
+  station workbench 2
+  skill smithing
+  research coil_weapons
+  assembles 1
+  input coil_barrel 1 role
+  input energy_receiver 1
+  input polymer_grip 1
+  input energy_cell 1
+  output coilgun 1
+  seconds 36
+}
+recipe laser_pistol {
+  station workbench 2
+  skill smithing
+  research laser_weapons
+  assembles 1
+  input focus_barrel 1 role
+  input energy_receiver 1
+  input polymer_grip 1
+  input energy_cell 1
+  output laser_pistol 1
+  seconds 30
+}
+recipe laser_rifle {
+  station workbench 2
+  skill smithing
+  research laser_weapons
+  assembles 1
+  input focus_barrel 1 role
+  input energy_receiver 1
+  input polymer_grip 1
+  input energy_cell 1
+  input heatsink 1
+  output laser_rifle 1
+  seconds 36
+}
+recipe bow_compound {
+  station workbench 2
+  skill smithing
+  research compound_bows
+  input plastic 4
+  input steel_ingot 2 role
+  input bearing 2
+  input wire 4
+  output bow_compound 1
+  seconds 30
+}
+recipe flashlight {
+  station workbench 2
+  skill smithing
+  research machining
+  input any metal 1 hardness 4 role
+  input glass 1
+  input wire 3
+  input acid 1
+  output flashlight 1
+  seconds 14
+}
+recipe insulation {
+  station workbench 2
+  research insulated_gear
+  skill crafting
+  input cloth 2
+  input plastic 1
+  output insulation 2
+  seconds 10
+}
+recipe coat_insulated {
+  station workbench 2
+  research insulated_gear
+  skill crafting
+  input insulation 6
+  input cloth 4
+  input leather 2
+  output coat_insulated 1
+  seconds 26
+}
+recipe trousers_insulated {
+  station workbench 2
+  research insulated_gear
+  skill crafting
+  input insulation 4
+  input cloth 4
+  output trousers_insulated 1
+  seconds 22
+}
+recipe gloves_insulated {
+  station workbench 2
+  research insulated_gear
+  skill crafting
+  input insulation 2
+  input gloves_leather 1
+  output gloves_insulated 1
+  seconds 14
+}
+recipe boots_insulated {
+  station workbench 2
+  research insulated_gear
+  skill crafting
+  input insulation 2
+  input boots_hide 1
+  input rubber 1
+  output boots_insulated 1
+  seconds 16
+}
+recipe hazmat_suit {
+  station workbench 2
+  research hazmat_gear
+  skill crafting
+  input plastic 8
+  input rubber 6
+  input cloth 4
+  input glue 2
+  output hazmat_suit 1
+  seconds 30
+}
+recipe gloves_hazmat {
+  station workbench 2
+  research hazmat_gear
+  skill crafting
+  input rubber 2
+  input plastic 1
+  output gloves_hazmat 1
+  seconds 12
+}
+recipe helmet_combat {
+  station workbench 2
+  skill smithing
+  research combat_armor
+  input steel_plate 2
+  input cloth 2
+  input leather 1
+  output helmet_combat 1
+  seconds 22
+}
+recipe helmet_lamp {
+  station workbench 2
+  skill smithing
+  research machining
+  input plastic 2
+  input flashlight 1
+  input leather 1
+  output helmet_lamp 1
+  seconds 16
+}
+recipe vest_combat {
+  station workbench 2
+  skill smithing
+  research combat_armor
+  input steel_plate 5
+  input cloth 6
+  input leather 2
+  output vest_combat 1
+  seconds 32
+}
+recipe greaves_combat {
+  station workbench 2
+  skill smithing
+  research combat_armor
+  input steel_plate 3
+  input cloth 4
+  input leather 2
+  output greaves_combat 1
+  seconds 26
+}
+recipe boots_combat {
+  station workbench 2
+  skill smithing
+  research combat_armor
+  input steel_plate 1
+  input leather 3
+  input rubber 2
+  output boots_combat 1
+  seconds 20
+}
+
+# --- arc furnace ---
+recipe silicon {
+  station arc_furnace
+  skill smithing
+  power 2000
+  research silicon_refining
+  temperature 1700
+  input quartz 2
+  input charcoal 2
+  output silicon 2
+  seconds 25
+}
+recipe silicon_sand {
+  station arc_furnace
+  skill smithing
+  power 2000
+  name "Silicon from sand"
+  research silicon_refining
+  temperature 1700
+  input sand 6
+  input coal 3
+  output silicon 1
+  seconds 35
+}
+recipe titanium_ingot {
+  station arc_furnace
+  skill smithing
+  power 2000
+  research arc_smelting
+  temperature 3000
+  input titanium_ore 2
+  input coal 1
+  output titanium_ingot 1
+  seconds 30
+}
+recipe steel_arc {
+  station arc_furnace
+  skill smithing
+  power 2000
+  name "Arc steel"
+  research arc_smelting
+  temperature 1600
+  input crushed_iron 4
+  input coal 1
+  output steel_ingot 4
+  seconds 25
+}
+recipe carbon_fiber {
+  station arc_furnace
+  skill smithing
+  power 2000
+  research carbon_fibre
+  temperature 2000
+  input plastic 2
+  input coal 1
+  output carbon_fiber 2
+  seconds 25
+}
+recipe superalloy_ingot {
+  station arc_furnace
+  skill smithing
+  power 2000
+  research superalloys
+  temperature 3100
+  input titanium_ingot 2
+  input steel_ingot 2
+  input copper_ingot 1
+  output superalloy_ingot 2
+  seconds 45
+}
+
+# --- electronics bench ---
+recipe circuit_basic {
+  station electronics
+  skill electronics
+  power 150
+  research electronics
+  input silicon 1
+  input wire 2
+  input plastic 1
+  output circuit_basic 2
+  seconds 12
+}
+recipe circuit_salvaged {
+  station electronics
+  skill electronics
+  power 150
+  name "Salvage circuits"
+  research electronics
+  input electronic_scrap 4
+  input acid 1
+  output circuit_basic 1
+  output wire 2
+  seconds 14
+}
+recipe capacitor {
+  station electronics
+  skill electronics
+  power 150
+  research electronics
+  input aluminium_ingot 1
+  input plastic 1
+  input acid 1
+  output capacitor 3
+  seconds 12
+}
+recipe sensor {
+  station electronics
+  skill electronics
+  power 150
+  research sensors
+  input circuit_basic 1
+  input lens 1
+  input silicon 1
+  output sensor 1
+  seconds 14
+}
+recipe lens_ground {
+  station electronics
+  skill electronics
+  power 150
+  name "Optical lens"
+  research sensors
+  input glass 1
+  input quartz 1
+  output lens 2
+  seconds 14
+}
+recipe scanner {
+  station electronics
+  skill electronics
+  power 150
+  research scanning
+  input sensor 2
+  input circuit_basic 2
+  input plastic 2 role
+  input capacitor 1
+  output scanner 1
+  seconds 22
+}
+recipe circuit_advanced {
+  station electronics
+  skill electronics
+  power 150
+  research advanced_computing
+  input silicon 3
+  input circuit_basic 1
+  input acid 1
+  output circuit_advanced 1
+  seconds 22
+}
+recipe processor {
+  station electronics
+  skill electronics
+  power 150
+  research advanced_computing
+  input circuit_advanced 2
+  input silicon 2
+  input capacitor 1
+  output processor 1
+  seconds 35
+}
+recipe energy_cell {
+  station electronics
+  skill electronics
+  power 150
+  research lithium_cells
+  input lithium 1
+  input aluminium_ingot 1
+  input plastic 1
+  output energy_cell 2
+  seconds 14
+}
+recipe laser_diode {
+  station electronics
+  skill electronics
+  power 150
+  research laser_weapons
+  input silicon 2
+  input lens 1
+  input wire 2
+  output laser_diode 1
+  seconds 18
+}
+recipe focus_barrel {
+  station electronics
+  skill electronics
+  power 150
+  research laser_weapons
+  input laser_diode 2
+  input lens 3
+  input titanium_ingot 1
+  output focus_barrel 1
+  seconds 26
+}
+recipe energy_receiver {
+  station electronics
+  skill electronics
+  power 150
+  research lithium_cells
+  input aluminium_ingot 3
+  input circuit_basic 2
+  input capacitor 2
+  output energy_receiver 1
+  seconds 24
+}
+recipe heatsink {
+  station electronics
+  skill electronics
+  power 150
+  research laser_weapons
+  input aluminium_ingot 3
+  input copper_ingot 1
+  output heatsink 1
+  seconds 12
+}
+recipe coil_barrel {
+  station electronics
+  skill electronics
+  power 150
+  research coil_weapons
+  input magnet_coil 4
+  input capacitor 3
+  input steel_ingot 1
+  output coil_barrel 1
+  seconds 28
+}
+recipe holo_sight {
+  station electronics
+  skill electronics
+  power 150
+  research sensors
+  input lens 2
+  input circuit_basic 1
+  input aluminium_ingot 1
+  output holo_sight 1
+  seconds 18
+}
+recipe night_goggles {
+  station electronics
+  skill electronics
+  power 150
+  research night_vision
+  input goggles 1
+  input sensor 2
+  input energy_cell 1
+  output night_goggles 1
+  seconds 24
+}
+recipe climate_part_4 {
+  station electronics
+  skill electronics
+  power 150
+  research control_matrix
+  input processor 4
+  input circuit_advanced 8
+  input sensor 6
+  input capacitor 8
+  input titanium_plate 4
+  output climate_part_4 1
+  seconds 180
+}
+recipe helmet_composite {
+  station workbench 2
+  skill smithing
+  research composite_armor
+  input composite_plate 2
+  input insulation 1
+  output helmet_composite 1
+  seconds 24
+}
+recipe armor_composite {
+  station workbench 2
+  skill smithing
+  research composite_armor
+  input composite_plate 6
+  input titanium_plate 2
+  input insulation 3
+  output armor_composite 1
+  seconds 40
+}
+recipe respirator {
+  station workbench 2
+  skill smithing
+  research composite_armor
+  input gasmask 1
+  input filter_advanced 2
+  input plastic 2
+  output respirator 1
+  seconds 22
+}
+recipe suit_cooling {
+  station workbench 2
+  skill smithing
+  research composite_armor
+  input hazmat_suit 1
+  input pipe 4
+  input electric_motor 1
+  input energy_cell 1
+  output suit_cooling 1
+  seconds 36
+}
+recipe pack_frame {
+  station workbench 2
+  skill smithing
+  research load_frames
+  input pack_large 1
+  input servo 4
+  input titanium_plate 3
+  input energy_cell 1
+  output pack_frame 1
+  seconds 40
+}
+
+# --- fabricator ---
+recipe superconductor {
+  station fabricator
+  skill electronics
+  power 1200
+  research fabrication
+  input superalloy_ingot 1
+  input copper_ingot 2
+  input lithium 1
+  output superconductor 2
+  seconds 25
+}
+recipe nanoweave {
+  station fabricator
+  skill electronics
+  power 1200
+  research nanoweaving
+  input carbon_fiber 4
+  input circuit_advanced 1
+  input titanium_ingot 1
+  output nanoweave 2
+  seconds 35
+}
+recipe plasma_core {
+  station fabricator
+  skill electronics
+  power 1200
+  research fusion_power
+  input superconductor 3
+  input deuterium 2
+  input magnet_coil 2
+  input processor 1
+  output plasma_core 1
+  seconds 60
+}
+recipe fuel_rod {
+  station fabricator
+  skill electronics
+  power 1200
+  research isotope_separation
+  input uranium_ore 6
+  input superalloy_ingot 1
+  input acid 2
+  output fuel_rod 1
+  seconds 60
+}
+recipe cell_dense {
+  station fabricator
+  skill electronics
+  power 1200
+  research dense_cells
+  input energy_cell 2
+  input superconductor 1
+  input titanium_ingot 1
+  output cell_dense 2
+  seconds 22
+}
+recipe cell_fusion {
+  station fabricator
+  skill electronics
+  power 1200
+  research fusion_power
+  input cell_dense 1
+  input deuterium 1
+  input plasma_core 1
+  output cell_fusion 2
+  seconds 45
+}
+recipe tesla {
+  station fabricator
+  skill electronics
+  power 1200
+  research tesla_weapons
+  assembles 1
+  input coil_barrel 1 role
+  input energy_receiver 1
+  input cell_dense 1
+  output tesla 1
+  seconds 50
+}
+recipe plasma_rifle {
+  station fabricator
+  skill electronics
+  power 1200
+  research plasma_weapons
+  assembles 1
+  input focus_barrel 1 role
+  input energy_receiver 1
+  input polymer_grip 1
+  input cell_fusion 1
+  input heatsink 1
+  output plasma_rifle 1
+  seconds 60
+}
+recipe railgun {
+  station fabricator
+  skill electronics
+  power 1200
+  research railguns
+  input superconductor 6
+  input superalloy_ingot 6 role
+  input capacitor 10
+  input processor 1
+  input polymer_grip 1
+  output railgun 1
+  seconds 70
+}
+recipe helmet_sealed {
+  station fabricator
+  skill electronics
+  power 1200
+  research nanoweaving
+  input nanoweave 4
+  input helmet_composite 1
+  input filter_advanced 2
+  input glass 2
+  output helmet_sealed 1
+  seconds 45
+}
+recipe suit_nano {
+  station fabricator
+  skill electronics
+  power 1200
+  research nanoweaving
+  input nanoweave 12
+  input circuit_advanced 2
+  input energy_cell 1
+  output suit_nano 1
+  seconds 60
+}
+recipe exosuit {
+  station fabricator
+  skill electronics
+  power 1200
+  research exosuits
+  input superalloy_ingot 10
+  input servo 10
+  input nanoweave 6
+  input processor 2
+  input plasma_core 1
+  output exosuit 1
+  seconds 120
+}
+recipe exo_legs {
+  station fabricator
+  skill electronics
+  power 1200
+  research powered_limbs
+  input superalloy_ingot 5
+  input servo 6
+  input circuit_advanced 1
+  input cell_dense 1
+  output exo_legs 1
+  seconds 50
+}
+recipe boots_exo {
+  station fabricator
+  skill electronics
+  power 1200
+  research powered_limbs
+  input superalloy_ingot 2
+  input servo 2
+  input boots_combat 1
+  output boots_exo 1
+  seconds 35
+}
+recipe gauntlets_power {
+  station fabricator
+  skill electronics
+  power 1200
+  research powered_limbs
+  input superalloy_ingot 2
+  input servo 4
+  input circuit_advanced 1
+  output gauntlets_power 1
+  seconds 35
+}
+recipe climate_part_5 {
+  station fabricator
+  skill electronics
+  research atmospheric_core
+  power 2000
+  input plasma_core 4
+  input superconductor 12
+  input fuel_rod 3
+  input processor 4
+  input composite_plate 10
+  output climate_part_5 1
+  seconds 300
+}
+
+# --- assembler: bulk work without hands ---
+recipe bulk_rifle_rounds {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Rifle rounds, bulk"
+  input copper_ingot 4
+  input gunpowder 20
+  input steel_ingot 4
+  output rifle_round 80
+  seconds 20
+}
+recipe bulk_pistol_rounds {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Pistol rounds, bulk"
+  input copper_ingot 4
+  input gunpowder 12
+  input iron_ingot 2
+  output pistol_round 80
+  seconds 16
+}
+recipe bulk_circuits {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Circuit boards, bulk"
+  input silicon 4
+  input wire 8
+  input plastic 4
+  output circuit_basic 12
+  seconds 20
+}
+recipe bulk_gears {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Gears, bulk"
+  input iron_ingot 5
+  output gear 14
+  seconds 15
+}
+recipe bulk_plates {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Steel plates, bulk"
+  input steel_ingot 10
+  output steel_plate 7
+  seconds 18
+}
+recipe bulk_motors {
+  station assembler
+  skill electronics
+  power 600
+  research assembly_lines
+  name "Electric motors, bulk"
+  input wire 30
+  input iron_ingot 8
+  input bearing 4
+  output electric_motor 5
+  seconds 30
+}

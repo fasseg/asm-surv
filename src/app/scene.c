@@ -1,0 +1,765 @@
+/* What the simulation looks and sounds like: camera, instances, weather, lights, particles, sounds. */
+#include <stdio.h>
+#include "app/app.h"
+#include <stdlib.h>
+
+#define DISTANT 90.0f
+
+typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
+typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw; } creature_vis;
+typedef struct faller { vis v; vec3 pos; float yaw, scale, t, dir; } faller;
+
+static piece_vis pieces[MAX_PIECES];
+static vis containers[MAX_CONTAINERS];
+static u8 container_looted[MAX_CONTAINERS];
+static u32 container_owner[MAX_CONTAINERS];
+static creature_vis creatures[MAX_CREATURES];
+static vis drops[MAX_DROPS], shots[MAX_PROJECTILES];
+static u16 drop_item[MAX_DROPS]; static u8 shot_kind[MAX_PROJECTILES];
+static vec3 shot_prev[MAX_PROJECTILES];
+static faller fallers[16];
+
+static vec3 player_prev; static float eye_prev, eye_now;
+static rig self, worn[WEAR_COUNT], arms; static vis held; static u16 worn_item[WEAR_COUNT], held_item = NONE16; static int self_shown;
+static vis ghost; static int ghost_model = -1;
+static float bob_phase, bob_amount, swing_t = 1, kick, land_dip, sway_x, sway_y, zoom = 1, shake;
+static u8 shown_gone[MAX_NODES];
+static sim *attached;
+
+/* --- sound --- */
+enum { AMB_WIND, AMB_STORM, AMB_RAIN, AMB_RAIN_ROOF, AMB_DUST, AMB_BLIZZARD, AMB_SEA, AMB_DAY, AMB_NIGHT, AMB_MARSH, AMB_CAVE, AMB_COUNT };
+static const char *const amb_names[AMB_COUNT] = { "wind", "storm", "rain", "rain_roof", "dust", "blizzard", "sea", "day", "night", "marsh", "cave" };
+static const char *const music_names[] = { "music_menu_loop", "music_day_loop", "music_night_loop", "music_danger_loop" };
+static const char *const loop_names[] = { "campfire", "forge", "machine", "generator", "wind_turbine", "pump", "electric_hum", "alarm", "drone_hum" };
+enum { LOOP_FIRE, LOOP_FORGE, LOOP_MACHINE, LOOP_GENERATOR, LOOP_TURBINE, LOOP_PUMP, LOOP_HUM, LOOP_ALARM, LOOP_DRONE, LOOP_COUNT };
+static u32 amb_voice[AMB_COUNT], music_voice[4], loop_voice[LOOP_COUNT];
+static float amb_level[AMB_COUNT], music_level[4], loop_level[LOOP_COUNT];
+static vec3 loop_pos[LOOP_COUNT]; static float loop_near[LOOP_COUNT];
+static float danger;
+
+static void sound_at(const char *name, vec3 pos, float volume, float range) {
+    audio_play_at(audio_sound(name), BUS_SFX, pos, volume, 1, range);
+}
+static void sound(const char *name, audio_bus bus, float volume) { audio_play(audio_sound(name), bus, volume, 1); }
+
+static void loop_want(int kind, vec3 pos) {
+    const float d = v3_dist(pos, g.eye);
+    if (d < loop_near[kind]) { loop_near[kind] = d; loop_pos[kind] = pos; }
+}
+
+static void sounds_frame(const sim *s, float dt) {
+    float want[AMB_COUNT] = { 0 }, tune[4] = { 0 };
+    if (s) {
+        const weather *w = &s->weather;
+        const vec3 p = s->player.body.pos;
+        const float roof = s->player.life.sheltered ? 1 : 0, sun = sun_height(s->time), open = 1 - 0.6f * roof;
+        const biome b = terrain_biome(s->ground, p.x, p.z);
+        want[AMB_WIND] = clampf(w->wind / 14, 0.12f, 0.9f) * open;
+        want[AMB_STORM] = smoothf(12, 24, w->wind) * open;
+        want[AMB_RAIN] = maxf(w->rain, w->acid) * (roof > 0 ? 0.25f : 0.9f);
+        want[AMB_RAIN_ROOF] = maxf(w->rain, w->acid) * roof;
+        want[AMB_DUST] = w->dust * open;
+        want[AMB_BLIZZARD] = w->snow * open;
+        want[AMB_SEA] = smoothf(18, 0, p.y) * (b == BIOME_COAST ? 0.8f : 0.3f) * open;
+        want[AMB_DAY] = b == BIOME_FOREST || b == BIOME_DESERT || b == BIOME_COAST ? smoothf(0, 0.2f, sun) * (1 - w->cloud * 0.6f) * open : 0;
+        want[AMB_NIGHT] = smoothf(0, -0.2f, sun) * (1 - maxf(w->rain, w->snow)) * open;
+        want[AMB_MARSH] = b == BIOME_MARSH ? 0.8f * open : 0;
+        want[AMB_CAVE] = 0.25f * roof;
+        danger = maxf(danger - dt / 14, s->raid_active ? 1 : 0);
+        const float calm = 1 - smoothf(0.2f, 0.7f, danger);
+        tune[3] = 1 - calm;
+        tune[1] = calm * smoothf(-0.05f, 0.1f, sun);
+        tune[2] = calm - tune[1];
+        audio_muffle(roof);
+    } else { want[AMB_SEA] = 0.6f; want[AMB_WIND] = 0.3f; tune[0] = 1; audio_muffle(0); }
+    for (int i = 0; i < AMB_COUNT; i++) {
+        amb_level[i] += (want[i] - amb_level[i]) * minf(dt * 0.9f, 1);
+        if (!amb_voice[i] && amb_level[i] > 0.01f) amb_voice[i] = audio_loop(audio_sound(amb_names[i]), BUS_AMBIENT, amb_level[i], 1);
+        audio_voice_set(amb_voice[i], v3(0, 0, 0), amb_level[i], 1);
+    }
+    for (int i = 0; i < 4; i++) {
+        music_level[i] += clampf(tune[i] - music_level[i], -dt * 0.3f, dt * 0.3f);
+        if (!music_voice[i] && music_level[i] > 0.01f) music_voice[i] = audio_loop(audio_sound(music_names[i]), BUS_MUSIC, music_level[i], 1);
+        audio_voice_set(music_voice[i], v3(0, 0, 0), music_level[i], 1);
+    }
+    for (int i = 0; i < LOOP_COUNT; i++) {
+        const float near = loop_near[i], target = near < 40 ? 1 / (1 + near * near * 0.03f) : 0;
+        loop_level[i] += (target - loop_level[i]) * minf(dt * 5, 1);
+        if (!loop_voice[i] && loop_level[i] > 0.02f) loop_voice[i] = audio_loop(audio_sound(loop_names[i]), BUS_SFX, loop_level[i], 1);
+        audio_voice_set(loop_voice[i], v3(0, 0, 0), loop_level[i], 1);
+        loop_near[i] = 1e9f;
+    }
+}
+
+/* --- setup --- */
+void scene_init(void) {
+    vis_init();
+    vis_reset();
+    for (int i = 0; i < LOOP_COUNT; i++) loop_near[i] = 1e9f;
+    float *roof = eng_roof_get();
+    for (int i = 0; i < 1024; i++) roof[i] = -1e9f;
+}
+
+void scene_attach(sim *s) {
+    for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
+    rig_free(&self); rig_free(&arms);
+    for (int i = 0; i < WEAR_COUNT; i++) { rig_free(&worn[i]); worn_item[i] = NONE16; }
+    vis_reset();
+    memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
+    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
+    held = ghost = (vis){ 0 };
+    held_item = NONE16;
+    ghost_model = -1;
+    self_shown = 0;
+    for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
+    self.slot = arms.slot = -1;
+    for (int i = 0; i < WEAR_COUNT; i++) worn[i].slot = -1;
+    fx_reset();
+    danger = 0;
+    attached = s;
+    stream_reset(s);
+    if (!s) return;
+    eng_terrain_set(s->ground->height, s->ground->splat, TERRAIN_N, TERRAIN_STEP, g_assets.ground);
+    player_prev = s->player.body.pos;
+    eye_prev = eye_now = player_eye(s).y - player_prev.y;
+    for (int i = 0; i < s->layout->node_count; i++) shown_gone[i] = s->nodes[i].gone;
+    const vec3 eye = player_eye(s);
+    stream_update(s, eye, set.view_distance, 1);
+    eng_gfx_reset_history();
+}
+
+/* --- events --- */
+static const char *ground_sound(int kind) {
+    static const char *const names[GROUND_COUNT] = { "footstep_sand", "footstep_dirt", "footstep_grass", "footstep_dirt", "footstep_rock", "footstep_snow", "footstep_mud", "footstep_rock" };
+    return names[clampi(kind, 0, GROUND_COUNT - 1)];
+}
+static const char *creature_sound(const creature_def *d, const char *what) {
+    static char name[48];
+    const char *kind = d->mind == MIND_DRONE ? "drone" : d->mind == MIND_HUMAN ? "human" : strstr(d->id, "wolf") ? "wolf" : strstr(d->id, "boar") ? "boar"
+        : strstr(d->id, "deer") ? "deer" : strstr(d->id, "bear") ? "bear" : strstr(d->id, "crawl") ? "crawler" : "mutant";
+    const char *call = !strcmp(kind, "wolf") ? "howl" : !strcmp(kind, "boar") ? "grunt" : !strcmp(kind, "deer") ? "call" : !strcmp(kind, "bear") ? "roar"
+        : !strcmp(kind, "crawler") ? "hiss" : !strcmp(kind, "human") ? "shout" : !strcmp(kind, "drone") ? "alert" : "moan";
+    snprintf(name, sizeof name, "%s_%s", kind, !strcmp(what, "call") ? call : !strcmp(what, "attack") && d->mind == MIND_DRONE ? "shoot" : what);
+    return name;
+}
+static const char *shot_sound(const content *c, u16 item) {
+    if (item >= c->item_count) return "turret";
+    const item_def *d = &c->items[item];
+    const char *id = d->id;
+    if (d->attack == ATTACK_BOW) return "bow_release";
+    if (d->attack == ATTACK_THROW) return "swing";
+    if (strstr(id, "coil") || strstr(id, "rail")) return "coilgun";
+    if (strstr(id, "plasma")) return "plasma";
+    if (strstr(id, "tesla")) return "tesla";
+    if (strstr(id, "laser")) return "laser";
+    if (strstr(id, "shotgun")) return "shot_shotgun";
+    if (strstr(id, "sniper") || strstr(id, "launcher")) return "shot_sniper";
+    if (strstr(id, "rifle")) return "shot_rifle";
+    return "shot_pistol";
+}
+static void node_felled(const sim *s, u32 node) {
+    const node_spawn *n = &s->layout->nodes[node];
+    const node_def *d = &s->c->nodes[n->type];
+    const float height = s->c->models[d->model].height * n->scale;
+    if (height < 3 || d->tool != TOOL_CHOP) {
+        fx_burst(BURST_DUST, v3_add(n->pos, v3(0, 0.3f, 0)), v3(0, 1, 0), 1, 0x60707880);
+        sound_at(d->tool == TOOL_MINE ? "rock_break" : "pickup", n->pos, 1, 40);
+        return;
+    }
+    sound_at("tree_fall", n->pos, 1, 90);
+    for (size_t i = 0; i < COUNT(fallers); i++) if (!fallers[i].v.count) {
+        const vec3 away = v3_sub(n->pos, s->player.body.pos);
+        fallers[i] = (faller){ vis_create_content(d->model, n->pos, n->yaw, n->scale, TINT_DEFAULT), n->pos, n->yaw, n->scale, 0, atan2f(away.x, away.z) };
+        break;
+    }
+    fx_burst(BURST_LEAVES, v3_add(n->pos, v3(0, height * 0.5f, 0)), v3(0, 1, 0), 1.5f, 0xff34506a);
+}
+
+static void on_event(sim *s, const sim_event *e) {
+    const content *c = s->c;
+    const vec3 up = { 0, 1, 0 }, back = v3_mul(look_dir(g.yaw, g.pitch), -1);
+    const float near = v3_dist(e->pos, g.eye);
+    switch ((event_kind)e->kind) {
+    case EV_PICKUP: sound("pickup", BUS_SFX, 0.7f); break;
+    case EV_CRAFTED: sound("craft_done", BUS_UI, 0.8f); break;
+    case EV_CRAFT_FAILED: sound("craft_fail", BUS_UI, 0.8f); break;
+    case EV_RESEARCHED: sound("research_done", BUS_UI, 1); break;
+    case EV_SKILL_UP: sound("skill_up", BUS_UI, 0.7f); break;
+    case EV_ITEM_BROKE: sound("item_break", BUS_SFX, 1); break;
+    case EV_SWING: swing_t = 0; sound("swing", BUS_SFX, 0.7f); break;
+    case EV_HIT_NODE: {
+        const node_def *d = &c->nodes[e->id];
+        const int chop = d->tool == TOOL_CHOP, mine = d->tool == TOOL_MINE;
+        sound_at(chop ? "chop" : mine ? "mine" : "hit_dirt", e->pos, 1, 60);
+        fx_burst(BURST_CHIPS, e->pos, back, 0.8f, chop ? 0xff40607c : mine ? 0xff868a8e : 0xff3c6440);
+        if (mine) fx_burst(BURST_SPARKS, e->pos, back, 0.4f, 0xff60b0ff);
+        break; }
+    case EV_NODE_GONE: node_felled(s, e->index); break;
+    case EV_HIT_CREATURE: {
+        const int machine = e->index < MAX_CREATURES && s->creatures[e->index].def < c->creature_count && c->creatures[s->creatures[e->index].def].mind == MIND_DRONE;
+        fx_burst(machine ? BURST_SPARKS : BURST_BLOOD, e->pos, back, 1, 0xff60b0ff);
+        sound_at(machine ? "hit_metal" : "hit_flesh", e->pos, 1, 50);
+        danger = maxf(danger, 0.8f);
+        break; }
+    case EV_HIT_PIECE: case EV_HIT_GROUND: {
+        const vec3 n = e->kind == EV_HIT_GROUND ? e->pos2 : back;
+        fx_burst(BURST_CHIPS, e->pos, n, 0.6f, 0xff808488);
+        sound_at(e->kind == EV_HIT_GROUND ? "hit_dirt" : e->id < c->piece_count && c->pieces[e->id].tier == 0 ? "hit_wood" : e->id < c->piece_count && c->pieces[e->id].tier == 2 ? "hit_stone" : "hit_metal", e->pos, 0.9f, 50);
+        break; }
+    case EV_CREATURE_DIED: sound_at(creature_sound(&c->creatures[e->id], "die"), e->pos, 1, 70);
+        if (c->creatures[e->id].mind == MIND_DRONE) fx_burst(BURST_EXPLOSION, e->pos, up, 0.4f, 0);
+        break;
+    case EV_CREATURE_CALL: sound_at(creature_sound(&c->creatures[e->id], "call"), v3_add(e->pos, up), 1, 140); break;
+    case EV_CREATURE_ATTACK:
+        sound_at(creature_sound(&c->creatures[e->id], "attack"), e->pos, 1, 80);
+        danger = 1;
+        if (e->value > 0) { const float f[3] = { 14, 9, 4 }; fx_flash(e->pos, 8, f, 0.07f); fx_beam(e->pos, e->pos2, 0x9080d0ff, 0.015f, 0.09f); }
+        break;
+    case EV_SHOT: {
+        const int gun = e->id >= c->item_count || c->items[e->id].attack == ATTACK_GUN;
+        const char *name = shot_sound(c, e->id);
+        if (e->index == NONE32) { sound(name, BUS_SFX, 1); kick = 1; } else sound_at(e->id < c->item_count ? name : "turret", e->pos, 1, 160);
+        if (gun) {
+            const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
+            const vec3 at = e->index == NONE32 ? v3_add(v3_mad(e->pos, dir, 0.9f), v3(cosf(g.yaw) * 0.14f, -0.12f, -sinf(g.yaw) * 0.14f)) : e->pos;
+            const float f[3] = { 26, 17, 8 };
+            fx_flash(at, 11, f, 0.06f);
+            fx_burst(BURST_SPARKS, at, dir, 0.4f, 0xff70c8ff);
+            fx_burst(BURST_SMOKE, at, dir, 0.15f, 0x30a0a0a0);
+        }
+        break; }
+    case EV_DRY_FIRE: if (e->index == NONE32) sound("dry_fire", BUS_SFX, 1); break;
+    case EV_RELOAD: sound("reload", BUS_SFX, 1); break;
+    case EV_BEAM: {
+        const int tesla = e->id < c->item_count && strstr(c->items[e->id].id, "tesla");
+        const u32 color = tesla ? 0xffffb0a0 : 0xff4060ff;
+        vec3 from = e->pos;
+        if (e->index == NONE32) { from = v3_add(v3_mad(e->pos, look_dir(g.yaw, g.pitch), 0.8f), v3(cosf(g.yaw) * 0.16f, -0.13f, -sinf(g.yaw) * 0.16f)); kick = maxf(kick, 0.3f); }
+        if (tesla) {                                           /* jagged */
+            vec3 a = from;
+            static rng jag = { 99 };
+            for (int i = 1; i <= 7; i++) {
+                vec3 b = v3_lerp(from, e->pos2, (float)i / 7);
+                if (i < 7) b = v3_add(b, v3(rng_range(&jag, -0.25f, 0.25f), rng_range(&jag, -0.25f, 0.25f), rng_range(&jag, -0.25f, 0.25f)));
+                fx_beam(a, b, color, 0.03f, 0.12f);
+                a = b;
+            }
+        } else { fx_beam(from, e->pos2, color, 0.03f, 0.1f); fx_beam(from, e->pos2, 0xffd0d8ff, 0.01f, 0.1f); }
+        fx_burst(BURST_ENERGY, e->pos2, back, 0.5f, color);
+        const float f[3] = { tesla ? 6.0f : 16, tesla ? 8.0f : 3, tesla ? 20.0f : 2 };
+        fx_flash(e->pos2, 6, f, 0.1f);
+        if (e->index == NONE32) sound(shot_sound(c, e->id), BUS_SFX, 0.8f); else sound_at("laser", e->pos, 1, 120);
+        break; }
+    case EV_EXPLOSION: fx_burst(BURST_EXPLOSION, e->pos, up, clampf(e->value / 5, 0.4f, 2), 0); sound_at("explosion", e->pos, 1, 300);
+        shake = maxf(shake, clampf(1.4f - near / (e->value * 5 + 1), 0, 1)); break;
+    case EV_PLAYER_HURT: g.hurt = minf(1, g.hurt + 0.25f + e->value * 0.02f); if (e->value >= 2) { sound("hurt", BUS_SFX, 0.9f); shake = maxf(shake, 0.25f); } break;
+    case EV_PLAYER_DIED: sound("death", BUS_SFX, 1); break;
+    case EV_FOOTSTEP: {
+        const phys_body *b = e->index == PHYS_NONE ? 0 : phys_get(s->phys, e->index);
+        const char *name = ground_sound(e->id);
+        if (s->player.in_water) name = "footstep_water";
+        else if (b && b->kind == BODY_PIECE) { const u8 tier = c->pieces[s->pieces[b->owner].def].tier; name = tier == 0 ? "footstep_wood" : tier == 2 ? "footstep_rock" : "footstep_metal"; }
+        sound(name, BUS_SFX, clampf(0.25f + e->value * 0.03f, 0.2f, 0.7f));
+        break; }
+    case EV_JUMP: sound("jump", BUS_SFX, 0.4f); break;
+    case EV_LAND: sound("land", BUS_SFX, clampf(e->value / 12, 0.2f, 1)); land_dip = clampf(e->value * 0.012f, 0, 0.16f); break;
+    case EV_SPLASH: sound_at("splash", e->pos, 1, 50); fx_burst(BURST_SPLASH, v3(e->pos.x, SEA_LEVEL + s->weather.flood, e->pos.z), up, 1, 0); break;
+    case EV_PIECE_PLACED: sound_at("build_place", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 0.8f, 0x50808890); break;
+    case EV_PIECE_REMOVED: sound_at("build_remove", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 1, 0x50808890); break;
+    case EV_PIECE_COLLAPSED: sound_at("build_collapse", e->pos, 1, 120); fx_burst(BURST_DUST, v3_add(e->pos, up), up, 3, 0x80808890); break;
+    case EV_PIECE_UPGRADED: sound_at("build_place", e->pos, 1, 50); fx_burst(BURST_SPARKS, v3_add(e->pos, up), up, 1, 0xff70c0ff); break;
+    case EV_DOOR: sound_at(e->value > 0 ? "door_open" : "door_close", e->pos, 1, 30); break;
+    case EV_SWITCH: sound_at("switch", e->pos, 1, 20); break;
+    case EV_LINKED: sound_at("link", e->pos, 1, 20); break;
+    case EV_EAT: sound("eat", BUS_SFX, 1); break;
+    case EV_DRINK: sound("drink", BUS_SFX, 1); break;
+    case EV_HEAL: sound("heal", BUS_SFX, 1); break;
+    case EV_EQUIP: sound("equip", BUS_SFX, 0.6f); break;
+    case EV_RAID_START: sound("raid_horn", BUS_SFX, 1); danger = 1; break;
+    case EV_OBJECTIVE: sound("research_done", BUS_UI, 1); break;
+    case EV_GAME_WON: g.won = 0.001f; sound("research_done", BUS_UI, 1); break;
+    default: break;
+    }
+}
+
+void scene_before_tick(const sim *s) {
+    player_prev = s->player.body.pos;
+    eye_prev = eye_now;
+    for (int i = 0; i < MAX_CREATURES; i++) { creatures[i].prev = s->creatures[i].body.pos; creatures[i].prev_yaw = s->creatures[i].yaw; }
+    for (int i = 0; i < MAX_PROJECTILES; i++) shot_prev[i] = s->projectiles[i].pos;
+}
+
+void scene_after_tick(sim *s) {
+    for (int i = 0; i < s->event_count; i++) on_event(s, &s->events[i]);
+    eye_now = player_eye(s).y - s->player.body.pos.y;
+    if (v3_dist(player_prev, s->player.body.pos) > 5) { player_prev = s->player.body.pos; eng_gfx_reset_history(); stream_update(s, player_prev, set.view_distance, 1); }
+    /* A share of the nodes each tick, regrowth is slow */
+    const int n = s->layout->node_count, part = (int)(s->tick % 16);
+    for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_NODE_GONE) { shown_gone[s->events[i].index] = 1; stream_node_changed(s->events[i].index); }
+    for (int i = part; i < n; i += 16) if (shown_gone[i] != s->nodes[i].gone) { shown_gone[i] = s->nodes[i].gone; stream_node_changed((u32)i); }
+}
+
+/* --- per-frame sync --- */
+static float turn(float from, float to, float t) {
+    const float d = fmodf(to - from + 9 * PI_F, 2 * PI_F) - PI_F;
+    return from + d * t;
+}
+
+static void pieces_frame(const sim *s, float dt) {
+    for (int i = 0; i < MAX_PIECES; i++) {
+        const piece *p = &s->pieces[i];
+        piece_vis *v = &pieces[i];
+        const int used = i < s->piece_top && p->used && p->def != NONE16;
+        if (!used) { if (v->v.count) { vis_free(&v->v); } v->def = NONE16; continue; }
+        const piece_def *d = &s->c->pieces[p->def];
+        if (!v->v.count || v->def != p->def || v->pos.x != p->pos.x || v->pos.y != p->pos.y || v->pos.z != p->pos.z || v->yaw != p->yaw) {
+            vis_free(&v->v);
+            vec3 pos; float yaw;
+            piece_pose(p, d, &pos, &yaw);
+            *v = (piece_vis){ vis_create_content(d->model, pos, yaw, 1, TINT_DEFAULT), p->def, p->open, p->pos, p->yaw, yaw, -1 };
+        }
+        if (d->shape == SHAPE_DOOR) {
+            vec3 pos; float yaw;
+            piece_pose(p, d, &pos, &yaw);
+            if (fabsf(yaw - v->shown_yaw) > 0.002f) { v->shown_yaw = turn(v->shown_yaw, yaw, minf(dt * 9, 1)); vis_move(&v->v, pos, quat_yaw(v->shown_yaw), 1); }
+        }
+        const int dark = d->device == DEVICE_LIGHT && p->device != NONE16 && !s->devices[p->device].active;
+        const float state = floorf(p->hp / d->hp * 8) - (dark ? 100 : 0);
+        if (state != v->hp) {                                  /* damaged things look dirty, lamps glow when on */
+            v->hp = state;
+            const u32 k = (u32)(255 * lerpf(0.55f, 1, clampf(p->hp / d->hp, 0, 1)));
+            vis_tint(&v->v, 0x80000000u | k << 16 | k << 8 | k);
+        }
+    }
+}
+
+static void containers_frame(const sim *s) {
+    for (int i = 0; i < s->container_top; i++) {
+        const container *k = &s->containers[i];
+        vis *v = &containers[i];
+        if (!k->used || !k->kind) { vis_free(v); continue; }
+        if (v->count && container_owner[i] != k->owner) vis_free(v);
+        if (!v->count) {
+            int model = -1; vec3 pos = k->pos; float yaw = 0;
+            if (k->kind == 1 && i < s->layout->loot_count) {
+                const loot_spawn *l = &s->layout->loot[i];
+                model = s->c->loot[l->table].model; pos = l->pos; yaw = l->yaw;
+            } else if (k->owner == NONE32) model = content_find_model(s->c, "corpse_bag");
+            else continue;                                     /* creatures show their own body */
+            if (v3_dist(pos, g.eye) > 260) continue;
+            *v = vis_create_content(model, pos, yaw, 1, TINT_DEFAULT);
+            container_looted[i] = 0xff;
+            container_owner[i] = k->owner;
+        }
+        if (container_looted[i] != k->looted) { container_looted[i] = k->looted; vis_tint(v, k->looted ? 0x80808080u : TINT_DEFAULT); }
+    }
+}
+
+static void creatures_frame(const sim *s, float alpha, float dt) {
+    static u32 frame;
+    frame++;
+    for (int i = 0; i < MAX_CREATURES; i++) {
+        const creature *k = &s->creatures[i];
+        creature_vis *v = &creatures[i];
+        const vec3 pos = v3_dist(v->prev, k->body.pos) > 5 ? k->body.pos : v3_lerp(v->prev, k->body.pos, alpha);
+        const float dist = v3_dist(pos, g.eye);
+        const int want = k->used && dist < 320;
+        if (v->on && (!want || v->def != k->def)) { rig_free(&v->body); vis_free(&v->weapon); v->on = 0; }
+        if (!want) continue;
+        const creature_def *d = &s->c->creatures[k->def];
+        if (!v->on) {
+            const u32 tint = 0x80000000u | (u32)(clampf(d->tint[2], 0, 1) * 255) << 16 | (u32)(clampf(d->tint[1], 0, 1) * 255) << 8 | (u32)(clampf(d->tint[0], 0, 1) * 255);
+            if (g_assets.model_of[d->model] == NONE16 || rig_create(&v->body, g_assets.model_of[d->model], (tint & 0xffffff) ? tint : TINT_DEFAULT)) continue;
+            if (d->weapon_model != NONE16) v->weapon = vis_create_content(d->weapon_model, pos, 0, 1, TINT_DEFAULT);
+            v->def = k->def;
+            v->on = 1;
+        }
+        static const u8 clips[] = { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE };
+        const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
+        const int every = dist < 40 ? 1 : dist < 90 ? 2 : 5;
+        const quat q = quat_yaw(yaw);
+        rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, pos, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
+        vec3 hp; quat hq;
+        if (v->weapon.count && !rig_bone(&v->body, "grip_r", pos, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
+        if (k->burn > 0) fx_fire(v3_add(pos, v3(0, d->height * 0.4f, 0)), 0.8f, dt);
+        if (d->mind == MIND_DRONE && k->mode != CM_DEAD) loop_want(LOOP_DRONE, pos);
+    }
+}
+
+static void loose_frame(const sim *s, float alpha, float dt) {
+    for (int i = 0; i < MAX_DROPS; i++) {
+        const drop *d = &s->drops[i];
+        if (drops[i].count && (!d->used || drop_item[i] != d->stack.item)) vis_free(&drops[i]);
+        if (!d->used) continue;
+        if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; }
+        if (v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f) vis_move(&drops[i], v3_add(d->pos, v3(0, 0.04f, 0)), quat_mul(quat_yaw((float)i), quat_axis(v3(0, 0, 1), 1.45f)), 1);
+    }
+    static int models[PROJ_FIRE + 1]; static int ready;
+    if (!ready) {
+        ready = 1;
+        for (size_t i = 0; i < COUNT(models); i++) models[i] = -1;
+        models[PROJ_ARROW] = content_find_model(s->c, "ammo_arrow"); models[PROJ_SPEAR] = content_find_model(s->c, "wpn_spear_stone");
+        models[PROJ_GRENADE] = content_find_model(s->c, "wpn_grenade"); models[PROJ_MOLOTOV] = content_find_model(s->c, "wpn_molotov"); models[PROJ_MINE] = content_find_model(s->c, "wpn_mine");
+    }
+    for (int i = 0; i < MAX_PROJECTILES; i++) {
+        const projectile *p = &s->projectiles[i];
+        if (shots[i].count && (!p->used || shot_kind[i] != p->kind)) vis_free(&shots[i]);
+        if (!p->used) continue;
+        const vec3 pos = v3_dist(shot_prev[i], p->pos) > 8 ? p->pos : v3_lerp(shot_prev[i], p->pos, alpha);
+        const int model = p->kind == PROJ_SPEAR && !stack_empty(&p->thrown) ? s->c->items[p->thrown.item].model : p->kind <= PROJ_FIRE ? models[p->kind] : -1;
+        if (!shots[i].count && model >= 0) { shots[i] = vis_create_content(model, pos, 0, 1, TINT_DEFAULT); shot_kind[i] = p->kind; }
+        if (shots[i].count) {
+            const float flat = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
+            const quat q = flat + fabsf(p->vel.y) > 0.1f ? quat_mul(quat_yaw(atan2f(-p->vel.x, -p->vel.z)), quat_axis(v3(1, 0, 0), atan2f(p->vel.y, flat))) : quat_yaw((float)i);
+            vis_move(&shots[i], pos, q, 1);
+        }
+        const vec3 tail = v3_mad(pos, v3_norm(p->vel), -1.6f);
+        if (p->kind == PROJ_BULLET) scene_line(tail, pos, 0xc080d0ff, 0.012f);
+        if (p->kind == PROJ_PLASMA) { scene_line(v3_mad(pos, v3_norm(p->vel), -0.5f), pos, 0xffffc060, 0.07f); fx_burst(BURST_ENERGY, pos, v3(0, 0, 0), 6 * dt, 0xffffb060); }
+        if (p->kind == PROJ_ROCKET) { fx_smoke(pos, 1, dt * 6, 0x90b0b0b0); fx_fire(pos, 0.3f, dt * 2); }
+        if (p->kind == PROJ_FLAME) fx_burst(BURST_FIRE, pos, v3(0, 0, 0), 9 * dt, 0);
+        if (p->kind == PROJ_FIRE || p->kind == PROJ_MOLOTOV) fx_fire(pos, p->kind == PROJ_FIRE ? 1.6f : 0.2f, dt);
+    }
+    for (size_t i = 0; i < COUNT(fallers); i++) {
+        faller *f = &fallers[i];
+        if (!f->v.count) continue;
+        f->t += dt;
+        const float a = minf(f->t * f->t * 0.55f, PI_F * 0.48f), sink = maxf(f->t - 4, 0) * 0.5f;
+        vis_move(&f->v, v3_add(f->pos, v3(0, -sink, 0)), quat_mul(quat_axis(v3(cosf(f->dir), 0, -sinf(f->dir)), a), quat_yaw(f->yaw)), f->scale);
+        if (f->t > 6) vis_free(&f->v);
+    }
+}
+
+static int light_count; static eng_light lights[512];
+static void light_add(vec3 pos, float radius, float r, float green, float b) {
+    if (light_count < (int)COUNT(lights) && radius > 0) lights[light_count++] = (eng_light){ { pos.x, pos.y, pos.z }, radius, { r, green, b }, 0 };
+}
+static int light_order(const void *a, const void *b) {
+    const eng_light *x = a, *y = b;
+    const float dx = v3_dist(v3(x->pos[0], x->pos[1], x->pos[2]), g.eye) - x->radius, dy = v3_dist(v3(y->pos[0], y->pos[1], y->pos[2]), g.eye) - y->radius;
+    return dx > dy ? 1 : dx < dy ? -1 : 0;
+}
+
+static void devices_frame(const sim *s, float dt) {
+    for (int i = 0; i < s->device_top; i++) {
+        const device *d = &s->devices[i];
+        if (!d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used) continue;
+        const piece *p = &s->pieces[d->piece];
+        const piece_def *def = &s->c->pieces[p->def];
+        const float dist = v3_dist(p->pos, g.eye);
+        const float h = s->c->models[def->model].height;
+        if (dist > 160 || !d->active) continue;
+        const vec3 top = v3_add(p->pos, v3(0, h, 0)), mid = v3_add(p->pos, v3(0, h * 0.5f, 0));
+        const int fire = def->station == STATION_CAMPFIRE || def->station == STATION_KILN || def->station == STATION_FORGE;
+        if (def->light_radius > 0) {
+            const float flicker = fire || strstr(def->id, "oil") ? 0.85f + 0.15f * sinf(g.time * 11 + (float)i) * sinf(g.time * 7.3f + (float)i * 2) : 1;
+            const float k = 11 * flicker;
+            light_add(v3_add(p->pos, v3(0, fire ? 0.6f : h * 0.85f, 0)), def->light_radius, def->light_color[0] * k, def->light_color[1] * k, def->light_color[2] * k);
+        }
+        if (d->kind == DEVICE_STATION) {
+            if (def->station == STATION_CAMPFIRE) { if (dist < DISTANT) fx_fire(v3_add(p->pos, v3(0, 0.15f, 0)), 1, dt); loop_want(LOOP_FIRE, p->pos); }
+            else if (fire) { if (dist < DISTANT) fx_smoke(top, 1, dt, 0x60383838); loop_want(LOOP_FORGE, p->pos); }
+            else loop_want(LOOP_MACHINE, p->pos);
+            if (def->station == STATION_ARC_FURNACE && dist < 40) fx_burst(BURST_SPARKS, mid, v3(0, 1, 0), 3 * dt, 0xffffc090);
+        }
+        if (d->kind == DEVICE_GENERATOR) { if (dist < DISTANT) fx_smoke(top, 0.8f, dt, 0x70303030); loop_want(LOOP_GENERATOR, p->pos); }
+        if (d->kind == DEVICE_WIND) loop_want(LOOP_TURBINE, top);
+        if (d->kind == DEVICE_PUMP) loop_want(LOOP_PUMP, p->pos);
+        if (d->kind == DEVICE_REACTOR || d->kind == DEVICE_SHIELD) loop_want(LOOP_HUM, p->pos);
+        if (d->kind == DEVICE_ALARM && s->raid_active) loop_want(LOOP_ALARM, p->pos);
+    }
+}
+
+/* --- the player's own body and hands --- */
+static void self_frame(const sim *s, vec3 feet, float dt) {
+    const player *p = &s->player;
+    const int third = g.third_person || p->life.dead;
+    const item_stack *h = &p->bag[p->hotbar];
+    const int item = stack_empty(h) || (g.building && !third) ? NONE16 : h->item;     /* hands free while building */
+    if (held_item != item) {
+        vis_free(&held);
+        held_item = (u16)item;
+        if (item != NONE16) held = vis_create_content(s->c->items[item].model, feet, 0, 1, TINT_DEFAULT);
+        swing_t = 1;
+    }
+    swing_t = minf(1, swing_t + dt * 3);
+    kick = maxf(0, kick - dt * 7);
+    land_dip = maxf(0, land_dip - dt * 0.5f);
+    const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
+    const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
+    if (third) {
+        if (!self_shown) { rig_create(&self, assets_model("char_survivor"), TINT_DEFAULT); self_shown = 1; vis_free(&arms.v); rig_free(&arms); }
+        const quat q = quat_yaw(g.yaw);
+        const int clip = p->life.dead ? CLIP_DIE : !p->body.grounded && fabsf(p->body.vel.y) > 1.5f ? CLIP_JUMP : swing_t < 1 && d && d->attack != ATTACK_GUN ? CLIP_SWING
+            : kick > 0 ? CLIP_SHOOT : p->draw > 0 ? CLIP_AIM : speed > 4.4f ? CLIP_RUN : speed > 0.4f ? CLIP_WALK : p->crouching ? CLIP_CROUCH : CLIP_IDLE;
+        rig_update(&self, clip, -1, dt * (clip == CLIP_RUN || clip == CLIP_WALK ? clampf(speed / (clip == CLIP_RUN ? 5.5f : 2.2f), 0.6f, 1.6f) : 1), feet, q, 1, 1);
+        for (int i = 0; i < WEAR_COUNT; i++) {
+            const int w = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
+            if (w != worn_item[i]) {
+                rig_free(&worn[i]);
+                worn_item[i] = (u16)w;
+                if (w != NONE16 && g_assets.model_of[s->c->items[w].model] != NONE16) rig_create(&worn[i], g_assets.model_of[s->c->items[w].model], TINT_DEFAULT);
+            }
+            rig_follow(&worn[i], &self, feet, q, 1);
+        }
+        vec3 hp; quat hq;
+        if (held.count) { if (!rig_bone(&self, "grip_r", feet, q, 1, &hp, &hq)) vis_move(&held, hp, hq, 1); else vis_move(&held, v3_add(feet, v3(0, 1, 0)), q, 1); }
+        return;
+    }
+    if (self_shown) {
+        rig_free(&self);
+        for (int i = 0; i < WEAR_COUNT; i++) { rig_free(&worn[i]); worn_item[i] = NONE16; }
+        self_shown = 0;
+    }
+    if (!arms.v.count) rig_create(&arms, assets_model("arms_first_person"), TINT_INDOOR);
+    /* Hands live in camera space, shrunk towards the eye so they don't poke through walls */
+    const float near = 0.5f, aim = p->draw > 0 || zoom > 1.05f ? 1 : 0;
+    static float raise;
+    raise += (aim - raise) * minf(dt * 12, 1);
+    const float bobx = sinf(bob_phase) * 0.012f * bob_amount, boby = -fabsf(cosf(bob_phase)) * 0.014f * bob_amount;
+    vec3 off = v3(lerpf(0.2f, 0.0f, raise) + bobx - sway_x, lerpf(-0.21f, -0.13f, raise) + boby + sway_y - land_dip * 0.4f, -0.42f + kick * 0.06f + maxf(p->draw, 0) * 0.05f);
+    quat tilt = quat_axis(v3(1, 0, 0), kick * 0.12f);
+    if (swing_t < 1) {
+        const float a = sinf(swing_t * PI_F), b = swing_t < 0.35f ? swing_t / 0.35f : 1 - (swing_t - 0.35f) / 0.65f;
+        const int stab = d && d->damage_type == DMG_PIERCE && d->kind == ITEM_WEAPON;
+        if (stab) off = v3_add(off, v3(-0.08f * a, 0.05f * a, -0.35f * a));
+        else { off = v3_add(off, v3(-0.16f * a, 0.12f * b - 0.1f * swing_t, -0.14f * a)); tilt = quat_mul(quat_axis(v3(0, 0, 1), 0.5f * a), quat_axis(v3(1, 0, 0), 0.7f * (1 - swing_t) * b - 1.5f * a)); }
+    }
+    if (p->reload > 0) { off.y -= 0.1f; tilt = quat_mul(quat_axis(v3(0, 0, 1), 0.5f), quat_axis(v3(1, 0, 0), 0.5f)); }
+    if (p->life.sleeping || g.building) off.y -= g.building ? 0.12f : 1;
+    const quat view = quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), q = quat_mul(view, tilt);
+    const vec3 grip = v3_add(g.eye, v3_mul(quat_rotate(view, off), near));
+    /* Upright tools are modelled pointing to -z, melee ones look better raised */
+    const int melee = d && (d->attack == ATTACK_MELEE || d->kind == ITEM_TOOL);
+    vis_move(&held, grip, melee ? quat_mul(q, quat_axis(v3(1, 0, 0), 0.85f)) : q, near);
+    /* The arms model has its right grip at grip_r in the bind pose */
+    rig_update(&arms, CLIP_IDLE, 0, dt, v3(0, 0, 0), quat_yaw(0), 1, 1);
+    vec3 gp; quat gq;
+    if (!rig_bone(&arms, "grip_r", v3(0, 0, 0), quat_yaw(0), 1, &gp, &gq)) rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, gp), near)), q, near, 0);
+    else rig_update(&arms, CLIP_IDLE, 0, 0, v3_sub(grip, v3_mul(quat_rotate(q, v3(0.17f, -0.02f, -0.42f)), near)), q, near, 0);
+}
+
+static void ghost_frame(const sim *s) {
+    const int show = g.building && g.build_tool == BUILD_PLACE && g.build_def >= 0;
+    const int model = show ? s->c->pieces[g.build_def].model : -1;
+    if (model != ghost_model) { vis_free(&ghost); ghost_model = model; if (show) ghost = vis_create_content(model, v3(0, -1000, 0), 0, 1, TINT_INDOOR); }
+    if (!show) return;
+    build_snap(s, g.build_def, player_eye(s), look_dir(g.yaw, g.pitch), g.build_yaw, &g.ghost);
+    /* Shown through the pose a real piece would get, doors turn about their hinge */
+    piece fake = { .def = (u16)g.build_def, .used = 1, .pos = g.ghost.pos, .yaw = g.ghost.yaw };
+    vec3 pos; float yaw;
+    piece_pose(&fake, &s->c->pieces[g.build_def], &pos, &yaw);
+    vis_move(&ghost, pos, quat_yaw(yaw), 1.003f);
+    vis_tint(&ghost, g.ghost.ok ? 0x24a0ff90 : 0x246070ff);
+}
+
+/* --- weather and light --- */
+static void ease(float *v, float to, float t) { *v += (to - *v) * t; }
+
+static void env_frame(const sim *s, float dt, int snap) {
+    eng_env *e = eng_env_get();
+    const float t = snap ? 1 : 1 - expf(-dt * 0.7f);
+    static const weather none = { .cloud = 0.35f, .wind = 4 };
+    const weather *w = s ? &s->weather : &none;
+    const double time = s ? s->time : DAY_SECONDS * 0.735;
+    const float h = sun_height(time);
+    vec3 dir = sun_direction(time);
+    const float gloom = clampf(maxf(w->cloud * w->cloud, maxf(w->rain, maxf(w->dust, w->snow))), 0, 1);
+    static const float fogs[BIOME_COUNT] = { 0.0016f, 0.0011f, 0.0026f, 0.0010f, 0.0052f };
+    static const float murk[BIOME_COUNT] = { 0.35f, 0.4f, 0.5f, 0.1f, 0.95f };
+    static const float tints[BIOME_COUNT][3] = { { 0.97f, 1, 1.02f }, { 1.05f, 0.99f, 0.9f }, { 0.98f, 1, 0.96f }, { 0.94f, 0.99f, 1.06f }, { 0.97f, 1.03f, 0.9f } };
+    static const float hazes[BIOME_COUNT][3] = { { 0.62f, 0.7f, 0.76f }, { 0.78f, 0.68f, 0.55f }, { 0.62f, 0.67f, 0.66f }, { 0.72f, 0.79f, 0.88f }, { 0.55f, 0.62f, 0.45f } };
+    const biome b = s ? terrain_biome(s->ground, g.eye.x, g.eye.z) : BIOME_COAST;
+
+    /* One shadow-casting light: the sun, handed over to the moon while both are too weak to notice */
+    const int sun = h > -0.03f;
+    const float low = 1 - smoothf(0.02f, 0.45f, h);
+    if (sun) {
+        const float k = 17 * smoothf(-0.03f, 0.3f, h) * (1 - 0.9f * gloom);
+        const float haze = w->dust;
+        e->sun_color[0] = k; e->sun_color[1] = k * lerpf(0.93f, 0.52f, low) * (1 - 0.15f * haze); e->sun_color[2] = k * lerpf(0.83f, 0.22f, low) * (1 - 0.45f * haze);
+        vec3 l = dir;
+        l.y = maxf(l.y, 0.06f);
+        l = v3_norm(l);
+        eng_sun_set((const float[3]){ l.x, l.y, l.z });
+    } else {
+        const float k = 1.5f * smoothf(-0.03f, -0.25f, h) * (1 - 0.85f * gloom);
+        e->sun_color[0] = k * 0.62f; e->sun_color[1] = k * 0.78f; e->sun_color[2] = k * 1.1f;
+        const vec3 moon = v3_norm(v3(-dir.x, maxf(-dir.y, 0.25f), -dir.z + 0.3f));
+        eng_sun_set((const float[3]){ moon.x, moon.y, moon.z });
+    }
+    e->sky_sun[0] = dir.x; e->sky_sun[1] = dir.y; e->sky_sun[2] = dir.z;
+    e->stars = smoothf(-0.02f, -0.2f, h) * (1 - gloom);
+    e->ambient = 1 + 0.8f * smoothf(0.08f, -0.08f, h);
+    ease(&e->fog_density, fogs[b] + w->rain * 0.0035f + w->dust * 0.035f + w->snow * 0.022f + (w->kind == WEATHER_OVERCAST ? 0.001f : 0) + 0.0015f * low, t);
+    ease(&e->fog_falloff, lerpf(b == BIOME_MARSH ? 0.09f : 0.025f, 0.006f, maxf(w->dust, w->snow)), t);
+    e->fog_base = 0;
+    const float dusty[3] = { 0.86f, 0.56f, 0.3f }, grey[3] = { 0.62f, 0.66f, 0.7f };
+    for (int i = 0; i < 3; i++) {
+        ease(&e->fog_color[i], lerpf(lerpf(hazes[b][i], grey[i], gloom), dusty[i], w->dust), t);
+        ease(&e->tint[i], lerpf(tints[b][i], i == 0 ? 1.1f : i == 1 ? 1 : 0.8f, w->kind == WEATHER_HEAT_WAVE ? w->intensity : w->dust), t);
+    }
+    e->tint_strength = 1;
+    ease(&e->cloud_cover, clampf(w->cloud, 0, 1), t);
+    ease(&e->cloud_dark, clampf(maxf(w->rain, w->acid) * 0.9f + w->snow * 0.4f, 0, 1), t);
+    e->wind[0] = -sinf(w->wind_yaw); e->wind[1] = -cosf(w->wind_yaw);
+    ease(&e->wind_strength, clampf(w->wind / 14, 0.1f, 2.2f), t);
+    e->water_level = SEA_LEVEL + w->flood;
+    ease(&e->wave_height, clampf(w->wind / 11, 0.15f, 2), t);
+    ease(&e->water_murk, murk[b], t);
+    e->rain = clampf(maxf(w->rain, w->acid), 0, 1); e->snow = w->snow; e->dust = w->dust;
+    ease(&e->wetness, maxf(w->rain, w->acid), t * (e->rain > 0.1f ? 0.25f : 0.05f) * 1.0f + (snap ? 1 : 0) * 0.0f);
+    const float air = s ? air_temperature(w, b, s->time, g.eye.y) : 15;
+    ease(&e->snow_cover, clampf(maxf(w->snow, smoothf(-3, -16, air) * 0.7f), 0, 1), t * 0.12f);
+    if (snap) { e->wetness = e->rain; e->snow_cover = clampf(maxf(w->snow, smoothf(-3, -16, air) * 0.7f), 0, 1); }
+    e->exposure = 0; e->saturation = 1.04f; e->vignette = 0.28f; e->grain = 0.35f;
+    if (s) {                                                   /* the body shows in the picture */
+        const survival *l = &s->player.life;
+        const float weak = 1 - smoothf(5, 40, l->health);
+        e->saturation -= 0.6f * weak + 0.25f * smoothf(30, 90, l->radiation);
+        e->vignette += 0.5f * weak + g.hurt * 0.5f + (l->sleeping ? 1.5f : 0);
+        e->grain += smoothf(20, 90, l->radiation) * 4;
+        if (l->sleeping) e->exposure = -3;
+    }
+    /* Lightning during heavy rain */
+    static float flash, wait = 9, thunder = -1;
+    static rng sky = { 4242 };
+    flash = maxf(0, flash - dt * 4);
+    if (w->rain > 0.55f && w->wind > 9 && (wait -= dt) < 0) { wait = rng_range(&sky, 7, 26); flash = 1; thunder = rng_range(&sky, 0.6f, 3.5f); }
+    if (thunder > 0 && (thunder -= dt) <= 0) sound("thunder", BUS_AMBIENT, 1);
+    e->flash = flash * flash;
+}
+
+static void roof_frame(const sim *s) {
+    float *roof = eng_roof_get();
+    static u32 next;
+    const int cx = (int)floorf(g.eye.x / 0.75f), cz = (int)floorf(g.eye.z / 0.75f);
+    for (int i = 0; i < 96; i++, next = (next + 1) & 1023) {
+        const int x = cx - 16 + (((int)(next & 31) - (cx - 16)) & 31), z = cz - 16 + (((int)(next >> 5) - (cz - 16)) & 31);
+        ray_hit hit;
+        const float top = g.eye.y + 30;
+        const int any = phys_raycast(s->phys, v3(((float)x + 0.5f) * 0.75f, top, ((float)z + 0.5f) * 0.75f), v3(0, -1, 0), 60, BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP), PHYS_NONE, &hit);
+        roof[next] = any ? hit.pos.y : -1e9f;
+    }
+}
+
+/* --- overlays --- */
+static void draw_box(vec3 pos, float yaw, float scale, const box *b, u32 color) {
+    vec3 k[8];
+    for (int i = 0; i < 8; i++) {
+        const vec3 l = v3(b->center.x + (i & 1 ? b->half.x : -b->half.x), b->center.y + (i & 2 ? b->half.y : -b->half.y), b->center.z + (i & 4 ? b->half.z : -b->half.z));
+        k[i] = v3_add(pos, v3_mul(yaw_rotate(l, yaw), scale));
+    }
+    for (int i = 0; i < 8; i++) for (int j = 1; j < 8; j <<= 1) if (!(i & j)) scene_line(k[i], k[i | j], color, 0.01f);
+}
+static void overlays(const sim *s) {
+    if (g.debug_boxes) {
+        static u32 found[512];
+        const int n = phys_sphere(s->phys, g.eye, 18, ~0u, found, 512);
+        for (int i = 0; i < n; i++) { const phys_body *b = phys_get(s->phys, found[i]); if (b) for (int k = 0; k < b->box_count; k++) draw_box(b->pos, b->yaw, b->scale, &b->boxes[k], b->kind == BODY_PIECE ? 0xff60ff60 : b->kind == BODY_CREATURE ? 0xff6060ff : 0xffffa040); }
+    }
+    static const u32 colors[] = { 0xff30c8ff, 0xffffb040, 0xff60e080 };
+    const int tool = g.building ? (int)g.build_tool - BUILD_LINK_POWER : -1;
+    const int linking = tool >= 0 && tool <= LINK_ITEM;
+    if (g.debug_nets || linking) for (int i = 0; i < s->link_top; i++) {
+        const link *l = &s->links[i];
+        if (!l->used || (linking && !g.debug_nets && l->kind != tool)) continue;
+        const piece *a = &s->pieces[s->devices[l->a].piece], *b = &s->pieces[s->devices[l->b].piece];
+        const vec3 pa = v3_add(a->pos, v3(0, 0.6f, 0)), pb = v3_add(b->pos, v3(0, 0.6f, 0));
+        if (v3_dist(pa, g.eye) > 120) continue;
+        scene_line(pa, pb, colors[l->kind], 0.025f);
+        if (l->kind == LINK_ITEM) { const vec3 m = v3_lerp(pa, pb, fmodf(g.time * 0.7f, 1)); scene_line(m, v3_add(m, v3(0, 0.12f, 0)), 0xffffffff, 0.06f); }
+    }
+    if (linking && g.link_from != NONE32 && g.link_from < (u32)s->device_top && s->devices[g.link_from].used)
+        scene_line(v3_add(s->pieces[s->devices[g.link_from].piece].pos, v3(0, 0.6f, 0)), s->target.pos, colors[tool], 0.02f);
+    if (g.debug_ai) for (int i = 0; i < MAX_CREATURES; i++) {
+        const creature *c = &s->creatures[i];
+        if (!c->used) continue;
+        const vec3 head = v3_add(c->body.pos, v3(0, 2, 0));
+        static const u32 modes[] = { 0xff808080, 0xffc0c0c0, 0xff40e0ff, 0xff4080ff, 0xff2020ff, 0xffffc040, 0xff40ffc0, 0xffff40ff, 0xff000000 };
+        scene_line(c->body.pos, v3_add(head, v3(0, 6, 0)), modes[c->mode], 0.03f);
+        scene_line(head, c->goal, modes[c->mode], 0.015f);
+    }
+}
+
+static void lights_frame(const sim *s) {
+    if (s) {
+        const item_stack *h = &s->player.bag[s->player.hotbar];
+        item_stats st;
+        float shine = 0;
+        if (!stack_empty(h)) { stack_stats(s->c, h, &st); shine = st.v[STAT_light]; }
+        for (int i = 0; i < WEAR_COUNT; i++) if (!stack_empty(&s->player.worn[i])) { stack_stats(s->c, &s->player.worn[i], &st); shine = maxf(shine, st.v[STAT_light]); }
+        if (shine > 0) {
+            const vec3 at = v3_add(v3_mad(g.eye, look_dir(g.eye_yaw, g.eye_pitch), 0.7f), v3(0, 0.15f, 0));
+            const int torch = !stack_empty(h) && strstr(s->c->items[h->item].id, "torch");
+            const float k = torch ? 9 * (0.85f + 0.15f * sinf(g.time * 13) * sinf(g.time * 7)) : 8;
+            light_add(at, shine, k, k * (torch ? 0.55f : 0.95f), k * (torch ? 0.22f : 0.85f));
+        }
+    }
+    light_count += fx_lights(lights + light_count, (int)COUNT(lights) - light_count);
+    if (light_count > 250) { qsort(lights, (size_t)light_count, sizeof *lights, light_order); light_count = 250; }
+    eng_lights_set(lights, (u32)light_count);
+    light_count = 0;
+}
+
+void scene_frame(sim *s, float alpha, float dt) {
+    g.hurt = maxf(0, g.hurt - dt * 1.2f);
+    static int was;
+    const int snap = was != (s != 0) || attached != s;
+    was = s != 0;
+    if (!s) {                                                  /* title: a slow look over the drowned coast */
+        g.eye = v3(0, 5.5f, 0);
+        g.eye_yaw = 1.45f + sinf(g.time * 0.03f) * 0.18f;
+        g.eye_pitch = 0.03f;
+        g.fov = 58;
+        env_frame(0, dt, snap);
+    } else {
+        const player *p = &s->player;
+        const vec3 feet = v3_lerp(player_prev, p->body.pos, alpha);
+        const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
+        const float moving = p->body.grounded ? clampf(speed / 5, 0, 1.3f) : 0;
+        bob_amount += (moving - bob_amount) * minf(dt * 8, 1);
+        bob_phase += dt * (5 + speed * 1.1f);
+        shake = maxf(0, shake - dt * 1.6f);
+        const float bob = set.head_bob * bob_amount;
+        static float last_yaw, last_pitch;
+        sway_x += (clampf((last_yaw - g.yaw) * 0.6f, -0.05f, 0.05f) - sway_x) * minf(dt * 10, 1);
+        sway_y += (clampf((g.pitch - last_pitch) * -0.6f, -0.05f, 0.05f) - sway_y) * minf(dt * 10, 1);
+        last_yaw = g.yaw; last_pitch = g.pitch;
+        g.eye = v3_add(feet, v3(sinf(bob_phase * 0.5f) * 0.02f * bob * cosf(g.yaw), lerpf(eye_prev, eye_now, alpha) + sinf(bob_phase) * 0.026f * bob - land_dip, -sinf(bob_phase * 0.5f) * 0.02f * bob * sinf(g.yaw)));
+        g.eye_yaw = g.yaw + shake * shake * sinf(g.time * 47) * 0.04f;
+        g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);
+        if (g.third_person || p->life.dead) {
+            const vec3 back = v3_mul(look_dir(g.eye_yaw, g.eye_pitch), -1);
+            ray_hit hit;
+            float d = 3.4f;
+            const vec3 from = v3_add(g.eye, v3(cosf(g.yaw) * 0.35f, 0.15f, -sinf(g.yaw) * 0.35f));
+            if (phys_raycast(s->phys, from, back, d, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
+            g.eye = v3_mad(from, back, d);
+            g.eye.y = maxf(g.eye.y, terrain_height(s->ground, g.eye.x, g.eye.z) + 0.2f);
+        }
+        const item_stack *h = &p->bag[p->hotbar];
+        float want = 1;
+        if (!stack_empty(h) && (eng_input_get()->buttons & 2) && !g.win && !g.console) { item_stats st; stack_stats(s->c, h, &st); const u8 a = s->c->items[h->item].attack; if (a > ATTACK_MELEE) want = maxf(st.v[STAT_zoom], 1.25f); }
+        zoom += (want - zoom) * minf(dt * 12, 1);
+        g.fov = 2 * atanf(tanf(set.fov * PI_F / 360) / zoom) * 180 / PI_F + bob_amount * (p->sprinting ? 3.0f : 0);
+        env_frame(s, dt, snap);
+        stream_update(s, g.eye, set.view_distance, 0);
+        pieces_frame(s, dt);
+        containers_frame(s);
+        creatures_frame(s, alpha, dt);
+        loose_frame(s, alpha, dt);
+        devices_frame(s, dt);
+        self_frame(s, feet, dt);
+        ghost_frame(s);
+        roof_frame(s);
+        overlays(s);
+    }
+    const eng_env *e = eng_env_get();
+    fx_frame(g.eye, v3(e->wind[0] * e->wind_strength, 0, e->wind[1] * e->wind_strength), g.freeze ? 0 : dt);
+    lights_frame(s);
+    const eng_camera cam = { { g.eye.x, g.eye.y, g.eye.z }, g.eye_yaw, g.eye_pitch, g.fov * PI_F / 180, 0.05f };
+    eng_camera_set(&cam);
+    audio_listener(g.eye, g.eye_yaw);
+    sounds_frame(s, dt);
+}

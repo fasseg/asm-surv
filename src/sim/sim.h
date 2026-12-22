@@ -5,6 +5,7 @@
 
 #define SIM_HZ 60
 #define SIM_DT (1.0f / SIM_HZ)
+#define SLEEP_RATE 40.0f                  /* day time and body run this much faster while life.sleeping */
 enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 8192, MAX_DEVICES = 2048, MAX_LINKS = 4096, MAX_CONTAINERS = 1536, CONTAINER_SLOTS = 32,
        MAX_CREATURES = 128, MAX_DROPS = 512, MAX_PROJECTILES = 256, MAX_EVENTS = 512, QUEUE_LEN = 6, MAX_ROOMS = 256, STACK_PARTS = 5 };
 
@@ -70,7 +71,9 @@ typedef struct device {
 typedef enum link_kind { LINK_POWER, LINK_WATER, LINK_ITEM } link_kind;
 typedef struct link { u8 used, kind; u16 a, b; } link;         /* device indices. Items flow a -> b */
 
-typedef struct container { u8 used, slots, looted, kind; u32 owner; item_stack slot[CONTAINER_SLOTS]; } container; /* kind 0 piece, 1 world loot, 2 corpse */
+typedef struct container { u8 used, slots, looted, kind; u32 owner; item_stack slot[CONTAINER_SLOTS]; vec3 pos; u32 body; } container;
+/* kind 0 piece, 1 world loot, 2 corpse: owner is a creature, or NONE32 for the player's, which alone uses pos (saved) and body (not saved).
+ * BODY_LOOT owner = container index */
 
 typedef struct node_state { float hp; float respawn; u32 body; u8 gone; } node_state;   /* parallel to layout.nodes */
 
@@ -85,7 +88,10 @@ typedef struct creature {
 } creature;
 
 typedef struct drop { u8 used; item_stack stack; vec3 pos, vel; float age; } drop;
-typedef struct projectile { u8 used, from_player, damage_type, kind; vec3 pos, vel; float damage, penetration, blast, life, gravity; u16 item; } projectile;
+/* PROJ_FIRE is a burning patch and PROJ_MINE a mine, both lie still. from_player: 0 creature, 1 player, 2 turret */
+typedef enum projectile_kind { PROJ_ARROW, PROJ_BULLET, PROJ_SPEAR, PROJ_GRENADE, PROJ_ROCKET, PROJ_FLAME, PROJ_PLASMA, PROJ_MOLOTOV, PROJ_MINE, PROJ_FIRE } projectile_kind;
+typedef struct projectile { u8 used, from_player, damage_type, kind; vec3 pos, vel; float damage, penetration, blast, life, gravity; u16 item, pad;
+                            item_stack thrown; /* a thrown weapon itself, to pick up again */ } projectile;
 typedef struct room { u8 used, airtight, heated; u16 cells; vec3 min, max; float temperature, clean; } room;
 
 /* What just happened, for sound, particles, messages and statistics. Cleared at the start of each tick. */
@@ -129,6 +135,7 @@ typedef struct sim {
     sim_event events[MAX_EVENTS]; int event_count;
     sim_target target;                     /* what the player looks at, updated every tick */
     int structure_dirty, network_dirty, rooms_dirty;
+    u32 derived_key;                       /* names this sim in the static caches of network.c and rooms.c, 0 until used */
     /* Saved */
     u64 seed, tick;
     double time;                           /* seconds of game time since day 0 midnight */
@@ -187,16 +194,20 @@ void craft_tick(sim *s);                                                     /* 
 int research_can(const sim *s, int research, const char **why);
 void research_command(sim *s, const sim_cmd *cmd);
 void skill_gain(sim *s, skill_kind k, float amount);
+int research_learn(sim *s, u32 slot);                                        /* uses up a blueprint */
 
 /* --- survival.c --- */
 void survival_tick(sim *s);
 void player_damage(sim *s, float amount, damage_type type, vec3 from);       /* armour applied */
 void player_respawn(sim *s);
 int consume_item(sim *s, u32 slot);
+void player_hurt(sim *s, float amount, vec3 from);                           /* ignores armour: falls, hunger, poison */
 
 /* --- player.c: movement, aiming, target --- */
 void player_tick(sim *s, const sim_input *in);
 vec3 player_eye(const sim *s);
+void player_command(sim *s, const sim_cmd *cmd);                             /* interact, use piece, close, sleep */
+void player_drop_corpse(sim *s);                                             /* bag, worn items and queued inputs into corpse containers */
 
 /* --- build.c, network.c, rooms.c --- */
 typedef struct placement { vec3 pos; float yaw; int ok; const char *why; float stability; } placement;
@@ -205,16 +216,22 @@ void build_command(sim *s, const sim_cmd *cmd);
 void build_tick(sim *s);                                                     /* stability, collapse, weather wear, doors */
 void piece_damage(sim *s, u32 piece, float amount, damage_type type);
 void piece_destroy(sim *s, u32 piece, int salvage);
+void piece_pose(const piece *p, const piece_def *d, vec3 *pos, float *yaw);  /* where body and model go: differs from pos, yaw for door leaves (hinge, swing) */
 void network_command(sim *s, const sim_cmd *cmd);
 void network_tick(sim *s);                                                   /* power, water, items, station heat, farm plots */
 typedef struct net_info { float made, used, stored, capacity; int devices; } net_info;
+int device_water_dirty(const sim *s, u32 device);                             /* stored water must be purified before drinking */
 net_info network_info(const sim *s, u32 device, link_kind kind);
 void rooms_tick(sim *s);
 const room *room_at(const sim *s, vec3 pos);                                 /* 0 outdoors */
 int is_sheltered(const sim *s, vec3 pos);                                    /* solid roof overhead */
+int roof_above(const sim *s, vec3 pos, u32 ignore_body);
+u32 sim_key(sim *s);                                                         /* derived_key, set on first use */
 
 /* --- nodes.c --- */
 void nodes_tick(sim *s);
+void node_add_body(sim *s, u32 node);                                        /* tree or stump, for sim_rebuild */
+int node_pick(sim *s, u32 node);                                             /* pickup nodes by hand. 1 when taken */
 void node_hit(sim *s, u32 node, const item_stats *tool, vec3 at);            /* yields to the bag */
 
 /* --- combat.c, creatures.c --- */
@@ -225,6 +242,8 @@ void explosion(sim *s, vec3 pos, float radius, float damage, int by_player);
 void creatures_tick(sim *s);                                                 /* spawning, AI, raids */
 int creature_spawn(sim *s, int def, vec3 pos, int raid);                     /* index or -1 */
 void raid_start(sim *s, float strength);
+projectile *projectile_launch(sim *s, const projectile *p);                   /* 0 when all are in flight */
+float shield_absorb(sim *s, vec3 pos, float amount);                         /* hostile damage at pos, returns what gets through */
 void noise_at(sim *s, vec3 pos, float loudness);                             /* metres it carries */
 
 /* --- save.c --- */

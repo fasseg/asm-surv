@@ -1,0 +1,494 @@
+/* Fills the region: each POI is built from props with loot inside, then nature is scattered around them. */
+#include "sim/content.h"
+#include "world/plan.h"
+#include <stdlib.h>
+
+/* A mask over the region, one cell per 2 m sample square. */
+enum { MASK_ROAD = 1, MASK_BUILT = 2, MASK_THING = 4, MAX_SOLIDS = 512 };
+
+typedef struct solid { float x, z, hx, hz, s, c; } solid;       /* footprint in the world */
+typedef struct builder {
+    world_layout *out; const terrain *t; const content *c; const world_plan *plan;
+    u8 *mask; rng r;
+    const poi *site; int site_index;
+    solid solids[MAX_SOLIDS]; int solid_count;
+} builder;
+typedef struct place { vec3 pos; float yaw; } place;            /* a frame: POI or building */
+
+static place in(place f, float x, float y, float z, float yaw) { return (place){ v3_add(f.pos, yaw_rotate(v3(x, y, z), f.yaw)), f.yaw + yaw }; }
+static float ground_at(const builder *b, float x, float z) { return terrain_height(b->t, x, z); }
+
+static void prop_at(builder *b, const char *id, place at, float scale) {
+    const int m = content_find_model(b->c, id);
+    if (m < 0 || b->out->prop_count == MAX_PROPS) return;
+    b->out->props[b->out->prop_count++] = (prop){ (u16)m, b->site ? (u16)b->site_index : NO_POI, at.pos, at.yaw, scale };
+}
+static float reach_of(const model_def *m, const content *c, float *hx, float *hz) {
+    *hx = *hz = 0.3f;
+    for (int i = 0; i < m->box_count; i++) {
+        const box *q = c->boxes + m->box_first + i;
+        *hx = maxf(*hx, fabsf(q->center.x) + q->half.x); *hz = maxf(*hz, fabsf(q->center.z) + q->half.z);
+    }
+    return sqrtf(*hx * *hx + *hz * *hz);
+}
+static int crosses(const solid *a, const solid *b, float gap) {
+    const float dx = b->x - a->x, dz = b->z - a->z, cc = fabsf(a->c * b->c + a->s * b->s), ss = fabsf(a->s * b->c - a->c * b->s);
+    return fabsf(a->c * dx - a->s * dz) < a->hx + b->hx * cc + b->hz * ss + gap && fabsf(a->s * dx + a->c * dz) < a->hz + b->hx * ss + b->hz * cc + gap
+        && fabsf(b->c * dx - b->s * dz) < b->hx + a->hx * cc + a->hz * ss + gap && fabsf(b->s * dx + b->c * dz) < b->hz + a->hx * ss + a->hz * cc + gap;
+}
+static u8 *mask_at(const builder *b, float x, float z) {
+    return b->mask + clampi((int)((z + WORLD_HALF) / TERRAIN_STEP), 0, TERRAIN_N - 2) * TERRAIN_N + clampi((int)((x + WORLD_HALF) / TERRAIN_STEP), 0, TERRAIN_N - 2);
+}
+static int on_mask(const builder *b, const solid *s, u8 bits) {
+    const int nx = (int)ceilf(s->hx) , nz = (int)ceilf(s->hz);
+    for (int j = -nz; j <= nz; j++) for (int i = -nx; i <= nx; i++) {
+        const float lx = s->hx * (float)i / (float)nx, lz = s->hz * (float)j / (float)nz;
+        if (*mask_at(b, s->x + s->c * lx + s->s * lz, s->z - s->s * lx + s->c * lz) & bits) return 1;
+    }
+    return 0;
+}
+static void mark(builder *b, const solid *s, float margin, u8 bits) {
+    const float hx = s->hx + margin, hz = s->hz + margin; const int nx = (int)ceilf(hx * 1.5f), nz = (int)ceilf(hz * 1.5f);
+    for (int j = -nz; j <= nz; j++) for (int i = -nx; i <= nx; i++) {
+        const float lx = hx * (float)i / (float)nx, lz = hz * (float)j / (float)nz;
+        *mask_at(b, s->x + s->c * lx + s->s * lz, s->z - s->s * lx + s->c * lz) |= bits;
+    }
+}
+/* Puts something with a footprint on the ground if there is room. `road_ok`: wrecks may stand on roads. */
+static int put(builder *b, const char *id, place at, float gap, int road_ok) {
+    const int m = content_find_model(b->c, id);
+    if (m < 0 || b->solid_count == MAX_SOLIDS) return 0;
+    solid s = { .x = at.pos.x, .z = at.pos.z, .s = sinf(at.yaw), .c = cosf(at.yaw) };
+    reach_of(b->c->models + m, b->c, &s.hx, &s.hz);
+    if (b->site && hypotf(s.x - b->site->pos.x, s.z - b->site->pos.z) > b->site->radius * 0.96f) return 0;
+    if (!road_ok && on_mask(b, &s, MASK_ROAD)) return 0;
+    for (int i = 0; i < b->solid_count; i++) if (crosses(&s, b->solids + i, gap)) return 0;
+    b->solids[b->solid_count++] = s;
+    mark(b, &s, 1.2f, MASK_BUILT);
+    prop_at(b, id, at, 1);
+    return 1;
+}
+/* Scenery on uneven or flat ground, sunk a little. */
+static int stand(builder *b, const char *id, place f, float x, float z, float yaw, int road_ok) {
+    place at = in(f, x, 0, z, yaw); at.pos.y = ground_at(b, at.pos.x, at.pos.z) - 0.04f;
+    return put(b, id, at, 0.3f, road_ok);
+}
+
+/* ---- loot ---- */
+/* The best table whose id contains one of the words, tried in order. Tables for creatures never fill containers. */
+static int table_for(const builder *b, const char *const *words) {
+    for (; *words; words++) for (int i = 0; i < b->c->loot_count; i++) if (strstr(b->c->loot[i].id, *words) && strncmp(b->c->loot[i].id, "creature", 8)) return i;
+    for (int i = 0; i < b->c->loot_count; i++) if (strncmp(b->c->loot[i].id, "creature", 8)) return i;
+    return -1;
+}
+typedef enum theme { LOOT_HOME, LOOT_KITCHEN, LOOT_TOOLS, LOOT_FUEL, LOOT_MEDICAL, LOOT_ARMS, LOOT_TECH, LOOT_CLIMATE, LOOT_CAMP, LOOT_BODY, LOOT_SAFE, LOOT_CRATE } theme;
+static void loot_at(builder *b, theme k, place at) {
+    static const char *const words[][5] = {
+        [LOOT_HOME] = { "loot_locker", "locker", "crate" }, [LOOT_KITCHEN] = { "kitchen", "food", "crate" }, [LOOT_TOOLS] = { "industrial", "toolbox", "tool" },
+        [LOOT_FUEL] = { "barrel", "fuel", "toolbox" }, [LOOT_MEDICAL] = { "hospital", "medkit", "med" }, [LOOT_ARMS] = { "military", "weapon", "locker" },
+        [LOOT_TECH] = { "electronics", "tech", "locker" }, [LOOT_CLIMATE] = { "climate", "electronics", "safe" }, [LOOT_CAMP] = { "camp", "crate" },
+        [LOOT_BODY] = { "corpse", "camp" }, [LOOT_SAFE] = { "safe", "military" }, [LOOT_CRATE] = { "loot_crate", "crate" },
+    };
+    const int table = table_for(b, words[k]);
+    if (table < 0 || b->out->loot_count == MAX_LOOT) return;
+    b->out->loot[b->out->loot_count++] = (loot_spawn){ (u16)table, b->site ? (u16)b->site_index : NO_POI, at.pos, at.yaw };
+}
+static void loot_outside(builder *b, theme k, place f, float x, float z, float yaw) {
+    place at = in(f, x, 0, z, yaw); at.pos.y = ground_at(b, at.pos.x, at.pos.z);
+    solid s = { .x = at.pos.x, .z = at.pos.z, .hx = 0.5f, .hz = 0.4f, .s = sinf(at.yaw), .c = cosf(at.yaw) };
+    for (int i = 0; i < b->solid_count; i++) if (crosses(&s, b->solids + i, 0.1f)) return;
+    if (b->solid_count == MAX_SOLIDS) return;
+    b->solids[b->solid_count++] = s; mark(b, &s, 0.8f, MASK_BUILT);
+    loot_at(b, k, at);
+}
+
+/* ---- buildings with rooms ----
+ * Furniture stands on slots along the walls, `f` is the building with the door at local +z. */
+#define FLOOR 0.0f
+static int chance(builder *b, float p) { return rng_f(&b->r) < p; }
+static float some(builder *b, float v) { return rng_range(&b->r, -v, v); }
+static void inside(builder *b, const char *id, place f, float x, float z, float yaw) { prop_at(b, id, in(f, x, FLOOR, z, yaw + some(b, 0.06f)), 1); }
+static void loot_inside(builder *b, theme k, place f, float x, float z, float yaw) { loot_at(b, k, in(f, x, FLOOR, z, yaw + some(b, 0.2f))); }
+
+/* 8 x 7 m */
+static void house_rooms(builder *b, place f) {
+    if (chance(b, 0.5f)) {                              /* one room to live in */
+        inside(b, "bed", f, -3.2f, -2.2f, 0); inside(b, "table", f, 2.7f, -2.6f, 0); if (chance(b, 0.7f)) inside(b, "chair", f, 2.4f, -1.7f, 0.4f);
+        if (chance(b, 0.6f)) inside(b, "shelf", f, 3.65f, 0.6f, PI_F / 2);
+        if (chance(b, 0.7f)) loot_inside(b, LOOT_HOME, f, -0.9f, -3.05f, 0);
+        if (chance(b, 0.6f)) loot_inside(b, LOOT_KITCHEN, f, 0.9f, -2.9f, 0);
+    } else {                                            /* a kitchen, half stripped */
+        inside(b, "shelf", f, -3.65f, -1.5f, PI_F / 2); if (chance(b, 0.6f)) inside(b, "shelf", f, -3.65f, 0.4f, PI_F / 2);
+        inside(b, "table", f, 0.4f, -1.2f, 0.3f); inside(b, "chair", f, 1.7f, -1.4f, 1.2f); if (chance(b, 0.5f)) inside(b, "chair", f, -0.9f, -1.0f, -1.4f);
+        if (chance(b, 0.8f)) loot_inside(b, LOOT_KITCHEN, f, 3.2f, -2.8f, 0);
+        if (chance(b, 0.35f)) loot_inside(b, LOOT_TOOLS, f, 3.3f, 1.6f, PI_F / 2);
+        if (chance(b, 0.2f)) loot_inside(b, LOOT_SAFE, f, -3.3f, -3.0f, 0);
+    }
+}
+/* 12 x 8 m */
+static void shop_rooms(builder *b, place f) {
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) if (chance(b, 0.8f)) inside(b, "shelf", f, -4.2f + (float)i * 2.6f, -2.2f + (float)k * 2.1f, chance(b, 0.2f) ? 0.5f : 0);
+    inside(b, "desk", f, 4.2f, 1.2f, PI_F / 2); inside(b, "vending_machine", f, 5.2f, -3.3f, 0); if (chance(b, 0.5f)) inside(b, "vending_machine", f, 4.1f, -3.4f, 0);
+    if (chance(b, 0.9f)) loot_inside(b, LOOT_KITCHEN, f, -5.2f, -3.3f, 0);
+    if (chance(b, 0.7f)) loot_inside(b, LOOT_CRATE, f, 2.7f, -3.3f, 0);
+    if (chance(b, 0.4f)) loot_inside(b, LOOT_SAFE, f, 5.3f, 2.9f, -PI_F / 2);
+}
+/* 10 x 10 m */
+static void bunker_rooms(builder *b, place f) {
+    for (int i = 0; i < 3; i++) if (chance(b, 0.85f)) inside(b, "bed", f, -4.3f, -3.4f + (float)i * 2.6f, 0);
+    inside(b, "locker", f, -2.6f, -4.6f, 0); inside(b, "locker", f, -1.6f, -4.6f, 0); inside(b, "console_panel", f, 1.6f, -4.3f, 0); inside(b, "server_rack", f, 3.2f, -4.3f, 0);
+    inside(b, "table", f, 2.4f, 0.4f, 0.2f); inside(b, "chair", f, 1.1f, 0.3f, 1.4f); inside(b, "shelf", f, 4.65f, -1.6f, PI_F / 2);
+    loot_inside(b, LOOT_ARMS, f, -0.4f, -4.4f, 0); loot_inside(b, LOOT_ARMS, f, 4.3f, 1.6f, -PI_F / 2);
+    if (chance(b, 0.7f)) loot_inside(b, LOOT_SAFE, f, 4.4f, -4.4f, -PI_F / 4);
+    if (chance(b, 0.6f)) loot_inside(b, LOOT_MEDICAL, f, 4.4f, 3.6f, -PI_F / 2);
+    if (chance(b, 0.6f)) loot_inside(b, LOOT_KITCHEN, f, -4.3f, 4.2f, PI_F / 2);
+}
+/* 20 x 14 m */
+static void factory_rooms(builder *b, place f) {
+    inside(b, "conveyor", f, -5, -3.0f, 0); inside(b, "conveyor", f, -5, 0.0f, 0); inside(b, "conveyor", f, -5, 3.0f, 0);
+    inside(b, "crusher", f, -5, -5.6f, 0); inside(b, "machine_shop", f, 0.4f, -6.2f, 0); inside(b, "machine_shop", f, 3.6f, -6.2f, 0); inside(b, "pipe_large", f, 8.9f, -2.6f, 0);
+    if (chance(b, 0.6f)) inside(b, "workbench_metal", f, 5, 1.4f, 0.1f);
+    for (int i = 0; i < 3; i++) if (chance(b, 0.8f)) inside(b, "shelf", f, -9.65f, -4.5f + (float)i * 2, PI_F / 2);
+    inside(b, "desk", f, 7.6f, 5.6f, 0); if (chance(b, 0.5f)) inside(b, "rubble_pile", f, 1.4f, 0.4f, 0.8f);
+    loot_inside(b, LOOT_TOOLS, f, -8.8f, -6.3f, 0); loot_inside(b, LOOT_TOOLS, f, 6.2f, -6.3f, 0); loot_inside(b, LOOT_FUEL, f, 7.6f, 1.7f, 0);
+    if (chance(b, 0.8f)) loot_inside(b, LOOT_CRATE, f, -8.9f, 3.4f, PI_F / 2);
+    if (chance(b, 0.5f)) loot_inside(b, LOOT_TECH, f, 9.3f, 3.3f, -PI_F / 2);
+    if (chance(b, 0.4f)) loot_inside(b, LOOT_SAFE, f, 9.3f, 6.2f, -PI_F / 2);
+}
+/* 16 x 12 m */
+static void hospital_rooms(builder *b, place f) {
+    for (int i = 0; i < 4; i++) { if (chance(b, 0.85f)) inside(b, "hospital_bed", f, -7.1f + (float)i * 2.3f, -4.6f, 0); if (i < 2 && chance(b, 0.7f)) inside(b, "hospital_bed", f, -7.1f + (float)i * 2.3f, -0.6f, 0); }
+    inside(b, "desk", f, 3.4f, 1.6f, 0); inside(b, "chair", f, 3.4f, 0.7f, 0.2f); inside(b, "shelf", f, 7.65f, -2.5f, PI_F / 2); inside(b, "shelf", f, 7.65f, -0.8f, PI_F / 2); inside(b, "locker", f, 2.4f, -5.6f, 0);
+    loot_inside(b, LOOT_MEDICAL, f, 5.4f, -5.5f, 0); loot_inside(b, LOOT_MEDICAL, f, 3.6f, -5.5f, 0); loot_inside(b, LOOT_MEDICAL, f, -7.4f, 2.4f, PI_F / 2);
+    if (chance(b, 0.7f)) loot_inside(b, LOOT_MEDICAL, f, 7.4f, 1.6f, -PI_F / 2);
+    if (chance(b, 0.5f)) loot_inside(b, LOOT_HOME, f, 7.4f, 5.0f, -PI_F / 2);
+    if (chance(b, 0.6f)) loot_inside(b, LOOT_BODY, f, -2.6f, 1.6f, 0.8f);
+}
+/* 18 x 18 m */
+static void station_rooms(builder *b, place f) {
+    for (int row = 0; row < 2; row++) for (int i = 0; i < 5; i++) { inside(b, "server_rack", f, -7.6f + (float)i * 0.95f, -6.8f + (float)row * 2.6f, 0); inside(b, "server_rack", f, 3.6f + (float)i * 0.95f, -6.8f + (float)row * 2.6f, 0); }
+    for (int i = 0; i < 3; i++) inside(b, "console_panel", f, -2.2f + (float)i * 2.2f, -1.4f, 0);
+    inside(b, "desk", f, -6.8f, 1.6f, PI_F / 2); inside(b, "chair", f, -5.7f, 1.6f, -PI_F / 2); inside(b, "desk", f, 6.8f, 1.6f, PI_F / 2); inside(b, "chair", f, 5.7f, 1.6f, PI_F / 2);
+    inside(b, "table", f, -4.6f, 5.4f, 0); inside(b, "shelf", f, -8.65f, 5, PI_F / 2); inside(b, "locker", f, 8.6f, 5, -PI_F / 2); inside(b, "locker", f, 8.6f, 6, -PI_F / 2);
+    loot_inside(b, LOOT_CLIMATE, f, 0, -8.3f, 0); loot_inside(b, LOOT_CLIMATE, f, -8.3f, -8.3f, 0); loot_inside(b, LOOT_CLIMATE, f, 8.3f, -8.3f, 0);
+    loot_inside(b, LOOT_TECH, f, -8.4f, 3.2f, PI_F / 2); loot_inside(b, LOOT_TECH, f, 8.4f, -1.6f, -PI_F / 2); loot_inside(b, LOOT_ARMS, f, 8.4f, 7.6f, -PI_F / 2); loot_inside(b, LOOT_MEDICAL, f, -8.4f, 7.8f, PI_F / 2);
+}
+typedef struct building { const char *id; void (*rooms)(builder *b, place f); } building;
+static const building HOUSE = { "house_ruin", house_rooms }, SHOP = { "shop_ruin", shop_rooms }, BUNKER = { "bunker_shell", bunker_rooms }, FACTORY = { "factory_hall", factory_rooms },
+                      HOSPITAL = { "hospital_block", hospital_rooms }, STATION = { "climate_station_hall", station_rooms }, FLATS = { "apartment_block", 0 };
+static int build(builder *b, const building *k, place f, float x, float z, float yaw) {
+    place at = in(f, x, 0, z, yaw); float hx, hz, low = 1e9f, high = -1e9f;
+    const int m = content_find_model(b->c, k->id);
+    if (m < 0) return 0;
+    reach_of(b->c->models + m, b->c, &hx, &hz);
+    for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) {
+        const vec3 q = in(at, hx * (float)i / 3, 0, hz * (float)j / 3, 0).pos; const float h = ground_at(b, q.x, q.z);
+        low = minf(low, h); high = maxf(high, h);
+    }
+    const vec3 sill = in(at, 0, 0, hz + 0.6f, 0).pos;
+    at.pos.y = high + 0.06f;                            /* the floor clears the ground, the sill stays a step */
+    if (high - low > 0.34f || at.pos.y - ground_at(b, sill.x, sill.z) > 0.3f) return 0;
+    if (!put(b, k->id, at, 1.4f, 0)) return 0;
+    if (k->rooms) k->rooms(b, at);
+    return 1;
+}
+
+/* ---- sites. `f` is the POI: its main street runs along local z and leaves at +z ---- */
+/* Pieces of wall where a building once stood. */
+static void foundations(builder *b, place f, float x, float z, float yaw) {
+    place at = in(f, x, 0, z, yaw);
+    if (!stand(b, "ruin_floor", at, 0, 0, 0, 0)) return;
+    const solid slab = b->solids[--b->solid_count];     /* out of the way while its walls go up */
+    if (chance(b, 0.8f)) stand(b, chance(b, 0.5f) ? "ruin_wall" : "ruin_wall_broken", at, -0.9f, -2.8f, 0, 0);
+    if (chance(b, 0.6f)) stand(b, "ruin_wall_broken", at, -2.8f, 0.6f, PI_F / 2, 0);
+    if (chance(b, 0.6f)) stand(b, "ruin_pillar", at, 2.6f, 2.6f, 0, 0);
+    if (chance(b, 0.6f)) stand(b, "rubble_pile", at, -0.4f, 0.8f, some(b, 0.4f), 0);
+    at.pos.y = ground_at(b, at.pos.x, at.pos.z) + 0.26f;
+    if (chance(b, 0.3f)) {
+        place spot = in(at, 2.4f, 0, -1.3f, PI_F / 2);
+        spot.pos.y = maxf(spot.pos.y, ground_at(b, spot.pos.x, spot.pos.z));
+        loot_at(b, LOOT_HOME, spot);
+    }
+    if (b->solid_count < MAX_SOLIDS) b->solids[b->solid_count++] = slab;
+}
+static void litter(builder *b, place f, float radius, int count) {
+    static const char *const things[] = { "rubble_pile", "rubble_pile", "concrete_barrier", "ruin_wall_broken", "car_wreck", "sign_post" };
+    for (int i = 0; i < count; i++) {
+        const float a = rng_range(&b->r, 0, 2 * PI_F), d = radius * sqrtf(rng_f(&b->r)) * 0.93f;
+        stand(b, things[rng_below(&b->r, COUNT(things))], f, d * cosf(a), d * sinf(a), some(b, PI_F), 0);
+    }
+}
+static void lamps(builder *b, place f, float from, float to, float gap, float side) {
+    int left = 0;
+    for (float z = from; z <= to; z += gap, left ^= 1) if (chance(b, 0.8f)) stand(b, "street_lamp", f, left ? -side : side, z, left ? 0 : PI_F, 0);
+}
+static void fence_ring(builder *b, place f, const char *id, float radius, float gap, float keep) {
+    const int n = (int)(2 * PI_F * radius / gap);
+    for (int i = 0; i < n; i++) {
+        const float a = (float)i * 2 * PI_F / (float)n;
+        if (fabsf(sinf(a / 2)) < 0.16f || !chance(b, keep)) continue;         /* the gate faces the road at +z */
+        stand(b, id, f, radius * sinf(a), radius * cosf(a), a, 0);
+    }
+}
+
+static void start_site(builder *b, place f) {
+    stand(b, "tent", f, -10, -6, 0.8f, 0); stand(b, "campfire_old", f, -7.2f, -0.6f, 0, 0); stand(b, "tent", f, -11.5f, 3, 1.5f, 0);
+    stand(b, "sign_post", f, 6.4f, 14, 0, 0); stand(b, "street_lamp", f, 6.2f, 22, PI_F, 0); stand(b, "sandbags", f, -7.5f, 8, 0.3f, 0); stand(b, "rubble_pile", f, 16, 10, 0.5f, 0); stand(b, "truck_wreck", f, 9, -8, 2.6f, 0); stand(b, "ruin_wall_broken", f, 12, 6, 1.2f, 0);
+    loot_outside(b, LOOT_CAMP, f, -7.2f, -9.4f, 0.4f); loot_outside(b, LOOT_TOOLS, f, 7.2f, -3.8f, 0.7f); loot_outside(b, LOOT_MEDICAL, f, -8.6f, 0.9f, 1.2f); loot_outside(b, LOOT_CRATE, f, 11, 3, 0.4f);
+    litter(b, f, 32, 7);
+}
+static void station_site(builder *b, place f) {
+    build(b, &STATION, f, 0, -26, 0); build(b, &BUNKER, f, -32, 6, PI_F / 2); build(b, &HOUSE, f, 30, 12, -PI_F / 2);
+    stand(b, "antenna_dish", f, 22, -30, 0.5f, 0); stand(b, "antenna_dish", f, 30, -22, 0.9f, 0); stand(b, "antenna_dish", f, -24, -34, -0.4f, 0); stand(b, "radio_tower", f, 38, -8, 0, 0);
+    stand(b, "storage_tank", f, -22, -14, 0, 0); stand(b, "storage_tank", f, -29, -16, 0, 0); stand(b, "pipe_large", f, -25, -8.6f, PI_F / 2, 0);
+    stand(b, "shipping_container", f, 14, 20, 0.1f, 0); stand(b, "shipping_container", f, 17.4f, 20.6f, 0.12f, 0); stand(b, "truck_wreck", f, 9, 6, 0.5f, 0); stand(b, "helicopter_wreck", f, -14, 28, 0.9f, 0);
+    for (int i = 0; i < 4; i++) { stand(b, "concrete_barrier", f, -6.5f - (float)i * 2.3f, 44, 0, 0); stand(b, "concrete_barrier", f, 6.5f + (float)i * 2.3f, 44, 0, 0); }
+    stand(b, "sandbags", f, -7, 40, 0, 0); stand(b, "sandbags", f, 7, 40, 0, 0);
+    lamps(b, f, -8, 48, 14, 6); fence_ring(b, f, "fence_concrete", 55, 3.1f, 0.75f); litter(b, f, 50, 8);
+    loot_outside(b, LOOT_ARMS, f, 9, 38, 0); loot_outside(b, LOOT_TECH, f, 20, -24, 0); loot_outside(b, LOOT_CRATE, f, 14.6f, 25, 0); loot_outside(b, LOOT_BODY, f, -5, 31, 1);
+}
+/* Two rows of buildings along the street and a second line behind them. */
+static void block_site(builder *b, place f) {
+    const float r = b->site->radius;
+    for (int side = -1; side <= 1; side += 2) for (float z = -r + 14; z < r - 10;) {
+        const float pick = rng_f(&b->r), yaw = side > 0 ? -PI_F / 2 : PI_F / 2, s = (float)side; float width = 10;
+        if (pick < 0.27f) { build(b, &FLATS, f, s * 14.5f, z + 5, yaw); width = 19; }
+        else if (pick < 0.62f) { build(b, &HOUSE, f, s * (11 + some(b, 1)), z, yaw + some(b, 0.05f)); width = 11; }
+        else if (pick < 0.82f) { build(b, &SHOP, f, s * 10.5f, z + 2, yaw); width = 15; }
+        else { foundations(b, f, s * 11, z, yaw); width = 9.5f; }
+        z += width + rng_range(&b->r, 0.5f, 4);
+    }
+    for (int side = -1; side <= 1; side += 2) for (float z = -r + 26; z < r - 22; z += rng_range(&b->r, 15, 22)) {
+        const float s = (float)side, x = s * rng_range(&b->r, 34, 42), yaw = side > 0 ? -PI_F / 2 : PI_F / 2;
+        if (chance(b, 0.3f)) build(b, &FLATS, f, x + s * 3, z, yaw);
+        else if (chance(b, 0.6f)) build(b, &HOUSE, f, x, z, yaw + some(b, 0.3f));
+        else foundations(b, f, x, z, yaw + some(b, 0.4f));
+        if (chance(b, 0.5f)) { stand(b, "fence_wood", f, x - s * 9, z - 3, PI_F / 2, 0); stand(b, "fence_wood", f, x - s * 9, z, PI_F / 2, 0); }
+        if (chance(b, 0.4f)) build(b, &HOUSE, f, x + s * 19, z + some(b, 4), yaw);
+    }
+    lamps(b, f, -r + 8, r - 6, 17, 5.6f);
+    for (float z = -r + 12; z < r - 8; z += rng_range(&b->r, 9, 20)) {        /* what the flood left in the street */
+        static const char *const wrecks[] = { "car_wreck", "car_wreck", "car_wreck", "bus_wreck", "truck_wreck", "rubble_pile" };
+        stand(b, wrecks[rng_below(&b->r, COUNT(wrecks))], f, some(b, 1.6f) + (chance(b, 0.5f) ? 1.6f : -1.6f), z, some(b, 0.35f) + (chance(b, 0.5f) ? PI_F : 0), 1);
+    }
+    if (chance(b, 0.5f)) stand(b, "billboard", f, 24, 8, -0.7f, 0);
+    litter(b, f, r, 26);
+    for (int i = 0; i < 5; i++) loot_outside(b, (theme)(i == 0 ? LOOT_BODY : i < 3 ? LOOT_CRATE : LOOT_FUEL), f, some(b, 26), some(b, r * 0.8f), some(b, 3));
+}
+static void gas_site(builder *b, place f) {
+    build(b, &SHOP, f, -17, -6, PI_F / 2);
+    for (int i = 0; i < 3; i++) stand(b, "fuel_pump", f, -7, -8 + (float)i * 4.5f, 0, 0);
+    stand(b, "billboard", f, 10, 22, -0.4f, 0); stand(b, "sign_post", f, 5, 26, 0, 0); stand(b, "storage_tank", f, 16, -20, 0, 0); stand(b, "bus_wreck", f, 11, -4, 0.3f, 0);
+    stand(b, "car_wreck", f, -7.5f, 9, 0.7f, 0); stand(b, "car_wreck", f, 9, 11, 2.2f, 0); stand(b, "truck_wreck", f, -14, -22, 1.2f, 0); if (chance(b, 0.6f)) build(b, &HOUSE, f, 21, 7, -PI_F / 2);
+    for (int i = 0; i < 4; i++) stand(b, "barrel_oil", f, -25 + (float)i * 0.9f, 5 + some(b, 0.7f), 0, 0);
+    lamps(b, f, -20, 26, 15, 5.8f); litter(b, f, 34, 7);
+    loot_outside(b, LOOT_FUEL, f, -10, -13, 0); loot_outside(b, LOOT_FUEL, f, 13, -15, 0); loot_outside(b, LOOT_TOOLS, f, -8, 13.5f, 0.6f); loot_outside(b, LOOT_CRATE, f, 14, -11, 0.4f);
+}
+static void bunker_site(builder *b, place f) {
+    build(b, &BUNKER, f, 0, -16, 0); build(b, &BUNKER, f, -21, 2, PI_F / 2);
+    stand(b, "shipping_container", f, 15, -8, 0.1f, 0); stand(b, "shipping_container", f, 18.5f, -7.6f, 0.1f, 0); stand(b, "truck_wreck", f, 11, 9, 0.4f, 0); stand(b, "antenna_dish", f, 13, -22, 0.6f, 0);
+    for (int i = 0; i < 3; i++) { stand(b, "sandbags", f, -6 - (float)i * 2.5f, 20, 0, 0); stand(b, "sandbags", f, 6 + (float)i * 2.5f, 20, 0, 0); stand(b, "concrete_barrier", f, -6 - (float)i * 2.2f, 30, 0.1f, 0); stand(b, "concrete_barrier", f, 6 + (float)i * 2.2f, 30, -0.1f, 0); }
+    stand(b, "tent", f, 22, 9, -0.6f, 0); fence_ring(b, f, "fence_scrap", 37, 3.1f, 0.7f); litter(b, f, 34, 5);
+    loot_outside(b, LOOT_ARMS, f, 8, 17.5f, 0); loot_outside(b, LOOT_ARMS, f, 15.2f, -3.4f, 0); loot_outside(b, LOOT_BODY, f, -8, 23, 1.2f); loot_outside(b, LOOT_CRATE, f, 19, 13, 0.8f);
+}
+static void factory_site(builder *b, place f) {
+    build(b, &FACTORY, f, -19, -14, PI_F / 2); build(b, &FACTORY, f, 21, -26, -PI_F / 2); build(b, &SHOP, f, 14, 14, -PI_F / 2);
+    for (int i = 0; i < 3; i++) stand(b, "storage_tank", f, -38 + (float)i * 6.2f, 14, 0, 0);
+    for (int i = 0; i < 4; i++) stand(b, "pipe_large", f, -38 + (float)i * 6.1f, 19.4f, PI_F / 2, 0);
+    for (int i = 0; i < 8; i++) if (chance(b, 0.8f)) stand(b, "shipping_container", f, 27 + (float)(i % 4) * 3.4f, 9 + (float)(i / 4) * 8, some(b, 0.06f), 0);
+    stand(b, "truck_wreck", f, 7.5f, 30, 0.2f, 0); stand(b, "truck_wreck", f, -8, 27, 2.9f, 0); stand(b, "bus_wreck", f, -10, 44, 0.3f, 0); stand(b, "crusher", f, -16, 27, 0.4f, 0);
+    lamps(b, f, -40, 50, 18, 5.6f); fence_ring(b, f, "fence_scrap", 56, 3.1f, 0.6f); litter(b, f, 52, 16);
+    loot_outside(b, LOOT_TOOLS, f, -12, 30, 0); loot_outside(b, LOOT_FUEL, f, -30, 23, 0); loot_outside(b, LOOT_CRATE, f, 25, 18, 0); loot_outside(b, LOOT_CRATE, f, 32, 27, 0); loot_outside(b, LOOT_TOOLS, f, 8, -10, 0);
+}
+static void tower_site(builder *b, place f) {
+    stand(b, "radio_tower", f, -8, -12, 0, 0); build(b, &HOUSE, f, 13, -6, -PI_F / 2); stand(b, "antenna_dish", f, -17, -4, 0.8f, 0); stand(b, "antenna_dish", f, -17, 4, 1.3f, 0);
+    stand(b, "shipping_container", f, 10, 9, PI_F / 2, 0); stand(b, "generator", f, -10, -7, 0, 0); stand(b, "switch_box", f, -7, -9.6f, 0, 0);
+    fence_ring(b, f, "fence_scrap", 28, 3.1f, 0.75f); litter(b, f, 26, 3);
+    loot_outside(b, LOOT_TECH, f, -11, -11, 0.4f); loot_outside(b, LOOT_TECH, f, -14.6f, 1, 1); loot_outside(b, LOOT_CRATE, f, 8, 12.5f, 0);
+}
+static void hospital_site(builder *b, place f) {
+    build(b, &HOSPITAL, f, -17, -10, PI_F / 2); build(b, &HOSPITAL, f, 18, -20, -PI_F / 2); build(b, &HOUSE, f, 13, 6, -PI_F / 2);
+    for (int i = 0; i < 3; i++) stand(b, "tent", f, -12 - (float)i * 4.2f, 14, 0, 0);
+    stand(b, "truck_wreck", f, -7.6f, 3, 0.1f, 0); stand(b, "truck_wreck", f, 7.5f, 22, 0.3f, 0); stand(b, "bus_wreck", f, 12, 32, 0.8f, 0);
+    for (int i = 0; i < 4; i++) stand(b, "concrete_barrier", f, (i & 1 ? 1.f : -1.f) * (6 + (float)(i / 2) * 2.3f), 40, 0, 0);
+    lamps(b, f, -34, 42, 16, 5.6f); litter(b, f, 46, 12);
+    loot_outside(b, LOOT_MEDICAL, f, -12, 18, 0); loot_outside(b, LOOT_BODY, f, -16, 18, 0.3f); loot_outside(b, LOOT_BODY, f, -18, 18.4f, -0.2f); loot_outside(b, LOOT_MEDICAL, f, -20.4f, 18, 0); loot_outside(b, LOOT_CRATE, f, 9, 27, 0.4f);
+}
+static void crash_site(builder *b, place f) {
+    stand(b, "helicopter_wreck", f, -10, -4, 0.7f, 0); if (chance(b, 0.5f)) stand(b, "helicopter_wreck", f, 15, 14, 2.4f, 0);
+    for (int i = 0; i < 4; i++) stand(b, "turbine_blade", f, some(b, 26), some(b, 26), some(b, PI_F), 0);
+    for (int i = 0; i < 6; i++) stand(b, "rubble_pile", f, -10 + some(b, 14), -4 + some(b, 14), some(b, PI_F), 0);
+    stand(b, "shipping_container", f, 9, -13, 0.5f, 0); stand(b, "tent", f, 13, 2, -1.2f, 0); stand(b, "sandbags", f, 10, 6, 0.4f, 0); stand(b, "campfire_old", f, 9, 1.5f, 0, 0);
+    loot_outside(b, LOOT_ARMS, f, -7, -9, 0.3f); loot_outside(b, LOOT_ARMS, f, -14, 2, 1); loot_outside(b, LOOT_BODY, f, -6, 1, 0.9f); loot_outside(b, LOOT_BODY, f, -13, -9, 2); loot_outside(b, LOOT_TECH, f, 7, -8, 0); loot_outside(b, LOOT_CRATE, f, 14, -2, 0.4f);
+    litter(b, f, 42, 6);
+}
+static void camp_site(builder *b, place f) {
+    const place c = in(f, -11, 0, -3, 0);                /* beside the road */
+    stand(b, "campfire_old", c, 0, 0, 0, 0);
+    for (int i = 0; i < 5; i++) { const float a = 0.6f + (float)i * 1.18f; if (i == 0 || chance(b, 0.8f)) stand(b, "tent", c, 7.2f * sinf(a), 7.2f * cosf(a), a, 0); }
+    stand(b, "chair", c, 1.6f, 0.8f, 1, 0); stand(b, "chair", c, -1.2f, 1.5f, -0.6f, 0); stand(b, "workbench", f, 10, -6, -1.2f, 0); stand(b, "car_wreck", f, 11, 3, 0.4f, 0); stand(b, "shipping_container", f, 13, -14, 0.8f, 0);
+    for (int i = 0; i < 2; i++) { stand(b, "sandbags", f, -6 - (float)i * 2.5f, 21, 0, 0); stand(b, "sandbags", f, 6 + (float)i * 2.5f, 21, 0, 0); }
+    fence_ring(b, f, "fence_wood", 27, 3.1f, 0.6f);
+    loot_outside(b, LOOT_CAMP, c, 3.4f, -2.6f, 0.4f); loot_outside(b, LOOT_CAMP, f, 10, -9, 0.2f); loot_outside(b, LOOT_KITCHEN, c, -2.8f, -2.2f, 1); if (chance(b, 0.5f)) loot_outside(b, LOOT_ARMS, f, 9.4f, -13, 0.8f);
+}
+
+/* Wrecks, lamps and signs along the roads between the sites. */
+static void roadside(builder *b) {
+    for (int r = 0; r < b->plan->road_count; r++) {
+        const path_point *v = b->plan->points + b->plan->roads[r].first; float next = rng_range(&b->r, 40, 90), at = 0;
+        for (int i = 0; i + 1 < b->plan->roads[r].count; i++) {
+            const float dx = v[i + 1].x - v[i].x, dz = v[i + 1].z - v[i].z, l = sqrtf(dx * dx + dz * dz);
+            if (l < 0.1f) continue;
+            for (; next < at + l; next += rng_range(&b->r, 45, 130)) {
+                const float f = (next - at) / l; const vec3 p = v3(lerpf(v[i].x, v[i + 1].x, f), 0, lerpf(v[i].z, v[i + 1].z, f));
+                int near = 0; for (int k = 0; k < b->plan->poi_count; k++) near |= hypotf(p.x - b->plan->pois[k].pos.x, p.z - b->plan->pois[k].pos.z) < b->plan->pois[k].radius + 6;
+                if (near) continue;
+                const place here = { p, atan2f(dx, dz) }; const float side = chance(b, 0.5f) ? 1 : -1, pick = rng_f(&b->r);
+                b->solid_count = 0;
+                if (terrain_height(b->t, p.x, p.z) < -0.6f) continue;
+                if (pick < 0.3f) stand(b, "car_wreck", here, side * 1.9f, 0, some(b, 0.5f), 1);
+                else if (pick < 0.36f) stand(b, "truck_wreck", here, side * 2, 0, some(b, 0.3f), 1);
+                else if (pick < 0.40f) stand(b, "bus_wreck", here, side * 1.8f, 0, some(b, 0.3f), 1);
+                else if (pick < 0.62f) stand(b, "street_lamp", here, side * 5, 0, 0, 0);
+                else if (pick < 0.74f) stand(b, "sign_post", here, side * 5, 0, some(b, 0.2f), 0);
+                else if (pick < 0.84f) for (int k = -1; k <= 1; k++) stand(b, "concrete_barrier", here, (float)k * 2.3f, 0, some(b, 0.15f), 1);
+                else if (pick < 0.90f) stand(b, "billboard", here, side * 9, 0, some(b, 0.3f), 0);
+                else stand(b, "rubble_pile", here, side * 5.6f, 0, some(b, 3), 0);
+                if (pick < 0.4f && chance(b, 0.3f)) loot_outside(b, chance(b, 0.5f) ? LOOT_BODY : LOOT_CRATE, here, -side * 3, 2, some(b, 2));
+            }
+            at += l;
+        }
+    }
+}
+/* Boulders too big to mine, on broken ground. Drowned ruins between the blocks of the city. */
+static void landmarks(builder *b) {
+    b->solid_count = 0;
+    for (int i = 0; i < 9000; i++) {
+        const float x = rng_range(&b->r, -1960, 1960), z = rng_range(&b->r, -1960, 1960), k = rng_f(&b->r), spin = some(b, PI_F);
+        const biome w = terrain_biome(b->t, x, z); const vec3 n = terrain_normal(b->t, x, z); const float h = terrain_height(b->t, x, z);
+        const place at = { v3(x, 0, z), spin };
+        b->solid_count = 0;
+        const solid s = { x, z, 4, 4, 0, 1 };
+        if (h < -2 || on_mask(b, &s, MASK_ROAD | MASK_BUILT)) continue;
+        if (w == BIOME_COAST) {
+            if (n.y > 0.985f && k < 0.5f && noise2(x / 160, z / 160, (u32)b->t->seed) > -0.1f) foundations(b, at, 0, 0, 0);
+            else if (k < 0.65f) stand(b, k < 0.55f ? "rubble_pile" : "ruin_pillar", at, 0, 0, 0, 0);
+        } else if (k < (w == BIOME_HIGHLAND ? 0.10f : w == BIOME_DESERT ? 0.09f : 0.02f) * (n.y < 0.93f ? 2.f : 1.f) && n.y > 0.7f && h > 1) {
+            const float scale = rng_range(&b->r, 0.6f, 1.9f);
+            mark(b, &(solid){ x, z, 2.2f * scale, 2 * scale, sinf(spin), cosf(spin) }, 1.2f, MASK_BUILT);
+            prop_at(b, "boulder", (place){ v3(x, h - scale * (0.25f + (1 - n.y) * 2), z), spin }, scale);
+        }
+    }
+}
+
+/* ---- nature ---- */
+enum { SCATTER_CELL = 8, SCATTER_N = 4096 / SCATTER_CELL, PATCH_CELL = 4, PATCH_N = SCATTER_N / PATCH_CELL + 1 };
+typedef struct species { u16 type; float density[BIOME_COUNT]; float min_y, room; const node_def *n; } species;
+
+/* How thick each species grows around here: 0..3, mean 1. Trees form woods, ore comes in fields. */
+static float *patches(const species *list, int count, u32 seed) {
+    float *v = malloc(sizeof(float) * (size_t)count * PATCH_N * PATCH_N);
+    if (!v) die("populate: out of memory");
+    for (int i = 0; i < count; i++) {
+        const node_def *n = list[i].n; const int tree = !n->pickup && n->tool == TOOL_CHOP, ore = n->tool == TOOL_MINE;
+        /* All trees share their woods, so forests are mixed and leave clearings. */
+        const u32 s = tree ? seed : seed + 101 + (u32)list[i].type * 7; const float size = tree ? 170.f : ore ? 210.f : 90.f, low = tree ? 0.15f : ore ? 0.02f : 0.25f, edge = tree ? -0.05f : ore ? 0.12f : -0.05f;
+        float *p = v + i * PATCH_N * PATCH_N; double sum = 0;
+        for (int z = 0; z < PATCH_N; z++) for (int x = 0; x < PATCH_N; x++) {
+            const float fx = (float)(x * PATCH_CELL * SCATTER_CELL), fz = (float)(z * PATCH_CELL * SCATTER_CELL);
+            const float f = noise2(fx / size, fz / size, s) + 0.35f * noise2(fx / size * 2.7f, fz / size * 2.7f, s + 1);
+            sum += p[z * PATCH_N + x] = low + smoothf(edge, edge + 0.35f, f) * (tree ? 0.7f + 0.6f * noise2(fx / 300, fz / 300, seed + 900 + (u32)list[i].type) : 1);
+        }
+        const float scale = (float)(PATCH_N * PATCH_N / sum);
+        for (int k = 0; k < PATCH_N * PATCH_N; k++) p[k] = maxf(p[k] * scale, 0);
+    }
+    return v;
+}
+static int scatter(builder *b, const species *list, int count, const float *thick, float scale, int limit) {
+    world_layout *o = b->out; const terrain *t = b->t;
+    const vec3 home = b->plan->pois[0].pos; int n = 0;
+    rng r = rng_seed(t->seed ^ 0x5ca77e4ull);
+    for (int cz = 0; cz < SCATTER_N; cz++) for (int cx = 0; cx < SCATTER_N; cx++) {
+        const float x0 = (float)(cx * SCATTER_CELL) - WORLD_HALF, z0 = (float)(cz * SCATTER_CELL) - WORLD_HALF;
+        const biome w = terrain_biome(t, x0 + 4, z0 + 4); const float low = terrain_height(t, x0 + 4, z0 + 4);
+        if (low < -8 || mini(mini(cx, cz), mini(SCATTER_N - 1 - cx, SCATTER_N - 1 - cz)) < 13) continue;
+        float sum[MAX_NODE_DEFS], total = 0;
+        const int patch = cz / PATCH_CELL * PATCH_N + cx / PATCH_CELL;
+        const float near = maxf(fabsf(x0 - home.x), fabsf(z0 - home.z)) < 190 ? 1.7f : 1;           /* a kind start: more to pick up */
+        for (int i = 0; i < count; i++) total = sum[i] = total + list[i].density[w] * thick[i * PATCH_N * PATCH_N + patch] * (list[i].n->pickup ? near : 1);
+        const float want = total * scale * (SCATTER_CELL * SCATTER_CELL / 10000.f);
+        for (int k = (int)(want + rng_f(&r)); k > 0; k--) {
+            const float x = x0 + SCATTER_CELL * rng_f(&r), z = z0 + SCATTER_CELL * rng_f(&r), pick = rng_f(&r) * total, spin = rng_f(&r) * 2 * PI_F, grow = rng_f(&r);
+            int i = 0; while (i < count - 1 && sum[i] <= pick) i++;
+            const species *s = list + i; const node_def *d = s->n; const float h = terrain_height(t, x, z);
+            if (h < s->min_y || h > d->max_height) continue;
+            const vec3 up = terrain_normal(t, x, z);
+            if (up.y < cosf(d->max_slope * (PI_F / 180)) || !(d->grounds >> terrain_ground(t, x, z) & 1)) continue;
+            u8 *m = mask_at(b, x, z);
+            const solid spot = { x, z, s->room, s->room, 0, 1 };
+            if (*m || on_mask(b, &spot, MASK_ROAD | MASK_BUILT)) continue;
+            if (n < limit) {
+                const float size = lerpf(d->min_scale, d->max_scale, grow), sink = (1 - up.y) * minf(s->room, 1.5f) * 0.8f;
+                o->nodes[n] = (node_spawn){ s->type, v3(x, h - sink, z), spin, size > 0 ? size : 1 };
+            }
+            n++;
+            if (s->room > 0.35f) *m |= MASK_THING;      /* nothing else grows in this square */
+        }
+    }
+    return n;
+}
+static void nature(builder *b) {
+    species list[MAX_NODE_DEFS]; int count = 0;
+    for (int i = 0; i < b->c->node_count; i++) {
+        const node_def *d = b->c->nodes + i; float hx = 0.3f, hz = 0.3f, any = 0;
+        for (int k = 0; k < BIOME_COUNT; k++) any += d->density[k];
+        if (any <= 0) continue;
+        if (d->model < b->c->model_count) reach_of(b->c->models + d->model, b->c, &hx, &hz);
+        /* Only what is meant for the water may stand in it. */
+        species s = { .type = (u16)i, .min_y = d->min_height < 0 && d->min_height > -50 ? d->min_height : maxf(d->min_height, 0.15f), .room = maxf(maxf(hx, hz), !d->pickup && d->tool == TOOL_CHOP ? 0.9f : 0), .n = d };
+        memcpy(s.density, d->density, sizeof s.density);
+        list[count++] = s;
+    }
+    if (!count) return;
+    float *thick = patches(list, count, hash_u32((u32)b->t->seed) + 5000);
+    const size_t cells = (size_t)TERRAIN_N * TERRAIN_N;
+    int n = scatter(b, list, count, thick, 1, MAX_NODES);
+    if (n > MAX_NODES) {                                /* thin out everywhere alike instead of stopping halfway */
+        for (size_t i = 0; i < cells; i++) b->mask[i] &= (u8)~MASK_THING;
+        n = mini(scatter(b, list, count, thick, (float)MAX_NODES * 0.97f / (float)n, MAX_NODES), MAX_NODES);
+    }
+    b->out->node_count = n;
+    free(thick);
+}
+
+void world_populate(world_layout *out, const terrain *t, const struct content *c) {
+    static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
+    memset(out, 0, sizeof *out);
+    world_plan *plan = plan_create(t->seed);
+    builder *b = calloc(1, sizeof *b);
+    u8 *mask = calloc((size_t)TERRAIN_N * TERRAIN_N, 1);
+    if (!b || !mask) die("populate: out of memory");
+    b->out = out; b->t = t; b->c = c; b->plan = plan; b->mask = mask; b->r = rng_seed(t->seed ^ 0xb111d5ull);
+    out->poi_count = plan->poi_count; memcpy(out->pois, plan->pois, sizeof out->pois);
+    for (int i = 0; i < out->poi_count; i++) out->pois[i].pos.y = terrain_height(t, out->pois[i].pos.x, out->pois[i].pos.z);
+    for (int r = 0; r < plan->road_count; r++) for (int i = 0; i + 1 < plan->roads[r].count; i++) {
+        const path_point *v = plan->points + plan->roads[r].first + i; const float far_ = ROAD_HALF + 2;
+        const int x0 = (int)((minf(v[0].x, v[1].x) - far_ + WORLD_HALF) / 2), x1 = (int)((maxf(v[0].x, v[1].x) + far_ + WORLD_HALF) / 2);
+        const int z0 = (int)((minf(v[0].z, v[1].z) - far_ + WORLD_HALF) / 2), z1 = (int)((maxf(v[0].z, v[1].z) + far_ + WORLD_HALF) / 2);
+        for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+            float at;
+            if (segment_distance((float)x * 2 + 1 - WORLD_HALF, (float)z * 2 + 1 - WORLD_HALF, v, v + 1, &at) < ROAD_HALF + 0.4f) mask[clampi(z, 0, TERRAIN_N - 1) * TERRAIN_N + clampi(x, 0, TERRAIN_N - 1)] |= MASK_ROAD;
+        }
+    }
+    for (int i = 0; i < out->poi_count; i++) {
+        b->site = out->pois + i; b->site_index = i; b->solid_count = 0;
+        const place f = { b->site->pos, b->site->yaw }; const int before = out->loot_count;
+        sites[b->site->kind](b, f);
+        for (int k = 0; k < 20 && out->loot_count < before + 4; k++) loot_outside(b, LOOT_CRATE, f, some(b, 20), some(b, 20), some(b, 3));  /* every site is worth a visit */
+    }
+    b->site = 0;
+    roadside(b);
+    landmarks(b);
+    nature(b);
+    free(mask); free(b); free(plan);
+}

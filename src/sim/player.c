@@ -1,0 +1,337 @@
+/* The player: movement, looking at things and using them. */
+#include "sim/sim.h"
+
+#define RADIUS 0.35f
+#define GRAVITY 15.0f
+#define JUMP_SPEED 5.75f        /* 1.1 m with this gravity */
+#define REACH 3.2f
+#define CLOSE_DISTANCE 5.0f
+
+static const char *const climate_parts[5] = { "climate_part_1", "climate_part_2", "climate_part_3", "climate_part_4", "climate_part_5" };
+
+vec3 player_eye(const sim *s) {
+    const float h = s->player.life.dead ? 0.3f : s->player.life.sleeping ? 0.5f : s->player.crouching ? 1.05f : 1.65f;
+    return v3_add(s->player.body.pos, v3(0, h, 0));
+}
+
+/* --- movement --- */
+
+static void move(sim *s, const sim_input *in) {
+    player *const p = &s->player;
+    survival *const l = &p->life;
+    capsule_state *const b = &p->body;
+    /* The input is a direction in the player's own space: forward is -z */
+    vec3 wish = v3(clampf(in->move_x, -1, 1), 0, clampf(in->move_z, -1, 1));
+    const float length = v3_len(wish);
+    if (length > 1) wish = v3_mul(wish, 1 / length);
+
+    if (s->cheats.noclip) {
+        const quat turn = quat_mul(quat_yaw(p->yaw), quat_axis(v3(1, 0, 0), p->pitch));
+        vec3 dir = quat_rotate(turn, wish);
+        dir.y += (float)(in->jump != 0) - (float)(in->crouch != 0);
+        b->pos = v3_mad(b->pos, dir, (in->sprint ? 60 : 15) * SIM_DT);
+        b->vel = v3(0, 0, 0);
+        b->grounded = 0;
+        p->fall_speed = 0;
+        p->sprinting = p->crouching = p->in_water = 0;
+        return;
+    }
+    wish = yaw_rotate(wish, p->yaw);
+
+    const float level = SEA_LEVEL + s->weather.flood, depth = level - b->pos.y;
+    const u8 was_wet = p->in_water;
+    p->in_water = depth > 0.7f;
+    const int swimming = depth > 1.25f;
+    if (p->in_water && !was_wet && b->vel.y < -2) sim_emit(s, EV_SPLASH, b->pos, 0, 0, -b->vel.y);
+
+    ray_hit hit;
+    const int low_roof = p->crouching && phys_raycast(s->phys, v3_add(b->pos, v3(0, 1.0f, 0)), v3(0, 1, 0), 0.85f, BODY_SOLID, PHYS_NONE, &hit);
+    p->crouching = (u8)(!swimming && (in->crouch || low_roof));
+
+    const float load = p->carry_max > 0 ? p->carry_weight / p->carry_max : 0;
+    float slow = 1 - 0.2f * clampf((load - 0.6f) / 0.4f, 0, 1);
+    if (load > 1) slow = clampf(0.55f - (load - 1), 0.12f, 0.55f);
+    if (l->fracture) slow *= 0.55f;
+    if (l->body_temp < 34) slow *= 0.8f;
+    float faster = 0; /* m/s */
+    for (int i = 0; i < WEAR_COUNT; i++)
+        if (!stack_empty(&p->worn[i])) faster += s->c->items[p->worn[i].item].stats.v[STAT_speed];
+
+    const int moving = v3_dot(wish, wish) > 0.01f;
+    p->sprinting = (u8)(in->sprint && moving && !p->crouching && !swimming && load <= 1 && !l->fracture && l->stamina > (p->sprinting ? 0.5f : 12));
+    float speed = p->crouching ? 2.0f : p->sprinting ? 6.5f : 4.0f;
+    if (swimming) speed = in->sprint && l->stamina > 1 ? 3.0f : 2.0f;
+    else if (depth > 0.3f) speed *= 1 - 0.4f * clampf(depth / 1.25f, 0, 1);
+    speed = maxf(speed + (swimming || p->crouching ? 0.5f : 1) * faster, 0.5f) * slow;
+    if (p->sprinting) l->stamina = maxf(l->stamina - 9 * (1 + maxf(load - 0.5f, 0)) * SIM_DT, 0);
+
+    const vec3 goal = v3_mul(wish, speed);
+    const float grip = 1 - expf(-(swimming ? 4 : b->grounded ? 14 : 2.0f) * SIM_DT);
+    b->vel.x += (goal.x - b->vel.x) * grip;
+    b->vel.z += (goal.z - b->vel.z) * grip;
+
+    if (swimming) {
+        /* Buoyancy holds the eyes above the water. Crouch dives */
+        const float lift = in->crouch ? -1.8f : in->jump ? 2.2f : clampf((depth - 1.4f) * 3, -1.5f, 1.5f);
+        b->vel.y += (lift - b->vel.y) * (1 - expf(-5 * SIM_DT));
+        /* Floating still is a rest, unless the load pulls down */
+        const float effort = load > 1 ? 6 : !moving ? -3 : in->sprint && l->stamina > 1 ? 5 : 1.2f;
+        l->stamina = clampf(l->stamina - effort * SIM_DT, 0, 100);
+        if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, 5, b->pos);
+        p->fall_speed = 0;
+    } else {
+        b->vel.y -= GRAVITY * SIM_DT;
+        if (in->jump && b->grounded && !p->crouching && l->stamina >= 6 && load <= 1.2f) {
+            b->vel.y = JUMP_SPEED * (l->fracture ? 0.6f : 1);
+            b->grounded = 0;
+            l->stamina -= 6;
+            sim_emit(s, EV_JUMP, b->pos, 0, 0, 0);
+        }
+        b->vel.y = maxf(b->vel.y, -55);
+    }
+
+    const vec3 before = b->pos;
+    const u8 was_grounded = b->grounded;
+    const float falling = -b->vel.y;
+    if (!was_grounded) p->fall_speed = maxf(p->fall_speed, falling);
+    phys_capsule_move(s->phys, b, RADIUS, p->crouching ? 1.2f : 1.8f, 0.45f, SIM_DT, BODY_SOLID, PHYS_NONE);
+    b->pos.x = clampf(b->pos.x, -WORLD_HALF + 4, WORLD_HALF - 4);
+    b->pos.z = clampf(b->pos.z, -WORLD_HALF + 4, WORLD_HALF - 4);
+    const float floor_y = terrain_height(s->ground, b->pos.x, b->pos.z);
+    if (b->pos.y < floor_y - 0.5f) { b->pos.y = floor_y; b->vel.y = 0; b->grounded = 1; }
+
+    if (b->grounded) {
+        const float v = p->fall_speed;
+        if (!was_grounded && v > 3) sim_emit(s, EV_LAND, b->pos, 0, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), v);
+        if (v > 11 && depth < 0.7f) { /* a little over 4 m */
+            if (v > 14 && rng_f(&s->rng) < (v - 13) * 0.2f && !s->cheats.god) { l->fracture = 1; sim_message(s, "You broke a leg"); }
+            player_hurt(s, (v - 11) * 9, b->pos);
+        }
+        p->fall_speed = 0;
+        const float walked = sqrtf((b->pos.x - before.x) * (b->pos.x - before.x) + (b->pos.z - before.z) * (b->pos.z - before.z));
+        if (walked > 1e-4f && walked < 1) {
+            const float stride = p->sprinting ? 2.6f : p->crouching ? 1.3f : 1.8f, old = s->stats.distance;
+            s->stats.distance += walked;
+            if (floorf(old / stride) != floorf(s->stats.distance / stride)) {
+                const float loud = p->sprinting ? 16 : p->crouching ? 2 : 7;
+                sim_emit(s, EV_FOOTSTEP, b->pos, b->ground_body, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), loud);
+                noise_at(s, b->pos, loud);
+            }
+        }
+    }
+}
+
+/* --- what the player looks at --- */
+
+static float ray_sphere(vec3 o, vec3 d, vec3 center, float radius) {
+    const vec3 m = v3_sub(center, o);
+    const float along = v3_dot(m, d), off2 = v3_dot(m, m) - along * along;
+    return along < 0 || off2 > radius * radius ? -1 : maxf(along - sqrtf(radius * radius - off2), 0);
+}
+
+static void find_target(sim *s) {
+    const vec3 eye = player_eye(s), dir = look_dir(s->player.yaw, s->player.pitch);
+    sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
+    ray_hit hit;
+    if (phys_raycast(s->phys, eye, dir, REACH, BODY_SOLID, PHYS_NONE, &hit)) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
+    for (u32 i = 0; i < MAX_CREATURES; i++) {
+        const creature *const c = &s->creatures[i];
+        if (!c->used || v3_dist(c->body.pos, eye) > REACH + 4) continue;
+        const creature_def *const d = &s->c->creatures[c->def];
+        /* Two spheres are close enough for a prompt */
+        const float r = maxf(d->radius, d->height * 0.3f);
+        for (int k = 0; k < 2; k++) {
+            const float at = ray_sphere(eye, dir, v3_add(c->body.pos, v3(0, d->height * (k ? 0.75f : 0.3f), 0)), r);
+            if (at >= 0 && at < t.distance) t = (sim_target){ BODY_CREATURE, i, v3_mad(eye, dir, at), v3_mul(dir, -1), at };
+        }
+    }
+    /* Drops are small and lie on things, so they win over what is just behind them */
+    float best = t.distance + 0.15f;
+    for (u32 i = 0; i < MAX_DROPS; i++) {
+        const drop *const d = &s->drops[i];
+        if (!d->used) continue;
+        const float at = ray_sphere(eye, dir, v3_add(d->pos, v3(0, 0.1f, 0)), 0.25f);
+        if (at >= 0 && at <= REACH && at < best) { best = at; t = (sim_target){ BODY_DROP, i, d->pos, v3_mul(dir, -1), at }; }
+    }
+    s->target = t;
+}
+
+/* --- using things --- */
+
+static int near_player(const sim *s, vec3 pos) { return v3_dist(pos, v3_add(s->player.body.pos, v3(0, 1, 0))) < CLOSE_DISTANCE; }
+
+static int find_item(const content *c, const char *id) {
+    for (int i = 0; i < c->item_count; i++)
+        if (!strcmp(c->items[i].id, id)) return i;
+    return -1;
+}
+
+static void repair_core(sim *s, const piece *at) {
+    const poi *const station = &s->layout->pois[1];
+    if (s->layout->poi_count < 2 || v3_dist(at->pos, station->pos) > maxf(station->radius, 30)) { sim_message(s, "Only the core of the climate station can be repaired"); return; }
+    if (s->climate_stage >= 5) { sim_message(s, "The climate station is running"); return; }
+    const int part = find_item(s->c, climate_parts[s->climate_stage]);
+    if (part < 0 || !slots_take(s->player.bag, BAG_SLOTS, part, 1)) {
+        sim_message(s, "The core needs: %s", part < 0 ? climate_parts[s->climate_stage] : s->c->items[part].name);
+        return;
+    }
+    s->climate_stage++;
+    sim_emit(s, EV_OBJECTIVE, at->pos, s->climate_stage, (u16)part, (float)s->climate_stage);
+    sim_message(s, "Climate station repaired: %d of 5", s->climate_stage);
+    if (s->climate_stage == 5) sim_emit(s, EV_GAME_WON, at->pos, 0, 0, 1);
+}
+
+static int is_day(const sim *s) { const float day = day_fraction(s->time); return day > 0.27f && day < 0.72f; }
+
+static void go_to_sleep(sim *s) {
+    player *const p = &s->player;
+    if (p->bed_piece >= MAX_PIECES || !s->pieces[p->bed_piece].used || !near_player(s, s->pieces[p->bed_piece].pos)) { sim_message(s, "You need a bed"); return; }
+    if (is_day(s)) { sim_message(s, "You can only sleep at night"); return; }
+    if (s->raid_active) { sim_message(s, "Not during a raid"); return; }
+    for (int i = 0; i < MAX_CREATURES; i++) {
+        const creature *const c = &s->creatures[i];
+        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, p->body.pos) < 40) { sim_message(s, "You are not safe here"); return; }
+    }
+    if (p->life.body_temp < 35.8f) { sim_message(s, "You are too cold to sleep"); return; }
+    p->life.sleeping = 1;
+    s->open_container = s->open_device = NONE32;
+}
+
+/* Doors, water and devices belong to build.c. The core and sleeping are ours. */
+static void use_piece(sim *s, u32 index) {
+    if (index >= (u32)s->piece_top || !s->pieces[index].used || s->pieces[index].def >= s->c->piece_count || !near_player(s, s->pieces[index].pos)) return;
+    const u8 kind = s->c->pieces[s->pieces[index].def].device;
+    if (kind == DEVICE_CLIMATE_CORE) { repair_core(s, &s->pieces[index]); return; }
+    build_command(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .a = index });
+    if (kind == DEVICE_BED && !is_day(s)) go_to_sleep(s);
+}
+
+/* The content depends on the seed and the place only, not on when it is opened. */
+static void fill_loot(sim *s, u32 index) {
+    container *const crate = &s->containers[index];
+    if (crate->looted || crate->kind != 1 || index >= (u32)s->layout->loot_count) return;
+    crate->looted = 1;
+    const u16 table = s->layout->loot[index].table;
+    if (table >= s->c->loot_count) return;
+    const loot_def *const d = &s->c->loot[table];
+    rng r = rng_seed(s->seed ^ (0x9e3779b97f4a7c15ull * (index + 1)));
+    float total = 0;
+    for (int i = 0; i < d->entry_count && i < 16; i++) total += d->entries[i].weight;
+    const int rolls = d->rolls_min + (int)rng_below(&r, (u32)maxi(d->rolls_max - d->rolls_min, 0) + 1);
+    for (int k = 0; k < rolls && total > 0; k++) {
+        float x = rng_f(&r) * total;
+        int e = 0;
+        while (e < d->entry_count - 1 && (x -= d->entries[e].weight) >= 0) e++;
+        const loot_entry *const le = &d->entries[e];
+        if (le->item >= s->c->item_count) continue;
+        const int stacks = s->c->items[le->item].stack_max > 1;
+        item_stack st = stack_make(s->c, le->item, le->min + (int)rng_below(&r, (u32)maxi(le->max - le->min, 0) + 1), stacks ? 50 : 20 + (int)rng_below(&r, 61));
+        if (!stacks && st.durability) st.durability = (u16)maxi(1, (int)(st.durability * rng_range(&r, 0.3f, 1)));
+        slots_add(s->c, crate->slot, crate->slots, &st);
+    }
+}
+
+static void take_drop(sim *s, u32 index) {
+    if (index >= MAX_DROPS || !s->drops[index].used) return;
+    drop *const d = &s->drops[index];
+    const int before = d->stack.count, item = d->stack.item;
+    slots_add(s->c, s->player.bag, BAG_SLOTS, &d->stack);
+    const int taken = before - d->stack.count;
+    if (taken) sim_emit(s, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken);
+    else sim_message(s, "Your bag is full");
+    if (stack_empty(&d->stack)) *d = (drop){ .stack = EMPTY_STACK };
+}
+
+/* Open water saves a life now and costs some health later. */
+static void drink_raw(sim *s) {
+    const vec3 eye = player_eye(s), dir = look_dir(s->player.yaw, s->player.pitch);
+    const float level = SEA_LEVEL + s->weather.flood;
+    const float reach = dir.y < -0.1f ? (level - eye.y) / dir.y : -1;
+    if (reach < 0 || reach > REACH || reach > s->target.distance) return;
+    survival *const l = &s->player.life;
+    const vec3 at = v3_mad(eye, dir, reach);
+    if (terrain_biome(s->ground, at.x, at.z) == BIOME_COAST) { sim_message(s, "Salt water"); return; }
+    if (l->water > 95) { sim_message(s, "You are not thirsty"); return; }
+    l->water = minf(l->water + 15, 100);
+    l->toxicity = minf(l->toxicity + 5, 100);
+    if (rng_f(&s->rng) < 0.3f) l->infection = minf(l->infection + 8, 100);
+    sim_emit(s, EV_DRINK, at, NONE32, NONE16, 0.3f);
+}
+
+static void interact(sim *s) {
+    const sim_target t = s->target;
+    switch (t.kind) {
+    case BODY_DROP: take_drop(s, t.index); return;
+    case BODY_NODE: node_pick(s, t.index); return;
+    case BODY_PIECE: use_piece(s, t.index); return;
+    case BODY_LOOT:
+        if (t.index >= MAX_CONTAINERS || !s->containers[t.index].used) return;
+        fill_loot(s, t.index);
+        s->open_container = t.index;
+        s->open_device = NONE32;
+        return;
+    case BODY_CREATURE: /* the pockets of a dead one */
+        for (int i = s->layout->loot_count; i < s->container_top; i++) {
+            const container *const c = &s->containers[i];
+            if (!c->used || c->kind != 2 || c->owner != t.index) continue;
+            s->open_container = (u32)i;
+            s->open_device = NONE32;
+            return;
+        }
+        break;
+    default: break;
+    }
+    /* Nothing in the way: take what lies around */
+    int nearest = -1;
+    float best = 1.6f;
+    for (int i = 0; i < MAX_DROPS; i++) {
+        if (!s->drops[i].used) continue;
+        const float r = v3_dist(s->drops[i].pos, s->player.body.pos);
+        if (r < best) { best = r; nearest = i; }
+    }
+    if (nearest >= 0) take_drop(s, (u32)nearest);
+    else drink_raw(s);
+}
+
+void player_command(sim *s, const sim_cmd *cmd) {
+    switch (cmd->kind) {
+    case CMD_INTERACT: interact(s); break;
+    case CMD_USE_PIECE: use_piece(s, cmd->a); break;
+    case CMD_CLOSE: s->open_container = s->open_device = NONE32; break;
+    case CMD_SLEEP: go_to_sleep(s); break;
+    default: break;
+    }
+}
+
+/* Whatever is open closes when its owner is gone or out of reach. */
+static void check_open(sim *s) {
+    if (s->open_device != NONE32) {
+        const device *const d = s->open_device < MAX_DEVICES ? &s->devices[s->open_device] : 0;
+        if (!d || !d->used || d->piece >= MAX_PIECES || !s->pieces[d->piece].used || !near_player(s, s->pieces[d->piece].pos)) s->open_device = s->open_container = NONE32;
+    }
+    if (s->open_container == NONE32) return;
+    const container *const c = s->open_container < MAX_CONTAINERS ? &s->containers[s->open_container] : 0;
+    int ok = c && c->used;
+    if (ok && c->kind == 1) ok = s->open_container < (u32)s->layout->loot_count && near_player(s, s->layout->loot[s->open_container].pos);
+    if (ok && c->kind == 2) ok = near_player(s, c->owner < MAX_CREATURES ? s->creatures[c->owner].body.pos : c->pos);
+    if (!ok) s->open_container = NONE32;
+}
+
+void player_tick(sim *s, const sim_input *in) {
+    player *const p = &s->player;
+    if (isfinite(in->yaw)) p->yaw = remainderf(in->yaw, 2 * PI_F);
+    if (isfinite(in->pitch)) p->pitch = clampf(in->pitch, -1.55f, 1.55f);
+    sim_input use = *in;
+    if (!isfinite(use.move_x)) use.move_x = 0;
+    if (!isfinite(use.move_z)) use.move_z = 0;
+    if (p->life.sleeping && (use.jump || fabsf(use.move_x) + fabsf(use.move_z) > 0.5f)) p->life.sleeping = 0;
+    if (p->life.dead || p->life.sleeping) {
+        p->body.vel = v3(0, 0, 0);
+        p->sprinting = 0;
+        s->target = (sim_target){ .kind = BODY_NONE, .index = NONE32, .pos = p->body.pos, .normal = v3(0, 1, 0) };
+        return;
+    }
+    move(s, &use);
+    check_open(s);
+    find_target(s);
+}

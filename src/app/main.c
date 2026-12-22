@@ -1,0 +1,541 @@
+/* Start-up, the main loop, input and saves. */
+#include "app/commands.h"
+#include "ui/screens.h"
+#include <dirent.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <fcntl.h>
+#define link unistd_link              /* sim.h has a type of that name */
+#include <unistd.h>
+#undef link
+
+app g;
+char app_data_dir[512];
+static char save_dir[512], config_path[560], pak_path[560], sound_dir[560];
+static const char *shot_path, *script_path; static int validate, bench, start_seed_given; static u64 start_seed; static const char *start_load;
+static int width = 1920, height = 1080, quit_after_script;
+static char next_shot[512];
+
+void app_shot(const char *path) { snprintf(next_shot, sizeof next_shot, "%s", path); }
+
+/* --- commands to the simulation --- */
+void app_command(const sim_cmd *cmd) { if (g.s && g.cmd_count < (int)COUNT(g.cmds)) g.cmds[g.cmd_count++] = *cmd; }
+void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n) { const sim_cmd c = { .kind = kind, .a = a, .b = b, .n = n, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } }; app_command(&c); }
+
+void app_open(window w) {
+    if (g.win == w) return;
+    if (g.win == WIN_NONE || w == WIN_NONE) ui_beep(w ? 3 : 4);
+    if (w == WIN_NONE && g.s && (g.s->open_container != NONE32 || g.s->open_device != NONE32)) app_cmd(CMD_CLOSE, 0, 0, 0);
+    g.win = w;
+}
+
+/* --- worlds are made on another thread --- */
+typedef struct job { pthread_t thread; atomic_int state; u64 seed; char path[640]; char error[256]; sim *result; } job;   /* state: 0 idle 1 busy 2 done */
+static job maker; static float maker_time;
+
+static void *make_world(void *arg) {
+    job *j = arg;
+    j->result = 0;
+    if (j->path[0]) {
+        double time;
+        if (save_peek(j->path, &j->seed, &time)) snprintf(j->error, sizeof j->error, "The save can't be read");
+        else {
+            sim *s = sim_create(&g.c, j->seed);
+            if (s && sim_load(s, j->path, j->error, sizeof j->error)) { sim_destroy(s); s = 0; }
+            j->result = s;
+        }
+    } else if (!(j->result = sim_create(&g.c, j->seed))) snprintf(j->error, sizeof j->error, "Not enough memory");
+    atomic_store(&j->state, 2);
+    return 0;
+}
+
+static void drop_world(void) {
+    if (!g.s) return;
+    scene_attach(0);
+    sim_destroy(g.s);
+    g.s = 0;
+}
+
+static void start_job(u64 seed, const char *path) {
+    if (atomic_load(&maker.state)) return;
+    drop_world();
+    g.mode = MODE_LOADING;
+    g.win = WIN_NONE;
+    g.console = g.building = 0;
+    g.won = 0;
+    maker.seed = seed;
+    snprintf(maker.path, sizeof maker.path, "%s", path);
+    maker.error[0] = 0;
+    maker_time = 0;
+    atomic_store(&maker.state, 1);
+    if (pthread_create(&maker.thread, 0, make_world, &maker)) { atomic_store(&maker.state, 0); g.mode = MODE_TITLE; log_msg("cannot start a thread"); }
+}
+
+void game_new(u64 seed) { start_job(seed, ""); }
+
+static int save_path(char *out, size_t size, const char *name) {
+    if (!name[0] || name[0] == '.' || strchr(name, '/')) return -1;
+    return snprintf(out, size, "%s/%s.sav", save_dir, name) < (int)size ? 0 : -1;
+}
+void game_load(const char *name) {
+    char path[640];
+    if (save_path(path, sizeof path, name) || access(path, R_OK)) { log_msg("no save called '%s'", name); return; }
+    snprintf(g.save_name, sizeof g.save_name, "%s", name);
+    start_job(0, path);
+}
+
+/* Saving works on a copy, so the game never waits for the disk */
+static struct { pthread_t thread; atomic_int state; sim *copy; char path[640]; } saver;
+static void *write_save(void *arg) {
+    (void)arg;
+    char older[700], newer[700];
+    for (int i = 3; i > 0; i--) {
+        snprintf(older, sizeof older, "%s.%d", saver.path, i);
+        if (i > 1) { snprintf(newer, sizeof newer, "%s.%d", saver.path, i - 1); (void)rename(newer, older); }
+        else { (void)unlink(older); (void)linkat(AT_FDCWD, saver.path, AT_FDCWD, older, 0); }
+    }
+    atomic_store(&saver.state, sim_save(saver.copy, saver.path) ? 3 : 2);
+    return 0;
+}
+static void saver_poll(int wait) {
+    int st = atomic_load(&saver.state);
+    if (!st) return;
+    if (st == 1 && !wait) return;
+    pthread_join(saver.thread, 0);
+    st = atomic_exchange(&saver.state, 0);
+    if (g.s) hud_note(st == 2 ? C_GOOD : C_BAD, st == 2 ? "Saved" : "Saving failed");
+    if (st != 2) log_msg("could not write %s", saver.path);
+}
+int game_save(const char *name) {
+    if (!g.s) return -1;
+    saver_poll(1);
+    if (save_path(saver.path, sizeof saver.path, name)) return -1;
+    if (!saver.copy && !(saver.copy = malloc(sizeof(sim)))) return -1;
+    memcpy(saver.copy, g.s, sizeof(sim));
+    atomic_store(&saver.state, 1);
+    if (pthread_create(&saver.thread, 0, write_save, 0)) { atomic_store(&saver.state, 0); return -1; }
+    return 0;
+}
+void game_leave(void) { saver_poll(1); drop_world(); g.mode = MODE_TITLE; g.win = WIN_NONE; g.building = 0; g.won = 0; }
+
+static int newer_first(const void *a, const void *b) { const i64 x = ((const save_info *)a)->written, y = ((const save_info *)b)->written; return x < y ? 1 : x > y ? -1 : 0; }
+int saves_list(save_info *out, int max) {
+    DIR *d = opendir(save_dir);
+    if (!d) return 0;
+    int n = 0;
+    for (struct dirent *e; n < max && (e = readdir(d));) {
+        const size_t len = strlen(e->d_name);
+        if (len < 5 || len >= 64 || strcmp(e->d_name + len - 4, ".sav")) continue;
+        char path[840];
+        snprintf(path, sizeof path, "%s/%s", save_dir, e->d_name);
+        struct stat st;
+        if (stat(path, &st) || save_peek(path, &out[n].seed, &out[n].time)) continue;
+        snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)len - 4, e->d_name);
+        out[n++].written = st.st_mtime;
+    }
+    closedir(d);
+    qsort(out, (size_t)n, sizeof *out, newer_first);
+    return n;
+}
+
+/* --- script: console lines, plus `wait <frames>` and `ready` (until the world is loaded) --- */
+static FILE *script; static int script_wait, script_ready;
+static void script_step(void) {
+    if (!script) return;
+    if (script_ready) { if (g.mode != MODE_GAME) return; script_ready = 0; }
+    if (script_wait > 0) { script_wait--; return; }
+    char line[1024];
+    while (fgets(line, sizeof line, script)) {
+        line[strcspn(line, "\n")] = 0;
+        int n;
+        if (!line[0] || line[0] == '#') continue;
+        if (sscanf(line, "wait %d", &n) == 1) { script_wait = n; return; }
+        if (!strcmp(line, "ready")) { script_ready = 1; return; }
+        console_exec(line);
+    }
+    fclose(script);
+    script = 0;
+    if (quit_after_script) eng_quit();
+}
+
+/* --- benchmark: a fixed walk through the start area, one run per preset --- */
+static int bench_frame, bench_preset = -1; static double bench_cpu, bench_gpu, bench_max; static u64 bench_t0;
+static void bench_step(void) {
+    enum { WARM = 90, RUN = 240 };
+    if (g.mode != MODE_GAME) return;
+    if (bench_preset < 0 || bench_frame == WARM + RUN) {
+        if (bench_preset >= 0) {
+            const double ms = (double)(eng_time_ns() - bench_t0) / 1e6 / RUN;
+            printf("preset %d: %.2f ms a frame (%.0f fps), CPU %.2f ms, GPU %.2f ms, worst GPU sum %.2f ms\n", bench_preset, ms, 1000 / ms, bench_cpu / RUN, bench_gpu / RUN, bench_max);
+            eng_pass_time t[20];
+            const u32 n = eng_pass_times(t, 20);
+            for (u32 i = 0; i < n; i++) printf("  %.8s %.2f", t[i].name, (double)t[i].ms);
+            printf("\n");
+            fflush(stdout);
+        }
+        if (++bench_preset == 4) { eng_quit(); return; }
+        cvar_set("r.preset", (float)bench_preset);
+        cvar_set("r.vsync", 0);
+        cvar_set("r.fps_cap", 0);
+        bench_frame = 0;
+        bench_cpu = bench_gpu = bench_max = 0;
+    }
+    if (bench_frame == WARM) bench_t0 = eng_time_ns();
+    g.yaw = (float)bench_frame / (WARM + RUN) * 2 * PI_F;
+    g.pitch = -0.05f;
+    if (bench_frame >= WARM) {
+        eng_pass_time t[20];
+        const u32 n = eng_pass_times(t, 20);
+        double sum = 0;
+        for (u32 i = 1; i < n; i++) sum += (double)t[i].ms;
+        bench_cpu += (double)t[0].ms;
+        bench_gpu += sum;
+        if (sum > bench_max) bench_max = sum;
+    }
+    bench_frame++;
+}
+
+/* --- start-up --- */
+static void log_to_console(const char *line) { console_print("%s", line); }
+static void ui_noise(int kind) {
+    static const char *const names[] = { "ui_hover", "ui_click", "ui_error", "ui_open", "ui_close" };
+    audio_play(audio_sound(names[clampi(kind, 0, 4)]), BUS_UI, 1, 1);
+}
+
+static void on_init(void *user) {
+    (void)user;
+    if (eng_scene_load(pak_path, 131072 - 16)) die("cannot load %s", pak_path);
+    assets_init(&g.c);
+    scene_init();
+    scene_attach(0);
+    if (!g.headless && audio_init(sound_dir)) log_msg("no sound: PipeWire can't be reached");
+    ui_sound(ui_noise);
+    if (script_path && !(script = fopen(script_path, "r"))) die("cannot read %s", script_path);
+    if (start_load) game_load(start_load);
+    else if (start_seed_given || bench) game_new(start_seed);
+}
+
+static void on_shutdown(void *user) {
+    (void)user;
+    if (atomic_load(&maker.state)) { pthread_join(maker.thread, 0); if (maker.result) sim_destroy(maker.result); }
+    if (g.s && !g.headless && !g.s->player.life.dead) game_save(g.save_name);
+    saver_poll(1);
+    if (!g.headless) cvar_save(config_path);
+    audio_shutdown();
+}
+
+/* --- input --- */
+static int free_mouse(void) { return g.mode != MODE_GAME || g.win || g.console || g.won > 0 || (g.s && g.s->player.life.dead); }
+
+static void build_click(void) {
+    sim *s = g.s;
+    if (g.build_tool == BUILD_PLACE) {
+        if (!g.ghost.ok && !s->cheats.build_free) { ui_beep(2); return; }
+        const sim_cmd c = { .kind = CMD_BUILD, .a = (u32)g.build_def, .pos = g.ghost.pos, .yaw = g.ghost.yaw };
+        app_command(&c);
+        return;
+    }
+    if (s->target.kind != BODY_PIECE || !s->pieces[s->target.index].used) { ui_beep(2); return; }
+    const u32 at = s->target.index;
+    if (g.build_tool == BUILD_REPAIR) app_cmd(CMD_REPAIR_PIECE, at, 0, 0);
+    else if (g.build_tool == BUILD_UPGRADE) app_cmd(CMD_UPGRADE_PIECE, at, 0, 0);
+    else if (g.build_tool == BUILD_REMOVE) app_cmd(CMD_REMOVE_PIECE, at, 0, 0);
+    else {
+        const u16 d = s->pieces[at].device;
+        if (d == NONE16) { ui_beep(2); hud_note(C_BAD, "That isn't a device"); return; }
+        if (g.link_from == NONE32) { g.link_from = d; ui_beep(1); }
+        else { if (g.link_from != d) app_cmd(CMD_LINK, g.link_from, d, (u32)(g.build_tool - BUILD_LINK_POWER)); g.link_from = NONE32; }
+    }
+}
+
+static void game_keys(const eng_input *in, sim_input *held) {
+    sim *s = g.s;
+    #define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
+    if (s->player.life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
+    if (s->player.life.dead || g.won > 0) return;
+    if (!ui.typing) {
+        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP } };
+        for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
+        if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
+    }
+    if (ui_key(K_ESC)) {
+        if (g.building && !g.win) g.building = 0;
+        else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP) g.win = WIN_PAUSE;
+        else app_open(g.win ? WIN_NONE : WIN_PAUSE);
+    }
+    if (g.win) return;
+    const float speed = 0.0022f * set.sensitivity * g.fov / maxf(set.fov, 1);
+    g.yaw -= in->mouse_dx * speed;
+    g.pitch = clampf(g.pitch - in->mouse_dy * speed * (set.invert_y > 0 ? -1 : 1), -1.55f, 1.55f);
+    if (g.yaw > PI_F) g.yaw -= 2 * PI_F;
+    if (g.yaw < -PI_F) g.yaw += 2 * PI_F;
+    held->move_x = (float)DOWN(K_D) - (float)DOWN(K_A);
+    held->move_z = (float)DOWN(K_S) - (float)DOWN(K_W);   /* -z is forward */
+    held->jump = (u8)DOWN(K_SPACE);
+    held->sprint = (u8)DOWN(K_LSHIFT);
+    held->crouch = (u8)DOWN(K_LCTRL);
+    if (g.building) {
+        if (in->wheel != 0) g.build_yaw += (in->wheel > 0 ? 1.0f : -1.0f) * PI_F / 12;
+        if (ui_key(K_R)) {
+            if (g.build_tool == BUILD_PLACE) g.build_yaw += PI_F / 2;
+            else if (g.build_tool <= BUILD_LINK_ITEM && s->target.kind == BODY_PIECE && s->pieces[s->target.index].device != NONE16) app_cmd(CMD_UNLINK, s->pieces[s->target.index].device, 0, 0);
+        }
+        if (ui_key(K_Q)) { g.build_tool = (build_tool)((g.build_tool + 1) % 7); g.link_from = NONE32; if (g.build_tool == BUILD_PLACE && g.build_def < 0) g.build_tool = BUILD_LINK_POWER; }
+        if (in->buttons_pressed & 1) build_click();
+        if (in->buttons_pressed & 2) { if (g.link_from != NONE32) g.link_from = NONE32; else g.building = 0; }
+    } else {
+        held->attack = in->buttons & 1;
+        held->aim = in->buttons >> 1 & 1;
+        for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_SELECT_HOTBAR, (u32)i, 0, 0);
+        static float roll;
+        roll += in->wheel;
+        if (fabsf(roll) >= 9) { app_cmd(CMD_SELECT_HOTBAR, (u32)((s->player.hotbar + (roll > 0 ? 1 : HOTBAR - 1)) % HOTBAR), 0, 0); roll = 0; }
+        if (ui_key(K_R)) app_cmd(CMD_RELOAD, 0, 0, 0);
+        if (ui_key(K_F)) app_cmd(CMD_USE_ITEM, s->player.hotbar, 0, 0);
+        if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, s->player.hotbar, 0, DOWN(K_LSHIFT) ? 0 : 1);
+    }
+    if (ui_key(K_E)) app_cmd(CMD_INTERACT, 0, 0, 0);
+    if (ui_key(K_V)) g.third_person = !g.third_person;
+}
+
+static void common_keys(const eng_input *in) {
+    if (ui_key(K_GRAVE)) { g.console = !g.console; ui_beep(g.console ? 3 : 4); }
+    if (g.console) { if (ui_key(K_ESC)) g.console = 0; return; }
+    if (ui_key(K_F11)) cvar_set("r.fullscreen", set.fullscreen > 0 ? 0 : 1);
+    if (ui_key(K_F12)) console_exec("screenshot");
+    if (g.s && !g.s->player.life.dead && ui_key(K_F5)) game_save(g.save_name);
+    if (g.mode != MODE_LOADING && ui_key(K_F9)) { static save_info l[64]; if (saves_list(l, 64)) game_load(l[0].name); }
+    if (!ui.typing) for (int w = 0; w < 4; w++) for (u64 bits = in->keys_pressed[w]; bits; bits &= bits - 1) {
+        const char *bound = console_bound(w * 64 + __builtin_ctzll(bits));
+        if (bound) console_exec(bound);
+    }
+}
+
+/* --- the frame --- */
+static double tick_ms, left_over; static float save_timer;
+
+static void run_ticks(sim_input *held, double dt) {
+    sim *s = g.s;
+    const int paused = g.freeze || g.win == WIN_PAUSE || g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.won > 0;
+    if (paused) { left_over = 0; if (g.cmd_count && !g.freeze) g.cmd_count = 0; if (!g.freeze || !g.cmd_count) return; }
+    left_over = paused ? (double)SIM_DT : left_over + dt;
+    if (left_over > 0.1) left_over = 0.1;                      /* after a hitch, slow down instead of spiralling */
+    held->yaw = g.yaw;
+    held->pitch = g.pitch;
+    while (left_over >= (double)SIM_DT) {
+        left_over -= (double)SIM_DT;
+        const u64 t0 = eng_time_ns();
+        const u32 box_before = s->open_container, dev_before = s->open_device;
+        scene_before_tick(s);
+        sim_tick(s, held, g.cmds, g.cmd_count);
+        g.cmd_count = 0;
+        for (int i = 0; i < s->event_count; i++) hud_event(s, &s->events[i]);
+        scene_after_tick(s);
+        const float up = s->player.recoil_pitch, side = s->player.recoil_yaw;
+        (void)up; (void)side;
+        if ((s->open_device != dev_before && s->open_device != NONE32) || (s->open_container != box_before && s->open_container != NONE32)) {
+            const int bench_open = s->open_device != NONE32 && s->devices[s->open_device].kind == DEVICE_STATION;
+            if (!g.win) app_open(bench_open ? WIN_CRAFT : WIN_INVENTORY);
+        }
+        if (box_before != NONE32 && s->open_container == NONE32 && s->open_device == NONE32 && g.win == WIN_INVENTORY) app_open(WIN_NONE);   /* walked away */
+        tick_ms += ((double)(eng_time_ns() - t0) / 1e6 - tick_ms) * 0.05;
+    }
+}
+
+static void game_windows(sim *s) {
+    if (g.win == WIN_PAUSE) { pause_draw(); return; }
+    if (g.win >= WIN_SETTINGS) { submenu_draw(); return; }
+    if (!g.win) return;
+    const float w = minf(ui.w - 60, 1500), h = minf(ui.h - 260, 800);
+    const rect r = { (ui.w - w) * 0.5f, (ui.h - h) * 0.5f - 14, w, h };
+    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(6, 8, 9, 90), 0);
+    ui_panel(r);
+    static const struct { const char *label; window w; } tabs[] = { { "Inventory", WIN_INVENTORY }, { "Crafting", WIN_CRAFT }, { "Research", WIN_RESEARCH }, { "Building", WIN_BUILD }, { "Map", WIN_MAP } };
+    for (int i = 0; i < 5; i++) {
+        const rect t = { r.x + (float)i * 150, r.y - 42, 146, 40 };
+        ui_box(t, C_PANEL, 4);
+        if (ui_tab(t, tabs[i].label, g.win == tabs[i].w)) g.win = tabs[i].w;
+    }
+    if (g.win == WIN_INVENTORY) inventory_draw(s, r);
+    if (g.win == WIN_CRAFT || g.win == WIN_STATION) craft_draw(s, r);
+    if (g.win == WIN_RESEARCH) research_draw(s, r);
+    if (g.win == WIN_BUILD) build_draw(s, r);
+    if (g.win == WIN_MAP) map_draw(s, r);
+}
+
+static void timings(const eng_frame *f) {
+    eng_pass_time t[20];
+    const u32 n = eng_pass_times(t, 20);
+    float sum = 0, y = 130;
+    for (u32 i = 1; i < n; i++) sum += t[i].ms;
+    static float smooth;
+    smooth += ((float)f->dt * 1000 - smooth) * 0.05f;
+    char line[96];
+    snprintf(line, sizeof line, "%4.0f fps  %5.2f ms  tick %4.2f ms  GPU %5.2f ms", (double)(1000 / maxf(smooth, 0.01f)), (double)smooth, tick_ms, (double)sum);
+    ui_box((rect){ 20, y - 6, 430, 26 + (float)n * 19 + 40 }, RGBA(8, 10, 11, 190), 4);
+    ui_mono(30, y, 16, C_ACCENT, line);
+    for (u32 i = 0; i < n; i++) { snprintf(line, sizeof line, "%-8.8s %5.2f", t[i].name, (double)t[i].ms); ui_mono(30, y + 24 + (float)i * 19, 15, C_TEXT, line); ui_box((rect){ 170, y + 28 + (float)i * 19, t[i].ms * 25, 10 }, C_COLD, 1); }
+    snprintf(line, sizeof line, "%u instances, eye %.1f %.1f %.1f", vis_used(), (double)g.eye.x, (double)g.eye.y, (double)g.eye.z);
+    ui_mono(30, y + 28 + (float)n * 19, 15, C_DIM, line);
+}
+
+static void on_update(void *user, const eng_frame *f) {
+    (void)user;
+    const eng_input *in = eng_input_get();
+    const float dt = g.headless ? 1.0f / 60 : minf((float)f->dt, 0.25f);
+    g.time += dt;
+    const float ui_scale = set.ui_scale * clampf((float)f->width / (float)f->height / 1.45f, 0.55f, 1);
+    ui_begin(in, (float)f->width, (float)f->height, ui_scale, dt, free_mouse());
+    common_keys(in);
+    script_step();
+    if (bench) bench_step();
+    saver_poll(0);
+
+    if (g.mode == MODE_LOADING) {
+        maker_time += dt;
+        if (atomic_load(&maker.state) == 2) {
+            pthread_join(maker.thread, 0);
+            atomic_store(&maker.state, 0);
+            if (maker.result) {
+                g.s = maker.result;
+                g.yaw = g.s->player.yaw;
+                g.pitch = g.s->player.pitch;
+                g.mode = MODE_GAME;
+                g.link_from = NONE32;
+                g.build_def = -1;
+                g.cmd_count = 0;
+                left_over = 0;
+                save_timer = 0;
+                hud_reset();
+                scene_attach(g.s);
+            } else { log_msg("%s", maker.error); g.mode = MODE_TITLE; g.console = 1; }
+        }
+    }
+    float alpha = 1;
+    if (g.mode == MODE_GAME) {
+        sim_input held = { 0 };
+        if (!g.console) game_keys(in, &held);
+        run_ticks(&held, (double)dt);
+        alpha = (float)(left_over / (double)SIM_DT);
+        save_timer += dt;
+        if (set.autosave > 0 && save_timer > set.autosave * 60 && !g.s->player.life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
+    } else if (g.win && ui_key(K_ESC)) g.win = WIN_NONE;
+    settings_apply();
+    scene_frame(g.s, alpha, dt);
+
+    if (g.mode == MODE_TITLE) title_draw();
+    if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
+    if (g.mode == MODE_GAME && g.s) {
+        hud_draw(g.s);
+        game_windows(g.s);
+        if (g.s && g.s->player.life.dead) dead_draw(g.s);
+        else if (g.s && g.won > 0) won_draw(g.s);
+    }
+    if (g.stat) timings(f);
+    if (g.console) console_draw();
+    ui_end(free_mouse() && !g.headless);
+    eng_mouse_capture(!free_mouse());
+    if (next_shot[0]) { static char path[512]; memcpy(path, next_shot, sizeof path); eng_screenshot(path); next_shot[0] = 0; }
+
+    if (set.fps_cap > 0 && !g.headless) {
+        static u64 last;
+        const u64 step = (u64)(1e9 / (double)set.fps_cap), now = eng_time_ns();
+        if (last + step > now) { const struct timespec t = { 0, (long)(last + step - now) }; nanosleep(&t, 0); last += step; } else last = now;
+    }
+}
+
+/* --- paths and arguments --- */
+static void make_dirs(const char *path) {
+    char p[560];
+    snprintf(p, sizeof p, "%s", path);
+    for (char *q = p + 1; *q; q++) if (*q == '/') { *q = 0; (void)mkdir(p, 0755); *q = '/'; }
+    (void)mkdir(p, 0755);
+}
+static void user_dir(char *out, size_t size, const char *env, const char *fallback) {
+    const char *base = getenv(env), *home = getenv("HOME");
+    if (base && base[0] == '/') snprintf(out, size, "%s/asm-surv", base);
+    else snprintf(out, size, "%s/%s/asm-surv", home ? home : ".", fallback);
+    make_dirs(out);
+}
+static int find_data(const char *given) {
+    char exe[400] = "", tries[4][512];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    exe[n > 0 ? n : 0] = 0;
+    char *slash = strrchr(exe, '/');
+    if (slash) *slash = 0;
+    snprintf(tries[0], sizeof tries[0], "%s", given ? given : "");
+    snprintf(tries[1], sizeof tries[1], "%s/..", exe);         /* build/asm-surv in the source tree */
+    snprintf(tries[2], sizeof tries[2], "%s/../share/asm-surv", exe);
+    snprintf(tries[3], sizeof tries[3], ".");
+    for (int i = given ? 0 : 1; i < (given ? 1 : 4); i++) {
+        char probe[600];
+        snprintf(app_data_dir, sizeof app_data_dir, "%.480s/data", tries[i]);
+        snprintf(probe, sizeof probe, "%s/items.def", app_data_dir);
+        if (access(probe, R_OK)) continue;
+        snprintf(sound_dir, sizeof sound_dir, "%s/sounds", tries[i]);
+        snprintf(pak_path, sizeof pak_path, "%s/build/assets/game.pak", tries[i]);
+        if (access(pak_path, R_OK)) snprintf(pak_path, sizeof pak_path, "%s/game.pak", tries[i]);
+        return 0;
+    }
+    return -1;
+}
+
+static void usage(void) {
+    puts("asm-surv [options]\n"
+         "  --data DIR       folder holding data/ and game.pak\n"
+         "  --seed N         start a new game right away\n"
+         "  --load NAME      load a save right away\n"
+         "  --exec FILE      run console commands, also understands `wait <frames>` and `ready`\n"
+         "  --shot FILE      with --exec: save the last frame, then quit\n"
+         "  --bench          measure every preset, then quit\n"
+         "  --headless       no window, sound or saves\n"
+         "  --size W H       window or headless size\n"
+         "  --validate       Vulkan validation layer");
+}
+
+int main(int argc, char **argv) {
+    const char *data = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : 0;
+        if (!strcmp(a, "--data") && v) data = argv[++i];
+        else if (!strcmp(a, "--seed") && v) { start_seed = strtoull(argv[++i], 0, 10); start_seed_given = 1; }
+        else if (!strcmp(a, "--load") && v) start_load = argv[++i];
+        else if (!strcmp(a, "--exec") && v) script_path = argv[++i];
+        else if (!strcmp(a, "--shot") && v) shot_path = argv[++i];
+        else if (!strcmp(a, "--size") && i + 2 < argc) { width = clampi(atoi(argv[i + 1]), 320, 8192); height = clampi(atoi(argv[i + 2]), 200, 8192); i += 2; }
+        else if (!strcmp(a, "--bench")) bench = 1;
+        else if (!strcmp(a, "--headless")) g.headless = settings_headless = 1;
+        else if (!strcmp(a, "--validate")) validate = 1;
+        else { usage(); return strcmp(a, "--help") != 0; }
+    }
+    if (find_data(data)) { fprintf(stderr, "asm-surv: data/items.def not found, use --data\n"); return 1; }
+    if (content_load(&g.c, app_data_dir)) { fprintf(stderr, "asm-surv: %s\n", g.c.error); return 1; }
+    char config_dir[512];
+    user_dir(config_dir, sizeof config_dir, "XDG_CONFIG_HOME", ".config");
+    user_dir(save_dir, sizeof save_dir - 8, "XDG_DATA_HOME", ".local/share");
+    snprintf(config_path, sizeof config_path, "%s/config.cfg", config_dir);
+    strcat(save_dir, "/saves");
+    make_dirs(save_dir);
+
+    console_init();
+    log_sink(log_to_console);
+    settings_init();
+    commands_init();
+    if (g.headless || bench) console_cheats(1);
+    else if (!access(config_path, R_OK)) console_exec_file(config_path);
+    snprintf(g.save_name, sizeof g.save_name, "my shelter");
+    quit_after_script = g.headless && script_path;
+
+    const eng_desc desc = {
+        .title = "asm-surv", .width = (u32)width, .height = (u32)height,
+        .flags = ENG_FX | (g.headless ? ENG_HEADLESS : 0) | (validate ? ENG_VALIDATION : 0),
+        .init = on_init, .update = on_update, .shutdown = on_shutdown,
+    };
+    (void)shot_path;
+    return eng_run(&desc);
+}
