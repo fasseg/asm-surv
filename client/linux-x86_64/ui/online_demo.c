@@ -19,8 +19,8 @@ static const char *const said[] = {
     "\x1b[31mred\x07 \u202e turned \u4e2d\u6587", "Gr\u00fc\u00dfe aus dem S\u00fcden", "ok" };
 
 static void talk(void) {
-    for (int i = 0; i < (int)COUNT(said); i++) online_heard(i % 3 == 1 ? CHAT_CREW : CHAT_ALL, i == 1 ? g.me : (u32)(i + 1) % MAX_PLAYERS, said[i]);
-    online_heard(CHAT_NEWS, NOBODY, "Mirela joined");
+    for (int i = 0; i < (int)COUNT(said); i++) online_heard(i % 3 == 1 ? TALK_CREW : TALK_ALL, i == 1 ? g.me : (u32)(i + 1) % MAX_PLAYERS, said[i]);
+    online_heard(TALK_NEWS, NOBODY, "Mirela joined");
 }
 
 void online_demo_command(int argc, const char **argv) {
@@ -55,6 +55,7 @@ void online_demo_frame(void) {
     online_feed *const f = &online_now;
     memset(f, 0, sizeof *f);
     f->on = 1; f->can_chat = !no_chat; f->can_kick = f->can_ban = 1; f->slots = 128;
+    snprintf(f->note, sizeof f->note, "Welcome. This line is the server's note, and it is sample data too.");
     f->stay = 30; f->stay_fight = 300;
     text_clean(f->server, sizeof f->server, "Sample data: the long winter on the drowned coast");
     for (int i = 0; i < maxi(online_demo_now.people, crowd); i++) {

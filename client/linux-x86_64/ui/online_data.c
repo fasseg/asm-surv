@@ -331,10 +331,10 @@ void book_mute(social_book *b, u64 id, const char *name, int on) {
 
 /* --- chat --- */
 
-int chat_add(chat_log *l, chat_kind kind, const char *name, const char *text, int mine, float now) {
+int chat_add(chat_log *l, talk_kind kind, const char *name, const char *text, int mine, float now) {
     chat_line in = { .kind = (u8)kind, .mine = (u8)mine, .time = now };
     if (!text_clean(in.text, sizeof in.text, text)) return 0;
-    if (kind != CHAT_NEWS && !text_clean(in.name, sizeof in.name, name)) snprintf(in.name, sizeof in.name, "?");
+    if (kind != TALK_NEWS && !text_clean(in.name, sizeof in.name, name)) snprintf(in.name, sizeof in.name, "?");
     l->lines[l->total++ % CHAT_LINES] = in;
     return 1;
 }

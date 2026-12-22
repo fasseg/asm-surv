@@ -20,6 +20,7 @@ enum { ONLINE_BANS = 256 };
 typedef struct online_feed {
     int on;                            /* in a world with others */
     char server[SERVER_NAME];          /* "" = the name it was found under */
+    char note[160];                    /* what the server tells whoever comes in */
     int slots, hosting;                /* hosting: the world runs in this process */
     int can_chat, can_kick, can_ban;   /* what this player may do here, now */
     float stay, stay_fight;            /* seconds the body stays after leaving, in peace and after a fight. 0 = unknown */
@@ -31,7 +32,7 @@ extern online_feed online_now;
 /* app/online.c tells */
 void online_ended(int reason, int was_playing, const char *text);   /* a net_reason, FAIL_LOCAL, or NET_OK when the player stopped it. text: what the other side said, untrusted */
 void online_joined(const u8 server_key[32]);
-void online_heard(chat_kind kind, u32 who, const char *text);       /* a line of chat, or news (who = NOBODY) */
+void online_heard(talk_kind kind, u32 who, const char *text);       /* a line of chat, or news (who = NOBODY) */
 void online_hushed(float seconds);                                  /* the server refused our last line for so long */
 
 /* main.c, menus.c, hud.c, map.c */

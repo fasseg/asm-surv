@@ -129,6 +129,7 @@ static void online_pause_draw(void) {
     ui_fit(x, y, right - x, 19, RGBA(206, 190, 162, 255), online_server_name());
     if (others) snprintf(text, sizeof text, "Day %d, you and %d other%s", day_index(g.s->time) + 1, others, others > 1 ? "s" : ""); else snprintf(text, sizeof text, "Day %d, nobody else is here", day_index(g.s->time) + 1);
     ui_text(x, y + 26, 16, C_DIM, LEFT, text);
+    if (g.s->rules.pvp || g.s->rules.raze) { ui_text(x, y + 48, 16, C_ACCENT, LEFT, g.s->rules.pvp && g.s->rules.raze ? "Players can hurt each other and damage buildings" : g.s->rules.pvp ? "Players can hurt each other" : "Players can damage each other's buildings"); y += 22; }
     y += 72;
     const int lines = hosting ? 6 : 5;
     int n = 0;

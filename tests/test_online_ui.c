@@ -186,13 +186,13 @@ static void test_chat(void) {
     CHECK(text_clean(out, 5, "ab\xc3\xbc") == 4);
     CHECK(text_clean(out, 1, "x") == 0);
     static chat_log log;
-    CHECK(!chat_back(&log, 0) && !chat_add(&log, CHAT_ALL, "Eve", " \n ", 0, 0) && !log.total);
-    CHECK(chat_add(&log, CHAT_ALL, "\x02", "quit; god 1", 0, 1)); SAME(chat_back(&log, 0)->name, "?"); SAME(chat_back(&log, 0)->text, "quit; god 1");
+    CHECK(!chat_back(&log, 0) && !chat_add(&log, TALK_ALL, "Eve", " \n ", 0, 0) && !log.total);
+    CHECK(chat_add(&log, TALK_ALL, "\x02", "quit; god 1", 0, 1)); SAME(chat_back(&log, 0)->name, "?"); SAME(chat_back(&log, 0)->text, "quit; god 1");
     char huge[5000];
     memset(huge, 'W', sizeof huge); huge[4999] = 0;
-    chat_add(&log, CHAT_CREW, huge, huge, 1, 2);
+    chat_add(&log, TALK_CREW, huge, huge, 1, 2);
     CHECK(strlen(chat_back(&log, 0)->text) == CHAT_TEXT - 1 && strlen(chat_back(&log, 0)->name) == PLAYER_NAME - 1);
-    for (int i = 0; i < CHAT_LINES + 10; i++) { snprintf(out, sizeof out, "%d", i); chat_add(&log, CHAT_NEWS, "", out, 0, 3); }
+    for (int i = 0; i < CHAT_LINES + 10; i++) { snprintf(out, sizeof out, "%d", i); chat_add(&log, TALK_NEWS, "", out, 0, 3); }
     SAME(chat_back(&log, 0)->text, "209"); SAME(chat_back(&log, CHAT_LINES - 1)->text, "10"); CHECK(!chat_back(&log, CHAT_LINES));
     chat_rate r;
     chat_rate_reset(&r, 10);

@@ -45,10 +45,10 @@ int book_muted(const social_book *b, u64 id, const char *name);
 void book_mute(social_book *b, u64 id, const char *name, int on);
 
 /* --- chat --- */
-typedef enum chat_kind { CHAT_ALL, CHAT_CREW, CHAT_NEWS /* from the game, no speaker */ } chat_kind;
+typedef enum talk_kind { TALK_ALL, TALK_CREW, TALK_NEWS /* from the server or the game, no speaker */ } talk_kind;
 typedef struct chat_line { char name[PLAYER_NAME], text[CHAT_TEXT]; u8 kind, mine; float time; } chat_line;
 typedef struct chat_log { chat_line lines[CHAT_LINES]; u32 total; } chat_log;
-int chat_add(chat_log *l, chat_kind kind, const char *name, const char *text, int mine, float now);  /* cleans both. 0 when nothing was left */
+int chat_add(chat_log *l, talk_kind kind, const char *name, const char *text, int mine, float now);  /* cleans both. 0 when nothing was left */
 const chat_line *chat_back(const chat_log *l, u32 back);            /* 0 the newest. 0 beyond the oldest */
 /* So many lines at once, then one every so often. The server has the last word; this saves the player from hearing it */
 typedef struct chat_rate { float tokens, last; } chat_rate;

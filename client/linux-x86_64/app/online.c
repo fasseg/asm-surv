@@ -191,8 +191,11 @@ float online_ticks(sim_input *held, float dt) {
 }
 
 /* --- what the screens show and what they ask for ---
- * TODO(multi-net): chat, pings and permanent ids of others, crews and where their members are, how long a body
- * stays, bans. Until messages carry them the fields stay empty and the screens leave them out. */
+ * TODO(multi-net), with the messages of f8b87ec: name, crew, role, ping of others from client_player(), the server's
+ * name, places and note from client_info(), online_say() = client_say() and every client_chat_next() line to
+ * online_heard() (CHAT_SERVER becomes TALK_NEWS), kick and ban through client_admin().
+ * No message has these yet: a permanent id per player, crew names, where crew members are, how long a body stays,
+ * the list of bans. What is empty the screens leave out. */
 
 static u16 ping_of(host *h, host_conn c) {
     host_stats st;

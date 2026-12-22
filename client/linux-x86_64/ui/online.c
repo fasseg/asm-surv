@@ -629,35 +629,35 @@ void online_loading(void) {
 /* --- chat --- */
 
 static chat_log talk; static chat_rate rate; static char line[CHAT_TEXT]; static int to_crew, talk_fresh; static float talk_scroll, hushed_until; static float list_shown, tab_at = -1;
-enum { TALK_W = 480, TALK_SECONDS = 14 };
+enum { TALK_WIDE = 480, TALK_SECONDS = 14 };
 
 int online_chatting(void) { return focus == F_CHAT && online_now.on && g.mode == MODE_GAME; }
 void online_hushed(float seconds) { hushed_until = maxf(hushed_until, g.time + seconds); }
-void online_heard(chat_kind kind, u32 who, const char *text) {
+void online_heard(talk_kind kind, u32 who, const char *text) {
     const online_person *p = who < MAX_PLAYERS ? &online_now.people[who] : 0;
-    if (kind != CHAT_NEWS && (!p || book_muted(&book, p->id, p->name))) return;
+    if (kind != TALK_NEWS && (!p || book_muted(&book, p->id, p->name))) return;
     if (!chat_add(&talk, kind, p ? p->name : "", text, p && who == g.me, g.time)) return;
     talk_fresh = 1;
-    if (kind != CHAT_NEWS && who != g.me) audio_play(audio_sound("message"), BUS_UI, 0.25f, 1.15f);
+    if (kind != TALK_NEWS && who != g.me) audio_play(audio_sound("message"), BUS_UI, 0.25f, 1.15f);
 }
 
 /* One message: who in colour, then what was said, going on below it. c alpha 0 only measures */
 static float talk_line(const chat_line *l, float x, float y, float w, float a) {
     const float size = 17;
     float used = 0;
-    if (l->kind != CHAT_NEWS) {
+    if (l->kind != TALK_NEWS) {
         char who[PLAYER_NAME + 16];
-        snprintf(who, sizeof who, l->kind == CHAT_CREW ? "%s (crew):" : "%s:", l->name);
-        const color c = l->kind == CHAT_CREW ? C_CREW : l->mine ? C_ACCENT : RGBA(214, 190, 156, 255);
+        snprintf(who, sizeof who, l->kind == TALK_CREW ? "%s (crew):" : "%s:", l->name);
+        const color c = l->kind == TALK_CREW ? C_CREW : l->mine ? C_ACCENT : RGBA(214, 190, 156, 255);
         used = ui_text(x, y, size, fade(c, a), LEFT, who) + 7;
     }
-    return ui_wrap_from(x, y, used, w, size, fade(l->kind == CHAT_NEWS ? C_DIM : C_TEXT, a), l->text);
+    return ui_wrap_from(x, y, used, w, size, fade(l->kind == TALK_NEWS ? C_DIM : C_TEXT, a), l->text);
 }
 
 static int in_crew(void) { return online_now.people[g.me].crew != 0; }
 
 static void talk_draw(void) {
-    const float x = 34, top = 92, w = TALK_W;
+    const float x = 34, top = 92, w = TALK_WIDE;
     if (!online_chatting()) {
         /* The last few, each for a while */
         int n = 0;
@@ -942,7 +942,9 @@ int online_keys(const eng_input *in) {
 void online_hud(sim *s) {
     static u32 world;                                   /* a new one: nothing of the last is left */
     if (!online_now.on) { if (world) { world = 0; talk = (chat_log){ 0 }; list_shown = hushed_until = 0; memset(tag_shown, 0, sizeof tag_shown); if (focus == F_CHAT) focus = F_NONE; } return; }
-    if (!world) { world = 1; chat_rate_reset(&rate, g.time); }
+    static char told[sizeof online_now.note];
+    if (!world) { world = 1; chat_rate_reset(&rate, g.time); told[0] = 0; }
+    if (online_now.note[0] && strcmp(told, online_now.note)) { memcpy(told, online_now.note, sizeof told); online_heard(TALK_NEWS, NOBODY, told); }
     if (!g.win && !me()->life.dead && !me()->life.sleeping && set.hud > 0) tags(s);
     if (g.win < WIN_PAUSE && (set.hud > 0 || online_chatting())) talk_draw();
     const int held = tab_at >= 0 && g.time - tab_at >= 0.22f && !g.win;
