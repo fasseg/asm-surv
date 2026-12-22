@@ -127,7 +127,7 @@ static const char *const quality3[] = { "Off", "Low", "High" }, *const quality4[
 static const row graphics_rows[] = {
     { "r.preset", "Preset", CH(presets) }, { "r.scale", "Render scale", 0, 0, "%" }, { "r.taa", "Temporal anti-aliasing", CH(onoff) }, { "r.sharpen", "Sharpening", 0, 0, "%" },
     { "r.shadow_size", "Shadow resolution" }, { "r.shadow_distance", "Shadow distance", 0, 0, " m" }, { "r.ao", "Ambient occlusion", CH(quality4) }, { "r.ssr", "Screen reflections", CH(quality3) },
-    { "r.fog", "Volumetric fog", CH(onoff) }, { "r.bloom", "Bloom", CH(onoff) }, { "r.clouds", "Clouds", CH(quality3) }, { "r.water", "Water", CH(quality3) },
+    { "r.indoor", "Indoor light", CH(quality3) }, { "r.fog", "Volumetric fog", CH(onoff) }, { "r.bloom", "Bloom", CH(onoff) }, { "r.clouds", "Clouds", CH(quality3) }, { "r.water", "Water", CH(quality3) },
     { "r.grass_density", "Grass density" }, { "r.grass_distance", "Grass distance", 0, 0, " m" }, { "r.view_distance", "View distance", 0, 0, " m" }, { "r.lod", "Model detail" },
     { "r.textures", "Texture detail", CH(detail3) }, { "r.anisotropy", "Texture filtering", CH(aniso) }, { "r.particles", "Particles", 0, 0, "%" }, { "r.motion_blur", "Motion blur", 0, 0, "%" } };
 static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) }, { "r.vsync", "Vertical sync", CH(onoff) }, { "r.fps_cap", "Frame rate limit, 0 = none" }, { "r.fov", "Field of view", 0, 0, "\u00b0" },

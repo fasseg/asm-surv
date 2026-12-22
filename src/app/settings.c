@@ -24,6 +24,7 @@ static const struct { float *value; float v[4]; } preset_table[] = {
     { &set.lod,             { 0.35f, 0.6f, 1, 1.6f } },
     { &set.anisotropy,      { 0, 1, 2, 3 } },
     { &set.textures,        { 0, 1, 2, 2 } },
+    { &set.indoor,          { 1, 2, 2, 2 } },
     { &set.view_distance,   { 420, 700, 1100, 1800 } },
     { &set.particles,       { 0.4f, 0.7f, 1, 1 } },
 };
@@ -66,6 +67,7 @@ static const cvar vars[] = {
     { "r.lod", "model detail, 1 = one pixel of error", &set.lod, 0.6f, 0.1f, 4, S, quality_changed },
     { "r.anisotropy", "texture filtering, 0 to 3 for 1x 4x 8x 16x", &set.anisotropy, 1, 0, 3, I, quality_changed },
     { "r.textures", "texture detail, 0 low to 2 high. A change loads them again, which takes a moment", &set.textures, 1, 0, 2, I, quality_changed },
+    { "r.indoor", "light indoors: 0 as outdoors, 1 what gets in through openings and from lamps, 2 with the sun's patches", &set.indoor, 2, 0, 2, I, quality_changed },
     { "r.view_distance", "how far trees and ruins are drawn, metres", &set.view_distance, 700, 100, 3000, S, quality_changed },
     { "r.particles", "share of particles", &set.particles, 0.7f, 0, 1, S, quality_changed },
     { "r.sharpen", "sharpening after upscaling", &set.sharpen, 0.45f, 0, 1, S, changed },
@@ -76,7 +78,7 @@ static const cvar vars[] = {
     { "r.fps_cap", "0 = no limit", &set.fps_cap, 0, 0, 500, I, changed },
     { "r.fov", "vertical field of view in degrees", &set.fov, 62, 45, 100, S, changed },
     { "r.fullscreen", "", &set.fullscreen, 0, 0, 1, B, changed },
-    { "r.debug", "1 occlusion 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings", &set.debug, 0, 0, 7, CVAR_INT, changed },
+    { "r.debug", "1 occlusion 2 normals 3 motion 4 roughness 5 sky 6 depth 7 surroundings 8 indoor light", &set.debug, 0, 0, 8, CVAR_INT, changed },
     { "ui.scale", "", &set.ui_scale, 1, 0.6f, 1.6f, S, changed },
     { "ui.hud", "", &set.hud, 1, 0, 1, B, changed },
     { "ui.hints", "tutorial hints", &set.hints, 1, 0, 1, B, changed },
@@ -111,6 +113,7 @@ void settings_apply(void) {
         .grass_density = set.grass_density, .grass_distance = set.grass_distance, .lod_scale = set.lod, .sharpen = set.sharpen,
         .motion_blur = set.motion_blur, .vsync = set.vsync > 0, .anisotropy = (u32)set.anisotropy,
         .mip_bias = set.mip_bias + (set.taa > 0 ? log2f(set.scale) - 0.3f : 0), .brightness = set.brightness, .debug_view = (u32)set.debug,
+        .indoor = (u32)set.indoor,
     };
     eng_gfx_set(&g);
     eng_texture_detail(settings_texture_skip(), assets_whole_textures);   /* nothing happens while it stays the same */
