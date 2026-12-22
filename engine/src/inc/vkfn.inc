@@ -7,7 +7,6 @@
   %1 vkEnumeratePhysicalDevices
   %1 vkGetPhysicalDeviceProperties
   %1 vkGetPhysicalDeviceQueueFamilyProperties
-  %1 vkGetPhysicalDeviceFeatures2
   %1 vkGetPhysicalDeviceSurfaceSupportKHR
   %1 vkGetPhysicalDeviceSurfaceCapabilitiesKHR
   %1 vkGetPhysicalDeviceSurfaceFormatsKHR

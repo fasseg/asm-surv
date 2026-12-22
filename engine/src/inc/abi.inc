@@ -75,7 +75,7 @@ section .text
 ; Address of a data symbol living in a shared library
 %macro cdata 2
   extern %2
-  mov %1, [rel %2 wrt ..gotpcrel]
+  mov %1, [rel %2 wrt ..got]
 %endmacro
 
 %macro syscall3 1

@@ -12,8 +12,8 @@ SHADERS := $(wildcard shaders/*.vert shaders/*.frag shaders/*.comp)
 SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
-.PHONY: all test shaders run run-debug vk clean
-all: $(BUILD)/demo
+.PHONY: all test test-window shaders run run-debug vk clean
+all: $(BUILD)/bin/demo
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
 vk:
@@ -33,20 +33,30 @@ $(BUILD)/%.o: %.asm | $(SPV)
 $(LIB): $(OBJ)
 	rm -f $@ && ar rcs $@ $^
 
-$(BUILD)/demo: $(BUILD)/demo/demo.o $(LIB)
+$(BUILD)/bin/demo: $(BUILD)/demo/demo.o $(LIB)
+	@mkdir -p $(@D)
 	ld $(LDFLAGS) -o $@ $^ $(LIBS)
 
-$(BUILD)/test_core: tests/test_core.c $(BUILD)/tests/abi_check.o $(LIB) include/engine.h
+$(BUILD)/bin/test_core: tests/test_core.c $(BUILD)/tests/abi_check.o $(LIB) include/engine.h
+	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS)
 
-test: $(BUILD)/test_core
+$(BUILD)/bin/test_window: tests/test_window.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS)
+
+test: $(BUILD)/bin/test_core
 	$<
 
-run: $(BUILD)/demo
+# Opens a window on the current Wayland session
+test-window: $(BUILD)/bin/test_window
+	$<
+
+run: $(BUILD)/bin/demo
 	$<
 
 # Exits non-zero if the validation layer reports any error
-run-debug: $(BUILD)/demo
+run-debug: $(BUILD)/bin/demo
 	$< --validate
 
 clean:
