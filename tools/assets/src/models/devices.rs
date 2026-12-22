@@ -1373,8 +1373,21 @@ fn battery(b: &mut B) {
 }
 
 fn battery_large(b: &mut B) {
-    cabinet(b, "composite_white", [-0.6, 0.0, -0.4], [0.6, 1.8, 0.36]);
+    cabinet(b, "paint_grey", [-0.6, 0.0, -0.4], [0.6, 1.8, 0.36]);
     b.mat("composite_dark").bx([-0.54, 0.16, 0.355], [0.54, 1.5, 0.366], 0.0);
+    // Service panels at the back, a hazard band around the foot, lifting lugs
+    for x in [-0.29f32, 0.29] {
+        b.mat("paint_grey").vary().bx([x - 0.265, 0.3, -0.416], [x + 0.265, 1.68, -0.396], 0.008);
+        for (sx, y) in [(-0.23f32, 0.36f32), (0.23, 0.36), (-0.23, 1.62), (0.23, 1.62)] {
+            b.mat("steel_dark").bolt(vec3(x + sx, y, -0.418), Vec3::NEG_Z, 0.011);
+        }
+        for k in 0..9 {
+            b.mat("steel_dark").bx([x - 0.18, 1.18 + 0.042 * k as f32, -0.424], [x + 0.18, 1.2 + 0.042 * k as f32, -0.414], 0.003);
+        }
+        b.mat("steel_dark").cube(vec3(x, 0.78, -0.43), vec3(0.06, 0.012, 0.012), 0.004);
+    }
+    b.mat("paint_yellow").bx([-0.606, 0.14, -0.406], [0.606, 0.22, 0.352], 0.004);
+    sign(b, t(0.0, 1.0, -0.42) * ry(180.0), 0.09, 0.07, "danger");
     for i in 0..5 {
         for x in [-0.27f32, 0.27] {
             let y = 0.18 + 0.262 * i as f32;

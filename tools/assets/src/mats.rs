@@ -97,7 +97,8 @@ impl Mat {
     }
 }
 
-/// What shows under worn edges and what gathers in corners.
+/// What shows under worn edges and what gathers in corners. Stored as square roots with four bits a channel,
+/// so greys need equal channels: anything between two steps turns pink or green.
 fn paint_of(m: &Mat) -> Option<Paint> {
     let starts = |list: &[&str]| list.iter().any(|p| m.name.starts_with(p));
     let soot = [0.045, 0.038, 0.03];
@@ -105,7 +106,7 @@ fn paint_of(m: &Mat) -> Option<Paint> {
     if m.cutoff > 0.0 || m.emissive != [0.0; 3] || starts(&["fur", "hide", "eye", "ore_", "crystal", "neutral", "bark", "snow", "ice", "glass", "water", "lens"]) {
         None
     } else if starts(&["paint_", "container"]) && !m.name.starts_with("paint_peel") {
-        paint([0.26, 0.24, 0.22], true, [0.07, 0.042, 0.024])
+        paint([0.22, 0.22, 0.22], true, [0.07, 0.042, 0.024])
     } else if starts(&["steel", "gunmetal", "titanium", "sheet", "tread", "grate"]) {
         paint([0.55, 0.55, 0.56], true, [0.06, 0.042, 0.028])
     } else if starts(&["rust", "iron_raw", "corrugated", "roofing"]) {
@@ -117,13 +118,13 @@ fn paint_of(m: &Mat) -> Option<Paint> {
     } else if starts(&["wood", "planks", "plywood", "osb"]) {
         paint([0.36, 0.3, 0.22], false, [0.04, 0.034, 0.024])
     } else if starts(&["concrete", "rubble", "asphalt", "stonework", "salt"]) {
-        paint([0.42, 0.4, 0.36], false, [0.062, 0.062, 0.042])
+        paint([0.36, 0.36, 0.36], false, [0.062, 0.062, 0.042])
     } else if starts(&["brick", "roof_tiles"]) {
         paint([0.34, 0.17, 0.11], false, [0.06, 0.055, 0.04])
     } else if starts(&["plaster", "tiles", "ceramic", "wall_", "lino"]) {
         paint([0.36, 0.33, 0.29], false, [0.085, 0.07, 0.045])
     } else if starts(&["composite", "plastic", "rubber"]) {
-        paint([0.4, 0.41, 0.42], false, [0.075, 0.066, 0.052])
+        paint([0.44, 0.44, 0.44], false, [0.075, 0.066, 0.052])
     } else {
         paint([0.3, 0.27, 0.22], false, soot)
     }

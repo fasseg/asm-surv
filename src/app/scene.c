@@ -374,7 +374,7 @@ static void pieces_frame(const sim *s, float dt) {
         const float state = floorf(p->hp / d->hp * 8) - (dark ? 100 : 0);
         if (state != v->hp) {                                  /* damaged things look dirty, lamps glow when on */
             v->hp = state;
-            const u32 k = (u32)(255 * lerpf(0.55f, 1, clampf(p->hp / d->hp, 0, 1)));
+            const u32 k = (u32)(255 * (dark ? 0.33f : lerpf(0.55f, 1, clampf(p->hp / d->hp, 0, 1))));
             vis_tint(&v->v, 0x80000000u | k << 16 | k << 8 | k);
         }
     }
@@ -556,8 +556,10 @@ static void devices_frame(const sim *s, float dt) {
         const int fire = def->station == STATION_CAMPFIRE || def->station == STATION_KILN || def->station == STATION_FORGE;
         if (def->light_radius > 0) {
             const float flicker = fire || strstr(def->id, "oil") ? 0.85f + 0.15f * sinf(g.time * 11 + (float)i) * sinf(g.time * 7.3f + (float)i * 2) : 1;
-            const float k = 11 * flicker;
-            light_add(v3_add(p->pos, v3(0, fire ? 0.6f : h * 0.85f, 0)), def->light_radius, def->light_color[0] * k, def->light_color[1] * k, def->light_color[2] * k);
+            const int lamp = def->device == DEVICE_LIGHT && !strstr(def->id, "oil"), flood = lamp && def->light_radius > 20;
+            const float k = flood ? 90 : lamp ? 20 : 11 * flicker;
+            /* Lamps shine from in front of their housing, or the wall behind them stays dark */
+            light_add(v3_add(p->pos, yaw_rotate(v3(0, fire ? 0.6f : h * 0.85f, lamp ? -0.4f : 0), p->yaw)), def->light_radius, def->light_color[0] * k, def->light_color[1] * k, def->light_color[2] * k);
         }
         if (d->kind == DEVICE_STATION) {
             if (def->station == STATION_CAMPFIRE) { if (dist < DISTANT) fx_fire(v3_add(p->pos, v3(0, 0.15f, 0)), 1, dt); loop_want(LOOP_FIRE, p->pos); }

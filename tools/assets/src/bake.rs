@@ -36,7 +36,14 @@ pub fn weather(model: &mut Model, spend: f32) {
         longest *= 1.3;
     }
     let tree = Tree::new(model);
-    let floor = if lo.y < -0.45 { lo.y + 0.4 } else { lo.y.min(0.0) };
+    // Floors and roofs are ceilings from below, with a storey of air under them
+    let floor = if ["floor_", "roof_"].iter().any(|k| model.name.starts_with(k)) {
+        lo.y - 3.0
+    } else if lo.y < -0.45 {
+        lo.y + 0.4
+    } else {
+        lo.y.min(0.0)
+    };
     let dirs = directions();
     let shade = |p: Vec3, n: Vec3| tree.occlusion(p, n, &dirs, near, far, floor);
     let mut left = limit.saturating_sub(model.triangles());
