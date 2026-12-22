@@ -142,6 +142,7 @@ fn signed_distance(outline: &Outline, p: Vec2) -> f32 {
 struct Fonts {
     ui: Font,
     mono: Font,
+    head: Font,
 }
 
 static FONTS: OnceLock<Fonts> = OnceLock::new();
@@ -151,6 +152,7 @@ pub fn init() -> Result<()> {
         let _ = FONTS.set(Fonts {
             ui: Font::load("fonts/Barlow-Medium.ttf")?,
             mono: Font::load("fonts/JetBrainsMono-Regular.ttf")?,
+            head: Font::load("fonts/BarlowCondensed-SemiBold.ttf")?,
         });
     }
     Ok(())
@@ -190,9 +192,9 @@ pub fn text_width(text: &str, mono: bool, px: f32) -> f32 {
     text.chars().map(|c| font.advance(c) * px).sum()
 }
 
-pub fn atlases() -> [Atlas; 2] {
+pub fn atlases() -> [Atlas; 3] {
     let f = fonts();
-    [atlas("ui", &f.ui, &f.mono), atlas("mono", &f.mono, &f.ui)]
+    [atlas("ui", &f.ui, &f.mono), atlas("mono", &f.mono, &f.ui), atlas("head", &f.head, &f.ui)]
 }
 
 fn atlas(name: &'static str, font: &Font, fallback: &Font) -> Atlas {

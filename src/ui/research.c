@@ -53,7 +53,7 @@ void research_draw(sim *s, rect r) {
     for (int e = 0; e < ERA_COUNT; e++) {
         const float x = ox + era_x[e];
         ui_box((rect){ x - 8, view.y, era_x[e + 1] - era_x[e] - 20, view.h }, e & 1 ? RGBA(255, 255, 255, 6) : RGBA(255, 255, 255, 13), 4);
-        ui_text(x, view.y + 6 - 0 * pan_y, 24, C_ACCENT, LEFT, titles[e]);
+        ui_head(x, view.y + 4, 32, 0.05f, C_ACCENT, LEFT, titles[e]);
     }
     for (int i = 0; i < c->research_count; i++) for (int k = 0; k < c->research[i].prereq_count; k++) {
         const int p = c->research[i].prereqs[k];
@@ -88,7 +88,7 @@ void research_draw(sim *s, rect r) {
     if (chosen < 0 || chosen >= c->research_count) return;
     const research_def *d = &c->research[chosen];
     float y = r.y + 104;
-    ui_text(x, y, 24, C_TEXT, LEFT, d->name);
+    ui_head(x, y - 4, 32, 0.02f, C_TEXT, LEFT, d->name);
     y += 34;
     y += ui_wrap(x, y, w, 16, C_DIM, d->desc) + 10;
     const char *why = "";

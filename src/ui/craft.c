@@ -134,7 +134,7 @@ void craft_draw(sim *s, rect r) {
         const rect icon = { mx, r.y + 20, 120, 120 };
         ui_box(icon, C_SLOT, 5);
         ui_model_icon(icon, out->model, 0xffffffff);
-        ui_text(mx + 136, r.y + 18, 26, C_TEXT, LEFT, q->name);
+        ui_head(mx + 136, r.y + 14, 34, 0.02f, C_TEXT, LEFT, q->name);
         ui_wrap(mx + 136, r.y + 54, mw - 140, 15, C_DIM, out->desc);
         char line[160];
         size_t k = (size_t)snprintf(line, sizeof line, "%.0f s", (double)q->seconds);

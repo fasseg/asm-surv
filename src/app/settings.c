@@ -16,7 +16,7 @@ static const struct { float *value; float v[4]; } preset_table[] = {
     { &set.ssr,             { 0, 0, 1, 2 } },
     { &set.fog,             { 0, 1, 1, 1 } },
     { &set.bloom,           { 1, 1, 1, 1 } },
-    { &set.clouds,          { 0, 1, 2, 2 } },
+    { &set.clouds,          { 0, 2, 2, 2 } },
     { &set.water,           { 0, 1, 2, 2 } },
     { &set.grass_density,   { 3, 8, 14, 22 } },
     { &set.grass_distance,  { 20, 34, 48, 64 } },

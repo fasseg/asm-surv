@@ -53,7 +53,7 @@ void map_draw(sim *s, rect r) {
 
     const float x = x0 + size + 30, w = r.x + r.w - x - 20;
     float y = r.y + 20;
-    ui_text(x, y, 24, C_TEXT, LEFT, biome_names[terrain_biome(s->ground, s->player.body.pos.x, s->player.body.pos.z)]);
+    ui_head(x, y - 4, 32, 0.02f, C_TEXT, LEFT, biome_names[terrain_biome(s->ground, s->player.body.pos.x, s->player.body.pos.z)]);
     ui_textf(x, y + 32, 15, C_DIM, LEFT, "%.0f, %.0f   altitude %.0f m", (double)s->player.body.pos.x, (double)s->player.body.pos.z, (double)s->player.body.pos.y);
     y += 76;
     ui_text(x, y, 20, C_COLD, LEFT, "Climate station");

@@ -6,50 +6,116 @@
 static char seed_text[24], name_text[32]; static int seed_focus, name_focus; static float scroll, help_scroll; static int settings_tab;
 static save_info saves[64]; static int save_count = -1;
 
-static void go(window w) { g.win_back = g.win; g.win = w; save_count = -1; scroll = 0; }
+static int cursor = -1;                              /* line picked with the arrow keys */
+static void go(window w) { g.win_back = g.win; g.win = w; save_count = -1; scroll = 0; cursor = -1; }
 
-static void background(void) {
-    ui_gradient((rect){ 0, 0, ui.w, ui.h * 0.5f }, RGBA(8, 10, 12, 150), RGBA(8, 10, 12, 40), 0);
-    ui_gradient((rect){ 0, ui.h * 0.5f, ui.w, ui.h * 0.5f }, RGBA(8, 10, 12, 40), RGBA(8, 10, 12, 200), 0);
+enum { COLUMN_X = 116, COLUMN_W = 380, LINE_H = 56 };
+
+/* Dark on the left for the text, a little at the top and bottom, the picture stays free */
+static void scrim(float strength) {
+    ui_across((rect){ 0, 0, 900, ui.h }, RGBA(5, 7, 9, (int)(225 * strength)), RGBA(5, 7, 9, 0));
+    ui_gradient((rect){ 0, 0, ui.w, 190 }, RGBA(5, 7, 9, (int)(120 * strength)), RGBA(5, 7, 9, 0), 0);
+    ui_gradient((rect){ 0, ui.h - 240, ui.w, 240 }, RGBA(5, 7, 9, 0), RGBA(5, 7, 9, (int)(190 * strength)), 0);
+}
+
+/* Ash drifting past the lens */
+static void ash(void) {
+    for (u32 i = 0; i < 46; i++) {
+        const float a = (float)(hash_u32(i * 7 + 1) & 0xffff) / 65535, b = (float)(hash_u32(i * 7 + 2) & 0xffff) / 65535, c = (float)(hash_u32(i * 7 + 3) & 0xffff) / 65535;
+        const float x = fmodf(a * ui.w + g.time * (14 + 34 * c) + sinf(g.time * (0.3f + b) + a * 40) * 26, ui.w + 20) - 10;
+        const float y = fmodf(b * ui.h + g.time * (5 + 13 * a), ui.h + 20) - 10, size = 1.6f + 3.2f * c * c;
+        ui_box((rect){ x, y, size, size }, RGBA(255, 214, 160, (int)(26 + 70 * c * (0.6f + 0.4f * sinf(g.time * 1.7f + a * 60)))), size);
+    }
+}
+
+/* One line of a menu column. Reacts to the mouse and to the arrow keys. */
+static int menu_line(float x, float *y, int index, const char *label, int enabled) {
+    const int hit = ui_item((rect){ x, *y, COLUMN_W, LINE_H - 6 }, label, enabled, cursor == index) || (enabled && cursor == index && ui_key(28));
+    *y += LINE_H;
+    return hit;
+}
+static void menu_keys(int count) {
+    if (g.console) return;
+    if (ui_key_typed(108)) { cursor = (cursor + 1) % count; ui_beep(0); }
+    if (ui_key_typed(103)) { cursor = (cursor + count - 1 + (cursor < 0)) % count; ui_beep(0); }
+    static float x, y;
+    if (fabsf(ui.mx - x) + fabsf(ui.my - y) > 2) { x = ui.mx; y = ui.my; cursor = -1; }
+}
+
+static void ago(char *out, size_t size, i64 then) {
+    const double s = difftime(time(0), (time_t)then);
+    if (s < 90) snprintf(out, size, "just now");
+    else if (s < 5400) snprintf(out, size, "%.0f minutes ago", s / 60);
+    else if (s < 129600) snprintf(out, size, "%.0f hours ago", s / 3600);
+    else snprintf(out, size, "%.0f days ago", s / 86400);
 }
 
 void title_draw(void) {
-    background();
-    if (g.win) { submenu_draw(); return; }
-    const float x = 120, y = ui.h * 0.24f;
-    ui_text(x, y, 110, C_TEXT, LEFT, "ASM SURV");
-    ui_box((rect){ x + 4, y + 132, 420, 3 }, C_ACCENT, 1);
-    ui_text(x + 4, y + 146, 22, C_DIM, LEFT, "After the climate gave up on us");
+    static float shown;
+    shown = minf(shown + ui.dt, 10);
+    scrim(1);
+    ash();
+    const float x = COLUMN_X, top = ui.h * 0.15f, in = smoothf(0.3f, 1.8f, shown);
+    ui_head(x - 6, top, 172, 0.02f + 0.05f * (1 - in), fade(RGBA(240, 232, 214, 255), in), LEFT, "ASM SURV");
+    ui_across((rect){ x, top + 206, 470 * in, 2 }, C_ACCENT, fade(C_ACCENT, 0));
+    ui_head(x, top + 220, 27, 0.16f, fade(RGBA(214, 190, 156, 255), 0.9f * smoothf(1, 2.4f, shown)), LEFT, "AFTER THE CLIMATE GAVE UP ON US");
     if (save_count < 0) save_count = saves_list(saves, 64);
-    float by = y + 230;
-    if (save_count > 0) { if (ui_button((rect){ x, by, 300, 46 }, "Continue", 1)) game_load(saves[0].name); by += 56; }
-    if (ui_button((rect){ x, by, 300, 46 }, "New game", 1)) go(WIN_NEW);
-    if (ui_button((rect){ x, by += 56, 300, 46 }, "Load", save_count > 0)) go(WIN_LOAD);
-    if (ui_button((rect){ x, by += 56, 300, 46 }, "Settings", 1)) go(WIN_SETTINGS);
-    if (ui_button((rect){ x, by += 56, 300, 46 }, "Controls", 1)) go(WIN_HELP);
-    if (ui_button((rect){ x, by += 56, 300, 46 }, "Quit", 1)) eng_quit();
+    float y = top + 318;
+    int n = 0;
+    if (!g.win) menu_keys(save_count > 0 ? 6 : 5);
+    if (save_count > 0) {
+        char when[32];
+        ago(when, sizeof when, saves[0].written);
+        if (menu_line(x, &y, n++, "CONTINUE", 1)) game_load(saves[0].name);
+        ui_textf(x + 2, y - 8, 16, fade(C_DIM, 0.95f), LEFT, "%s, day %d, %s", saves[0].name, day_index(saves[0].time) + 1, when);
+        y += 26;
+    }
+    if (menu_line(x, &y, n++, "NEW GAME", 1)) go(WIN_NEW);
+    if (menu_line(x, &y, n++, "LOAD", save_count > 0)) go(WIN_LOAD);
+    if (menu_line(x, &y, n++, "SETTINGS", 1)) go(WIN_SETTINGS);
+    if (menu_line(x, &y, n++, "CONTROLS", 1)) go(WIN_HELP);
+    if (menu_line(x, &y, n++, "QUIT", 1)) eng_quit();
+    if (g.win) submenu_draw();
+    if (shown < 1.6f) ui_box((rect){ 0, 0, ui.w, ui.h }, fade(RGBA(0, 0, 0, 255), 1 - smoothf(0.1f, 1.6f, shown)), 0);
 }
 
 void loading_draw(float progress, const char *what) {
-    background();
-    ui_text(ui.w * 0.5f, ui.h * 0.44f, 34, C_TEXT, CENTER, what);
-    ui_bar((rect){ ui.w * 0.5f - 200, ui.h * 0.44f + 62, 400, 8 }, progress, C_ACCENT);
+    static const char *const tips[] = {
+        "Wet clothes pull the warmth out of you. Find a roof before the rain does.",
+        "Materials change what you make. A hard metal edge lasts, a soft one bends.",
+        "Smoke, noise and light are seen from far away. So is a big base.",
+        "Dismantling finds teaches you things no workbench will.",
+        "Every wall rests on something. Take away the wrong one and the roof follows.",
+        "Dust storms ruin lungs and machines. Seal the room, run the filter.",
+        "Solar panels sleep at night. Batteries don't have to." };
+    static int tip = -1;
+    if (tip < 0 || progress < 0.02f) tip = (int)(eng_time_ns() / 1000000 % COUNT(tips));
+    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(5, 7, 9, 150), 0);
+    scrim(1);
+    ash();
+    const float x = COLUMN_X, y = ui.h - 220;
+    ui_head(x, y, 54, 0.04f, C_TEXT, LEFT, what);
+    ui_text(x, y + 74, 21, RGBA(206, 198, 180, 255), LEFT, tips[tip]);
+    ui_box((rect){ x, y + 122, ui.w - 2 * x, 2 }, RGBA(255, 255, 255, 34), 0);
+    ui_box((rect){ x, y + 121, (ui.w - 2 * x) * progress, 4 }, C_ACCENT, 0);
 }
 
 void pause_draw(void) {
     ui_modal(1);
-    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(6, 8, 9, 130), 0);
-    const rect r = { ui.w * 0.5f - 190, ui.h * 0.5f - 250, 380, 480 };
-    ui_panel(r);
-    ui_text(ui.w * 0.5f, r.y + 22, 34, C_TEXT, CENTER, "Paused");
-    float y = r.y + 84;
-    const float x = r.x + 40, w = r.w - 80;
-    if (ui_button((rect){ x, y, w, 44 }, "Resume", 1)) app_open(WIN_NONE);
-    if (ui_button((rect){ x, y += 54, w, 44 }, "Save", !g.s->player.life.dead)) { hud_note(game_save(g.save_name) ? C_BAD : C_GOOD, "Saving"); app_open(WIN_NONE); }
-    if (ui_button((rect){ x, y += 54, w, 44 }, "Load", 1)) go(WIN_LOAD);
-    if (ui_button((rect){ x, y += 54, w, 44 }, "Settings", 1)) go(WIN_SETTINGS);
-    if (ui_button((rect){ x, y += 54, w, 44 }, "Controls", 1)) go(WIN_HELP);
-    if (ui_button((rect){ x, y += 54, w, 44 }, "Save and leave", 1)) { if (!g.s->player.life.dead) game_save(g.save_name); game_leave(); }
+    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(5, 7, 9, 105), 0);
+    scrim(1);
+    const float x = COLUMN_X, top = ui.h * 0.2f;
+    ui_head(x - 3, top, 96, 0.03f, C_TEXT, LEFT, "PAUSED");
+    ui_across((rect){ x, top + 118, 380, 2 }, C_ACCENT, fade(C_ACCENT, 0));
+    ui_textf(x, top + 132, 19, RGBA(206, 190, 162, 255), LEFT, "%s, day %d", g.save_name, day_index(g.s->time) + 1);
+    float y = top + 200;
+    menu_keys(6);
+    if (menu_line(x, &y, 0, "RESUME", 1)) app_open(WIN_NONE);
+    if (menu_line(x, &y, 1, "SAVE", !g.s->player.life.dead)) { hud_note(game_save(g.save_name) ? C_BAD : C_GOOD, "Saving"); app_open(WIN_NONE); }
+    if (menu_line(x, &y, 2, "LOAD", 1)) go(WIN_LOAD);
+    if (menu_line(x, &y, 3, "SETTINGS", 1)) go(WIN_SETTINGS);
+    if (menu_line(x, &y, 4, "CONTROLS", 1)) go(WIN_HELP);
+    if (menu_line(x, &y, 5, "SAVE AND LEAVE", 1)) { if (!g.s->player.life.dead) game_save(g.save_name); game_leave(); }
     ui_modal(0);
 }
 
@@ -69,29 +135,35 @@ static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) },
 static const row sound_rows[] = { { "snd.master", "Master", 0, 0, "%" }, { "snd.sfx", "Effects", 0, 0, "%" }, { "snd.ambient", "Surroundings", 0, 0, "%" }, { "snd.music", "Music", 0, 0, "%" }, { "snd.ui", "Interface", 0, 0, "%" } };
 static const row play_rows[] = { { "in.sensitivity", "Mouse speed" }, { "in.invert_y", "Invert the mouse", CH(onoff) }, { "game.autosave", "Autosave every", 0, 0, " min" } };
 
+enum { ROW_H = 46 };
+static const char *row_help;
 static void settings_rows(rect r, const row *rows, int n) {
-    float y = ui_scroll(r, &scroll, (float)n * 40);
-    for (int i = 0; i < n; i++, y += 40) {
+    float y = ui_scroll(r, &scroll, (float)n * ROW_H);
+    for (int i = 0; i < n; i++, y += ROW_H) {
         const cvar *v = cvar_find(rows[i].var);
         if (!v) continue;
-        ui_text(r.x + 6, y + 8, 18, C_TEXT, LEFT, rows[i].label);
-        const float x = r.x + r.w * 0.45f, w = r.w * 0.55f - 20;
+        const rect line = { r.x, y, r.w - 12, ROW_H - 2 };
+        const int over = ui.my >= r.y && ui.my < r.y + r.h && ui_hover(line);
+        if (over) row_help = v->help;
+        ui_box(line, over ? RGBA(255, 255, 255, 16) : i & 1 ? RGBA(255, 255, 255, 5) : 0, 0);
+        ui_text(r.x + 14, y + 11, 18, over ? RGBA(255, 246, 230, 255) : C_TEXT, LEFT, rows[i].label);
+        const float x = r.x + r.w * 0.45f, w = r.w * 0.55f - 28;
         if (rows[i].choices) {
             const float bw = w / (float)rows[i].choice_count;
             for (int k = 0; k < rows[i].choice_count; k++) {
-                const rect b = { x + (float)k * bw, y + 4, bw - 4, 32 };
-                if ((int)*v->value == k) { ui_box(b, RGBA(92, 66, 38, 240), 4); ui_border(b, C_ACCENT, 4, 1); ui_text(b.x + b.w * 0.5f, b.y + 6, 16, C_TEXT, CENTER, rows[i].choices[k]); }
+                const rect b = { x + (float)k * bw, y + 6, bw - 4, 32 };
+                if ((int)*v->value == k) { ui_gradient(b, RGBA(186, 108, 38, 235), RGBA(146, 80, 26, 235), 2); ui_text(b.x + b.w * 0.5f, b.y + 6, 16, RGBA(255, 248, 236, 255), CENTER, rows[i].choices[k]); }
                 else if (ui_button(b, rows[i].choices[k], 1)) cvar_set(v->name, (float)k);
             }
         } else {
             static const char *held; static float pending;     /* applied on release, resizing targets every frame would crawl */
             float now = held == v->name ? pending : *v->value;
             const int slow = !strcmp(v->name, "r.scale") || !strcmp(v->name, "r.shadow_size") || !strcmp(v->name, "ui.scale");
-            if (ui_slider((rect){ x, y + 4, w - 90, 32 }, &now, v->lo, v->hi)) { if (v->flags & CVAR_INT) now = roundf(now); if (slow) { held = v->name; pending = now; } else cvar_set(v->name, now); }
+            if (ui_slider((rect){ x + 8, y + 6, w - 104, 32 }, &now, v->lo, v->hi)) { if (v->flags & CVAR_INT) now = roundf(now); if (slow) { held = v->name; pending = now; } else cvar_set(v->name, now); }
             if (held == v->name && !(ui.down & 1)) { cvar_set(v->name, pending); held = 0; }
             const char *u = rows[i].unit ? rows[i].unit : "";
             const int percent = u[0] == '%';
-            ui_textf(x + w, y + 8, 16, C_DIM, RIGHT, percent || v->flags & CVAR_INT || v->hi > 30 ? "%.0f%s" : "%.2f%s", (double)(percent ? now * 100 : now), u);
+            ui_textf(x + w - 4, y + 12, 16, C_DIM, RIGHT, percent || v->flags & CVAR_INT || v->hi > 30 ? "%.0f%s" : "%.2f%s", (double)(percent ? now * 100 : now), u);
         }
     }
     ui_scroll_end();
@@ -104,46 +176,51 @@ static const char *const help_lines[][2] = {
 
 void submenu_draw(void) {
     ui_modal(1);
-    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(6, 8, 9, 130), 0);
-    const rect r = { ui.w * 0.5f - 480, ui.h * 0.5f - 380, 960, 760 };
+    if (g.mode != MODE_TITLE) { ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(5, 7, 9, 105), 0); scrim(1); }
+    /* The sheet slides in beside the column */
+    const float in = ui_ease(0x5ee7u + (u32)g.win, 1, 11), left = g.mode == MODE_TITLE ? 790 : maxf(ui.w * 0.5f - 560, 60);
+    const rect r = { left + 60 * (1 - in), ui.h * 0.1f, minf(ui.w - left - 90, 1120), ui.h * 0.8f };
     ui_panel(r);
-    const float x = r.x + 32, w = r.w - 64;
+    const float x = r.x + 40, w = r.w - 80;
+    row_help = 0;
     if (g.win == WIN_SETTINGS) {
-        static const char *const tabs[] = { "Graphics", "Display", "Sound", "Game" };
-        for (int i = 0; i < 4; i++) if (ui_tab((rect){ x + (float)i * 150, r.y + 18, 146, 38 }, tabs[i], settings_tab == i)) { settings_tab = i; scroll = 0; }
-        const rect view = { x, r.y + 76, w, r.h - 160 };
+        static const char *const tabs[] = { "GRAPHICS", "DISPLAY", "SOUND", "GAME" };
+        for (int i = 0; i < 4; i++) if (ui_tab((rect){ x + (float)i * 150, r.y + 24, 146, 42 }, tabs[i], settings_tab == i)) { settings_tab = i; scroll = 0; }
+        const rect view = { x, r.y + 92, w, r.h - 186 };
         if (settings_tab == 0) settings_rows(view, graphics_rows, COUNT(graphics_rows));
         if (settings_tab == 1) settings_rows(view, display_rows, COUNT(display_rows));
         if (settings_tab == 2) settings_rows(view, sound_rows, COUNT(sound_rows));
         if (settings_tab == 3) settings_rows(view, play_rows, COUNT(play_rows));
+        if (row_help) ui_text(x, r.y + r.h - 56, 16, C_DIM, LEFT, row_help);
     } else if (g.win == WIN_LOAD) {
-        ui_text(x, r.y + 20, 30, C_TEXT, LEFT, "Load a game");
+        ui_head(x, r.y + 24, 44, 0.03f, C_TEXT, LEFT, "LOAD A GAME");
         if (save_count < 0) save_count = saves_list(saves, 64);
-        const rect view = { x, r.y + 76, w, r.h - 160 };
-        float y = ui_scroll(view, &scroll, (float)save_count * 62);
-        for (int i = 0; i < save_count; i++, y += 62) {
-            const rect q = { x, y, w - 14, 56 };
+        const rect view = { x, r.y + 92, w, r.h - 186 };
+        float y = ui_scroll(view, &scroll, (float)save_count * 78);
+        for (int i = 0; i < save_count; i++, y += 78) {
+            const rect q = { x, y, w - 14, 70 };
             const int h = ui_hover(q);
-            ui_box(q, h ? C_HOVER : C_SLOT, 4);
-            ui_text(x + 14, y + 8, 19, C_TEXT, LEFT, saves[i].name);
+            ui_box(q, RGBA(255, 255, 255, h ? 22 : 9), 2);
+            if (h) ui_box((rect){ x, y, 3, 70 }, C_ACCENT, 0);
+            ui_head(x + 20, y + 8, 28, 0.03f, C_TEXT, LEFT, saves[i].name);
             char when[32] = "";
             const time_t t = (time_t)saves[i].written;
             struct tm tm;
             if (localtime_r(&t, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
-            ui_textf(x + 14, y + 32, 14, C_DIM, LEFT, "Day %d, seed %llu", day_index(saves[i].time) + 1, (unsigned long long)saves[i].seed);
-            ui_text(x + w - 30, y + 18, 16, C_DIM, RIGHT, when);
+            ui_textf(x + 20, y + 44, 15, C_DIM, LEFT, "Day %d, seed %llu", day_index(saves[i].time) + 1, (unsigned long long)saves[i].seed);
+            ui_text(x + w - 34, y + 25, 16, C_DIM, RIGHT, when);
             if (h && ui.pressed & 1) { ui_beep(1); game_load(saves[i].name); }
         }
         ui_scroll_end();
         if (!save_count) ui_text(x, r.y + 90, 18, C_DIM, LEFT, "No saves yet");
     } else if (g.win == WIN_NEW) {
-        ui_text(x, r.y + 20, 30, C_TEXT, LEFT, "New game");
-        ui_text(x, r.y + 96, 18, C_TEXT, LEFT, "Name");
-        ui_field((rect){ x + 140, r.y + 90, 380, 38 }, name_text, sizeof name_text, &name_focus, "my shelter");
-        ui_text(x, r.y + 148, 18, C_TEXT, LEFT, "World seed");
-        ui_field((rect){ x + 140, r.y + 142, 380, 38 }, seed_text, sizeof seed_text, &seed_focus, "random");
-        ui_wrap(x, r.y + 210, w, 17, C_DIM, "Sixteen square kilometres of coast, desert, dead forest, highland and marsh, different for every seed. Somewhere in it stands a climate station that could still be repaired.");
-        if (ui_button((rect){ x, r.y + 330, 240, 48 }, "Begin", 1)) {
+        ui_head(x, r.y + 24, 44, 0.03f, C_TEXT, LEFT, "NEW GAME");
+        ui_text(x, r.y + 116, 18, C_DIM, LEFT, "Name");
+        ui_field((rect){ x + 140, r.y + 108, 420, 40 }, name_text, sizeof name_text, &name_focus, "my shelter");
+        ui_text(x, r.y + 170, 18, C_DIM, LEFT, "World seed");
+        ui_field((rect){ x + 140, r.y + 162, 420, 40 }, seed_text, sizeof seed_text, &seed_focus, "random");
+        ui_wrap(x, r.y + 240, minf(w, 720), 20, RGBA(206, 198, 180, 255), "Sixteen square kilometres of coast, desert, dead forest, highland and marsh, different for every seed. Somewhere in it stands a climate station that could still be repaired.");
+        if (ui_button((rect){ x, r.y + 380, 260, 52 }, "Begin", 1)) {
             u64 seed = 0;
             if (!seed_text[0]) seed = eng_time_ns() / 1000 % 1000000007ull;
             else { char *end; seed = strtoull(seed_text, &end, 10); if (*end) seed = hash_str(seed_text); }
@@ -152,21 +229,21 @@ void submenu_draw(void) {
             game_new(seed);
         }
     } else if (g.win == WIN_HELP) {
-        ui_text(x, r.y + 20, 30, C_TEXT, LEFT, "Controls");
-        const rect view = { x, r.y + 76, w, r.h - 160 };
-        float y = ui_scroll(view, &help_scroll, COUNT(help_lines) * 27.0f);
-        for (size_t i = 0; i < COUNT(help_lines); i++, y += 27) { ui_text(x + 220, y, 17, C_ACCENT, RIGHT, help_lines[i][0]); ui_text(x + 250, y, 17, C_TEXT, LEFT, help_lines[i][1]); }
+        ui_head(x, r.y + 24, 44, 0.03f, C_TEXT, LEFT, "CONTROLS");
+        const rect view = { x, r.y + 92, w, r.h - 186 };
+        float y = ui_scroll(view, &help_scroll, COUNT(help_lines) * 32.0f);
+        for (size_t i = 0; i < COUNT(help_lines); i++, y += 32) { ui_text(x + 240, y, 19, C_ACCENT, RIGHT, help_lines[i][0]); ui_text(x + 274, y, 19, C_TEXT, LEFT, help_lines[i][1]); }
         ui_scroll_end();
     }
-    if (ui_button((rect){ r.x + r.w - 192, r.y + r.h - 62, 160, 42 }, "Back", 1)) g.win = g.mode == MODE_TITLE ? WIN_NONE : WIN_PAUSE;
+    if (ui_button((rect){ r.x + r.w - 200, r.y + r.h - 64, 160, 42 }, "Back", 1)) g.win = g.mode == MODE_TITLE ? WIN_NONE : WIN_PAUSE;
     ui_modal(0);
 }
 
 void dead_draw(sim *s) {
     ui_modal(1);
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(30, 4, 2, 150), 0);
-    ui_text(ui.w * 0.5f, ui.h * 0.34f, 64, C_TEXT, CENTER, "You died");
-    ui_textf(ui.w * 0.5f, ui.h * 0.34f + 84, 20, C_DIM, CENTER, "Day %d. Your things stay where you fell.", day_index(s->time) + 1);
+    ui_head(ui.w * 0.5f, ui.h * 0.3f, 130, 0.06f, C_TEXT, CENTER, "YOU DIED");
+    ui_textf(ui.w * 0.5f, ui.h * 0.3f + 158, 20, C_DIM, CENTER, "Day %d. Your things stay where you fell.", day_index(s->time) + 1);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, s->player.bed_piece != NONE32 ? "Wake up in bed" : "Start over at the shore", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f + 62, 280, 50 }, "Leave", 1)) game_leave();
     ui_modal(0);
@@ -175,7 +252,7 @@ void dead_draw(sim *s) {
 void won_draw(sim *s) {
     ui_modal(1);
     ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(4, 14, 18, 190), 0);
-    ui_text(ui.w * 0.5f, ui.h * 0.26f, 56, C_COLD, CENTER, "The station is running");
+    ui_head(ui.w * 0.5f, ui.h * 0.22f, 92, 0.04f, C_COLD, CENTER, "THE STATION IS RUNNING");
     const float w = 760;
     ui_wrap(ui.w * 0.5f - w / 2, ui.h * 0.26f + 90, w, 20, C_TEXT, "Fans the size of houses turn for the first time in forty years. It won't fix the world in your lifetime. But the next storm is a little weaker than the last one, and the one after that weaker still.");
     ui_textf(ui.w * 0.5f, ui.h * 0.26f + 220, 20, C_DIM, CENTER, "%d days, %u things made, %u pieces built, %u kills, %u deaths", day_index(s->time) + 1, s->stats.crafted, s->stats.built, s->stats.kills, s->stats.deaths);

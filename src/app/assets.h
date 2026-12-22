@@ -12,7 +12,7 @@ typedef struct pak_key { float pos[3], rot[4], scale; } pak_key;
 typedef struct pak_font { char name[16]; u32 texture; float line_height, ascent, spread_px, atlas_px; u32 first_glyph, glyph_count; } pak_font;
 typedef struct pak_glyph { u32 codepoint; float u0, v0, u1, v1, x0, y0, x1, y1, advance; } pak_glyph;
 
-enum { FONT_UI, FONT_MONO, FONT_COUNT };
+enum { FONT_UI, FONT_MONO, FONT_HEAD, FONT_COUNT };
 enum { MAX_BONES_PER_RIG = 128, MAX_SKELETONS = 32 };
 
 typedef struct assets {

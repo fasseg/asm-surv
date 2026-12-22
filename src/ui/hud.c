@@ -292,7 +292,7 @@ void hud_draw(sim *s) {
         if (i == 1) ui_gradient((rect){ 0, ui.h - d, ui.w, d }, o, c, 0);
     }
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
-    if (s->player.life.sleeping) { ui_text(ui.w * 0.5f, ui.h * 0.45f, 34, C_TEXT, CENTER, "Sleeping"); clock_box(s); return; }
+    if (s->player.life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
     if (set.hud <= 0) return;
     compass(s);
     clock_box(s);

@@ -130,7 +130,7 @@ void scene_attach(sim *s) {
     if (!s) {                                                  /* the title's drowned skyline */
         static const struct { const char *model; float x, y, z, yaw; } skyline[] = {
             { "apartment_block", -62, -6, 14, 0.3f }, { "apartment_block", -95, -8, -22, 1.2f }, { "apartment_block", -120, -10, 34, 2.0f }, { "apartment_block", -150, -7, -58, 0.1f },
-            { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_mast", -130, -6, -8, 0 } };
+            { "apartment_block", -170, -11, 8, 0.8f }, { "apartment_block", -210, -8, 70, 1.6f }, { "apartment_block", -225, -12, -30, 0.5f }, { "radio_tower", -190, -9, -4, 0 } };
         for (size_t i = 0; i < COUNT(skyline); i++) {
             const int m = content_find_model(&g.c, skyline[i].model);
             if (m >= 0) (void)vis_create_content(m, v3(skyline[i].x, skyline[i].y, skyline[i].z), skyline[i].yaw, 1, TINT_DEFAULT);
@@ -636,7 +636,7 @@ static void env_frame(const sim *s, float dt, int snap) {
     const float air = s ? air_temperature(w, b, s->time, g.eye.y) : 15;
     ease(&e->snow_cover, clampf(maxf(w->snow, smoothf(-3, -16, air) * 0.7f), 0, 1), t * 0.12f);
     if (snap) { e->wetness = e->rain; e->snow_cover = clampf(maxf(w->snow, smoothf(-3, -16, air) * 0.7f), 0, 1); }
-    e->exposure = 0; e->saturation = 1.04f; e->vignette = 0.28f; e->grain = 0.35f;
+    e->exposure = 0; e->saturation = 1.04f; e->vignette = 0.16f; e->grain = 0.22f;
     if (s) {                                                   /* the body shows in the picture */
         const survival *l = &s->player.life;
         const float weak = 1 - smoothf(5, 40, l->health);

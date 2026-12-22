@@ -54,7 +54,7 @@ void assets_init(const content *c) {
     memcpy(a->ground, layers, sizeof a->ground);
     for (int i = 0; i < FONT_COUNT; i++) {
         a->fonts[i] = &fonts[0];
-        for (u32 k = 0; k < h->font_count; k++) if (!strncmp(fonts[k].name, i == FONT_UI ? "ui" : "mono", 16)) a->fonts[i] = &fonts[k];
+        for (u32 k = 0; k < h->font_count; k++) if (!strncmp(fonts[k].name, i == FONT_UI ? "ui" : i == FONT_MONO ? "mono" : "head", 16)) a->fonts[i] = &fonts[k];
     }
     const u32 meshes = eng_scene_get()->mesh_count;
     for (u32 i = 0; i < h->model_count; i++) {

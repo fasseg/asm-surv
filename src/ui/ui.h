@@ -21,7 +21,7 @@ static inline color fade(color c, float a) { return (c & 0xffffffu) | (u32)((flo
 #define C_BAD     RGBA(212, 82, 62, 255)
 
 typedef struct ui_state {
-    float w, h, scale, dt;                            /* virtual screen size */
+    float w, h, scale, dt, now;                           /* virtual screen size */
     float mx, my, wheel;
     u32 down, pressed, released;                      /* mouse buttons: 1 left, 2 right, 4 middle */
     int shift, ctrl;
@@ -38,6 +38,7 @@ int ui_key_typed(int evdev);                          /* pressed or repeating */
 
 void ui_box(rect r, color c, float radius);
 void ui_gradient(rect r, color top, color bottom, float radius);
+void ui_across(rect r, color left, color right);
 void ui_border(rect r, color c, float radius, float width);
 void ui_glow(rect r, color c, float radius, float spread);
 void ui_panel(rect r);
@@ -50,6 +51,8 @@ void ui_bar(rect r, float value, color c);
 typedef enum align { LEFT, CENTER, RIGHT } align;
 float ui_text(float x, float y, float size, color c, align a, const char *s);                /* y is the top of the line. Returns the width */
 float ui_textf(float x, float y, float size, color c, align a, const char *fmt, ...) __attribute__((format(printf, 6, 7)));
+/* Condensed headline font, tracking is extra space between letters in em */
+float ui_head(float x, float y, float size, float tracking, color c, align a, const char *s);
 float ui_mono(float x, float y, float size, color c, const char *s);
 float ui_width(const char *s, float size);
 float ui_mono_width(const char *s, int bytes, float size);
@@ -59,6 +62,9 @@ void ui_clip(rect r);
 void ui_unclip(void);
 int ui_hover(rect r);                                 /* respects the clip and modal layers */
 int ui_click(rect r);                                 /* left press inside */
+/* Eases towards target, one value per key; starts at 0 and is forgotten when not asked for */
+float ui_ease(u32 key, float target, float speed);
+int ui_item(rect r, const char *label, int enabled, int selected);  /* menu line: large text, no box */
 int ui_button(rect r, const char *label, int enabled);
 int ui_tab(rect r, const char *label, int selected);
 int ui_check(rect r, const char *label, int *value);

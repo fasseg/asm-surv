@@ -29,6 +29,7 @@ void ui_begin(const eng_input *in, float width, float height, float scale, float
     ui.w = width / ui.scale;
     ui.h = height / ui.scale;
     ui.dt = dt;
+    ui.now += dt;
     ui.in = in;
     if (interactive) {
         ui.mx = in->mouse_x / ui.scale;
@@ -57,6 +58,7 @@ int ui_key(int k) { return !!(ui.in->keys_pressed[k >> 6] >> (k & 63) & 1); }
 int ui_key_typed(int k) { return !!(ui.in->keys_typed[k >> 6] >> (k & 63) & 1); }
 
 void ui_gradient(rect r, color top, color bottom, float radius) { push(r, top, bottom, ENG_QUAD_BOX)->radius = minf(radius, minf(r.w, r.h) * 0.5f) * ui.scale; }
+void ui_across(rect r, color left, color right) { push(r, left, right, ENG_QUAD_BOX)->p1 = 1; }
 void ui_box(rect r, color c, float radius) { ui_gradient(r, c, c, radius); }
 void ui_border(rect r, color c, float radius, float width) {
     eng_quad *q = push(r, c, c, ENG_QUAD_BOX);
@@ -71,9 +73,10 @@ void ui_glow(rect r, color c, float radius, float spread) {
     }
 }
 void ui_panel(rect r) {
-    ui_glow(r, RGBA(0, 0, 0, 255), 6, 9);
-    ui_gradient(r, RGBA(26, 28, 31, 240), RGBA(15, 17, 19, 244), 6);
-    ui_border(r, C_LINE, 6, 1);
+    ui_glow(r, RGBA(0, 0, 0, 255), 3, 14);
+    ui_gradient(r, RGBA(20, 22, 24, 238), RGBA(11, 13, 14, 244), 2);
+    ui_border(r, RGBA(120, 122, 116, 60), 2, 1);
+    ui_across((rect){ r.x, r.y, r.w * 0.6f, 2 }, fade(C_ACCENT, 0.9f), fade(C_ACCENT, 0));
 }
 void ui_line(float x0, float y0, float x1, float y1, float width, color c) {
     eng_quad *q = push((rect){ x0, y0, x1 - x0, y1 - y0 }, c, c, ENG_QUAD_LINE);
@@ -155,6 +158,19 @@ float ui_text(float x, float y, float size, color c, align a, const char *s) {
     if (a != LEFT) x -= ui_width(s, size) * (a == CENTER ? 0.5f : 1);
     return draw(g_assets.fonts[FONT_UI], x, y, size, c, s, s + strlen(s));
 }
+float ui_head(float x, float y, float size, float tracking, color c, align a, const char *s) {
+    const pak_font *f = g_assets.fonts[FONT_HEAD];
+    float w = 0;
+    for (const char *p = s; *p;) { const pak_glyph *g = glyph(f, utf8(&p)); if (g) w += (g->advance + tracking) * size; }
+    w = maxf(w - tracking * size, 0);
+    if (a != LEFT) x -= w * (a == CENTER ? 0.5f : 1);
+    for (const char *p = s; *p;) {
+        const char *from = p;
+        (void)utf8(&p);
+        x += draw(f, x, y, size, c, from, p) + tracking * size;
+    }
+    return w;
+}
 float ui_textf(float x, float y, float size, color c, align a, const char *fmt, ...) {
     char s[512];
     va_list v;
@@ -226,23 +242,53 @@ static int hot(rect r, u32 id) {
     return 1;
 }
 
+float ui_ease(u32 key, float target, float speed) {
+    static struct { u32 key, frame; float value; } slots[128];
+    static u32 frame; static float at;
+    if (at != ui.now) { at = ui.now; frame++; }
+    int old = 0;
+    for (int i = 0; i < (int)COUNT(slots); i++) {
+        if (slots[i].key == key && slots[i].frame + 2 > frame) {
+            slots[i].frame = frame;
+            return slots[i].value += (target - slots[i].value) * (1 - expf(-ui.dt * speed));
+        }
+        if (slots[i].frame < slots[old].frame) old = i;
+    }
+    slots[old].key = key; slots[old].frame = frame; slots[old].value = 0;
+    return 0;
+}
+
+int ui_item(rect r, const char *label, int enabled, int selected) {
+    const u32 id = id_of(r, label);
+    const int h = enabled && hot(r, id), hit = h && (ui.pressed & 1);
+    const float t = ui_ease(id ^ 0x5eedu, h || selected ? 1 : 0, 14), size = r.h * 0.74f;
+    ui_across((rect){ r.x - 26, r.y, (r.w + 26) * t, r.h }, fade(C_ACCENT, 0.24f * t), fade(C_ACCENT, 0));
+    ui_box((rect){ r.x - 26, r.y + r.h * 0.5f * (1 - t), 3, r.h * t }, C_ACCENT, 0);
+    ui_head(r.x + 10 * t, r.y + (r.h - size * 1.2f) * 0.5f, size, 0.045f, enabled ? h || selected ? RGBA(255, 244, 226, 255) : RGBA(214, 209, 196, 235) : fade(C_DIM, 0.4f), LEFT, label);
+    if (hit) ui_beep(1);
+    return hit;
+}
+
 int ui_button(rect r, const char *label, int enabled) {
     const u32 id = id_of(r, label);
     const int h = enabled && hot(r, id);
     const int hit = h && (ui.pressed & 1);
-    ui_gradient(r, h ? RGBA(92, 66, 38, 240) : RGBA(48, 52, 55, 235), h ? RGBA(70, 46, 24, 240) : RGBA(36, 39, 42, 235), 4);
-    ui_border(r, h ? C_ACCENT : C_LINE, 4, 1);
+    const float t = ui_ease(id ^ 0xb077u, h, 16);
+    ui_gradient(r, RGBA(44, 47, 49, 225), RGBA(31, 34, 36, 225), 2);
+    if (t > 0.01f) ui_gradient(r, fade(RGBA(196, 116, 42, 235), t), fade(RGBA(150, 82, 26, 235), t), 2);
+    ui_border(r, h ? C_ACCENT : RGBA(130, 131, 124, 70), 2, 1);
     const float size = minf(20, r.h * 0.52f);
-    ui_text(r.x + r.w * 0.5f, r.y + (r.h - size * 1.2f) * 0.5f, size, enabled ? C_TEXT : fade(C_DIM, 0.55f), CENTER, label);
+    ui_text(r.x + r.w * 0.5f, r.y + (r.h - size * 1.2f) * 0.5f, size, enabled ? h ? RGBA(255, 250, 240, 255) : C_TEXT : fade(C_DIM, 0.55f), CENTER, label);
     if (hit) ui_beep(1);
     return hit;
 }
 
 int ui_tab(rect r, const char *label, int selected) {
     const int h = hot(r, id_of(r, label));
-    if (selected) ui_box((rect){ r.x, r.y + r.h - 3, r.w, 3 }, C_ACCENT, 1);
-    const float size = minf(20, r.h * 0.55f);
-    ui_text(r.x + r.w * 0.5f, r.y + (r.h - size * 1.2f) * 0.5f, size, selected ? C_TEXT : h ? C_ACCENT : C_DIM, CENTER, label);
+    const float t = ui_ease(id_of(r, label) ^ 0x7abu, selected ? 1 : h ? 0.35f : 0, 14);
+    ui_box((rect){ r.x + r.w * 0.5f * (1 - t), r.y + r.h - 3, r.w * t, 3 }, fade(C_ACCENT, 0.3f + 0.7f * t), 0);
+    const float size = minf(25, r.h * 0.6f);
+    ui_head(r.x + r.w * 0.5f, r.y + (r.h - size * 1.2f) * 0.5f, size, 0.04f, selected ? C_TEXT : h ? C_ACCENT : C_DIM, CENTER, label);
     if (h && ui.pressed & 1 && !selected) { ui_beep(1); return 1; }
     return 0;
 }
