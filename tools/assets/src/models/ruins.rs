@@ -1346,6 +1346,12 @@ fn radio_tower(b: &mut B) {
             b.bx([p.x - s * 1.5, p.y - 0.1, p.z - s * 1.5], [p.x + s * 1.5, p.y + 0.1, p.z + s * 1.5], 0.0);
         }
     }
+    // Cable tray, keeps the mast in one piece from afar
+    b.mat("steel_dark").bx([-0.14, 0.2, -0.09], [0.14, h, 0.05], 0.0);
+    b.mat("rubber");
+    for x in [-0.08f32, -0.02, 0.05] {
+        b.tube(&[vec3(x, 0.2, 0.08), vec3(x, 24.0, 0.08)], 0.026, 5);
+    }
     // Ladder
     b.mat("rust");
     for i in 0..60 {

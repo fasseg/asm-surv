@@ -54,6 +54,7 @@ void assets_init(const content *c) {
     if (h->ground_count < 8 || !h->font_count) die("game.pak: ground textures or fonts are missing");
     memcpy(a->ground, layers, sizeof a->ground);
     eng_grass_set(h->grass_texture, h->grass_normal_texture);
+    eng_noise_set(h->noise_texture);
     for (int i = 0; i < FONT_COUNT; i++) {
         a->fonts[i] = &fonts[0];
         for (u32 k = 0; k < h->font_count; k++) if (!strncmp(fonts[k].name, i == FONT_UI ? "ui" : i == FONT_MONO ? "mono" : "head", 16)) a->fonts[i] = &fonts[k];
