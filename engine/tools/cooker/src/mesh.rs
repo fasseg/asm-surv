@@ -17,7 +17,7 @@ const MAX_RELATIVE_ERROR: f32 = 0.2;
 const NORMAL_WEIGHT: f32 = 0.5;
 const PAINT_WEIGHT: f32 = 0.15;
 /// A metre that the picture slides over a skinned mesh counts as this many metres of deformation.
-const SLIDE_WEIGHT: f32 = 0.5;
+const SLIDE_WEIGHT: f32 = 0.2;
 /// What normals and paint count on LOD 1, 2 and 3 of skinned meshes: from afar the outline matters.
 const SKINNED_WEIGHT: [f32; MAX_LODS - 1] = [1.0, 0.3, 0.1];
 /// How much vertex cache efficiency may be traded for less overdraw.
@@ -144,9 +144,11 @@ fn build_lods(vertices: &[Vertex], full: &[u32], skinned: bool) -> (Vec<u32>, Ve
         let target = previous.index_count as usize / 9 * 3; // a third
         let share = if skinned { SKINNED_WEIGHT[lods.len() - 1] } else { 1.0 };
         let (normal, paint) = (NORMAL_WEIGHT * share, PAINT_WEIGHT * share);
-        let weights = &[normal, normal, normal, paint, paint, paint, slide, slide];
         // Always from full detail, so errors don't accumulate.
         let simplify = |options: SimplifyOptions| {
+            // Seams hold the picture well enough where they stay
+            let slide = if options.contains(SimplifyOptions::Permissive) { slide } else { 0.0 };
+            let weights = &[normal, normal, normal, paint, paint, paint, slide, slide];
             let mut error = 0.0;
             let simplified = meshopt::simplify_with_attributes_and_locks_decoder(
                 full,

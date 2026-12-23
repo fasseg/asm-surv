@@ -71,12 +71,10 @@ fn finer(m: &MeshData) -> MeshData {
     out
 }
 
-/// The strands around `hair`, lying on the skin of all these heads. Short hair comes down to them at its edge.
-pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
-    let h = &heads[0];
+/// How far inside `hair` every vertex of the skin is, never below where hair grows. None off the head.
+/// Hair further off than `reach` does not count.
+fn depths(h: &Human, skin: &MeshData, hair: &MeshData, reach: f32) -> Vec<Option<f32>> {
     let e = eyes(h);
-    let all: Vec<MeshData> = heads.iter().map(|h| finer(&h.part("body", &Default::default(), &|_, _| true))).collect();
-    let skin = &all[0];
     let ear = |right: bool| {
         let near = skin.pos.iter().filter(|p| (p.x > 0.0) == right && (p.y - e.y).abs() < 0.05 && (p.z - e.z) > 0.04 && (p.z - e.z) < 0.14);
         near.copied().max_by(|a, b| a.x.abs().total_cmp(&b.x.abs())).unwrap_or(e)
@@ -91,7 +89,7 @@ pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
         .map(|&p| {
             on_head(p).then(|| {
                 let d = (p - middle).normalize_or(Vec3::Y);
-                triangles.iter().any(|t| hit(p, d, t).is_some_and(|far| (-0.004..0.035).contains(&far)))
+                triangles.iter().any(|t| hit(p, d, t).is_some_and(|far| (-0.004..reach).contains(&far)))
             })
         })
         .collect();
@@ -101,23 +99,55 @@ pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
         // Half way between a vertex of each kind
         (other.map(|(_, q)| q.distance(p)).fold(0.03f32, f32::min) - 0.0025).max(0.0)
     };
-    // How far inside the hair every vertex is, never below where hair grows
-    let depth: Vec<f32> = covered
+    covered
         .par_iter()
         .enumerate()
         .map(|(i, c)| {
-            let Some(own) = *c else { return -1.0 };
+            let own = (*c)?;
             let q = skin.pos[i] - e;
             let line = if q.z > 0.1 { -0.075 } else { 0.056 - 0.05 * smooth(-0.005, 0.05, q.z) + 0.02 * smooth(0.05, 0.07, q.x.abs()) * smooth(0.03, 0.0, q.z) };
             let grows = q.y - line + UNDER * 0.4;
             let ear = ears.iter().map(|a| ((skin.pos[i] - *a) * vec3(1.0, 0.8, 1.0)).length() - 0.03).fold(f32::INFINITY, f32::min);
-            (if own { edge(i, true) } else { -edge(i, false) }).min(grows).min(ear)
+            Some((if own { edge(i, true) } else { -edge(i, false) }).min(grows).min(ear))
         })
-        .collect();
+        .collect()
+}
+
+/// Lowers the scalp where all these hair styles cover it: from afar both get simpler, and it would come through.
+pub fn sink(h: &Human, skin: &mut MeshData, hair: &[MeshData]) {
+    let all: Vec<_> = hair.iter().map(|m| depths(h, skin, m, 0.09)).collect();
+    for (i, (p, n)) in skin.pos.iter_mut().zip(&skin.nrm).enumerate() {
+        let depth = all.iter().map(|d| d[i].unwrap_or(-1.0)).fold(f32::INFINITY, f32::min);
+        *p -= n.normalize_or_zero() * 0.012 * smooth(UNDER * 0.8, 0.027, depth);
+    }
+}
+
+/// Lowers the skin under cloth in the same way, away from where it comes out.
+pub fn sink_under(skin: &mut MeshData, cloth: &MeshData) {
+    let triangles: Vec<[Vec3; 3]> = cloth.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| cloth.pos[i as usize])).collect();
+    let covers = |(&p, n): (&Vec3, &Vec3)| {
+        let d = n.normalize_or(Vec3::Y);
+        triangles.iter().any(|t| hit(p, d, t).is_some_and(|far| (-0.003..0.04).contains(&far)))
+    };
+    let covered: Vec<bool> = skin.pos.par_iter().zip(&skin.nrm).map(covers).collect();
+    let bare: Vec<Vec3> = skin.pos.iter().zip(&covered).filter(|(_, c)| !**c).map(|(p, _)| *p).collect();
+    skin.pos.par_iter_mut().zip(&skin.nrm).zip(&covered).filter(|(_, c)| **c).for_each(|((p, n), _)| {
+        let edge = bare.iter().map(|q| q.distance_squared(*p)).fold(f32::INFINITY, f32::min).sqrt();
+        *p -= n.normalize_or_zero() * 0.016 * smooth(0.004, 0.028, edge);
+    });
+}
+
+/// The strands around `hair`, lying on the skin of all these heads. Short hair comes down to them at its edge.
+pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
+    let e = eyes(&heads[0]);
+    let all: Vec<MeshData> = heads.iter().map(|h| finer(&h.part("body", &Default::default(), &|_, _| true))).collect();
+    let skin = &all[0];
+    let known = depths(&heads[0], skin, hair, 0.035);
+    let depth: Vec<f32> = known.iter().map(|d| d.unwrap_or(-1.0)).collect();
     // Faces differ a little, all of it lies on the furthest
     let lift = |i: usize, n: Vec3| all.iter().map(|m| (m.pos[i] - skin.pos[i]).dot(n)).fold(0.0f32, f32::max).min(0.008);
     // Not a lid that hovers over the forehead
-    let head: Vec<usize> = (0..skin.pos.len()).filter(|&i| short && covered[i].is_some()).collect();
+    let head: Vec<usize> = (0..skin.pos.len()).filter(|&i| short && known[i].is_some()).collect();
     hair.pos.par_iter_mut().for_each(|p| {
         let near = head.iter().copied().min_by(|&a, &b| skin.pos[a].distance_squared(*p).total_cmp(&skin.pos[b].distance_squared(*p)));
         let Some(i) = near.filter(|&i| depth[i] > -OUT) else { return };
@@ -137,7 +167,7 @@ pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
         let d = t.map(|i| depth[i as usize]);
         let a = t.map(|i| round(skin.pos[i as usize]));
         let seam = (a[0] - a[1]).abs().max((a[1] - a[2]).abs()) > 3.0;
-        if seam || d.iter().all(|d| *d < -OUT) || d.iter().all(|d| *d > UNDER) || t.iter().any(|&i| covered[i as usize].is_none()) {
+        if seam || d.iter().all(|d| *d < -OUT) || d.iter().all(|d| *d > UNDER) || t.iter().any(|&i| known[i as usize].is_none()) {
             continue;
         }
         for &i in t {
