@@ -131,7 +131,7 @@ static vec3 beside(vec3 feet, float yaw, float right) { return v3_add(feet, v3(c
 
 /* One foot down. force: 1 is a common step of that kind. Up close a step has weight under it. */
 static void tread(const sim *s, u32 who, int mine, vec3 feet, float yaw, int foot, int how, float force, float weight) {
-    static const float reach[TREAD_COUNT] = { 45, 70, 16 };
+    static const float reach[TREAD_COUNT] = { 35, 50, 14 };                  /* metres a walking, running and crouching step carries */
     const float dist = v3_dist(feet, g.eye), range = mine ? 70 : reach[how];   /* one's own stay near even with the camera behind */
     if (!mine && dist > range) return;
     /* Nobody's two shoes are the same, and no two people's */
