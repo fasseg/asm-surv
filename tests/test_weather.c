@@ -3,7 +3,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "players_fixture.h"
 
-enum { OPEN, ROOFED, INDOORS };
+enum { OPEN, ROOFED, INDOORS, SHADOW };
 typedef struct setup { const char *what; int place, fire; const char *worn[4]; int sips, wade; } setup;     /* sips: a flask of clean water a minute. wade: into the pond for ten seconds of every sixty */
 typedef struct course { float sign, hurt, dead, at120, at240, toxins, water; } course;       /* seconds until the screen shows it, a tenth of the health is gone, the end */
 
@@ -28,16 +28,20 @@ static course endure(weather_kind kind, double day, biome where, const setup *u)
     player *const p = &s->players[0];
     p->cheats.build_free = p->cheats.god = 1;
     const vec3 o = ground_at(s, 0, 0), f = v3_add(o, v3(0, 0.3f, 0));
-    if (u->place) {
+    if (u->place == SHADOW) {                                  /* a rock as tall as a house on the sunny side, nothing overhead */
+        static const box rock = { { 0, 10, 0 }, { 30, 10, 1 } };
+        const vec3 sun = sun_direction((day + 0.3) * DAY_SECONDS);
+        phys_add(s->phys, BODY_PROP, 0, v3_add(o, v3(1.2f, 0, sun.z > 0 ? 3.0f : -3.0f)), 0, 1, &rock, 1);
+    } else if (u->place) {
         put(s, &d, "foundation_wood", f, 0); put(s, &d, "foundation_wood", v3_add(f, v3(3, 0, 0)), 0);
         for (int i = 0; i < 2; i++) for (int side = -1; side <= 1; side += 2) if (u->place == INDOORS || side < 0) put(s, &d, "wall_wood", v3_add(f, v3(3.0f * (float)i, 0, 1.5f * (float)side)), 0);
         if (u->place == INDOORS) for (int side = 0; side < 2; side++) put(s, &d, "wall_wood", v3_add(f, v3(side ? 4.5f : -1.5f, 0, 0)), PI_F / 2);
         for (int i = 0; i < 2; i++) put(s, &d, "floor_wood", v3_add(f, v3(3.0f * (float)i, 3, 0)), 0);
     }
     u32 fire = NONE32;
-    if (u->fire) fire = put(s, &d, "campfire", v3_add(u->place ? f : o, v3(3, 0, 0)), 0);
+    if (u->fire) fire = put(s, &d, "campfire", v3_add(u->place && u->place != SHADOW ? f : o, v3(3, 0, 0)), 0);
     for (int i = 0; i < 4; i++) if (u->worn[i]) p->worn[C.items[item_of(u->worn[i])].wear] = stack_make(&C, item_of(u->worn[i]), 1, 50);
-    p->body.pos = v3_add(u->place ? f : o, v3(1.2f, 0.05f, 0)); p->body.vel = v3(0, 0, 0);
+    p->body.pos = v3_add(u->place && u->place != SHADOW ? f : o, v3(1.2f, 0.05f, 0)); p->body.vel = v3(0, 0, 0);
     p->cheats.god = 0;
     p->life = (survival){ .health = 100, .stamina = 100, .food = 90, .water = 90, .body_temp = 37 };
     weather_force(&s->weather, kind, 480);
@@ -108,11 +112,11 @@ int main(void) {
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &filter, 88, 65);
 #define LIGHT { "hood_fiber", "tunic_fiber", "trousers_fiber", "sandals" }
     static const setup light = { .what = "fibre clothes", .worn = LIGHT }, light_sips = { .what = "fibre clothes, water", .worn = LIGHT, .sips = 1 }, sips = { .what = "water to drink", .sips = 1 }, wade = { .what = "into the water", .wade = 1 },
-        shade_light = { .what = "fibre clothes, a roof", .worn = LIGHT, .place = ROOFED, .sips = 1 }, dust = { .what = "dust coat", .worn = { "coat_dust" } }, cooled = { .what = "cooling suit", .worn = { "suit_cooling" } }, shade_sips = { .what = "a roof, water", .place = ROOFED, .sips = 1 };
+        shade_light = { .what = "fibre clothes, a roof", .worn = LIGHT, .place = ROOFED, .sips = 1 }, dust = { .what = "dust coat", .worn = { "coat_dust" } }, cooled = { .what = "cooling suit", .worn = { "suit_cooling" } }, shade_sips = { .what = "a roof, water", .place = ROOFED, .sips = 1 }, shadow = { .what = "the shadow of a rock", .place = SHADOW };
     /* The desert at noon in a heat wave: as deadly as a blizzard, and thirst comes with it */
     const course heat = harsh(WEATHER_HEAT_WAVE, 7, BIOME_DESERT), drier = endure(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &light);
     CHECK(heat.water < 35 && drier.water > heat.water + 20, "water left after four minutes: %.0f, in light clothes %.0f", (double)heat.water, (double)drier.water);
-    const setup *const helps[] = { &roof, &indoors, &light, &light_sips, &shade_light, &shade_sips, &cooled };
+    const setup *const helps[] = { &roof, &shadow, &indoors, &light, &light_sips, &shade_light, &shade_sips, &cooled };
     for (size_t i = 0; i < COUNT(helps); i++) safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, helps[i], 99, 99);
     safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &sips, 95, 75);
     safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &wade, 98, 88);

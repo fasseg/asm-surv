@@ -37,7 +37,7 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 | Hunger | Time. A full bar lasts two idle days, less when you run or freeze | Slow health loss at 0 | Food. Cooked meat 32, Hunter's stew 55 |
 | Thirst | Time. A full bar lasts one idle day, a few minutes when you overheat | Faster health loss at 0 | Clean water 40, Herbal tea 35 |
 | Cold | Air, wind, wet clothes | Health loss below 35 °C body temperature | Fire within 5 m, warm clothes, a closed room, hot food |
-| Heat | Desert, Scorch season, heat waves, the sun by day, too warm clothes | Health loss above 39 °C body temperature | A roof, light clothes (Woven hood, tunic and trousers, Fibre sandals), a drink, a swim, the night, an Air cooler. Take off fur |
+| Heat | Desert, Scorch season, heat waves, the sun by day, too warm clothes | Health loss above 39 °C body temperature | A roof or the shadow of a rock, light clothes (Woven hood, tunic and trousers, Fibre sandals), a drink, a swim, the night, an Air cooler. Take off fur |
 | Wetness | Rain, deep water | Up to 10 °C colder | Roof, fire, Rubber raincoat |
 | Toxins | Marsh air, acid rain, dust storms, dirty water | Health loss above 50 | Mask, Charcoal tablets, Antitoxin. The body removes a little by itself |
 | Radiation | The marsh, a trace in the desert | Health loss above 30 | Leave. Iodine tablets, Chelation injector, Hazmat suit |
@@ -204,7 +204,7 @@ A season lasts 6 days: Thaw, Scorch, Storm, Frost.
 
 Nights are 3 to 8 degrees colder than this, in the desert 10 to 14. Make fur clothes before day 19, when the first Frost begins.
 
-Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (choke you and poison the lungs) and **blizzards** (9 degrees colder, and driving snow cools you three times as fast). Whoever stays out in one unprotected feels it within a minute or two and is dead after three to five. Any roof stops acid, dust and driving snow. Against a blizzard a fire next to you or a full set of fur also helps, against acid a Rubber raincoat with Rubber boots, against dust a mask and a Duster. A **heat wave** in the desert is as deadly: in the open sun without light clothes you overheat within a minute and are dead after six, and a full bar of water is gone after five. A roof stops the sun, woven clothes hold as long as you drink, and a drink or a swim cools you for a while. A **flood** raises the sea by 1.7 m, so do not build at the waterline.
+Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (choke you and poison the lungs) and **blizzards** (9 degrees colder, and driving snow cools you three times as fast). Whoever stays out in one unprotected feels it within a minute or two and is dead after three to five. Any roof stops acid, dust and driving snow. Against a blizzard a fire next to you or a full set of fur also helps, against acid a Rubber raincoat with Rubber boots, against dust a mask and a Duster. A **heat wave** in the desert is as deadly: in the open sun without light clothes you overheat within a minute and are dead after six, and a full bar of water is gone after five. A roof or a shadow stops the sun, woven clothes hold as long as you drink, and a drink or a swim cools you for a while. A **flood** raises the sea by 1.7 m, so do not build at the waterline.
 
 ## Death
 

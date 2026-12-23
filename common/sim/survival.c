@@ -200,6 +200,11 @@ static float fire_warmth(const sim *s, const fires *f, vec3 pos) {
     return best;
 }
 
+static int in_sun(const sim *s, vec3 pos) {
+    ray_hit hit;
+    return sun_height(s->time) > 0 && !phys_raycast(s->phys, v3_add(pos, v3(0, 1.5f, 0)), sun_direction(s->time), 300, BODY_SOLID, PHYS_NONE, &hit);
+}
+
 /* Clothes shift the range the body can hold by itself. Body temperature drifts to a balance outside of it. */
 static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, const fires *hot, float dt) {
     player *const p = &s->players[who];
@@ -220,8 +225,9 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     float feel = air - 0.1f * l->wetness;
     const int open = !l->sheltered && !closed;
     if (open && air < 20) feel -= 0.3f * s->weather.wind;
-    /* On hot days the sun burns down on whoever has no roof */
-    if (open) feel += 6 * maxf(sun_height(s->time), 0) * clampf(1.2f - s->weather.cloud, 0, 1) * clampf((air - 28) / 6, 0, 1);
+    /* On hot days the sun burns down on whoever has neither a roof nor the shadow of a rock, a wall or a mountain */
+    const int sunny = open && air > 28 && in_sun(s, pos);
+    if (sunny) feel += 6 * maxf(sun_height(s->time), 0) * clampf(1.2f - s->weather.cloud, 0, 1) * clampf((air - 28) / 6, 0, 1);
     const float effort = p->sprinting ? 4 : 0;
     const float low = 15 - effort - g->cold, high = 33 - effort + g->heat - 0.2f * g->cold - (l->water <= 0 ? 4 : 0);     /* the dry do not sweat */
     float balance = 37;
@@ -231,7 +237,7 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     /* Driving snow takes the warmth away several times as fast as still cold, unless there is a roof, a fire or fur */
     const float bitten = !open ? 0 : s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
     /* And so does a burning sun heat it up */
-    const float burnt = open ? clampf((feel - high - 4) / 8, 0, 1) : 0;
+    const float burnt = sunny ? clampf((feel - high - 4) / 8, 0, 1) : 0;
     /* Warming up is much quicker than cooling down */
     const int away = fabsf(balance - 37) > fabsf(l->body_temp - 37);
     l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f / (1 + 2 * maxf(bitten, burnt)) : 70.0f)));
