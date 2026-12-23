@@ -19,7 +19,7 @@ extern const uint8_t *g_mesh_table;                           /* the engine's ow
 extern const struct skin_job { uint32_t src, dst, count, skin_first, first_bone, pad[3]; } g_skin_jobs[];
 extern const uint32_t g_skin_job_count;                       /* the poses the next frame will run */
 
-typedef struct { uint32_t id, mesh, count, first, bin, cutout; } copy;
+typedef struct { uint32_t id, mesh, count, first, bin, cutout, fresh; } copy;   /* fresh: not posed yet */
 typedef struct { uint32_t first, count, cutout; float radius; } source;
 typedef struct { unsigned w, h; unsigned char *rgb; } image;
 
@@ -35,7 +35,7 @@ static const char *const view_names[VIEWS] = { "lit", "depth", "normal", "rough"
 static const eng_gfx gfx = { .render_scale = 1, .shadow_size = 2048, .shadow_distance = 120, .lod_scale = 1, .brightness = 1 };
 static image refs[REFS][VIEWS], shot;
 static int frame, failures, checks, waiting, limits_at = 1 << 30;
-static long made, destroyed, posed, live_vertices, live_copies, live_cutouts, peak_vertices;
+static long made, destroyed, posed, live_vertices, live_copies, live_cutouts, live_unposed, peak_vertices;
 static long churn_calls, peak_churn;
 static uint64_t op_ns, flush_ns;
 static uint32_t seed = 12345, most_ids, reach;
@@ -83,10 +83,10 @@ static int make(copy *c, uint32_t mesh, uint32_t count) {
     const uint32_t statics = source_count;
     const uint32_t id = eng_skin_create(mesh, sources[mesh].first, count);
     if (id == ENG_NO_MESH) return 0;
-    copy n = { id, mesh, count, 0, 0, sources[mesh].cutout };
+    copy n = { id, mesh, count, 0, 0, sources[mesh].cutout, 1 };
     memcpy(&n.first, g_mesh_table + (size_t)id * 96 + 16, 4);
     memcpy(&n.bin, g_mesh_table + (size_t)id * 96 + 28, 4);
-    CHECK(id >= statics && id < statics + MAX_IDS && id < s->mesh_count);
+    CHECK(id >= statics && id < statics + MAX_IDS && id < s->mesh_count && !eng_skin_posed(id));
     CHECK(n.first >= pak_vertices && n.first + count <= pak_vertices + ROOM);
     if (id >= statics && id < statics + MAX_IDS && !waiting) CHECK(frame - destroyed_at[id - statics] >= IN_FLIGHT);
     for (int i = 0; i < WITNESSES + DECOYS + SLOTS; i++) {
@@ -96,7 +96,7 @@ static int make(copy *c, uint32_t mesh, uint32_t count) {
         CHECK(o->first + o->count <= n.first || n.first + count <= o->first);
     }
     *c = n;
-    made++; live_copies++; live_vertices += count; live_cutouts += n.cutout;
+    made++; live_unposed++; live_copies++; live_vertices += count; live_cutouts += n.cutout;
     if (live_vertices > peak_vertices) peak_vertices = live_vertices;
     if (!waiting && id - statics >= most_ids) most_ids = id - statics + 1;
     if (!waiting && n.first + count - pak_vertices > reach) reach = n.first + count - pak_vertices;
@@ -106,15 +106,16 @@ static int make(copy *c, uint32_t mesh, uint32_t count) {
 static void unmake(copy *c) {
     if (c->id == ENG_NO_MESH) return;
     eng_skin_destroy(c->id);
+    CHECK(!eng_skin_posed(c->id) && !eng_skin_posed(ENG_NO_MESH) && !eng_skin_posed(0));
     destroyed_at[c->id - source_count] = frame;
-    destroyed++; live_copies--; live_vertices -= c->count; live_cutouts -= c->cutout;
+    destroyed++; live_copies--; live_vertices -= c->count; live_cutouts -= c->cutout; live_unposed -= c->fresh;
     c->id = ENG_NO_MESH;
 }
 
 static void usage_matches(void) {
     eng_skin_usage u;
     eng_skin_usage_get(&u);
-    CHECK(u.copies == (uint32_t)live_copies && u.vertices == (uint32_t)live_vertices && u.cutouts == (uint32_t)live_cutouts);
+    CHECK(u.copies == (uint32_t)live_copies && u.vertices == (uint32_t)live_vertices && u.cutouts == (uint32_t)live_cutouts && u.unposed == (uint32_t)live_unposed);
     CHECK(u.free_ranges <= u.copies + 1 && u.largest_free <= u.vertex_limit - u.vertices);
     CHECK(u.copy_limit == MAX_COPIES && u.vertex_limit == ROOM);
     if (frame < limits_at) CHECK(u.waits == 0);                 /* ids were never short */
@@ -148,10 +149,13 @@ static void show(uint64_t i, const copy *c, float x, float y, float z, float siz
     eng_scene_touch(i, 1, 0);
 }
 
-static void pose(const copy *c, float bend) {
+static void pose(copy *c, float bend) {
     const float r = sources[c->mesh].radius;
     const float bones[24] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, bend * r, 0, 1, 0, bend * r * 0.5f, 0, 0, 1, 0 };
     eng_skin_pose(&c->id, 1, bones, 2);
+    CHECK(eng_skin_posed(c->id));
+    live_unposed -= c->fresh;
+    c->fresh = 0;
     posed++;
 }
 
@@ -378,9 +382,14 @@ static void on_update(void *user, const eng_frame *f) {
         CHECK(eng_skin_create(witness[0].id, 0, 4) == ENG_NO_MESH); /* only the pak's meshes can be copied */
         for (int i = 0; i < WITNESSES; i++) { first_ids[i] = witness[i].id; first_at[i] = witness[i].first; }
     }
+    eng_skin_usage bones;
+    eng_skin_usage_get(&bones);
+    CHECK(bones.bones == 0);                                    /* a frame starts without any to share */
     if (frame < CHURN_FROM) {
         /* The fixed figures alone, several times over. Views that are compared to the bit must agree among themselves */
         witnesses_pose(1);
+        eng_skin_usage_get(&bones);
+        CHECK(bones.bones == 2 * WITNESSES);
         const int r = frame / NOISE, at = frame % NOISE - SHOT;
         shoot("ref", r, at);
         if (at == VIEWS) for (int v = 0; v < VIEWS; v++) {

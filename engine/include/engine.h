@@ -252,12 +252,16 @@ void eng_skin_destroy(uint32_t mesh);
 /* bones 0: the bones of the call before, for clothes on the same skeleton as the body. Without a call the mesh keeps
  * its last pose, which is how far or unseen figures are animated less often. Of two calls in a frame the later counts. */
 void eng_skin_pose(const uint32_t *meshes, uint32_t mesh_count, const float *bones, uint32_t bone_count);
+/* Whether the copy has a pose. 0 from eng_skin_create until eng_skin_pose took it, which it does not when a frame
+ * has too many, and for anything that is not a copy. Until then the copy draws nothing. */
+int eng_skin_posed(uint32_t mesh);
 typedef struct eng_skin_usage {      /* the room of the copies is fixed, this is how much of it they hold */
     uint32_t copies, copy_limit;
     uint32_t cutouts, cutout_limit;  /* of the copies, those with cut-out materials */
     uint32_t vertices, vertex_limit;
     uint32_t largest_free, free_ranges; /* the longest run of free vertices, a copy with more cannot be made, and how many runs there are */
     uint32_t resting, waits;         /* ids of destroyed copies that frames in flight may still use; how often eng_skin_create has waited for them */
+    uint32_t unposed, bones;         /* copies that were never posed: they draw nothing; bones that came with poses since the last frame, 0: none to share */
 } eng_skin_usage;
 void eng_skin_usage_get(eng_skin_usage *out);
 /* Whether one of these instances was in view with nothing in front of it when the GPU last looked, a frame or two ago.

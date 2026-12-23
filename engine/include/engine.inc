@@ -158,6 +158,8 @@ struc eng_skin_usage
   .free_ranges   resd 1
   .resting       resd 1
   .waits         resd 1
+  .unposed       resd 1
+  .bones         resd 1
 endstruc
 %define eng_ground_size 16
 %define eng_sprite_size 48
@@ -187,7 +189,7 @@ extern eng_transforms_build, eng_transforms_stream, eng_cull_spheres, eng_sincos
 extern eng_mat4_mul, eng_camera_matrix, eng_frustum_planes
 extern eng_roof_get, eng_cover_get, eng_scene_touch, eng_pak_extra, eng_env_get, eng_gfx_set, eng_gfx_reset_history, eng_terrain_set, eng_grass_set, eng_noise_set
 extern eng_sprites_set, eng_lines_set, eng_quads_set, eng_seen, eng_pass_times
-extern eng_skin_vertices_set, eng_skin_create, eng_skin_destroy, eng_skin_pose, eng_skin_usage_get
+extern eng_skin_vertices_set, eng_skin_create, eng_skin_destroy, eng_skin_pose, eng_skin_posed, eng_skin_usage_get
 extern eng_arena_init, eng_arena_alloc, eng_arena_reset, eng_arena_free
 %endif
 %endif

@@ -14,7 +14,7 @@ static u32 free_count[MAX_PARTS + 1], free_cap[MAX_PARTS + 1];
 
 /* The private copies one rig has, by part. The engine makes one in well under a microsecond and takes it back
  * as fast, so none are kept for later: what a rig gives up is room for the next at once */
-typedef struct pooled { u8 busy, parts; u32 meshes[MAX_PARTS]; } pooled;
+typedef struct pooled { u8 busy, parts, fresh; u32 meshes[MAX_PARTS]; } pooled;   /* fresh: its copies may be without a pose */
 static pooled pool[RIG_POOL];
 static u32 copies_made, copies_given, left_out, in_bind_pose;
 static u64 pool_ns;                                           /* spent making and giving back */
@@ -28,6 +28,22 @@ static void pooled_give(pooled *p) {
     for (u32 i = 0; i < p->parts; i++) if (p->meshes[i] != NONE32) { eng_skin_destroy(p->meshes[i]); copies_given++; }
     p->busy = 0;
     pool_ns += eng_time_ns() - t0;
+}
+
+/* Whether its copies have no pose yet: just made, or the frame had too many. They draw nothing until then, so the
+ * rig must not wait for its turn: rig_step and rig_follow pose it at once. `sent` is rig_pose's, declared there once
+ * more: it is of an earlier frame when the engine has no bones of this one, and then there is nothing to share */
+static const rig *sent;
+static int rig_fresh(const rig *r) {
+    if (!r->v.count || r->slot < 0 || !pool[r->slot].fresh) return 0;
+    pooled *p = &pool[r->slot];
+    u32 i = 0;
+    while (i < p->parts && p->meshes[i] == NONE32) i++;
+    if (i == p->parts || eng_skin_posed(p->meshes[i])) { p->fresh = 0; return 0; }
+    eng_skin_usage u;
+    eng_skin_usage_get(&u);
+    if (!u.bones) sent = 0;
+    return 1;
 }
 
 void vis_init(void) { scene = eng_scene_get(); }
@@ -138,10 +154,10 @@ void vis_pool_print(void) {
     for (int i = 0; i < RIG_POOL; i++) rigs += pool[i].busy;
     eng_skin_usage u;
     eng_skin_usage_get(&u);
-    char line[320];
-    snprintf(line, sizeof line, "pool: %d rigs of %d; %u copies of %u, %u of %u cut-out, none kept idle; %.1f of %.1f MB, longest free run %.1f MB of %u; "
+    char line[360];
+    snprintf(line, sizeof line, "pool: %d rigs of %d; %u copies of %u, %u of %u cut-out, %u not posed yet, none kept idle; %.1f of %.1f MB, longest free run %.1f MB of %u; "
              "%u ids resting, waited for %u times; so far %u made, %u given back in %.2f ms, %u parts left out, %u in bind pose",
-             rigs, RIG_POOL, u.copies, u.copy_limit, u.cutouts, u.cutout_limit, (double)u.vertices * 32e-6, (double)u.vertex_limit * 32e-6,
+             rigs, RIG_POOL, u.copies, u.copy_limit, u.cutouts, u.cutout_limit, u.unposed, (double)u.vertices * 32e-6, (double)u.vertex_limit * 32e-6,
              (double)u.largest_free * 32e-6, u.free_ranges, u.resting, u.waits, copies_made, copies_given, (double)pool_ns * 1e-6, left_out, in_bind_pose);
     console_print("%s", line);
     log_msg("%s", line);                                        /* for scripts without a screen */
@@ -191,6 +207,7 @@ int rig_create(rig *r, int model, u32 tint) {
     pooled *p = &pool[slot];
     p->busy = 1;
     p->parts = (u8)r->v.count;
+    p->fresh = 1;
     r->slot = slot;
     for (u32 i = 0; i < r->v.count; i++) {
         const pak_part *part = &g_assets.parts[m->first_part + i];
@@ -369,6 +386,7 @@ int rig_step(rig *r, int clip, float time, float dt, int pose) {
     if (!r->v.count) return 0;
     const int skeleton = g_assets.models[r->v.model].skeleton;
     if (skeleton < 0) return 0;
+    pose |= rig_fresh(r);
     if ((clip < 0 || r->motion.walk > 0) && rig_is_person(r)) return person_step(r, skeleton, clip, time, dt, pose);
     if (clip < 0) clip = CLIP_IDLE;
     if (r->motion.walk > 0) {
@@ -415,7 +433,7 @@ void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) 
 }
 
 void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale, int pose) {
-    if (pose) rig_follow_turned(r, leader, 0, pos, rot, scale);
+    if (pose || rig_fresh(r)) rig_follow_turned(r, leader, 0, pos, rot, scale);
     else if (r->v.count && leader->v.count) rig_place(r, pos, rot, scale);
 }
 

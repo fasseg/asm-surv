@@ -41,7 +41,7 @@ first_copy:        resd 1                    ; id of copy 0. 0 until a scene is 
 range_count:       resd 1
 rest_head:         resd 1
 rest_count:        resd 1
-used:              resb eng_skin_usage_size  ; kept up: copies, cutouts, vertices, waits
+used:              resb eng_skin_usage_size  ; kept up: copies, cutouts, vertices, waits, unposed
 
 section .rodata
 align 4
@@ -327,6 +327,7 @@ proc eng_skin_create, 8, rbx, r12, r13, r14, r15
   lea rcx, [rel dyn_job]
   mov dword [rcx + rax * 4], 0
   inc dword [rel used + eng_skin_usage.copies]
+  inc dword [rel used + eng_skin_usage.unposed]
   add [rel used + eng_skin_usage.cutouts], ebx
   add [rel used + eng_skin_usage.vertices], r14d
   mov ebx, eax
@@ -390,6 +391,8 @@ proc eng_skin_destroy, 0, rbx, r12
   dec ecx
   cmp ecx, COPY_POSED - COPY_NEW
   ja .bad
+  cmp ecx, 1                           ; never posed
+  sbb dword [rel used + eng_skin_usage.unposed], 0
   mov byte [rax + rbx], COPY_RESTING
   mov eax, ebx
   shl eax, 4
@@ -514,6 +517,7 @@ proc eng_skin_pose, 0, rbx, r12, r13
   dec r11d
   jmp .mesh
 .posed:
+  sub [rel used + eng_skin_usage.unposed], r13d
   test r13d, r13d
   jz .done
   mov edi, STALE_COMMANDS              ; they are drawn from now on
@@ -531,6 +535,19 @@ proc eng_skin_pose, 0, rbx, r12, r13
   panic "eng_skin_pose: not a skinned mesh"
 endproc
 
+; int eng_skin_posed(u32 mesh)
+proc eng_skin_posed
+  xor eax, eax
+  sub edi, [rel first_copy]
+  cmp edi, DYN_IDS
+  jae .done
+  lea rcx, [rel g_dyn_state]
+  cmp byte [rcx + rdi], COPY_POSED
+  sete al
+.done:
+  return
+endproc
+
 ; void eng_skin_usage_get(eng_skin_usage *out)
 proc eng_skin_usage_get, 0, rbx
   mov rbx, rdi
@@ -545,6 +562,8 @@ proc eng_skin_usage_get, 0, rbx
   mov dword [rbx + eng_skin_usage.vertex_limit], DYN_VERTICES
   mov eax, [rel rest_count]
   mov [rbx + eng_skin_usage.resting], eax
+  mov eax, [rel g_skin_bone_count]
+  mov [rbx + eng_skin_usage.bones], eax
   mov ecx, [rel range_count]
   mov [rbx + eng_skin_usage.free_ranges], ecx
   lea rsi, [rel ranges]
