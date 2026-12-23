@@ -116,11 +116,14 @@ void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at) {
     give(s, who, d->finish, 3, gather_bonus(s, who));
 }
 
-/* Nothing lies on where a floor or a wall stands now. It comes back some time after the piece is gone, like anywhere */
+/* No plant and nothing to pick up stays where a floor or a wall stands now, up to the height of a man's chest: reeds
+ * would grow through a foundation. It comes back some time after the piece is gone, like anywhere */
 static void cover(sim *s, u32 node) {
-    if (s->nodes[node].gone || !def_of(s, node)->pickup) return;
+    static const box space = { { 0, 0.7f, 0 }, { 0.25f, 0.8f, 0.25f } };
+    const u16 model = def_of(s, node)->model;
+    if (s->nodes[node].gone || (!def_of(s, node)->pickup && (model >= s->c->model_count || s->c->models[model].box_count))) return;
     u32 on[8];
-    const int n = phys_sphere(s->phys, v3_add(s->layout->nodes[node].pos, v3(0, 0.15f, 0)), 0.15f, BODY_BIT(BODY_PIECE), on, COUNT(on));
+    const int n = phys_overlap(s->phys, s->layout->nodes[node].pos, 0, &space, 1, BODY_BIT(BODY_PIECE), 0, on, COUNT(on));
     for (int i = 0; i < n; i++) {
         const piece *const p = &s->pieces[phys_get(s->phys, on[i])->owner];
         if (s->c->pieces[p->def].shape != SHAPE_DOOR) { deplete(s, NOBODY, node); return; }      /* a door swings over it */
