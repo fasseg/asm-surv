@@ -5,6 +5,7 @@
 #define HIT 0.22f                    /* seconds into a blow at which the game lets it land */
 #define SEAT 0.46f                   /* a chair's seat above its feet */
 #define SLIDE 0.3f                   /* seconds in which somebody who dies running comes to rest */
+#define STROLL 1.5f                  /* m/s to a seat or a bed and back */
 
 vec3 worn_middle(const vis *v, float up) {
     if (!v->count) return v3(0, 0, 0);
@@ -437,8 +438,10 @@ static xform settles(const human *h, const pak_clip *in, const pak_clip *stay) {
 }
 
 /* A bed is got into from its side: which bed it is, the side that is nearer to where he stood and free, and where he
-   stands there. `lain` is where the body is put when it lies. Without all that he lies down as on the ground. */
-static const char *const bed_clips[2][2][2] = { { { "bed_in", "bed_in_l" }, { "bed_out", "bed_out_l" } }, { { "roll_in", "roll_in_l" }, { "roll_out", "roll_out_l" } } };
+   stands there. `lain` is where the body is put when it lies. Without all that he lies down as on the ground.
+   The clips: in, out, and out in a hurry. */
+static const char *const bed_clips[2][3][2] = { { { "bed_in", "bed_in_l" }, { "bed_out", "bed_out_l" }, { "bed_up", "bed_up_l" } },
+                                                { { "roll_in", "roll_in_l" }, { "roll_out", "roll_out_l" }, { "roll_up", "roll_up_l" } } };
 static int bed_under(const human_state *st) {
     const sim *s = g.s;
     for (int i = 0; i < s->piece_top; i++) {
@@ -452,7 +455,14 @@ static void bedside(human *h, const human_state *st, xform lain, const pak_clip 
     const int bed = bed_under(st);
     h->bed = 0;
     if (bed < 0 || !sleep) return;
-    const int roll = st->pos.y - s->pieces[bed].pos.y < 0.3f;
+    const piece *const q = &s->pieces[bed];
+    const model_def *const shape = s->c->pieces[q->def].model < s->c->model_count ? &s->c->models[s->c->pieces[q->def].model] : 0;
+    const int roll = st->pos.y - q->pos.y < 0.3f;
+    h->cot = (xform){ q->pos, quat_yaw(q->yaw) }; h->cot_half[0] = 0.5f; h->cot_half[1] = 1;
+    if (shape && shape->box_count) {
+        const box *const b = &s->c->boxes[shape->box_first];
+        h->cot.p = v3_add(q->pos, quat_rotate(h->cot.q, v3(b->center.x, 0, b->center.z))); h->cot_half[0] = b->half.x; h->cot_half[1] = b->half.z;
+    }
     float least = 1e9f;
     for (int left = 0; left < 2; left++) {
         const pak_clip *in = named(h, bed_clips[roll][0][left]);
@@ -461,10 +471,83 @@ static void bedside(human *h, const human_state *st, xform lain, const pak_clip 
         u32 found[4];
         const int n = phys_sphere(s->phys, v3_add(at.p, v3(0, 1.1f, 0)), 0.2f, BODY_BIT(BODY_PROP) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_NODE), found, 4);
         int blocked = 0;
-        for (int k = 0; k < n; k++) blocked |= found[k] != s->pieces[bed].body;
+        for (int k = 0; k < n; k++) blocked |= found[k] != q->body;
         const float far = v3_dist(at.p, h->stood.p) + (blocked ? 100.0f : 0);
         if (far < least) { least = far; h->bed = (u8)(1 + roll); h->bed_left = (u8)left; h->edge = at; }
     }
+}
+
+/* Does the straight way between two places lead across the bed? Both in the bed's own space, x across and z along it */
+static int crosses(const float half[2], vec3 a, vec3 b) {
+    const float from[2] = { a.x, a.z }, by[2] = { b.x - a.x, b.z - a.z };
+    float t0 = 0, t1 = 1;
+    for (int i = 0; i < 2; i++) {
+        const float edge = half[i] + 0.08f;
+        if (fabsf(by[i]) < 1e-5f) { if (fabsf(from[i]) >= edge) return 0; continue; }
+        const float p = (-edge - from[i]) / by[i], q = (edge - from[i]) / by[i];
+        t0 = maxf(t0, minf(p, q)); t1 = minf(t1, maxf(p, q));
+        if (t0 >= t1) return 0;
+    }
+    return 1;
+}
+static float flat(vec3 a, vec3 b) { return sqrtf((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z)); }
+
+/* The corners of his bed to go round on the way between two places, the shortest way that is free */
+static void route(human *h, vec3 from, vec3 to) {
+    h->rounds = 0;
+    if (!h->bed) return;
+    const quat back = inverse(h->cot.q);
+    const vec3 a = quat_rotate(back, v3_sub(from, h->cot.p)), b = quat_rotate(back, v3_sub(to, h->cot.p));
+    const float *const half = h->cot_half;
+    if (!crosses(half, a, b)) return;
+    vec3 corner[4], world[4];
+    float cost[4], least = 1e9f;
+    for (int i = 0; i < 4; i++) {
+        u32 found[1];
+        corner[i] = v3((i & 1 ? 1 : -1) * (half[0] + 0.3f), 0, (i & 2 ? 1 : -1) * (half[1] + 0.3f));
+        world[i] = v3_add(h->cot.p, quat_rotate(h->cot.q, corner[i]));
+        cost[i] = phys_sphere(g.s->phys, v3_add(world[i], v3(0, 1.1f, 0)), 0.2f, BODY_BIT(BODY_PROP) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_NODE), found, 1) ? 100.0f : 0;
+    }
+    for (int i = 0; i < 4; i++) for (int k = -1; k < 4; k++) {
+        if (k == i) continue;
+        const vec3 last = corner[k < 0 ? i : k];
+        if (crosses(half, a, corner[i]) || crosses(half, last, b) || (k >= 0 && crosses(half, corner[i], last))) continue;
+        const float way = flat(a, corner[i]) + cost[i] + (k < 0 ? 0 : flat(corner[i], last) + cost[k]) + flat(last, b);
+        if (way < least) { least = way; h->rounds = k < 0 ? 1 : 2; h->round[0] = world[i]; h->round[1] = world[k < 0 ? i : k]; }
+    }
+}
+
+/* A step on that way. Returns the metres that are left of it */
+static float step_on(human *h, vec3 *at, vec3 end, float step) {
+    while (h->rounds && flat(*at, h->round[0]) <= step + 0.02f) {
+        step = maxf(step - flat(*at, h->round[0]), 0);
+        at->x = h->round[0].x; at->z = h->round[0].z;
+        h->round[0] = h->round[1]; h->rounds--;
+    }
+    const vec3 next = h->rounds ? h->round[0] : end;
+    const float far = flat(*at, next), go = minf(step, far);
+    if (far > 1e-4f) { at->x += (next.x - at->x) / far * go; at->z += (next.z - at->z) / far * go; }
+    return far - go + (h->rounds ? (h->rounds > 1 ? flat(h->round[0], h->round[1]) : 0) + flat(h->round[h->rounds - 1], end) : 0);
+}
+
+static float yaw_of(quat q) { const vec3 ahead = quat_rotate(q, v3(0, 0, -1)); return atan2f(-ahead.x, -ahead.z); }
+
+/* The body goes on towards `goal` from where it was shown last: at a stroll that begins and ends gently, or after somebody
+   who is off already at `speed`, faster than he goes. It looks where it goes, and at the end where it shall look there.
+   Returns whether it has arrived */
+static int walk_on(human *h, xform *shown, xform goal, float speed, float dt) {
+    vec3 at = h->stood.p;
+    const float was = step_on(h, &at, goal.p, 0), ends = yaw_of(goal.q);
+    const vec3 next = h->rounds ? h->round[0] : goal.p;
+    h->went_for += dt;
+    const float pace = h->hurry ? maxf(speed + 3.5f, 4) : minf(minf(STROLL, 0.3f + 4 * h->went_for), 0.25f + 3 * was);
+    const float left = step_on(h, &at, goal.p, pace * dt);
+    at.y = lerpf(at.y, goal.p.y, was > 1e-3f ? clampf((was - left) / was, 0, 1) : 1);
+    const float want = was > (h->hurry ? 1.2f : 0.45f) && flat(h->stood.p, next) > 0.05f ? atan2f(h->stood.p.x - next.x, h->stood.p.z - next.z) : ends;
+    const float rate = (h->hurry ? 14 : 7) * dt;
+    h->heads += clampf(remainderf(want - h->heads, 2 * PI_F), -rate, rate);
+    *shown = (xform){ at, quat_yaw(h->heads) };
+    return h->hurry ? left < 0.12f : left < 0.03f && fabsf(remainderf(ends - h->heads, 2 * PI_F)) < 0.06f;
 }
 
 /* Who dies on the way: how far the body still gets, not through a wall and not over an edge, and which way it falls */
@@ -614,41 +697,46 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     h->sought = bed && !h->was_bed ? h->sought + dt : 0;
     const int there = bed && !h->was_bed && bed_under(st) >= 0;
     if (on != h->was_resting || there) {
-        const int sudden = h->came || st->dead || jump > 4;
+        const int sudden = h->came || st->dead || jump > 8;
         /* Out of a bed the way he got in, if he got that far */
-        const int lain = h->bed && h->moved > h->way + 0.5f;
-        h->rise = !on && !sudden ? h->was_lying && h->bed && !lain ? 3 : 1 + h->was_lying : 0;
+        const int settled = h->moved > h->way + 0.5f, lain = h->bed && settled;
+        h->rise = !on && !sudden ? !settled ? 3 : 1 + h->was_lying : 0;
         h->from = h->rise == 2 && lain ? h->edge : h->stood; h->moved = sudden ? 99 : 0;
-        if (h->rise == 3) h->way = 0.3f;
         if (on || !lain || h->rise != 2) h->bed = 0;
         if (there) bedside(h, st, stand, named(h, asleep));
-    } else if (h->was_ground && !squats && !on && !st->dead && !h->came && !h->rise) { h->rise = 4; h->from = h->stood; h->moved = 0; }
+        /* A bed is walked up to at its side, a seat to where its clip begins */
+        h->going = on && !sudden; h->way = h->going ? 1e9f : 0; h->hurry = 0; h->went_for = 0; h->heads = yaw_of(h->stood.q);
+        if (h->going) route(h, h->stood.p, h->bed ? h->edge.p : stand.p);
+    } else if (h->was_ground && !squats && !on && !st->dead && !h->came && !h->rise) { h->rise = 4; h->from = h->stood; h->moved = 0; h->going = h->hurry = 0; }
     if (!bed && on) h->bed = 0;                                /* the bed is gone from under him */
-    /* A bed is walked up to at its side, a seat to where its clip begins */
-    const xform goal = on && h->bed ? h->edge : stand;
-    /* At a walk. How far it is shows only when the body has arrived where the game says it is */
-    const float apart = sqrtf((goal.p.x - h->from.p.x) * (goal.p.x - h->from.p.x) + (goal.p.z - h->from.p.z) * (goal.p.z - h->from.p.z));
-    /* Who is sent off while he gets up does it in a hurry and runs after himself */
-    const int hurried = !on && h->rise && h->rise != 3 && speed > 0.4f;
-    if (h->rise != 3) h->way = apart < 0.05f ? 0 : hurried ? clampf(apart * 0.3f, 0.3f, 0.8f) : clampf(apart, 0.3f, 1.8f);
     h->was_resting = (u8)on; h->was_lying = (u8)lying; h->was_ground = (u8)squats; h->was_bed = (u8)(bed && (h->was_bed || there || h->sought > 0.5f));
     h->moved += dt;
     h->walks = 0;
+    xform walked;
     if (on) {
         const pak_clip *const in = h->bed ? named(h, bed_clips[h->bed - 1][0][h->bed_left]) : 0;
-        if (h->moved < h->way) { stand = mix(h->from, goal, smoothf(0, 1, h->moved / h->way)); whole = (rig_part){ 0 }; h->walks = 1; }
+        /* At a walk. The clip begins when the body has arrived */
+        if (h->going && walk_on(h, &walked, h->bed ? h->edge : stand, 0, dt)) { h->going = 0; h->way = h->moved; }
+        if (h->going) { stand = walked; whole = (rig_part){ 0 }; h->walks = 1; }
         else if (in && h->moved - h->way < length(in)) { whole = (rig_part){ in, h->moved - h->way }; stand = h->edge; }
         else if (in) whole = (rig_part){ named(h, asleep), h->moved - h->way - length(in), .cut = 1 };
         else if (h->moved < 90) whole = chain(h, lying ? "lie_in" : "sit_in", lying ? asleep : "sit", h->moved - h->way);
     } else if (h->rise) {
         c = h->rise == 3 ? 0 : named(h, h->rise == 4 ? "sit_ground_out" : h->rise == 1 ? "sit_out" : h->bed ? bed_clips[h->bed - 1][1][h->bed_left] : "lie_out");
         const float up = length(c);
+        /* Who is sent off while he gets up does it in a hurry, out of a bed in one move, and runs after himself */
+        if (speed > 0.4f) h->hurry = 1;
+        const pak_clip *const quick = h->hurry && h->rise == 2 && h->bed ? named(h, bed_clips[h->bed - 1][2][h->bed_left]) : 0;
+        const float rate = !h->hurry ? 1 : quick && length(quick) > 0.1f ? up / length(quick) : 1.6f;
         if (st->dead || whole.clip) h->rise = 0;
-        else if (hurried && h->moved < up) h->moved += dt * 1.5f;
-        if (h->rise && h->moved < up) { whole = (rig_part){ c, h->moved, .cut = h->rise == 2 && h->bed }; stand = h->from; }
-        else if (h->rise && h->moved < up + h->way) { stand = mix(h->from, stand, smoothf(0, 1, (h->moved - up) / h->way)); h->walks = h->rise != 3; }
-        else h->rise = 0;
-        if (!h->rise) h->bed = 0;
+        else if (h->moved < up) h->moved += dt * (rate - 1);
+        if (h->rise && h->moved < up) { whole = (rig_part){ quick ? quick : c, quick ? h->moved / rate : h->moved, .cut = h->rise == 2 && h->bed && p->wholes[0].clip != c && p->wholes[0].clip != quick }; stand = h->from; }
+        else if (h->rise) {
+            if (!h->going) { h->going = 1; h->went_for = 0; h->heads = yaw_of(h->from.q); route(h, h->from.p, stand.p); }
+            if (walk_on(h, &walked, stand, speed, dt)) h->rise = 0;
+            else { stand = walked; h->walks = 1; }
+        }
+        if (!h->rise) { h->bed = 0; h->going = 0; }
     }
     /* The legs go by how the body is moved meanwhile */
     const vec3 ahead = quat_rotate(stand.q, v3(0, 0, -1));
@@ -701,7 +789,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     gaze(h, st, dt);
     h->talk = lerpf(h->talk, !st->dead && (st->talk > 0 || st->doing == DOING_EAT), ease);
     p->talk = h->talk;
-    p->shut = lerpf(p->shut, st->dead || st->asleep, ease);
+    p->shut = lerpf(p->shut, st->dead || (st->asleep && !h->walks), ease);   /* nobody walks to bed with his eyes shut */
     p->brows = st->dead ? 0 : 8 * smoothf(0.6f, 0.1f, h->hit_for);
     p->eye_yaw = h->gaze_yaw * 0.6f; p->eye_pitch = h->gaze_pitch;
     /* A swimmer lies in the water with the head out of it */

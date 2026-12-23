@@ -43,11 +43,14 @@ typedef struct human {
        came after it, and the blow that seems to begin next is the same one; recast: the guess was wrong */
     u8 chain, told, guessed, echo, recast; float told_for;
     /* Seats and beds, where the game puts him at once. The body walks there, and back: where it was shown last and where it sets
-       out from, seconds since, seconds the way takes, what it gets up from (2 lying, 3: it only catches up, 4 the ground he
-       sat on), how it goes meanwhile */
-    xform stood, from; float moved, way; u8 was_resting, was_lying, rise, walks; vec3 goes; float faces;
-    /* A bed is got into from beside it: which kind (1 bed, 2 roll on the ground), from which side, where he stands for it */
-    u8 bed, bed_left, was_bed, was_ground; xform edge; float sought;
+       out from, seconds since, seconds until it had arrived, what it gets up from (2 lying, 3: it only walks back, 4 the
+       ground he sat on), how it goes meanwhile. going: on the way there. hurry: he was sent off while he got up */
+    xform stood, from; float moved, way; u8 was_resting, was_lying, rise, walks, going, hurry; vec3 goes; float faces;
+    /* That way: seconds on it, where the body looks, the corners of the bed still to go round */
+    float went_for, heads; vec3 round[2]; u8 rounds;
+    /* A bed is got into from beside it: which kind (1 bed, 2 roll on the ground), from which side, where he stands for it,
+       its middle and half its width and length */
+    u8 bed, bed_left, was_bed, was_ground; xform edge, cot; float cot_half[2]; float sought;
     /* Who dies on the way goes on for a moment: how he went, how far the body still gets, which way it falls (1 ahead, 2 back) */
     vec3 went, slide; u8 falls;
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
