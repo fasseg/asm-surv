@@ -659,7 +659,9 @@ static void script(void) {
 
     /* Moving about */
     say("moving");
-    IN.yaw = 0.4f; IN.move_z = -1; wait(90);
+    IN.yaw = 0.4f; IN.move_z = -1;
+    order_kind(CMD_SELECT_HOTBAR, 0, 0, 0);                  /* a new game begins with empty hands, the torch is in the first place */
+    wait(89);
     IN.sprint = 1; wait(80);
     IN.sprint = 0; IN.jump = 1; wait(2); IN.jump = 0; wait(50);
     IN.crouch = 1; wait(40); IN.crouch = 0;

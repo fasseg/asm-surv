@@ -333,6 +333,89 @@ static void test_small_things(void) {
     end();
 }
 
+/* --- the first minutes --- */
+static u32 lone_node(const char *id) {                 /* one with nothing else to take around it */
+    const int type = content_find_node(&C, id);
+    const world_layout *const w = S->layout;
+    for (int i = 0; i < w->node_count; i++) {
+        if (w->nodes[i].type != type || S->nodes[i].gone) continue;
+        int alone = 1;
+        for (int k = 0; k < w->node_count && alone; k++) alone = k == i || hypotf(w->nodes[k].pos.x - w->nodes[i].pos.x, w->nodes[k].pos.z - w->nodes[i].pos.z) > 5;
+        for (int k = 0; k < w->prop_count && alone; k++) alone = hypotf(w->props[k].pos.x - w->nodes[i].pos.x, w->props[k].pos.z - w->nodes[i].pos.z) > 25;
+        if (alone) return (u32)i;
+    }
+    CHECK(0, "no %s stands alone", id);
+    return 0;
+}
+static int count_of(u32 who, const char *id) { return slots_count(S->players[who].bag, BAG_SLOTS, item_of(id)); }
+static void look_past(u32 who, vec3 target, float side) {           /* `side` metres to the right of it */
+    const vec3 to = v3_sub(target, player_eye(S, who));
+    const float far_ = hypotf(to.x, to.z);
+    D.in[who].yaw = atan2f(-(to.x - to.z / far_ * side), -(to.z + to.x / far_ * side));
+    D.in[who].pitch = atan2f(to.y, far_);
+    run(2);
+}
+static void test_first_minutes(void) {
+    begin();
+    player *const p = &S->players[0];
+    /* Empty hands, the torch is there to be taken */
+    sim *fresh = world_flat(6);
+    CHECK(stack_empty(&fresh->players[0].bag[fresh->players[0].hotbar]) && fresh->players[0].bag[0].item == item_of("torch"));
+    sim_destroy(fresh);
+    /* A pile is taken without hitting it exactly, but not from anywhere */
+    const u32 pile = lone_node("stick_pile");
+    at = S->layout->nodes[pile].pos;
+    for (int i = 0; i < BAG_SLOTS; i++) p->bag[i] = EMPTY_STACK;
+    stand(1, 60, 60); stand(2, 62, 60);
+    stand(0, 0, 2.2f); run(5);
+    static const struct { float side; int hit; } aims[] = { { 0, 1 }, { 0.6f, 1 }, { -0.6f, 1 }, { 1.6f, 0 } };
+    for (int k = 0; k < (int)COUNT(aims); k++) {
+        look_past(0, at, aims[k].side);
+        CHECK((p->target.kind == BODY_NODE && p->target.index == pile) == aims[k].hit, "%.1f m beside it: kind %d", (double)aims[k].side, p->target.kind);
+    }
+    stand(0, 0, 3.4f); run(5); look_past(0, at, 0);
+    CHECK(p->target.kind != BODY_NODE, "out of reach");
+    /* Behind a wall it stays */
+    stand(0, 0, 2.2f); run(5);
+    const u32 between = wall(0, 1.2f, 2, 0.1f, 0, 1.2f);
+    look_past(0, at, 0.5f);
+    CHECK(p->target.kind != BODY_NODE, "through a wall");
+    phys_remove(S->phys, between);
+    /* Standing on it and looking ahead will do */
+    stand(0, 0.2f, 0.2f); run(5);
+    D.in[0].pitch = 0; run(2);
+    CHECK(p->target.kind == BODY_NODE && p->target.index == pile, "at the feet");
+    ask(0, CMD_INTERACT, 0);
+    CHECK(count_of(0, "stick") == 3 && S->nodes[pile].gone);
+    /* The dead do not reach for anything */
+    const u32 stones = lone_node("stone_small");
+    at = S->layout->nodes[stones].pos;
+    stand(0, 0, 1.5f); run(5); look_past(0, at, 0.5f);
+    CHECK(p->target.index == stones);
+    /* What is built over is gone, also from an older file that did not know of it */
+    put("foundation_wood", 0, 0, 0);
+    CHECK(S->nodes[stones].gone);
+    S->nodes[stones].gone = 0; S->nodes[stones].hp = 1; S->nodes[stones].respawn = 0;
+    char error[128] = "";
+    CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0 && !S->nodes[stones].gone, "%s", error);
+    run(1);
+    CHECK(S->nodes[stones].gone);
+    for (int i = 0; i <= 3; i++) { char path[300]; snprintf(path, sizeof path, i ? "%s.%d" : "%s", SAVE, i); unlink(path); }
+    /* A dead tree gives sticks to bare hands, one at a time and not without end */
+    const u32 tree = lone_node("tree_dead_a");
+    at = S->layout->nodes[tree].pos;
+    for (int i = 0; i < BAG_SLOTS; i++) p->bag[i] = EMPTY_STACK;
+    p->hotbar = HOTBAR - 1;
+    stand(0, 0, 1.6f); run(60); look_past(0, v3_add(at, v3(0, 1.4f, 0)), 0);
+    CHECK(p->target.kind == BODY_NODE && p->target.index == tree);
+    for (int i = 0; i < 10; i++) ask(0, CMD_INTERACT, 0);
+    CHECK(count_of(0, "stick") == 1, "%d for ten keys in ten ticks", count_of(0, "stick"));
+    const float full = S->nodes[tree].hp + 1;
+    for (int i = 0; i < 30 * 60; i++) if (i % 60 == 0) ask(0, CMD_INTERACT, 0); else run(1);
+    CHECK(count_of(0, "stick") == (int)(full * 0.5f) && !S->nodes[tree].gone && !node_branches(S, tree), "%d sticks from a tree of %.1f", count_of(0, "stick"), (double)full);
+    end();
+}
+
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     (void)now_ms; (void)put_player;
@@ -343,6 +426,7 @@ int main(void) {
     test_no_way_through();
     test_can_be_hit();
     test_small_things();
+    test_first_minutes();
     printf("doing: %s\n", g_fails ? "FAILED" : "ok");
     return g_fails != 0;
 }

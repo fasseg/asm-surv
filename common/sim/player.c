@@ -131,6 +131,41 @@ static float ray_sphere(vec3 o, vec3 d, vec3 center, float radius) {
     return along < 0 || off2 > radius * radius ? -1 : maxf(along - sqrtf(radius * radius - off2), 0);
 }
 
+/* Small things on the ground need no exact aim: the one nearest to the line of sight counts, else one at the feet.
+ * Only when nothing else is under the crosshair, and only what the eye can see */
+#define AIM_SLACK 0.9f
+#define FEET_REACH 1.3f
+static void aim_near(sim *s, u32 who, vec3 eye, vec3 dir, sim_target *t) {
+    const player *const p = &s->players[who];
+    if (p->life.dead || (t->kind != BODY_NONE && t->kind != BODY_TERRAIN && t->kind != BODY_PROP)) return;
+    if (dir.y < -0.1f && (SEA_LEVEL + s->weather.flood - eye.y) / dir.y < t->distance) return;       /* looks at water: that is for drinking */
+    const float lift = 0.15f;
+    sim_target best = { .kind = BODY_NONE };
+    float least = 1e9f;
+    u32 bodies[64];
+    u16 list[256];
+    const int nodes = phys_sphere(s->phys, eye, REACH + 0.3f, BODY_BIT(BODY_NODE), bodies, COUNT(bodies));
+    const int drops = near_drops(s, eye, REACH + 0.3f, list, COUNT(list)), all = drops < 0 ? s->drop_top : drops;
+    for (int i = 0; i < nodes + all; i++) {
+        const u32 drop_at = i < nodes ? 0 : drops < 0 ? (u32)(i - nodes) : list[i - nodes];
+        const phys_body *const b = i < nodes ? phys_get(s->phys, bodies[i]) : 0;
+        if (i < nodes ? !b || b->box_count || !s->c->nodes[s->layout->nodes[b->owner].type].pickup : !s->drops[drop_at].used) continue;
+        const vec3 at = v3_add(b ? b->pos : s->drops[drop_at].pos, v3(0, lift, 0)), to = v3_sub(at, eye);
+        const float far_ = v3_len(to);
+        if (far_ > REACH || far_ < 0.01f) continue;
+        const float off = v3_len(v3_sub(to, v3_mul(dir, clampf(v3_dot(to, dir), 0, t->distance))));
+        const float feet = v3_dist(at, p->body.pos);
+        const float score = off < AIM_SLACK ? off : feet < FEET_REACH ? AIM_SLACK + feet : 1e9f;
+        if (score >= least) continue;
+        ray_hit wall;
+        const vec3 way = v3_mul(to, 1 / far_);
+        if (phys_raycast(s->phys, eye, way, far_ - 0.3f, BODY_SOLID, PHYS_NONE, &wall)) continue;
+        least = score;
+        best = (sim_target){ b ? BODY_NODE : BODY_DROP, b ? b->owner : drop_at, at, v3_mul(way, -1), far_ };
+    }
+    if (best.kind != BODY_NONE) *t = best;
+}
+
 static void find_target(sim *s, u32 who) {
     const vec3 eye = player_eye(s, who), dir = look_dir(s->players[who].yaw, s->players[who].pitch);
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
@@ -164,6 +199,7 @@ static void find_target(sim *s, u32 who) {
         const float at = ray_sphere(eye, dir, v3_add(d->pos, v3(0, 0.1f, 0)), 0.25f);
         if (at >= 0 && at <= REACH && at < best) { best = at; t = (sim_target){ BODY_DROP, i, d->pos, v3_mul(dir, -1), at }; }
     }
+    aim_near(s, who, eye, dir, &t);
     s->players[who].target = t;
 }
 

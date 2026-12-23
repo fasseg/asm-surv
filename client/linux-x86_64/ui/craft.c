@@ -31,6 +31,29 @@ static int have(const sim *s, const ingredient *q) {
     return n;
 }
 
+/* Where in the world it comes from: what hands can take first, then what needs a tool. Empty when nature has none */
+static int gives(const content *c, const amount *a, int n, const ingredient *q) {
+    for (int i = 0; i < n; i++) {
+        if (!a[i].count || a[i].item >= c->item_count) continue;
+        const item_stack st = stack_make(c, a[i].item, 1, 50);
+        if (ingredient_matches(c, q, &st)) return 1;
+    }
+    return 0;
+}
+void craft_sources(const content *c, const ingredient *q, char *out, size_t size) {
+    size_t n = 0;
+    int listed = 0;
+    out[0] = 0;
+    for (int by_tool = 0; by_tool < 2 && !(by_tool && listed); by_tool++)
+        for (int i = 0; i < c->node_count && listed < 3 && n < size; i++) {
+            const node_def *const d = &c->nodes[i];
+            const int hand = d->pickup || (d->branches && gives(c, d->finish, 1, q));
+            if (hand == by_tool || !(gives(c, d->yield, 4, q) || gives(c, d->finish, 3, q)) || (n && strstr(out, d->name))) continue;
+            n += (size_t)snprintf(out + n, size - n, "%s%s", listed++ ? ", " : "", d->name);
+        }
+}
+int craft_have(const sim *s, const ingredient *q) { return have(s, q); }
+
 static void queue_draw(sim *s, float x, float y, float w, u32 dev) {
     ui_text(x, y, 17, C_DIM, LEFT, "Queue");
     y += 26;
@@ -154,7 +177,9 @@ void craft_draw(sim *s, rect r) {
             const rect row = { mx, iy, mw, 52 };
             ui_box(row, C_SLOT, 4);
             ui_text(mx + 12, iy + 6, 16, own >= need ? C_TEXT : C_BAD, LEFT, name);
-            ui_textf(mx + 12, iy + 28, 13, C_DIM, LEFT, "%d of %d%s", own, need, g_->role == 1 ? ",  sets the material" : "");
+            char from[96] = "";
+            if (own < need) craft_sources(c, g_, from, sizeof from);
+            ui_textf(mx + 12, iy + 28, 13, C_DIM, LEFT, "%d of %d%s%s%s", own, need, g_->role == 1 ? ",  sets the material" : "", from[0] ? ",  from: " : "", from);
             /* Which stack to use, best first by default */
             float bx = mx + mw - 6;
             for (int b = BAG_SLOTS - 1; b >= 0; b--) {

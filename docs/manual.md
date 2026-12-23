@@ -9,8 +9,8 @@ One game day lasts 24 real minutes, so one game hour is one real minute. The sun
 You start at about 08:00. It gets dark roughly ten real minutes later. That is just enough for this list.
 
 1. **Search the camp.** Four containers stand around the tents. Open them with E.
-2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre.
-3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. Drag the hatchet onto the hotbar (Tab) and pick it with 1 to 8.
+2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre. A small dot marks everything you can take (Settings, Display, Mark things to pick up). You need not aim exactly, and what lies at your feet can always be taken. Bare hands also break sticks off a dead tree with E, until half of it is gone. The start area holds enough for a hatchet, a pickaxe and a fire.
+3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands and a torch in place 1.
 4. **Fell two or three trees.** Hold the left mouse button. A Dead tree gives about 16 logs. Split logs into planks at C (1 log makes 2 planks).
 5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20.
 6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Press 4 Wild roots (from ferns) into Dirty water at C, then boil it at the campfire into Clean water. Berries, roots and coconuts also contain water.

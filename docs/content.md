@@ -47,7 +47,7 @@ The station tier needed equals the era: stone 0 (none), scrap 1, industrial 2, e
 
 ## node
 - `name model stump_model grounds`, `density` per hectare for coast desert forest highland marsh, `min_height max_height max_slope min_scale max_scale`, `respawn_hours`
-- `pickup 1`: taken whole by hand. Otherwise `tool` chop mine cut dig hammer and `min_power`; 0 also yields slowly to bare hands. Weak material and quality cost a tool up to a quarter, so keep `min_power` below 0.75 of the intended tool.
+- `pickup 1`: taken whole by hand. Otherwise `tool` chop mine cut dig hammer and `min_power`; 0 also yields slowly to bare hands. Weak material and quality cost a tool up to a quarter, so keep `min_power` below 0.75 of the intended tool. `branches 1`: E breaks off a stick by hand, down to half of its `hp`.
 - `hp` counts down by the tool's power. `yield` ITEM COUNT per point of power (up to 4), `finish` ITEM COUNT with the last hit (up to 3). *Both repeat.*
 - The sum per biome must stay below 26.8, the limit for 45,000 nodes.
 

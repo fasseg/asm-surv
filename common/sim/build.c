@@ -951,6 +951,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     if (dev >= 0) q->device = (u16)dev;
     if (q->owner < MAX_PEOPLE) { s->people[q->owner].pieces++; s->people[q->owner].devices += dev >= 0; }
     body_sync(s, i);
+    nodes_cover(s, (u32)i);
     base_join(s, i);
     unsettle(s, group_of(s, (u32)i));
     rooms_changed(s, q->base);
@@ -1172,8 +1173,10 @@ static int fall_some(sim *s, build_work *w, u32 g, int allowed) {
 
 /* Everything is to be looked at: after loading, or when a game goes online and its groups become others. */
 static void unsettle_all(sim *s, build_work *w) {
+    int missing = 0;
     for (int i = 0; i < s->piece_top; i++)        /* after loading bodies are missing */
-        if (s->pieces[i].used && s->pieces[i].body == PHYS_NONE) body_sync(s, i);
+        if (s->pieces[i].used && s->pieces[i].body == PHYS_NONE) { body_sync(s, i); missing++; }
+    if (missing) nodes_cover_all(s);
     memset(w->state, CLEAN, sizeof w->state);
     w->solving = -1;
     w->whole = whole(s);

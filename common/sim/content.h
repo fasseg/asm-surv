@@ -155,6 +155,7 @@ typedef struct node_def {
     float min_height, max_height, max_slope, min_scale, max_scale;
     u32 grounds;                        /* bit per ground layer it grows on */
     u8 pickup;                          /* 1: taken whole by hand */
+    u8 branches;                        /* 1: hands break the first of `finish` off, one by one */
     u8 scan;                            /* 1: the resource scanner shows it */
     amount yield[4]; amount finish[3];  /* per hit at power 1, and on depletion */
 } node_def;

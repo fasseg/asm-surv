@@ -105,6 +105,18 @@ static u32 check_world(u64 seed, int pictures) {
     poi again[MAX_POIS]; const int n = terrain_pois(t, again);
     CHECK(n == l->poi_count && !memcmp(again, l->pois, sizeof(poi) * (size_t)n), "terrain_pois and world_populate disagree");
     CHECK(n >= 25 && n <= 35 && l->pois[0].kind == POI_START && l->pois[1].kind == POI_CLIMATE_STATION && l->pois[1].biome == BIOME_HIGHLAND, "%d pois", n);
+    /* The first tools and a fire lie around the start, whatever the seed: a hatchet, a pickaxe and a campfire take 10 sticks, 10 stones, 8 fibre */
+    static const char *const first[] = { "stick", "stone", "fiber", "flint" };
+    static const int enough[] = { 12, 12, 12, 3 };
+    for (int k = 0; k < 4; k++) {
+        const int item = content_find_item(&con, first[k]); int lies = 0; float nearest = 1e9f;
+        for (int i = 0; i < l->node_count; i++) {
+            const node_def *d = con.nodes + l->nodes[i].type; const float off = hypotf(l->nodes[i].pos.x - l->pois[0].pos.x, l->nodes[i].pos.z - l->pois[0].pos.z);
+            if (!d->pickup || off > 40) continue;
+            for (int q = 0; q < 3; q++) if (d->finish[q].count && d->finish[q].item == item) { lies += d->finish[q].count; nearest = minf(nearest, off); }
+        }
+        CHECK(lies >= enough[k] && nearest < 16, "start: %d %s within 40 m, the nearest at %.0f m", lies, first[k], nearest);
+    }
     int kinds = 0, biomes = 0;
     u8 *seen = walkable_from_start(t, l->pois);
     for (int i = 0; i < n; i++) {

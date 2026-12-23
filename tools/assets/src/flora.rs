@@ -40,7 +40,7 @@ struct Species {
     /// Gain on the colour of the twig pictures and their saturation.
     tint: [f32; 3],
     saturation: f32,
-    /// Share of the twigs that broke off.
+    /// Share of the twigs that broke off. Above 0 the tree is bare: nothing hides where its twigs begin.
     lost: f32,
 }
 
@@ -598,7 +598,20 @@ struct Plant {
     sphere: [f32; 4],
 }
 
-fn cards(list: &[Cluster], atlas: &Atlas, s: &Species, points: &Points, rng: &mut Rng) -> MeshData {
+/// Moves a tuft so that it grows out of the nearest limb. None: too far away from any, it would hang in the air.
+fn rooted(c: &Cluster, limbs: &[Vec3]) -> Option<Cluster> {
+    let root = limbs[nearest(limbs, c.c)];
+    let out = c.c - root;
+    if out.length() > c.h.x * 2.2 {
+        return None;
+    }
+    let u = (out.normalize_or(c.u) + c.u * 0.35 + Vec3::Y * 0.1).normalize_or(c.u);
+    let n = (c.n - u * u.dot(c.n)).normalize_or(u.any_orthonormal_vector());
+    // The pictures are round: their twigs begin a little inside the edge.
+    Some(Cluster { c: root + u * c.h.x * 0.35, u, n, s: u.cross(n), h: c.h, area: c.area })
+}
+
+fn cards(list: &[Cluster], atlas: &Atlas, s: &Species, points: &Points, limbs: &[Vec3], rng: &mut Rng) -> MeshData {
     let mut out = MeshData::default();
     let (lo, hi) = points.pos.iter().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(a, b), p| (a.min(*p), b.max(*p)));
     let middle = points.pos.iter().sum::<Vec3>() / points.pos.len() as f32;
@@ -613,6 +626,11 @@ fn cards(list: &[Cluster], atlas: &Atlas, s: &Species, points: &Points, rng: &mu
         if rng.f() < s.lost {
             continue;
         }
+        let moved = if s.lost > 0.0 { rooted(c, limbs) } else { None };
+        if s.lost > 0.0 && moved.is_none() {
+            continue;
+        }
+        let c = moved.as_ref().unwrap_or(c);
         // Same shape first, then chance
         let shape = |h: Vec3| vec2((h.y / h.x).ln(), (h.z / h.x).ln());
         let (at, e) = atlas
@@ -678,17 +696,23 @@ fn grow(k: &Kind, s: &Species, raw: &Raw, atlas: &Atlas) -> Plant {
         .iter()
         .map(|t| full.iter().map(|(mat, m)| (*mat, simplify(m, (t * m.idx.len()).div_ceil(total)))).collect())
         .collect();
+    // What is left of the limbs up close, without the foot: nothing sprouts from the roots.
+    let limbs: Vec<Vec3> = if s.lost > 0.0 { wood[0].iter().flat_map(|p| p.1.idx.chunks(3).map(|t| (p.1.pos[t[0] as usize] + p.1.pos[t[1] as usize] + p.1.pos[t[2] as usize]) / 3.0)).collect() } else { Vec::new() };
+    let top = limbs.iter().fold(0.0f32, |a, p| a.max(p.y));
+    let limbs: Vec<Vec3> = limbs.into_iter().filter(|p| p.y > top * 0.35).collect();
     let cards: Vec<MeshData> = k
         .clusters
         .iter()
         .map(|&n| {
             let at = centres(&points, n, s.flat, &mut rng);
-            cards(&clusters(&points, &at, s.flat), atlas, s, &points, &mut rng)
+            cards(&clusters(&points, &at, s.flat), atlas, s, &points, &limbs, &mut rng)
         })
         .collect();
     let bounds = |m: &MeshData| m.bounds();
     let (lo, hi) = wood[0].iter().map(|p| bounds(&p.1)).chain([bounds(&cards[0])]).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |a, b| (a.0.min(b.0), a.1.max(b.1)));
-    let scale = k.height / hi.y;
+    // A bare tree is measured with the twigs the scan had, so its trunk stays as thick as its collision box.
+    let tip = if limbs.is_empty() { hi.y } else { points.pos.iter().fold(hi.y, |a, p| a.max(p.y)) };
+    let scale = k.height / tip;
     let mut plant = Plant { wood, cards, far: MeshData::default(), sphere: [0.0; 4] };
     let m = Affine3A::from_scale(Vec3::splat(scale));
     plant.wood.iter_mut().flatten().for_each(|p| p.1.transform(&m));

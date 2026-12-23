@@ -2,23 +2,25 @@
  * A pure function of the terrain and the cell, so every visit finds the same. */
 #include "world/plan.h"
 
-const char *const decor_models[DECOR_COUNT] = { "deco_fir", "deco_oak", "deco_snag", "deco_karee_a", "deco_karee_b", "deco_karee_c", "deco_taaibos_a", "deco_taaibos_b", "deco_quiver",
-    "deco_shrub", "deco_bark", "deco_roots", "deco_stump", "deco_stones", "deco_sapling" };
+const char *const decor_models[DECOR_COUNT] = { "deco_fir", "deco_oak", "deco_karee_a", "deco_karee_b", "deco_karee_c", "deco_taaibos_a", "deco_taaibos_b", "deco_quiver",
+    "deco_shrub", "deco_roots", "deco_stump", "deco_stones", "deco_sapling" };
 
 typedef struct choice { u8 kind; float share, min, max; } choice;    /* shares of one list add up to 1 */
+/* Dead trees, branches and loose stones are not among these: what looks as if it could be used is a node and can be.
+ * DECOR_NOTHING keeps the share branches once had, so everything else stands where it always stood */
 static const choice tall[BIOME_COUNT][6] = {
-    [BIOME_COAST]    = { { DECOR_KAREE_A, .25f, .7f, 1.2f }, { DECOR_KAREE_B, .25f, .7f, 1.3f }, { DECOR_TAAIBOS_A, .2f, .7f, 1.2f }, { DECOR_OAK, .15f, .35f, .6f }, { DECOR_SNAG, .15f, .3f, .55f } },
-    [BIOME_DESERT]   = { { DECOR_KAREE_C, .32f, .6f, 1.1f }, { DECOR_TAAIBOS_B, .25f, .6f, 1.1f }, { DECOR_QUIVER, .25f, .6f, 1.3f }, { DECOR_SNAG, .18f, .25f, .5f } },
-    [BIOME_FOREST]   = { { DECOR_FIR, .52f, .3f, .8f }, { DECOR_OAK, .18f, .35f, .65f }, { DECOR_TAAIBOS_A, .12f, .7f, 1.2f }, { DECOR_KAREE_B, .1f, .7f, 1.1f }, { DECOR_SNAG, .08f, .3f, .6f } },
-    [BIOME_HIGHLAND] = { { DECOR_FIR, .7f, .25f, .7f }, { DECOR_SNAG, .16f, .25f, .5f }, { DECOR_TAAIBOS_B, .14f, .6f, 1.f } },
-    [BIOME_MARSH]    = { { DECOR_OAK, .3f, .35f, .7f }, { DECOR_TAAIBOS_A, .3f, .7f, 1.2f }, { DECOR_KAREE_A, .2f, .7f, 1.1f }, { DECOR_SNAG, .2f, .35f, .65f } } };
+    [BIOME_COAST]    = { { DECOR_KAREE_A, .25f, .7f, 1.2f }, { DECOR_KAREE_B, .25f, .7f, 1.3f }, { DECOR_TAAIBOS_A, .2f, .7f, 1.2f }, { DECOR_OAK, .15f, .35f, .6f }, { DECOR_KAREE_A, .15f, .5f, .9f } },
+    [BIOME_DESERT]   = { { DECOR_KAREE_C, .32f, .6f, 1.1f }, { DECOR_TAAIBOS_B, .25f, .6f, 1.1f }, { DECOR_QUIVER, .25f, .6f, 1.3f }, { DECOR_TAAIBOS_B, .18f, .4f, .8f } },
+    [BIOME_FOREST]   = { { DECOR_FIR, .52f, .3f, .8f }, { DECOR_OAK, .18f, .35f, .65f }, { DECOR_TAAIBOS_A, .12f, .7f, 1.2f }, { DECOR_KAREE_B, .1f, .7f, 1.1f }, { DECOR_KAREE_B, .08f, .5f, .9f } },
+    [BIOME_HIGHLAND] = { { DECOR_FIR, .7f, .25f, .7f }, { DECOR_TAAIBOS_B, .16f, .4f, .8f }, { DECOR_TAAIBOS_B, .14f, .6f, 1.f } },
+    [BIOME_MARSH]    = { { DECOR_OAK, .3f, .35f, .7f }, { DECOR_TAAIBOS_A, .3f, .7f, 1.2f }, { DECOR_KAREE_A, .2f, .7f, 1.1f }, { DECOR_KAREE_A, .2f, .5f, .9f } } };
 static const float tall_share[BIOME_COUNT] = { .15f, .06f, .3f, .17f, .27f };
 static const choice low[BIOME_COUNT][6] = {
-    [BIOME_COAST]    = { { DECOR_STONES, .45f, .7f, 1.8f }, { DECOR_SHRUB, .35f, .6f, 1.f }, { DECOR_BARK, .2f, .8f, 1.4f } },
-    [BIOME_DESERT]   = { { DECOR_STONES, .75f, .7f, 2.2f }, { DECOR_SHRUB, .15f, .4f, .8f }, { DECOR_BARK, .1f, .8f, 1.3f } },
-    [BIOME_FOREST]   = { { DECOR_SAPLING, .3f, .7f, 1.4f }, { DECOR_BARK, .28f, .8f, 1.6f }, { DECOR_SHRUB, .24f, .7f, 1.2f }, { DECOR_STONES, .11f, .7f, 1.8f }, { DECOR_ROOTS, .03f, .5f, .9f }, { DECOR_STUMP, .04f, .6f, 1.f } },
-    [BIOME_HIGHLAND] = { { DECOR_STONES, .6f, .7f, 2.4f }, { DECOR_SAPLING, .2f, .6f, 1.2f }, { DECOR_BARK, .1f, .8f, 1.4f }, { DECOR_SHRUB, .1f, .5f, .9f } },
-    [BIOME_MARSH]    = { { DECOR_SHRUB, .5f, .7f, 1.2f }, { DECOR_BARK, .25f, .8f, 1.6f }, { DECOR_ROOTS, .1f, .5f, 1.f }, { DECOR_STONES, .15f, .7f, 1.3f } } };
+    [BIOME_COAST]    = { { DECOR_STONES, .45f, .7f, 1.8f }, { DECOR_SHRUB, .35f, .6f, 1.f }, { DECOR_NOTHING, .2f, .8f, 1.4f } },
+    [BIOME_DESERT]   = { { DECOR_STONES, .75f, .7f, 2.2f }, { DECOR_SHRUB, .15f, .4f, .8f }, { DECOR_NOTHING, .1f, .8f, 1.3f } },
+    [BIOME_FOREST]   = { { DECOR_SAPLING, .3f, .7f, 1.4f }, { DECOR_NOTHING, .28f, .8f, 1.6f }, { DECOR_SHRUB, .24f, .7f, 1.2f }, { DECOR_STONES, .11f, .7f, 1.8f }, { DECOR_ROOTS, .03f, .5f, .9f }, { DECOR_STUMP, .04f, .6f, 1.f } },
+    [BIOME_HIGHLAND] = { { DECOR_STONES, .6f, .7f, 2.4f }, { DECOR_SAPLING, .2f, .6f, 1.2f }, { DECOR_NOTHING, .1f, .8f, 1.4f }, { DECOR_SHRUB, .1f, .5f, .9f } },
+    [BIOME_MARSH]    = { { DECOR_SHRUB, .5f, .7f, 1.2f }, { DECOR_NOTHING, .25f, .8f, 1.6f }, { DECOR_ROOTS, .1f, .5f, 1.f }, { DECOR_STONES, .15f, .7f, 1.3f } } };
 static const float low_share[BIOME_COUNT] = { .1f, .1f, .3f, .14f, .22f };
 
 int world_decor(const terrain *t, float x0, float z0, float size, int near, decor *out, int max) {
@@ -50,6 +52,7 @@ int world_decor(const terrain *t, float x0, float z0, float size, int near, deco
         if (rock > 9 && c->kind != DECOR_FIR && c->kind != DECOR_STONES) continue;
         if (rock > 9 && c->kind == DECOR_FIR && grow > 0.6f) continue;
         if (scree) while (c->kind != DECOR_STONES) c = c->share > 0 && c[1].share > 0 ? c + 1 : low[w];
+        if (c->kind == DECOR_NOTHING) continue;
         const float scale = lerpf(c->min, c->max, grow * grow) * (scree ? 1.5f : 1);
         out[n++] = (decor){ c->kind, v3(x, y - (1 - up.y) * scale * (near ? 0.15f : 0.5f), z), up, yaw, scale };
     }

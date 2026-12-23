@@ -620,6 +620,33 @@ static void leftovers(builder *b) {
     }
 }
 
+/* ---- the first tools ----
+ * Whoever arrives finds what a hatchet, a pickaxe and a fire take within sight, whatever the scatter left there.
+ * After everything else and with its own random numbers, so the rest of the world stays as it was. */
+static void first_steps(builder *b) {
+    static const struct { const char *id; int n; float near, far; } want[] = {
+        { "stick_pile", 3, 6, 12 }, { "stone_small", 3, 6, 12 }, { "bush_dry", 2, 7, 14 }, { "flint_small", 1, 7, 14 },
+        { "stick_pile", 6, 13, 34 }, { "stone_small", 6, 13, 34 }, { "bush_dry", 3, 14, 34 }, { "fern", 3, 14, 34 }, { "flint_small", 3, 14, 34 } };
+    if (!b->out->poi_count) return;
+    const vec3 middle = b->out->pois[0].pos;
+    b->r = rng_seed(b->t->seed ^ 0xf1257e9ull);
+    for (int k = 0; k < (int)COUNT(want); k++) {
+        const int type = content_find_node(b->c, want[k].id);
+        if (type < 0) continue;
+        const float turn = rng_range(&b->r, 0, 2 * PI_F);
+        for (int i = 0; i < want[k].n; i++) for (int tries = 0; tries < 80; tries++) {
+            /* all around, and further out only when there is no room */
+            const float a = turn + ((float)i + rng_f(&b->r)) * 2 * PI_F / (float)want[k].n + (float)(tries / 8);
+            const float d = rng_range(&b->r, want[k].near, want[k].far + (float)(tries / 20) * 2), yaw = rng_range(&b->r, -PI_F, PI_F), size = rng_range(&b->r, 0.95f, 1.15f);
+            const solid s = { .x = middle.x + d * cosf(a), .z = middle.z + d * sinf(a), .hx = 0.35f, .hz = 0.35f, .c = 1 };
+            const float y = ground_at(b, s.x, s.z);
+            if (y < 0.6f || terrain_normal(b->t, s.x, s.z).y < 0.82f || on_mask(b, &s, MASK_ROAD) || !is_free(b, &s, 0, 0.35f) || b->out->node_count >= MAX_NODES) continue;
+            b->out->nodes[b->out->node_count++] = (node_spawn){ .type = (u16)type, .pos = v3(s.x, y, s.z), .yaw = yaw, .scale = size };
+            break;
+        }
+    }
+}
+
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
@@ -651,6 +678,7 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     nature(b);
     outcrops(b);
     leftovers(b);
+    first_steps(b);
     free(mask); free(b); free(plan);
 }
 

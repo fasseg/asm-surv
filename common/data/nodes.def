@@ -3,7 +3,7 @@
 # --- taken by hand ---
 node stick_pile {
   name "Fallen branches"
-  model stick_pile
+  model pick_sticks
   pickup 1
   tool cut
   hp 1
@@ -15,7 +15,7 @@ node stick_pile {
 }
 node stone_small {
   name "Loose stones"
-  model stone_small
+  model pick_stones
   pickup 1
   tool cut
   hp 1
@@ -27,7 +27,7 @@ node stone_small {
 }
 node flint_small {
   name "Flint"
-  model flint_small
+  model pick_flint
   pickup 1
   tool cut
   hp 1
@@ -198,6 +198,7 @@ node cactus {
 
 # --- trees: power 2 fells a small one in eight hits ---
 node tree_dead_a {
+  branches 1
   name "Dead tree"
   model tree_dead_a
   tool chop
@@ -212,6 +213,7 @@ node tree_dead_a {
   grounds sand dust grass forest rock mud rubble snow
 }
 node tree_dead_b {
+  branches 1
   name "Tall dead tree"
   model tree_dead_b
   tool chop

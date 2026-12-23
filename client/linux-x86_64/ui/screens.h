@@ -26,6 +26,8 @@ color quality_color(int quality);
 /* craft.c */
 void craft_draw(sim *s, rect r);
 void craft_select(int recipe);
+void craft_sources(const content *c, const ingredient *q, char *out, size_t size);     /* "Fallen branches, Dead tree" */
+int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
 /* research.c */
 void research_draw(sim *s, rect r);
 /* build_menu.c */

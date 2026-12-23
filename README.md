@@ -82,8 +82,8 @@ fewer at a time: `RAYON_NUM_THREADS=4 make assets`. Later runs only rebuild what
 
 The [player manual](docs/manual.md) explains everything. In short:
 
-1. Search the camp and pick up branches, stones, flint and plants with **E**.
-2. Craft a stone hatchet (**C**), put it on the hotbar (**Tab**) and fell two or three trees.
+1. Pick up branches, stones, flint and plants with **E**. Small dots mark them, and enough for the first tools lies around the camp. The box on the right counts what is still missing.
+2. Craft a stone hatchet (**C**), take it in your hand (**1** to **8**) and fell two or three trees.
 3. Place a campfire (**B**, Production) and boil water. Don't drink from ponds.
 4. Build a small wooden hut around the fire before it gets dark, about ten minutes after the start. Sleep in a bedroll.
 5. Dismantle one of each thing you can make. That gives insight for research (**N**).

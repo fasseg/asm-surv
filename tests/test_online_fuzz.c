@@ -292,7 +292,7 @@ static void test_lying_server(int rounds) {
     put_player(S, pa, 100, 100); put_player(S, pb, 106, 100);
     S->players[pa].cheats.build_free = 1;
     creature_spawn(S, creature_of("wolf"), ground_at(S, 112, 108), 0);
-    S->players[pb].bag[0] = stack_make(&C, item_of("bow"), 1, 50); S->players[pb].bag[1] = stack_make(&C, item_of("arrow"), 20, 50);        /* so that something flies */
+    S->players[pb].hotbar = 0; S->players[pb].bag[0] = stack_make(&C, item_of("bow"), 1, 50); S->players[pb].bag[1] = stack_make(&C, item_of("arrow"), 20, 50);        /* so that something flies */
     for (int t = 0; t < 8 * SIM_HZ; t++) {
         O.in[A] = (sim_input){ .yaw = 0.02f * (float)t, .pitch = -0.4f, .move_z = -1, .jump = t % 90 == 0, .attack = t % 50 < 5 };
         O.in[B] = (sim_input){ .yaw = -0.03f * (float)t, .move_z = -1, .crouch = t % 200 < 40, .attack = t % 120 < 80 };

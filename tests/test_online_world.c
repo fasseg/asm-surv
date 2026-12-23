@@ -478,7 +478,8 @@ static void test_hidden(void) {
 static void scene_of_secrets(int rich, u64 *hash_a, u64 *hash_b, u64 *rng_seen, int *rng_count) {
     start(20, 0, (server_config){ 0 });
     player *const b = &S->players[pb];
-    /* What is Bob's alone: his body's numbers, what he carries and has learnt */
+    /* What is Bob's alone: his body's numbers, what he carries and has learnt. In his hand is the torch both times */
+    b->hotbar = 0;
     b->life.health = rich ? 43.21f : 100; b->life.food = rich ? 17.5f : 80; b->life.water = rich ? 9.75f : 80; b->life.radiation = rich ? 22.5f : 0;
     for (int i = 1; i < 12; i++) b->bag[i] = rich ? stack_make(&C, i % 2 ? item_of("torch") : item_of("helmet_scrap"), 1, 77) : EMPTY_STACK;
     if (rich) { memset(b->studied, 1, 40); b->stats.kills = 0x4b1d4b1d; b->stats.distance = 7654.25f; }

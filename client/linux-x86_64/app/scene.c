@@ -219,7 +219,7 @@ static void node_felled(const sim *s, u32 node) {
     const node_def *d = &s->c->nodes[n->type];
     const float height = s->c->models[d->model].height * n->scale;
     if (height < 3 || d->tool != TOOL_CHOP) {
-        fx_burst(BURST_DUST, v3_add(n->pos, v3(0, 0.3f, 0)), v3(0, 1, 0), 1, 0x60707880);
+        fx_burst(BURST_DUST, v3_add(n->pos, v3(0, 0.3f, 0)), v3(0, 1, 0), d->pickup ? 0.25f : 1, 0x60707880);   /* a handful leaves no cloud to stand in */
         sound_at(d->tool == TOOL_MINE ? "rock_break" : "pickup", n->pos, 1, 40);
         return;
     }
@@ -940,6 +940,16 @@ static void cover_frame(const sim *s, float dt) {
                     if (fabsf(dx * c - dz * si) > half.x + rim || fabsf(dx * si + dz * c) > half.z + rim) continue;
                     next[(z & 255) * 8 + (x & 255) / 32] |= 1u << (x & 31);
                 }
+        }
+    }
+    /* Nor through what lies there to be picked up: it would not be seen */
+    const int plants = phys_sphere(s->phys, g.eye, 40, BODY_BIT(BODY_NODE), bodies, COUNT(bodies));
+    for (int i = 0; i < plants; i++) {
+        const phys_body *b = phys_get(s->phys, bodies[i]);
+        if (!b || b->box_count || !s->c->nodes[s->layout->nodes[b->owner].type].pickup) continue;
+        for (int k = 0; k < 9; k++) {
+            const int x = (int)floorf(b->pos.x / 0.75f) + k % 3 - 1, z = (int)floorf(b->pos.z / 0.75f) + k / 3 - 1;
+            if (hypotf(((float)x + 0.5f) * 0.75f - b->pos.x, ((float)z + 0.5f) * 0.75f - b->pos.z) < 0.8f) next[(z & 255) * 8 + (x & 255) / 32] |= 1u << (x & 31);
         }
     }
     memcpy(eng_cover_get(), next, sizeof next);

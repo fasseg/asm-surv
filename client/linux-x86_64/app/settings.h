@@ -5,7 +5,7 @@
 typedef struct settings {
     float preset, scale, taa, shadow_size, shadow_distance, ao, ssr, fog, bloom, clouds, water, grass_density, grass_distance, lod, sharpen, motion_blur,
           vsync, anisotropy, mip_bias, brightness, debug, view_distance, particles, fps_cap, fov, fullscreen, textures, indoor;
-    float ui_scale, hud, hints, head_bob, sensitivity, invert_y;
+    float ui_scale, hud, hints, marks, head_bob, sensitivity, invert_y;
     float master, sfx, ambient, music, interface;
     float autosave;
 } settings;

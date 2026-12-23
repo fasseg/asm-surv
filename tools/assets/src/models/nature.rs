@@ -18,7 +18,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tree_mangrove" => mangrove(b),
         "deco_fir" => drop(b.plant("pine_c")),
         "deco_oak" => drop(b.plant("oak")),
-        "deco_snag" => drop(b.plant("oak_dead")),
         "deco_karee_a" => drop(b.plant("karee_large")),
         "deco_karee_b" => drop(b.plant("karee_medium")),
         "deco_karee_c" => drop(b.plant("karee_small")),
@@ -32,26 +31,17 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "deco_shrub" => {
             b.scan_in("shrub_02", &["_a"], 1800, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.6, 0.55, 0.6));
         }
-        "deco_bark" => {
-            for (i, node) in ["_a", "_b", "_c", "_d"].iter().enumerate() {
-                let a = i as f32 * 2.1;
-                b.scan_in("bark_debris_01", &[node], 220, ry(a * 57.0), vec3(a.cos() * 0.34, 0.05, a.sin() * 0.34), Vec3::splat(0.26));
-            }
-            for (i, node) in ["_a", "_b", "_c"].iter().enumerate() {
-                let a = i as f32 * 2.1 + 1.0;
-                b.scan_in("dry_branches_medium_01", &[node], 300, ry(a * 57.0), vec3(a.cos() * 0.3, 0.05, a.sin() * 0.3), vec3(0.45, 0.06, 0.45));
-            }
-        }
         "deco_roots" => {
             b.scan("root_cluster_01", &[], 3600, t(0.0, -0.12, 0.0));
         }
         "deco_stump" => {
             b.scan("tree_stump_02", &[], 2200, Affine3A::IDENTITY);
         }
+        // Bedrock showing through, wide and sunk in. Loose stones can be taken (pick_stones).
         "deco_stones" => {
-            for (i, (x, z, s)) in [(0.0f32, 0.0f32, 0.26f32), (0.42, 0.18, 0.15), (-0.32, 0.3, 0.12), (0.2, -0.4, 0.17), (-0.42, -0.2, 0.09), (0.7, -0.25, 0.08), (-0.1, 0.66, 0.07)].iter().enumerate() {
-                let node = ["rock08", "rock09", "rock12", "rock10", "rock08", "rock12", "rock09"][i];
-                b.scan_in("rock_moss_set_02", &[node], 260, ry(97.0 * i as f32), vec3(*x, s * 0.45, *z), vec3(*s, s * 0.7, *s));
+            for (i, (x, z, s)) in [(0.0f32, 0.0f32, 0.62f32), (0.62, 0.38, 0.4), (-0.5, 0.5, 0.34)].iter().enumerate() {
+                let node = ["rock08", "rock12", "rock10"][i];
+                b.scan_fit("rock_moss_set_02", &[node], 520, ry(97.0 * i as f32), vec3(*x, 0.0, *z), vec3(*s, s * 0.2, s * 0.8));
             }
         }
         "outcrop_a" => {
@@ -304,6 +294,41 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.at(t(*x, s * 0.35, *z) * ry(80.0 * i as f32) * rz(14.0), |b| {
                     b.mat(if i % 2 == 0 { "flint" } else { "rock_dark" }).vary();
                     crag(b, Vec3::ZERO, vec3(*s, s * 0.45, s * 0.75), 0.35);
+                });
+            }
+        }
+        // What lies in the world to be taken: larger and paler than the ground, so that it is found.
+        "pick_sticks" => {
+            for i in 0..9 {
+                let turn = b.rng.range(-24.0, 24.0) + if i == 7 { 74.0 } else { 0.0 };
+                let (y, z) = (0.035 + 0.042 * (i / 3) as f32, (i % 3) as f32 * 0.12 - 0.12 + b.rng.range(-0.03, 0.03));
+                let (l, r) = (b.rng.range(0.36, 0.52), b.rng.range(0.017, 0.026));
+                let lie = t(b.rng.range(-0.08, 0.08), y, z) * ry(turn) * rz(b.rng.range(-3.0, 3.0));
+                b.mat("branch_dry").vary().at(lie, |b| {
+                    let k: [f32; 4] = std::array::from_fn(|_| b.rng.range(-0.035, 0.035));
+                    let path = [vec3(-l, 0.0, k[0]), vec3(-l * 0.35, 0.0, k[1]), vec3(l * 0.3, 0.0, k[2]), vec3(l, 0.008, k[3])];
+                    b.tube_r(&path, &[r, r * 0.92, r * 0.8, r * 0.5], 7);
+                    let (a, side) = (path[2], if i % 2 == 0 { 1.0 } else { -1.0 });
+                    b.cyl(a, a + vec3(0.13, 0.03, 0.09 * side), r * 0.55, r * 0.25, 5);
+                });
+            }
+        }
+        "pick_stones" => {
+            for (i, (x, z, s)) in [(0.0f32, 0.0f32, 0.15f32), (0.24, 0.06, 0.115), (-0.21, 0.11, 0.12), (0.06, -0.23, 0.1), (-0.17, -0.15, 0.085), (0.12, 0.26, 0.075)].iter().enumerate() {
+                b.at(t(*x, s * 0.42, *z) * ry(75.0 * i as f32), |b| {
+                    b.mat("rock_pale").vary();
+                    cobble(b, vec3(*s, s * 0.66, s * 0.8), i as u32 * 7 + 3);
+                });
+            }
+        }
+        "pick_flint" => {
+            for (i, (x, z, s)) in [(0.0f32, 0.0f32, 0.13f32), (0.2, 0.08, 0.09), (-0.18, 0.08, 0.1), (0.03, -0.19, 0.08)].iter().enumerate() {
+                // Black glassy heart in a white rind, as it breaks out of chalk.
+                b.at(t(*x, s * 0.4, *z) * ry(80.0 * i as f32) * rz(14.0), |b| {
+                    b.mat("flint").vary();
+                    crag(b, Vec3::ZERO, vec3(*s, s * 0.6, s * 0.75), 0.3);
+                    b.mat("rock_chalk").vary();
+                    crag(b, vec3(-s * 0.3, -s * 0.08, 0.0), vec3(s * 0.82, s * 0.6, s * 0.78), 0.18);
                 });
             }
         }
@@ -709,6 +734,27 @@ fn chunk(b: &mut B, p: Vec3, n: Vec3, r: f32) {
 }
 
 /// Irregular faceted block.
+/// A stone rounded by water, closed all around.
+fn cobble(b: &mut B, h: Vec3, seed: u32) {
+    let (rings, seg) = (8, 13);
+    let list: Vec<Vec<Vec3>> = (0..=rings)
+        .map(|i| {
+            let up = (i as f32 / rings as f32 * 0.96 + 0.02) * PI;
+            (0..seg)
+                .rev()
+                .map(|j| {
+                    let a = j as f32 / seg as f32 * TAU;
+                    // The poles, where the texture is pinched, lie at the sides.
+                    let d = vec3(-up.cos(), a.sin() * up.sin(), a.cos() * up.sin());
+                    // Broad dents and a flat side or two, so that it is no ball.
+                    d * (0.94 + 0.3 * fbm(d * 1.1, 2, 256, seed)).min(1.0 / (d.x * 0.5 + d.y * 0.7).abs().max(0.95)) * h
+                })
+                .collect()
+        })
+        .collect();
+    b.loft(&list, true, true, 50.0);
+}
+
 pub fn crag(b: &mut B, c: Vec3, h: Vec3, rough: f32) {
     let sides = 7;
     let rings: Vec<Vec<Vec3>> = [(-1.0f32, 0.72f32), (-0.55, 1.0), (0.2, 0.95), (0.75, 0.7), (1.0, 0.34)]

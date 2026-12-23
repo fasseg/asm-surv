@@ -488,6 +488,9 @@ model kelp {}
 model stick_pile {}
 model stone_small {}
 model flint_small {}
+model pick_sticks {}
+model pick_stones {}
+model pick_flint {}
 model bone_pile {}
 model nest {}
 
@@ -863,7 +866,6 @@ model outcrop_c {
 # decoration without collision, see common/world/decor.c
 model deco_fir {}
 model deco_oak {}
-model deco_snag {}
 model deco_karee_a {}
 model deco_karee_b {}
 model deco_karee_c {}
@@ -871,7 +873,6 @@ model deco_taaibos_a {}
 model deco_taaibos_b {}
 model deco_quiver {}
 model deco_shrub {}
-model deco_bark {}
 model deco_roots {}
 model deco_stump {}
 model deco_stones {}

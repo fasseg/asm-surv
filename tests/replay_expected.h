@@ -1,6 +1,6 @@
 /* Written by REPLAY_RECORD=1 build/tests/test_replay. Checkpoints of the recorded game in tests/test_replay.c. */
 static const struct { unsigned tick; unsigned long long digest; } replay_digest[] = {
-    { 0, 0x46ab1a9eb6b99765ull },
+    { 0, 0x77e2413ceb495cc0ull },
     { 500, 0x514200766f22360full },
     { 1000, 0x77d6b46a18ab8d0aull },
     { 1500, 0x01cda63bb26a8724ull },
@@ -58,7 +58,7 @@ static const struct { unsigned tick; unsigned long long digest; } replay_digest[
 };
 /* sim_hash follows the layout of the state: these change whenever a field is added. The digests above must not. */
 static const unsigned long long replay_hash[] = {
-    0x3be11cdba5cb7b72ull,
+    0xdeba67357ef104ceull,
     0x6d1f7916ee02fde8ull,
     0xb3f46cb1c10e0037ull,
     0x53108c00c2edb44dull,

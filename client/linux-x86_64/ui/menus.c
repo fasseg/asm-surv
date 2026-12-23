@@ -184,7 +184,7 @@ static const row graphics_rows[] = {
     { "r.grass_density", "Grass density" }, { "r.grass_distance", "Grass distance", 0, 0, " m" }, { "r.view_distance", "View distance", 0, 0, " m" }, { "r.lod", "Model detail" },
     { "r.textures", "Texture detail", CH(detail3) }, { "r.anisotropy", "Texture filtering", CH(aniso) }, { "r.particles", "Particles", 0, 0, "%" }, { "r.motion_blur", "Motion blur", 0, 0, "%" } };
 static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) }, { "r.vsync", "Vertical sync", CH(onoff) }, { "r.fps_cap", "Frame rate limit, 0 = none" }, { "r.fov", "Field of view", 0, 0, "\u00b0" },
-    { "r.brightness", "Brightness", 0, 0, "%" }, { "ui.scale", "Interface size", 0, 0, "%" }, { "ui.hud", "Show the HUD", CH(onoff) }, { "ui.hints", "Tutorial hints", CH(onoff) }, { "ui.head_bob", "Head bobbing", 0, 0, "%" } };
+    { "r.brightness", "Brightness", 0, 0, "%" }, { "ui.scale", "Interface size", 0, 0, "%" }, { "ui.hud", "Show the HUD", CH(onoff) }, { "ui.hints", "Tutorial hints", CH(onoff) }, { "ui.marks", "Mark things to pick up", CH(onoff) }, { "ui.head_bob", "Head bobbing", 0, 0, "%" } };
 static const row sound_rows[] = { { "snd.master", "Master", 0, 0, "%" }, { "snd.sfx", "Effects", 0, 0, "%" }, { "snd.ambient", "Surroundings", 0, 0, "%" }, { "snd.music", "Music", 0, 0, "%" }, { "snd.ui", "Interface", 0, 0, "%" } };
 static const row play_rows[] = { { "in.sensitivity", "Mouse speed" }, { "in.invert_y", "Invert the mouse", CH(onoff) }, { "game.autosave", "Autosave every", 0, 0, " min" } };
 

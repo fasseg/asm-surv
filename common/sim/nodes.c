@@ -61,9 +61,25 @@ static void give(sim *s, u32 who, const amount *list, int n, float factor) {
 
 static float gather_bonus(const sim *s, u32 who) { return 1 + 0.005f * s->players[who].skill[SKILL_GATHERING]; }
 
+/* A dead tree gives sticks to bare hands, down to half of it: one branch costs the wood of one weak blow */
+int node_branches(const sim *s, u32 node) {
+    const node_def *const d = def_of(s, node);
+    return d->branches && !s->nodes[node].gone && s->nodes[node].hp - 1 >= full_hp(s, node) * 0.5f;
+}
+static void break_branch(sim *s, u32 who, u32 node) {
+    const player *const p = &s->players[who];
+    if (p->doing == DOING_PICKUP || p->swing > 0 || player_rests(p)) return;      /* one after the other */
+    if (!node_branches(s, node)) { sim_message(s, who, "The branches within reach are gone. An axe gets the rest"); return; }
+    s->nodes[node].hp -= 1;
+    sim_emit_by(s, who, EV_HIT_NODE, p->target.pos, node, s->layout->nodes[node].type, 0.3f);
+    player_give(s, who, stack_make(s->c, def_of(s, node)->finish[0].item, 1, 50));
+    skill_gain(s, who, SKILL_GATHERING, 0.05f);
+}
+
 int node_pick(sim *s, u32 who, u32 node) {
     if (node >= (u32)s->layout->node_count || s->nodes[node].gone) return 0;
     const node_def *const d = def_of(s, node);
+    if (d->branches && d->finish[0].count) { break_branch(s, who, node); return 0; }
     if (!d->pickup) {
         sim_message(s, who, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
         return 0;
@@ -99,6 +115,25 @@ void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at) {
     deplete(s, who, node);
     give(s, who, d->finish, 3, gather_bonus(s, who));
 }
+
+/* Nothing lies on where a floor or a wall stands now. It comes back some time after the piece is gone, like anywhere */
+static void cover(sim *s, u32 node) {
+    if (s->nodes[node].gone || !def_of(s, node)->pickup) return;
+    u32 on[8];
+    const int n = phys_sphere(s->phys, v3_add(s->layout->nodes[node].pos, v3(0, 0.15f, 0)), 0.15f, BODY_BIT(BODY_PIECE), on, COUNT(on));
+    for (int i = 0; i < n; i++) {
+        const piece *const p = &s->pieces[phys_get(s->phys, on[i])->owner];
+        if (s->c->pieces[p->def].shape != SHAPE_DOOR) { deplete(s, NOBODY, node); return; }      /* a door swings over it */
+    }
+}
+void nodes_cover(sim *s, u32 at) {
+    u32 near[64];
+    const int n = s->pieces[at].body == PHYS_NONE ? 0 : phys_sphere(s->phys, s->pieces[at].pos, 6, BODY_BIT(BODY_NODE), near, COUNT(near));
+    for (int i = 0; i < n; i++) near[i] = phys_get(s->phys, near[i])->owner;       /* covering one changes the bodies */
+    for (int i = 0; i < n; i++) cover(s, near[i]);
+}
+/* After loading: an older save may have a base where this version put something to pick up */
+void nodes_cover_all(sim *s) { for (int i = 0; i < s->layout->node_count; i++) cover(s, (u32)i); }
 
 void nodes_tick(sim *s) {
     const int count = s->layout->node_count, chunk = (count + SWEEP - 1) / SWEEP, first = (int)(s->tick % SWEEP) * chunk;

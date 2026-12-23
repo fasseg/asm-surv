@@ -241,6 +241,7 @@ void player_start(sim *s, u32 who) {
     for (int i = 0; i < WEAR_COUNT; i++) p->worn[i] = EMPTY_STACK;
     for (int i = 0; i < QUEUE_LEN; i++)
         for (int k = 0; k < 6; k++) p->craft[i].inputs[k] = EMPTY_STACK;
+    p->hotbar = HOTBAR - 1;                      /* hands empty: the last place fills up last */
     /* All there is to begin with: something primitive that gives light */
     for (int i = 0; i < s->c->item_count; i++) {
         const item_def *const d = &s->c->items[i];

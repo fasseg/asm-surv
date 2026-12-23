@@ -82,6 +82,7 @@ static const cvar vars[] = {
     { "ui.scale", "", &set.ui_scale, 1, 0.6f, 1.6f, S, changed },
     { "ui.hud", "", &set.hud, 1, 0, 1, B, changed },
     { "ui.hints", "tutorial hints", &set.hints, 1, 0, 1, B, changed },
+    { "ui.marks", "dots over what can be picked up", &set.marks, 1, 0, 1, B, changed },
     { "ui.head_bob", "", &set.head_bob, 1, 0, 1, S, changed },
     { "in.sensitivity", "mouse speed", &set.sensitivity, 1, 0.1f, 5, S, changed },
     { "in.invert_y", "", &set.invert_y, 0, 0, 1, B, changed },

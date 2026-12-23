@@ -8,8 +8,10 @@ static note notes[10]; static int note_count;
 static float hit_mark, kill_mark, banner_t; static char banner[80], banner_sub[120];
 static float place_seen[MAX_POIS];
 static int hint_step;
+typedef struct mark { u32 node; vec3 at; float dist, shown; u8 free; } mark;
+static mark marks[16]; static int mark_count; static float mark_at;
 
-void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = 0; }
+void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = mark_count = 0; mark_at = 0; }
 
 static note *note_add(color c) {
     if (note_count == (int)COUNT(notes)) { memmove(notes, notes + 1, sizeof notes - sizeof *notes); note_count--; }
@@ -200,11 +202,16 @@ static const char *prompt(sim *s, char *name, size_t size) {
         snprintf(name, size, "%s", d->name);
         if (d->pickup) return "E  Take";
         static char need[64];
+        static const char *const tools[TOOL_KIND_COUNT] = { "axe", "pickaxe", "knife", "shovel", "hammer", "wire cutter" };
         item_stats st = { 0 };
         const item_stack *h = &me()->bag[me()->hotbar];
         if (!stack_empty(h)) stack_stats(c, h, &st);
         const float power = d->tool <= TOOL_HAMMER ? st.v[STAT_chop + d->tool] : 0;
-        if (power + 0.001f < d->min_power) { snprintf(need, sizeof need, "Needs %s %d, you have %.1f", tool_names[d->tool], d->min_power, (double)power); return need; }
+        if (power * 1.15f < d->min_power) {                 /* the rule of node_hit */
+            if (node_branches(s, t->index)) return "E  Break off a stick";
+            snprintf(need, sizeof need, power > 0 ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
+            return need;
+        }
         return "Left click  Harvest"; }
     case BODY_PIECE: {
         const piece *p = &s->pieces[t->index];
@@ -286,7 +293,10 @@ static void crosshair(sim *s) {
     float hp = -1;
     if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
     if (me()->target.kind == BODY_CREATURE) hp = s->creatures[me()->target.index].hp / s->c->creatures[s->creatures[me()->target.index].def].hp;
-    if (me()->target.kind == BODY_NODE) hp = s->nodes[me()->target.index].hp / s->c->nodes[s->layout->nodes[me()->target.index].type].hp;
+    if (me()->target.kind == BODY_NODE) {
+        const node_spawn *n = &s->layout->nodes[me()->target.index];
+        if (!s->c->nodes[n->type].pickup) hp = s->nodes[me()->target.index].hp / maxf(s->c->nodes[n->type].hp * n->scale, 0.1f);
+    }
     if (hp >= 0 && hp < 0.999f) ui_bar((rect){ cx - 60, cy + (own ? 110.0f : 88.0f), 120, 7 }, hp, C_BAD);
 }
 
@@ -332,31 +342,142 @@ static void build_help(sim *s) {
         : g.build_tool <= BUILD_LINK_ITEM ? "Left click one device, then the other   R cut its links   Q next tool   Right click leave" : "Left click apply   Q next tool   B pieces   Right click leave");
 }
 
-/* The first steps, each shown until it is done */
-static void hints(sim *s) {
-    if (set.hints <= 0 || hint_step > 8) return;
-    const player *p = me();
-    int tool = 0, bench = 0, roof = p->life.sheltered, fire = 0;
-    for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&p->bag[i]) && s->c->items[p->bag[i].item].kind == ITEM_TOOL) tool = 1;
-    for (int i = 0; i < s->device_top; i++) if (s->devices[i].used) {
-        const piece_def *d = &s->c->pieces[s->pieces[s->devices[i].piece].def];
-        if (d->device == DEVICE_STATION) { if (d->station == STATION_CAMPFIRE) fire = 1; else bench = 1; }
+/* Dots over what hands can take, near enough to walk to and in plain sight. The one E would take gets a ring, the one
+ * closest to the crosshair its name. Asked for a few times a second, drawn every frame. */
+
+static int on_screen(vec3 at, float *x, float *y) {
+    const vec3 ahead = look_dir(g.eye_yaw, g.eye_pitch), right = v3(cosf(g.eye_yaw), 0, -sinf(g.eye_yaw)), up = v3_cross(right, ahead), to = v3_sub(at, g.eye);
+    const float z = v3_dot(to, ahead), k = ui.h * 0.5f / (maxf(z, 0.1f) * tanf(g.fov * PI_F / 360));
+    *x = ui.w * 0.5f + v3_dot(to, right) * k;
+    *y = ui.h * 0.5f - v3_dot(to, up) * k;
+    return z > 0.3f && *x > 0 && *x < ui.w && *y > 0 && *y < ui.h;
+}
+static void marks_find(const sim *s) {
+    enum { FAR = 18, BODIES = 512 };
+    static u32 bodies[BODIES];
+    if (g.time >= mark_at && g.time < mark_at + 0.2f) return;
+    mark_at = g.time;
+    mark old[COUNT(marks)];
+    const int before = mark_count, n = phys_sphere(s->phys, g.eye, FAR, BODY_BIT(BODY_NODE), bodies, BODIES);
+    memcpy(old, marks, sizeof old);
+    mark_count = 0;
+    for (int i = 0; i < n; i++) {
+        const phys_body *b = phys_get(s->phys, bodies[i]);
+        if (!b || b->box_count || !s->c->nodes[s->layout->nodes[b->owner].type].pickup) continue;
+        const float dist = v3_dist(b->pos, g.eye);
+        int at = mark_count < (int)COUNT(marks) ? mark_count++ : mark_count;       /* the nearest ones, near first */
+        while (at > 0 && marks[at - 1].dist > dist) { if (at < (int)COUNT(marks)) marks[at] = marks[at - 1]; at--; }
+        if (at < (int)COUNT(marks)) marks[at] = (mark){ .node = b->owner, .at = v3_add(b->pos, v3(0, 0.42f, 0)), .dist = dist };
     }
+    for (int i = 0; i < mark_count; i++) {
+        mark *const m = &marks[i];
+        for (int k = 0; k < before; k++) if (old[k].node == m->node) m->shown = old[k].shown;
+        const vec3 to = v3_sub(m->at, g.eye);
+        ray_hit hit;
+        m->free = !phys_raycast(s->phys, g.eye, v3_mul(to, 1 / maxf(m->dist, 0.1f)), m->dist - 0.4f, BODY_SOLID, PHYS_NONE, &hit);
+    }
+}
+static void marks_draw(const sim *s) {
+    if (set.marks <= 0 || g.building || g.scope > 0.1f || me()->swing > 0) return;
+    marks_find(s);
+    const float cx = ui.w * 0.5f, cy = ui.h * 0.5f;
+    const sim_target *t = &me()->target;
+    float nearest = 150, nx = 0, ny = 0, na = 0;
+    const char *name = 0;
+    for (int i = 0; i < mark_count; i++) {
+        mark *const m = &marks[i];
+        const int aimed = t->kind == BODY_NODE && t->index == m->node;
+        m->shown += ((float)(m->free && !s->nodes[m->node].gone) - m->shown) * (1 - expf(-ui.dt * 8));
+        float x, y;
+        const float a = m->shown * (1 - smoothf(11, 18, m->dist));
+        if (a < 0.03f || !on_screen(m->at, &x, &y)) continue;
+        const float r = aimed ? 5 : lerpf(4.5f, 3, clampf(m->dist / 16, 0, 1));
+        ui_box((rect){ x - r - 1.5f, y - r - 1.5f, 2 * r + 3, 2 * r + 3 }, RGBA(10, 12, 13, (u32)(130 * a)), r + 1.5f);
+        ui_box((rect){ x - r, y - r, 2 * r, 2 * r }, fade(aimed ? C_ACCENT : C_TEXT, a * 0.95f), r);
+        if (aimed) ui_arc(x, y, 11, 2, 0, 1, fade(C_ACCENT, a));
+        const float off = hypotf(x - cx, y - cy);
+        if (aimed || off >= nearest) continue;
+        nearest = off; nx = x; ny = y; na = a;
+        name = s->c->nodes[s->layout->nodes[m->node].type].name;
+    }
+    if (!name || t->kind == BODY_NODE || t->kind == BODY_DROP) return;             /* the prompt has the word */
+    const float w = ui_width(name, 15) + 14;
+    ui_box((rect){ nx - w * 0.5f, ny - 32, w, 21 }, RGBA(10, 12, 13, (u32)(130 * na)), 3);
+    ui_text(nx, ny - 31, 15, fade(C_TEXT, na), CENTER, name);
+}
+
+/* The first steps, each shown until it is done. The first ones count along, so that nobody has to look up a recipe */
+static void add_line(char *out, size_t size, const char *fmt, ...) {
+    const size_t n = strlen(out);
+    va_list v;
+    va_start(v, fmt);
+    if (n < size) vsnprintf(out + n, size - n, fmt, v);
+    va_end(v);
+}
+static int need_line(const sim *s, char *out, size_t size, const char *name, const ingredient *q) {
+    const int own = craft_have(s, q);
+    char from[96];
+    craft_sources(s->c, q, from, sizeof from);
+    add_line(out, size, own >= q->count ? "\n%s: %d of %d, enough" : "\n%s: %d of %d%s%s", name, own, q->count, from[0] ? ", from " : "", from);
+    return own >= q->count;
+}
+static void hints(sim *s) {
+    enum { STEPS = 9 };
+    if (set.hints <= 0 || hint_step >= STEPS) return;
+    const player *p = me();
+    const content *c = s->c;
+    int bench = 0, roof = p->life.sheltered, fire = 0, lit = 0, axe = -1;
+    for (int i = 0; i < BAG_SLOTS; i++) {
+        if (axe >= 0 || stack_empty(&p->bag[i])) continue;
+        item_stats st;
+        stack_stats(c, &p->bag[i], &st);
+        if (st.v[STAT_chop] > 0) axe = i;
+    }
+    for (int i = 0; i < s->device_top; i++) if (s->devices[i].used) {       /* theirs and their crew's: a stranger's fire teaches nobody */
+        const piece *b = &s->pieces[s->devices[i].piece];
+        const piece_def *d = &c->pieces[b->def];
+        if (d->device == DEVICE_STATION && (!s->rules.online || friends(s, person_of(s, g.me), b->owner))) { if (d->station == STATION_CAMPFIRE) { fire = 1; lit |= s->devices[i].active; } else bench = 1; }
+    }
+    const int settled = me()->stats.built > 4 || bench;                      /* no beginner, whatever the bag holds now */
+    char find[420] = "", wood[200], burn[420] = "";
+    int all = 1, logs = 0;
+    if (hint_step == 0) {
+        const int r = content_find_recipe(c, "hatchet_stone");
+        snprintf(find, sizeof find, "WASD to walk, Shift to run. A dot marks what can be picked up: go there and press E. For a stone hatchet:");
+        for (int i = 0; r >= 0 && i < c->recipes[r].input_count; i++) {
+            const ingredient *q = &c->recipes[r].inputs[i];
+            all &= need_line(s, find, sizeof find, q->item != NONE16 ? c->items[q->item].name : "Stone", q);
+        }
+    }
+    const int log_item = content_find_item(c, "log");
+    if (log_item >= 0) logs = slots_count(p->bag, BAG_SLOTS, (u32)log_item);
+    if (axe < 0) snprintf(wood, sizeof wood, "Make another hatchet: press C.");
+    else if (axe >= HOTBAR) snprintf(wood, sizeof wood, "Open the inventory (Tab) and drag the hatchet to the bottom row.");
+    else if (axe != p->hotbar) snprintf(wood, sizeof wood, "Press %d to take the hatchet in your hand.", axe + 1);
+    else snprintf(wood, sizeof wood, "Walk up to a tree and hit it with the left mouse button until it falls. Logs: %d of 4.", mini(logs, 4));
+    const int cf = content_find_piece(c, "campfire");
+    if (!fire && cf >= 0) {
+        snprintf(burn, sizeof burn, "Press B, choose Campfire under Production, and place it with the left mouse button.");
+        for (int i = 0; i < c->pieces[cf].cost_count; i++) {
+            const amount *a = &c->pieces[cf].cost[i];
+            const ingredient q = { .item = a->item, .count = (typeof(q.count))a->count };
+            need_line(s, burn, sizeof burn, c->items[a->item].name, &q);
+        }
+    } else snprintf(burn, sizeof burn, "Look at the campfire and press E. Shift-click sticks or logs in your bag to put them in: it lights by itself. It warms you, cooks food and boils water.");
     u32 studied = 0;
-    for (int i = 0; i < s->c->research_count; i++) studied += me()->known[i] == 1;
-    const struct { const char *title, *text; int done; } steps[] = {
-        { "Look around", "WASD to walk, Shift to run, Space to jump. Pick up stones, sticks and plants with E.", me()->stats.harvested > 3 },
-        { "Make a tool", "Press C to craft by hand. A stone hatchet cuts trees, a pickaxe breaks rock.", tool },
-        { "Gather wood", "Put the hatchet on your hotbar in the inventory (Tab), select it with 1 to 8 and hit a dead tree.", me()->stats.harvested > 25 },
-        { "Fire", "Press B to build. A campfire keeps you warm, cooks food and boils water. Light it with E and put wood in.", fire },
+    for (int i = 0; i < c->research_count; i++) studied += me()->known[i] == 1;
+    const struct { const char *title, *text; int done; } steps[STEPS] = {
+        { "Sticks, stones and fibre", find, all || axe >= 0 || settled },
+        { "Make a hatchet", "Press C, choose Stone hatchet in the list and click Craft. Your hands are enough. A stone pickaxe, for rocks, is made the same way.", axe >= 0 || settled },
+        { "Gather wood", wood, (axe >= 0 && logs >= 4) || fire || settled },
+        { "Make a fire", burn, lit || settled },
         { "Shelter", "Build a foundation, walls and a roof. Weather hurts out in the open.", roof && me()->stats.built > 4 },
         { "A place to work", "Build a workbench. Better stations unlock better recipes.", bench },
         { "Learn", "Dismantle finds in the inventory to gain insight, then spend it at N. Ruins hold blueprints.", studied > 3 },
         { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", me()->stats.raids_survived > 0 },
         { "The climate station", "Follow the blue marker. The core needs five parts, one from each era. Repair it to end this.", s->climate_stage >= 5 },
     };
-    while (hint_step < 9 && steps[hint_step].done) hint_step++;
-    if (hint_step > 8) return;
+    if (steps[hint_step].done) { hint_step++; return; }       /* the texts of the next one come with the next frame */
     const float w = 360, x = ui.w - w - 34, th = ui_wrap(0, 0, w - 28, 16, 0, steps[hint_step].text), h = th + 48;
     ui_box((rect){ x, 150, w, h }, RGBA(14, 16, 17, 170), 5);
     ui_box((rect){ x, 150, 4, h }, C_ACCENT, 2);
@@ -382,7 +503,7 @@ void hud_draw(sim *s) {
     clock_box(s);
     vitals();
     if (!g.building) hotbar(s); else if (!g.win) build_help(s);
-    if (!g.win) crosshair(s);
+    if (!g.win) { marks_draw(s); crosshair(s); }
     if (!g.win) hints(s);
     for (int i = 0; i < note_count; i++) {
         const note *n = &notes[i];
