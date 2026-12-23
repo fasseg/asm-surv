@@ -30,10 +30,12 @@ static void pooled_give(pooled *p) {
     pool_ns += eng_time_ns() - t0;
 }
 
-/* Whether its copies have no pose yet: just made, or the frame had too many. They draw nothing until then, so the
- * rig must not wait for its turn: rig_step and rig_follow pose it at once. `sent` is rig_pose's, declared there once
- * more: it is of an earlier frame when the engine has no bones of this one, and then there is nothing to share */
+/* The rig whose bones went to the engine last. Clothes on the same skeleton take those, see eng_skin_pose */
 static const rig *sent;
+
+/* Whether its copies have no pose yet: just made, or the frame had too many. They draw nothing until then, so the
+ * rig must not wait for its turn: rig_step and rig_follow pose it at once. `sent` is of an earlier frame when the
+ * engine has no bones of this one, and then there is nothing to share */
 static int rig_fresh(const rig *r) {
     if (!r->v.count || r->slot < 0 || !pool[r->slot].fresh) return 0;
     pooled *p = &pool[r->slot];
@@ -240,9 +242,6 @@ static void rig_place(const rig *r, vec3 pos, quat rot, float scale) {
     }
     eng_scene_touch(r->v.base, r->v.count, 1);
 }
-
-/* The rig whose bones went to the engine last. Clothes on the same skeleton take those, see eng_skin_pose */
-static const rig *sent;
 
 static void rig_pose(const rig *r, int driver, const bone_pose *global, const rig *leader) {
     const int share = leader && leader == sent;
