@@ -48,7 +48,7 @@ static u32 hot(u32 color) { return color | (color >> 1 & 0x7f7f7f) | 0x808080; }
 
 /* The fire at one's own barrel goes with it: the hands jump with the shot, and the eye may turn */
 /* The first metres of a jet of fire, from the nozzle to where fx_jet has its clouds: a cone without a gap, made anew every frame */
-enum { MAX_ROOTS = 16, ROOT_PARTS = 36 };
+enum { MAX_ROOTS = 16, ROOT_PARTS = 48 };
 typedef struct root { vec3 at, dir; float size, left; } root;
 static root roots[MAX_ROOTS];
 static vec3 own_tip;
@@ -131,10 +131,11 @@ static void roots_frame(float dt) {
         root *k = &roots[n];
         if (k->left <= 0) continue;
         const float weak = smoothf(0, 0.06f, k->left);
-        /* From the side it looks thin, and what comes over the net begins farther on */
+        /* From the side it looks thin, and what comes over the net begins farther on; it follows the last clouds, that no gap opens */
         const int own = k->size < 1, count = own ? 24 : ROOT_PARTS;
         for (int i = 0; i < count; i++) {
-            const float t = ((float)i + R(0, 1)) / (float)count, far = (own ? 2.7f : 4.8f) * t * sqrtf(t);
+            const float t = ((float)i + (own ? R(0, 1) : R(0.3f, 0.7f))) / (float)count, end = 5.4f + 16 * (0.15f - k->left);
+            const float far = own ? 2.7f * t * sqrtf(t) : (powf(1 + 3 * end, t) - 1) / 3;       /* as close together as they are wide */
             const float wide = maxf((0.020f + 0.060f * far) * (own ? 1 : 1.7f), seen(k->at) * 1.2f / k->size);
             particle *p = add(v3_mad(v3_mad(k->at, k->dir, far * k->size), sphere(), wide * 0.3f * k->size), v3(0, 0, 0), 1, wide * R(0.85f, 1.25f) * k->size, FLAME, fade(i % 3 ? 0xff3c88ff : 0xff80d0ff, weak * (1 - 0.6f * t * t)));
             p->glow = glare(22); p->once = 1;
@@ -253,7 +254,7 @@ void fx_bolt(fx_gun gun, vec3 from, vec3 to) {
 /* The model of an arrow is thinner than a ray of the picture some metres off, and from behind there is only its feathers:
    a strip as long as its shaft and a pale dot take over there. */
 void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
-    const float far = v3_dist(to, eye_at), wide = seen(to) * 0.5f, end_on = fabsf(v3_dot(dir, v3_mul(v3_sub(to, eye_at), 1 / maxf(far, 0.1f))));
+    const float far = v3_dist(to, eye_at), wide = seen(to) * 0.6f, end_on = fabsf(v3_dot(dir, v3_mul(v3_sub(to, eye_at), 1 / maxf(far, 0.1f))));
     /* As if the sun or the moon caught it: lit like a flat sprite it is as dark as the grass behind it */
     const float pale = lerpf(0.12f, 16, day);
     if (far > 160) return;
@@ -266,7 +267,9 @@ void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
         p = add(v3_mad(to, dir, -half * 0.7f), v3(0, 0, 0), 1, seen(to) * 2.2f, SPARK, fade(0xfff8f8f4, smoothf(0.93f, 0.995f, end_on) * smoothf(3, 7, far)));
         p->once = 1; p->glow = 0.12f * (1 - day);              /* at night it would sink into the dark: as if it caught the moon */
     }
-    if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), 0x84ffffff, maxf(0.010f, seen(from) * 0.4f), pale, 0, 0.35f);
+    /* From the side by day the haze behind it is as pale: there the trail is wider and denser */
+    const float side = day * (1 - smoothf(0.80f, 0.97f, end_on));
+    if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), fade(0xffffffff, lerpf(0.52f, 0.95f, side)), maxf(0.010f, seen(from) * lerpf(0.4f, 0.8f, side)), pale, 0, 0.35f);
 }
 
 void fx_rocket(vec3 from, vec3 to, vec3 dir, float dt) {
