@@ -37,6 +37,7 @@ typedef struct human {
     u8 was_air, was_dead, hits_seen, hit_way;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     place spot;                                             /* that place, eased */
+    u8 snap;                                                /* a shot came: the gun is where it is fired from at once */
     u8 loose;                                               /* a clip has the arms: what is held only goes with its hand */
     /* Which blow of its row this is, by which the swing is picked. The game says it, a moment before or after the blow is
        seen to begin: told + 1 and seconds since, waiting for its blow; guessed: the blow began without it; echo: its word
