@@ -477,8 +477,6 @@ fn burnt_tree(b: &mut B) {
             }
         }
     }
-    b.mat("soil");
-    mound(b, 0.7, 0.66, 0.06, 0.04, 4);
 }
 
 /// What is left of a tree: its own foot up to the cut, with pale wood on top.

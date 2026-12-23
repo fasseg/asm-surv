@@ -683,13 +683,33 @@ fn merged(raw: &Raw, node: &str, mats: &[&str]) -> Vec<(usize, MeshData)> {
     out
 }
 
+/// These scans stand on a disc of the sand they grew in. It goes, and the foot reaches into whatever ground there is.
+fn lift_out(m: &mut MeshData) {
+    const SAND: f32 = 0.05;
+    const FOOT: f32 = 0.2;
+    let idx = std::mem::take(&mut m.idx);
+    for t in idx.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        let up = (b - a).cross(c - a).normalize_or_zero().y;
+        if (a.y + b.y + c.y) / 3.0 > if up > 0.5 { SAND * 1.3 } else { SAND * 0.6 } {
+            m.idx.extend(t);
+        }
+    }
+    for p in &mut m.pos {
+        p.y -= 0.34 * ((FOOT - p.y) / (FOOT - SAND)).clamp(0.0, 1.0);
+    }
+}
+
 fn grow(k: &Kind, s: &Species, raw: &Raw, atlas: &Atlas) -> Plant {
     let twigs = raw.pick(k.node, s.twigs);
     let points = points(&twigs);
     let mut rng = Rng::from_name(k.name);
     // Young trees have no dead limbs yet, and one mesh less.
     let wood = if k.height < 6.0 { &s.wood[..1] } else { s.wood };
-    let full = merged(raw, k.node, wood);
+    let mut full = merged(raw, k.node, wood);
+    if s.scan.starts_with("island_tree") {
+        full.iter_mut().for_each(|p| lift_out(&mut p.1));
+    }
     let total: usize = full.iter().map(|p| p.1.idx.len()).sum();
     let wood: Vec<Vec<(usize, MeshData)>> = k
         .wood
