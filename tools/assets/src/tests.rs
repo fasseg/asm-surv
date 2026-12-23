@@ -218,10 +218,11 @@ const MOVES: &[&str] = &[
     "idle_2", "idle_3", "walk_back", "walk_left", "walk_right", "run_back", "sprint", "turn_left", "turn_right",
     "crouch_idle", "crouch_walk", "crouch_back", "jump_start", "fall", "land", "land_hard", "swim", "tread", "roll",
     "swing_1h_1", "swing_1h_2", "swing_1h_3", "swing_2h_1", "swing_2h_2", "stab", "punch_1", "punch_2", "punch_3", "block", "throw",
-    "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
+    "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_front", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
     "pickup", "pickup_table", "eat", "drink", "interact", "open", "work", "kneel_in", "work_kneel", "kneel_out", "chop", "plant", "water", "push", "carry", "drive",
-    "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "lie_in", "sleep", "sleep_ground", "lie_out",
-    "wave_l", "point_l", "salute_l", "drink_l", "eat_l", "pickup_l",
+    "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "sit_ground_in", "sit_ground_out", "lie_in", "sleep", "sleep_ground", "lie_out",
+    "bed_in", "bed_out", "bed_in_l", "bed_out_l", "roll_in", "roll_out", "roll_in_l", "roll_out_l",
+    "wave_l", "point_l", "salute_l", "drink_l", "eat_l", "pickup_l", "clap_one", "clap_one_l",
     "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
 ];
 

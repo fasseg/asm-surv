@@ -161,6 +161,13 @@ fn resting(s: &Skeleton, name: &str, keys: &[Key], seconds: f32) -> Clip {
     Clip { name: name.into(), looped: true, frames }
 }
 
+/// What a sleeper lies on above the floor and half its width, as the game has the bed and the roll
+/// (their boxes in models.def, less the 0.1 m a mattress gives).
+const BED_HEIGHT: f32 = 0.5;
+const BED_HALF: f32 = 0.5;
+const ROLL_HEIGHT: f32 = 0.06;
+const ROLL_HALF: f32 = 0.4;
+
 /// The same clip with left and right changed over.
 fn mirrored(s: &Skeleton, clip: &Clip, name: &str) -> Clip {
     let flip = |q: Quat| Quat::from_xyzw(q.x, -q.y, -q.z, q.w);
@@ -279,8 +286,16 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
             all.push(resting(s, "sleep", &lay.frames[0], 4.0));
             all.push(own.sleep_ground(&lay.frames[0]));
             all.push(own.sit_ground());
+            all.extend(own.sit_ground_moves());
+            // A bed is got into from its side, a roll on the ground as well; from the other side the other way round.
+            for (names, height, half) in [(["bed_in", "bed_out"], BED_HEIGHT, BED_HALF), (["roll_in", "roll_out"], ROLL_HEIGHT, ROLL_HALF)] {
+                for clip in own.bed_moves(names, &lay.frames[0], height, half) {
+                    all.push(mirrored(s, &clip, &format!("{}_l", clip.name)));
+                    all.push(clip);
+                }
+            }
             // Who holds something in the right hand does these with the left.
-            for name in ["wave", "point", "salute", "drink", "eat", "pickup"] {
+            for name in ["wave", "point", "salute", "drink", "eat", "pickup", "clap_one"] {
                 let clip = all.iter().find(|c| c.name == name).expect("made above");
                 all.push(mirrored(s, clip, &format!("{name}_l")));
             }
