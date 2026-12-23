@@ -42,7 +42,8 @@ struct surv_clip {                // 40 bytes
     float duration;               // seconds
     uint32_t frame_count, first_key;
     uint16_t loop;                // 1 = loops
-    uint16_t speed;               // loops only: 1/1000 m/s over the ground it is made for, rad/s for turn_*; 0 = on the spot
+    uint16_t speed;               // loops: 1/1000 m/s over the ground it is made for, rad/s for turn_*; 0 = on the spot
+                                  // blows (swing_*, punch_*, stab, attack, scratch, throw): the millisecond the hand is fastest
 };
 struct surv_bone {                // 116 bytes, parents come before children
     char name[32];

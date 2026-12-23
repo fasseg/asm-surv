@@ -289,18 +289,42 @@ fn feet_hold_the_ground() {
             assert!(speed.length() > 0.5, "{} {} goes nowhere", s.name, c.name);
             for (frame, toes) in crate::retarget::planted(s, c) {
                 let slide = ((toes - speed) * glam::vec3(1.0, 0.0, 1.0)).length();
-                assert!(slide < 0.15 * speed.length() + 0.25, "{} {} frame {frame}: a planted foot slides at {slide:.2} m/s", s.name, c.name);
+                // Who shambles after the player is looked at for long: their walk holds best of all.
+                let most = if s.name == "mutant" && c.name == "walk" { 0.15 } else { 0.15 * speed.length() + 0.25 };
+                assert!(slide < most, "{} {} frame {frame}: a planted foot slides at {slide:.2} m/s", s.name, c.name);
             }
         }
     }
 }
 
 #[test]
+fn side_steps_do_not_cross() {
+    for s in people() {
+        for c in s.clips.iter().filter(|c| c.name == "walk_left" || c.name == "walk_right") {
+            for (i, f) in c.frames.iter().enumerate() {
+                let at = joints(s, f, &["foot_l", "foot_r"]);
+                assert!(at[1].x - at[0].x > 0.12, "{} {} frame {i}: the feet are {:.2} m apart", s.name, c.name, at[1].x - at[0].x);
+            }
+        }
+    }
+}
+
+#[test]
+fn blows_say_when_they_land() {
+    let [person, ..] = people();
+    for c in person.clips.iter().filter(|c| c.name.starts_with("swing") || c.name.starts_with("punch") || c.name == "stab") {
+        let at = crate::moves::mark(person, c);
+        assert!(at > 0.1 && at < c.duration() * 0.6, "{} lands at {at:.2} s of {:.2}", c.name, c.duration());
+    }
+}
+
+#[test]
 fn steps_match_the_speeds_of_the_game() {
     let [person, heavy, mutant] = people();
-    // creatures.def and human.c: what the body is moved at while these play
-    for (s, walk, run) in [(person, 1.6, 5.0), (heavy, 1.3, 3.9), (mutant, 1.5, 5.8)] {
-        for (name, want) in [("walk", walk), ("run", run)] {
+    // creatures.def and player.c: a person jogs at 4, sprints at 6.5 and sneaks at 2 m/s
+    for (s, walk, run) in [(person, 1.6, 4.0), (heavy, 1.3, 3.9), (mutant, 1.5, 5.8)] {
+        let more: &[(&str, f32)] = if s.name == "biped" { &[("sprint", 6.5), ("crouch_walk", 2.0), ("crouch_back", 2.0)] } else { &[] };
+        for (name, want) in [("walk", walk), ("run", run)].into_iter().chain(more.iter().copied()) {
             let c = s.clips.iter().find(|c| c.name == name).unwrap();
             let made = crate::moves::speed(s, c);
             assert!((made / want - 1.0f32).abs() < 0.1, "{} {name} is made for {made:.2} m/s, the game moves it at {want}", s.name);

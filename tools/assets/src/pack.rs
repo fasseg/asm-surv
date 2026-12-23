@@ -295,7 +295,8 @@ fn write_skeleton(blob: &mut Blob, s: &crate::rig::Skeleton) {
         c.u32(clip.frames.len() as u32);
         c.u32(blob.keys.count);
         // The low half says whether it loops, the high half what it is made for (see FORMAT.md).
-        let speed = if clip.looped { (crate::moves::speed(s, clip) * 1000.0).round().min(65535.0) as u32 } else { 0 };
+        let speed = if clip.looped { crate::moves::speed(s, clip) } else { crate::moves::mark(s, clip) };
+        let speed = (speed * 1000.0).round().min(65535.0) as u32;
         c.u32(u32::from(clip.looped) | speed << 16);
         c.end();
         for key in clip.frames.iter().flatten() {

@@ -7,7 +7,8 @@ typedef struct pak_model { char name[40]; u32 first_part, part_count; float boun
 typedef struct pak_part { u32 mesh, skin_first, vertex_count, bone; } pak_part;
 typedef struct pak_skeleton { char name[40]; u32 first_bone, bone_count, first_clip, clip_count; } pak_skeleton;
 typedef struct pak_bone { char name[32]; i32 parent; float pos[3], rot[4], scale; float inverse_bind[12]; } pak_bone;
-/* speed: what a loop is made for, in 1/1000 m/s over the ground (walk, run ...) or rad/s (turn_*), 0 = stays on the spot */
+/* speed: what a loop is made for, in 1/1000 m/s over the ground (walk, run ...) or rad/s (turn_*), 0 = stays on the spot.
+   For a blow (swing_*, punch_*, stab ...) the millisecond at which it lands */
 typedef struct pak_clip { char name[24]; float duration; u32 frame_count, first_key; u16 loop, speed; } pak_clip;
 typedef struct pak_key { float pos[3], rot[4], scale; } pak_key;
 typedef struct pak_font { char name[16]; u32 texture; float line_height, ascent, spread_px, atlas_px; u32 first_glyph, glyph_count; } pak_font;

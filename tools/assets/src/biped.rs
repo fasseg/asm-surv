@@ -1019,6 +1019,83 @@ impl<'a> Animator<'a> {
         })
     }
 
+    /// Steps to the side without the feet crossing: the leading foot steps out, the other closes.
+    /// `sign` -1 goes to the body's left.
+    pub fn side_step(&self, name: &str, sign: f32, speed: f32) -> Clip {
+        // Feet that never pass each other only get so far in a step, so the steps are quick.
+        let (wide, reach, start) = (0.2, 0.15, self.rest());
+        let count = 2 * (reach / (0.58 * speed) * FPS).round() as usize;
+        // Feet leave and meet the ground on a frame
+        let swing = (0.42 * count as f32).round() / count as f32;
+        self.frames(name, true, count, |phase| {
+            let mut p = start;
+            let lead = if sign < 0.0 { 0 } else { 1 };
+            let mut weight = 0.0;
+            for (i, late) in [(lead, 0.0), (1 - lead, 0.5)] {
+                let u = (phase - late).rem_euclid(1.0);
+                let out = if i == 0 { -wide } else { wide };
+                let (along, lift) = if u < swing {
+                    let f = ease(u / swing, 0.0, 1.0);
+                    (2.0 * f - 1.0, (u / swing * PI).sin().powf(0.6))
+                } else {
+                    (1.0 - 2.0 * (u - swing) / (1.0 - swing), 0.0)
+                };
+                p.feet[i].at += vec3(out + sign * reach * along, 0.075 * lift, 0.0);
+                p.feet[i].toe = -14.0 * lift;
+                // The foot in the air carries nothing.
+                weight += if i == lead { -lift } else { lift };
+            }
+            let bob = (2.0 * TAU * (phase - 0.08)).cos();
+            p.hips += vec3(sign * 0.028 * weight, -0.06 + 0.014 * bob, 0.0);
+            p.hips_rot = euler(-2.0, 0.0, -sign * 2.5 - 1.5 * weight * sign) * p.hips_rot;
+            p.chest = euler(0.0, 0.0, sign * 2.0 + 1.5 * weight * sign) * p.chest;
+            for (i, h) in p.hands.iter_mut().enumerate() {
+                let s = if i == 0 { -1.0 } else { 1.0 };
+                h.at += vec3(0.0, 0.02 + 0.012 * bob, -0.03) + vec3(0.0, 0.0, s * sign * 0.025 * weight);
+            }
+            p.knees += 0.1;
+            p
+        })
+    }
+
+    /// Sits on the ground, knees up and the arms lying on them.
+    pub fn sit_ground(&self) -> Clip {
+        let s = self.s;
+        let find = |n: &str| s.find(n);
+        let mut seat = self.rest();
+        seat.hips = vec3(0.0, 0.105 - self.bind[find("hips")].y, 0.14);
+        seat.hips_rot = euler(14.0, 0.0, 0.0);
+        seat.spine = euler(-24.0, 0.0, 0.0);
+        seat.chest = euler(-14.0, 0.0, 0.0);
+        seat.neck = euler(8.0, 0.0, 0.0);
+        seat.head = euler(14.0, 0.0, 0.0);
+        seat.knees = 0.1;
+        seat.knee = [0.0; 2];
+        for (i, f) in seat.feet.iter_mut().enumerate() {
+            let side = if i == 0 { -1.0 } else { 1.0 };
+            *f = FootPose { at: vec3(side * 0.07, 0.0, -0.3), rot: euler(0.0, -side * 8.0, 0.0), toe: 0.0 };
+        }
+        // The hands go where the knees turn out to be.
+        let world = s.world(&self.solve(&seat));
+        let chest = find("chest");
+        let to_chest = Quat::from_mat3a(&world[chest].matrix3).normalize().inverse();
+        let at = |b: usize| Vec3::from(world[b].translation);
+        for (i, side) in ["l", "r"].iter().enumerate() {
+            let knee = at(find(&format!("lower_leg_{side}")));
+            let out = if i == 0 { -1.0 } else { 1.0 };
+            // The forearms lie across the knees, the hands hang before the shins.
+            let lies = to_chest * (knee + vec3(-out * 0.03, 0.03, -0.2) - at(chest));
+            seat.hands[i] = self.palm(i, lies, to_chest * vec3(-out * 0.45, -0.25, -1.0), to_chest * vec3(0.0, -1.0, 0.2), vec3(out, -0.6, 0.1), 0.18);
+        }
+        self.frames("sit_ground", true, 90, |phase| {
+            let breath = (phase * TAU).sin();
+            let mut p = seat;
+            p.chest = euler(0.9 * breath, 0.0, 0.0) * p.chest;
+            p.head = euler(-0.5 * breath, 1.5 * (phase * TAU * 0.5).sin(), 0.0) * p.head;
+            p
+        })
+    }
+
     /// A nod: one clear one, a smaller one after it.
     fn nod(&self, idle: &Clip) -> Clip {
         self.over("yes", idle, false, 1.5, |t, mut p| {
@@ -1156,6 +1233,38 @@ impl<'a> Animator<'a> {
         over.hands[1].at.z -= 0.03;
         over.hips.z -= 0.015;
         self.keyed("stab", &[(0.0, start), (0.12, back), (0.22, over), (0.3, out), (0.36, out), (0.62, start)])
+    }
+
+    /// A cut with one hand from over the shoulder down across the body, with a short step into it.
+    fn slash(&self) -> Clip {
+        let (start, a) = (self.rest(), self.arm);
+        let mut back = start;
+        back.hands[1] = self.palm(1, self.shoulder(1) + vec3(0.1, a * 0.38, a * 0.12), vec3(0.2, 1.0, 0.4), vec3(-1.0, 0.0, 0.0), vec3(1.0, -0.4, 0.2), 1.0);
+        back.hands[0] = start.hands[0];
+        back.hands[0].at += vec3(-0.03, 0.1, -0.12);
+        back.hips += vec3(0.0, -0.02, 0.03);
+        back.spine = euler(3.0, -10.0, 0.0) * back.spine;
+        back.chest = euler(4.0, -20.0, 0.0) * back.chest;
+        back.head = euler(0.0, 24.0, 0.0) * back.head;
+        let mut hit = start;
+        hit.hands[1] = self.palm(1, self.shoulder(1) + vec3(-a * 0.3, -a * 0.08, -a * 0.95), vec3(-0.3, -0.25, -1.0), vec3(-0.7, -0.7, 0.0), vec3(0.6, -1.0, 0.0), 1.0);
+        hit.hands[0] = start.hands[0];
+        hit.hands[0].at += vec3(-0.06, 0.04, 0.08);
+        hit.hips += vec3(0.0, -0.05, -0.05);
+        hit.spine = euler(-6.0, 6.0, 0.0) * hit.spine;
+        hit.chest = euler(-6.0, 14.0, 0.0) * hit.chest;
+        hit.head = euler(6.0, -16.0, 0.0) * hit.head;
+        let mut through = hit;
+        through.hands[1] = self.palm(1, self.shoulder(1) + vec3(-a * 0.8, -a * 0.72, -a * 0.3), vec3(-1.0, -0.6, -0.1), vec3(-0.3, -1.0, 0.3), vec3(0.3, -1.0, 0.4), 1.0);
+        through.hips += vec3(0.0, -0.02, -0.01);
+        through.spine = euler(-9.0, 12.0, 0.0) * start.spine;
+        through.chest = euler(-8.0, 26.0, 0.0) * start.chest;
+        through.head = euler(8.0, -28.0, 0.0) * start.head;
+        for (p, step) in [(&mut back, 0.3), (&mut hit, 1.0), (&mut through, 1.0)] {
+            p.feet[0].at += vec3(0.0, 0.0, -0.17 * step);
+            p.feet[1].at += vec3(0.01, 0.0, 0.07 * step);
+        }
+        self.keyed("swing_1h_1", &[(0.0, start), (0.14, back), (0.18, back), (0.26, hit), (0.33, through), (0.42, through), (0.8, start)])
     }
 
     /// Forearms up in front of the head, and a blow taken on them.
@@ -1396,7 +1505,7 @@ impl<'a> Animator<'a> {
             self.wave(idle), self.point(idle), self.cheer(idle), self.clap(idle), self.shrug(idle), self.salute(idle),
             self.drink(idle), self.eat(idle), self.work(idle), self.nod(idle), self.shake(idle),
             self.turn("turn_left", 1.0), self.turn("turn_right", -1.0),
-            self.stab(), self.sweep(), self.smash(), self.guard(),
+            self.stab(), self.slash(), self.sweep(), self.smash(), self.guard(),
             self.struck("hit_back", vec3(0.0, 0.0, -1.0)), self.struck("hit_left", vec3(1.0, 0.0, 0.0)), self.struck("hit_right", vec3(-1.0, 0.0, 0.0)),
             named(self.die(), "die_2"),
             self.reload_rounds(), self.reload_breech(),

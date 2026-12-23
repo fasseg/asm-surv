@@ -37,7 +37,16 @@ const fn ways(from: &'static str, names: [&'static str; 4], lean: f32) -> [Take;
     [ahead, ahead.named(names[1]).reverse().lean(-lean), ahead.named(names[2]).travel(90.0, 0.8).stride(0.6), ahead.named(names[3]).travel(-90.0, 0.8).stride(0.6)]
 }
 
-const WALKS: [Take; 4] = ways(WALK, ["walk", "walk_back", "walk_left", "walk_right"], 2.0);
+const WALKS: [Take; 2] = {
+    let w = ways(WALK, ["walk", "walk_back", "", ""], 2.0);
+    [w[0], w[1]]
+};
+/// What the game moves a person at who neither sneaks nor sprints (player.c), and the two beside it
+const JOG: f32 = 4.0;
+const DASH: f32 = 6.5;
+const CREEP: f32 = 2.0;
+/// Side steps are for slow going; who hurries turns the hips instead (visual.c).
+const SIDE: f32 = 1.0;
 const RUNS: [Take; 4] = ways(RUN, ["run", "run_back", "", ""], 9.0);
 /// The library crouches on one knee, lower than the 1.2 m the game gives a crouched body: this much of it.
 const LOW: f32 = 0.62;
@@ -65,10 +74,10 @@ const PERSON: &[Take] = &[
     take("knockback", "Hit_Knockback", ONCE),
     take("die", "Death01", ONCE),
     take("die_3", "Death01", ONCE).mirror().rate(1.15),
-    take("swing_1h_1", "Sword_Attack", ONCE).grip(1.0),
     // A chop with one hand, though its name sounds like two
     take("swing_1h_2", "TreeChopping_Loop", ONCE).grip(1.0),
-    take("swing_1h_3", "Sword_Regular_A", ONCE).grip(1.0),
+    // A fencing lunge where it comes from; here a short step has to do.
+    take("swing_1h_3", "Sword_Regular_A", ONCE).grip(1.0).stride(0.3).sink(0.3),
     take("punch_1", "Punch_Jab", ONCE).grip(1.0),
     take("punch_2", "Punch_Cross", ONCE).grip(1.0),
     take("punch_3", "Melee_Hook", ONCE).grip(1.0),
@@ -109,7 +118,7 @@ const HEAVY: &[Take] = &[
 
 const MUTANT: &[Take] = &[
     take("idle", "Zombie_Idle_Loop", LOOP).face(),
-    take("walk", SHAMBLE, LOOP),
+    take("walk", WALK, LOOP).lean(8.0),
     take("run", RUN, LOOP).lean(16.0),
     take("hit", "Hit_Chest", ONCE).lean(14.0),
     take("knockback", "Hit_Knockback", ONCE),
@@ -158,6 +167,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
     let library = retarget::library();
     let fits = [0, 1].map(|i| Fit::new(&library[i], h).unwrap_or_else(|e| panic!("{e}")));
     let s = &h.skeleton;
+    let person = cast == Cast::Person;
     // Steps are hurried and stretched until the ground passes as fast as the game moves the body.
     let pace = |from: &'static str, want: f32, rate: f32, quickest: f32, longest: f32| {
         let made = |t: &Take| retarget::ground_speed(s, &retarget::fitted(&fits, &t.sink(if from == SNEAK { LOW } else { 1.0 }))).length();
@@ -175,12 +185,11 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
     };
     let paces = [
         (WALK, pace(WALK, style.walk, 0.0, 1.35, 1.2)),
-        // A shuffle of half a metre a second, far too slow for what hunts the player
-        (SHAMBLE, pace(SHAMBLE, style.walk, 0.0, 1.9, 1.6)),
         // Their run is long leaps; ours has the steps of a person in a hurry.
-        (RUN, pace(RUN, style.run, 1.25 / style.slow, 0.0, 1.2)),
-        (SPRINT, pace(SPRINT, style.run * 1.3, 1.0, 0.0, 1.2)),
-        (SNEAK, pace(SNEAK, style.walk * 0.6, 0.0, 1.5, 1.2)),
+        (RUN, pace(RUN, if person { JOG } else { style.run }, if person { 1.2 } else { 1.25 / style.slow }, 0.0, 1.2)),
+        (SPRINT, pace(SPRINT, DASH, 1.0, 0.0, 1.2)),
+        // Sneaking as fast as the game has it is a scuttle: many short steps
+        (SNEAK, pace(SNEAK, CREEP, 0.0, 3.2, 1.4)),
     ];
     let mut all: Vec<Clip> = takes(cast)
         .iter()
@@ -208,13 +217,33 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
     }
     let ours = own.clips();
     all.extend(ours.into_iter().filter(|c| OWN.contains(&&*c.name) && (cast == Cast::Person || c.name == "attack")));
+    if cast != Cast::Mutant {
+        let slow = style.walk / 1.6;
+        all.push(own.side_step("walk_left", -1.0, SIDE * slow));
+        all.push(own.side_step("walk_right", 1.0, SIDE * slow));
+    } else {
+        // The library's dead shuffle at half a metre a second; what hunts the player walks, with their arms and their stoop.
+        let arms = retarget::fitted(&fits, &take("", SHAMBLE, LOOP));
+        let walk = all.iter_mut().find(|c| c.name == "walk").expect("listed");
+        let n = walk.frames.len();
+        for (f, keys) in walk.frames.iter_mut().enumerate() {
+            let at = f as f32 / n as f32 * arms.frames.len() as f32;
+            let (a, b) = (&arms.frames[at as usize % arms.frames.len()], &arms.frames[(at as usize + 1) % arms.frames.len()]);
+            for (i, bone) in s.bones.iter().enumerate() {
+                let upper = ["shoulder", "upper_arm", "lower_arm", "twist", "hand", "neck", "head"].iter().any(|p| bone.name.starts_with(p)) || crate::human::hand_bones().contains(&bone.name);
+                if upper {
+                    keys[i].rot = a[i].rot.slerp(b[i].rot, at.fract());
+                }
+            }
+        }
+    }
     let extras = own.extras(&idle);
     match cast {
         Cast::Person => {
             all.extend(extras);
             let lay = retarget::fitted(&fits, &take("", "LayToIdle", ONCE));
             all.push(resting(s, "sleep", &lay.frames[0], 4.0));
-            all.push(resting(s, "sit_ground", &lay.frames[18], 3.0));
+            all.push(own.sit_ground());
         }
         _ => all.extend(extras.into_iter().filter(|c| c.name.starts_with("hit_") || c.name == "die_2" || c.name == "idle_2")),
     }
@@ -236,6 +265,18 @@ pub fn speed(s: &Skeleton, clip: &Clip) -> f32 {
     }
 }
 
+/// The moment of a blow that counts, in seconds: when the hand that strikes is fastest. 0 for clips without one.
+pub fn mark(s: &Skeleton, clip: &Clip) -> f32 {
+    let n = &*clip.name;
+    if clip.looped || !["swing", "punch", "stab", "attack", "scratch", "throw"].iter().any(|p| n.starts_with(p)) {
+        return 0.0;
+    }
+    let Some(hand) = s.bones.iter().position(|b| b.name == "hand_r") else { return 0.0 };
+    let at: Vec<glam::Vec3> = clip.frames.iter().map(|f| s.world(f)[hand].translation.into()).collect();
+    let fastest = (1..at.len()).max_by(|a, b| at[*a].distance(at[a - 1]).total_cmp(&at[*b].distance(at[b - 1]))).unwrap_or(0);
+    (fastest as f32 + 0.5) / FPS
+}
+
 /// Every clip of the two-legged skeletons: where it is from, how long, and what it is made for.
 pub fn describe() -> String {
     use std::fmt::Write;
@@ -249,6 +290,7 @@ pub fn describe() -> String {
             let made = match speed(s, c) {
                 v if c.name.starts_with("turn_") => format!("{:.0} deg/s", v.to_degrees()),
                 v if v > 0.05 => format!("{v:.2} m/s"),
+                _ if mark(s, c) > 0.0 => format!("hits at {:.2} s", mark(s, c)),
                 _ => String::new(),
             };
             let _ = writeln!(out, "  {:16} {:22} {:5.2} s {} {made}", c.name, source(who, &c.name).unwrap_or("own"), c.duration(), if c.looped { "loop" } else { "once" });
