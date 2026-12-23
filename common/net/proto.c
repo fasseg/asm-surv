@@ -361,6 +361,13 @@ void proto_own_left_x(bitio *b, own_left *m) {
     bits_uint(b, &m->count, 0, OWN_PLACES);
     for (u32 i = 0; i < m->count && !b->bad; i++) { Q(m->pos[i].x, -WORLD_HALF, WORLD_HALF, 12); Q(m->pos[i].y, -256, 768, 10); Q(m->pos[i].z, -WORLD_HALF, WORLD_HALF, 12); }
 }
+void proto_own_raid_x(bitio *b, own_raid *m) {
+    bits_uint(b, &m->count, 0, OWN_RAIDS);
+    for (u32 i = 0; i < m->count && !b->bad; i++) {
+        bits_uint(b, &m->at[i].base, 0, MAX_BASES - 1); BITS_UINT(b, m->at[i].raid, 1, OWN_RAID_MAX); tick_x(b, &m->at[i].until);
+        Q(m->at[i].pos.x, -WORLD_HALF, WORLD_HALF, 12); Q(m->at[i].pos.y, -256, 768, 10); Q(m->at[i].pos.z, -WORLD_HALF, WORLD_HALF, 12);
+    }
+}
 void proto_own_box_x(bitio *b, own_box *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);
     for (u32 i = 0; i < CONTAINER_SLOTS && !b->bad; i++) if (m->mask >> i & 1) { if (i >= m->slots) b->bad = 1; else proto_stack_x(b, &m->slot[i], c); }

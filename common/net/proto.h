@@ -148,8 +148,8 @@ typedef struct net_shot { u32 index; u8 kind, from_player; u16 owner, item /* a 
 typedef struct proto_shots { u32 tick, all, count; net_shot shot[PROTO_SHOTS]; } proto_shots;
 
 /* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
-enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_SHOW = 256, OWN_LEFT = 512,
-       OWN_ALL = 1023, OWN_PARTS = 10 };
+enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_SHOW = 256, OWN_LEFT = 512, OWN_RAID = 1024,
+       OWN_ALL = 2047, OWN_PARTS = 11 };
 enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
 typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
 typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
@@ -168,6 +168,10 @@ typedef struct own_show { u32 look; u8 doing, doing_arg, hits, hit_from, harm; u
 /* Where one's remains lie that still hold something, to the metre: one place for what lies together. Nobody else is told */
 enum { OWN_PLACES = 6 };
 typedef struct own_left { u32 count; vec3 pos[OWN_PLACES]; } own_left;
+/* The raids that concern one: on the base one stands near, on one's own and one's crew's wherever one is. until: the tick
+ * the warning or the raid runs out, so that a countdown is no news */
+enum { OWN_RAIDS = 3, OWN_RAID_MAX = 15 };
+typedef struct own_raid { u32 count; struct { u32 base; u8 raid /* raid_state */; u64 until; vec3 pos; } at[OWN_RAIDS]; } own_raid;
 typedef struct own_box { u32 index, slots, mask; item_stack slot[CONTAINER_SLOTS]; } own_box;   /* the open container, or the open device's */
 typedef struct own_panel {                                                                      /* the open device, inside */
     u32 index;
@@ -213,6 +217,7 @@ void proto_own_misc_x(bitio *b, own_misc *m);
 void proto_own_person_x(bitio *b, own_person *m);
 void proto_own_show_x(bitio *b, own_show *m);
 void proto_own_left_x(bitio *b, own_left *m);
+void proto_own_raid_x(bitio *b, own_raid *m);
 void proto_own_box_x(bitio *b, own_box *m, const content *c);
 void proto_own_panel_x(bitio *b, own_panel *m, const content *c);
 

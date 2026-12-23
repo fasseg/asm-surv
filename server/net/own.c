@@ -5,7 +5,8 @@
 
 #define TOGETHER 6.0f               /* metres: what lies this close is one place */
 typedef struct grave { u32 box; u16 person; vec3 pos; } grave;
-struct own_graves { u64 tick; u32 version; int count, cap, top; grave *at; };
+enum { RAIDED = 64, RAID_LOOK = 6, RAID_FELT = 200, RAID_SLACK = SIM_HZ / 2 };   /* RAID_FELT: a little wider than the 150 m a raid is felt in: the client draws that line */
+struct own_graves { u64 tick; u32 version; int count, cap, top; grave *at; int raids; struct { u32 base; u8 raid; u64 until; vec3 pos; u16 holder; } raid[RAIDED]; };
 
 own_graves *own_graves_create(void) { own_graves *const g = calloc(1, sizeof *g); if (!g) die("out of memory"); g->tick = ~0ull; return g; }
 void own_graves_destroy(own_graves *g) { if (g) free(g->at); free(g); }
@@ -25,10 +26,44 @@ static void grave_look(own_graves *g, const sim *s, u32 i) {
     g->at[g->count++] = (grave){ i, k->player, k->pos };       /* the newest last */
     g->version++;
 }
+/* The bases with a raid on, every tenth of a second. A raid's clock runs in seconds that are counted down: the tick it
+ * ends at is kept as it was first worked out unless the clock was set anew, so that rounding is no news */
+static void raids_look(own_graves *g, const sim *s) {
+    typeof(g->raid[0]) was[RAIDED];
+    const int before = g->raids;
+    memcpy(was, g->raid, sizeof was[0] * (size_t)before);
+    g->raids = 0;
+    for (int i = 0; i < s->base_top && g->raids < RAIDED; i++) {
+        const base_state *const b = &s->bases[i];
+        if (!b->used || !b->raid) continue;
+        u64 until = s->tick + (u64)lroundf(maxf(b->timer, 0) * SIM_HZ);
+        for (int k = 0; k < before; k++) if (was[k].base == (u32)i && was[k].raid == b->raid && llabs((long long)(was[k].until - until)) <= RAID_SLACK) until = was[k].until;
+        g->raid[g->raids++] = (typeof(g->raid[0])){ (u32)i, (u8)mini(b->raid, OWN_RAID_MAX), until, b->pos, b->holder };
+    }
+}
+static void raids_of(const own_graves *g, const sim *s, u32 who, u32 me, own_raid *out) {
+    const vec3 here = s->players[who].body.pos;
+    const u16 band = me < MAX_PEOPLE ? s->people[me].crew : 0;
+    out->count = 0;
+    for (int i = 0; i < g->raids && out->count < OWN_RAIDS; i++) {
+        const u32 whose = (u32)g->raid[i].holder - 1;                 /* nobody's: far above MAX_PEOPLE */
+        const int ours = whose < MAX_PEOPLE && (whose == me || (band && s->people[whose].crew == band));
+        if (!ours && hypotf(g->raid[i].pos.x - here.x, g->raid[i].pos.z - here.z) > RAID_FELT) continue;
+        out->at[out->count].base = g->raid[i].base; out->at[out->count].raid = g->raid[i].raid; out->at[out->count].until = g->raid[i].until; out->at[out->count].pos = g->raid[i].pos;
+        out->count++;
+    }
+}
+static int same_raids(const own_raid *a, const own_raid *b) {
+    if (a->count != b->count) return 0;
+    for (u32 i = 0; i < a->count; i++)
+        if (a->at[i].base != b->at[i].base || a->at[i].raid != b->at[i].raid || a->at[i].until != b->at[i].until || v3_dist(a->at[i].pos, b->at[i].pos) > 0.5f) return 0;
+    return 1;
+}
 void own_graves_tick(own_graves *g, const sim *s) {
     const sim_stamps *const st = s->stamps;
     const int all = !st || s->tick != g->tick + 1, top = maxi(s->container_top, g->top);     /* a tick that was not looked at: everything again */
     g->tick = s->tick; g->top = s->container_top;
+    if (s->tick % RAID_LOOK == 0 || all) raids_look(g, s);
     if (!all && !st->changed[STAMP_CONTAINER]) return;
     for (int i = s->layout->loot_count; i < top && i < MAX_CONTAINERS; i++) if (all || st->container[i] == s->tick) grave_look(g, s, (u32)i);
 }
@@ -169,6 +204,12 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
         next->left_version = graves->version;
         if (!seen->any || left.count != seen->left.count || memcmp(left.pos, seen->left.pos, sizeof left.pos[0] * left.count)) { parts |= OWN_LEFT; next->left = left; }
     }
+    /* The raids that are one's business: a handful of bases at most are looked at */
+    own_raid raid = { 0 };
+    if (graves && (graves->raids || seen->raid.count || !seen->any)) {
+        raids_of(graves, s, who, me, &raid);
+        if (!seen->any ? raid.count != 0 : !same_raids(&raid, &seen->raid)) { parts |= OWN_RAID; next->raid = raid; }
+    }
     if (!parts) return 0;
 
     bitio b = bits_writer(buf, cap);
@@ -184,5 +225,6 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
     if (parts & OWN_PERSON) proto_own_person_x(&b, &self);
     if (parts & OWN_SHOW) proto_own_show_x(&b, &show);
     if (parts & OWN_LEFT) proto_own_left_x(&b, &left);
+    if (parts & OWN_RAID) proto_own_raid_x(&b, &raid);
     return b.bad ? 0 : (u32)bits_size(&b);
 }

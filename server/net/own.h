@@ -17,10 +17,12 @@ typedef struct own_seen {
     own_person person;
     own_show show;
     own_left left; u32 left_version;
+    own_raid raid;
 } own_seen;
 
-/* Whose remains lie where and still hold something. Kept up from the simulation's stamps, so that nobody has to go
- * through every container for every player: call own_graves_tick after every sim_tick. */
+/* Whose remains lie where and still hold something, and which bases are raided. Kept up from the simulation's stamps
+ * and looked up once for everybody, so that nobody has to go through every container and base for every player: call
+ * own_graves_tick after every sim_tick. */
 typedef struct own_graves own_graves;
 own_graves *own_graves_create(void);
 void own_graves_destroy(own_graves *g);

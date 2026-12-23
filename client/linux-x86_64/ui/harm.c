@@ -107,7 +107,8 @@ int foe_draw(const sim *s) {
 /* --- one's things --- */
 
 static vec3 graves[6]; static int grave_count; static float graves_at;
-/* Online the inside of a box is only known while it is open: one that was seen empty reads so until it goes */
+/* Online the inside of a box is only known while it is open: one that was seen empty reads so until it goes, or until the
+ * next death, after which the same number may be a full one. The server says so a second later (looted, items.c) */
 static u32 emptied[32]; static int emptied_next; static u32 box_open = NONE32; static float open_for; static int box_full;
 
 static int box_mine(const sim *s, u32 i) { const container *const k = &s->containers[i]; return k->used && k->kind == 2 && k->owner == NONE32 && k->player == person_of(s, g.me); }
@@ -115,6 +116,7 @@ static int holds(const container *k) { for (int i = 0; i < k->slots; i++) if (!s
 
 int grave_empty(const sim *s, u32 at) {
     if (!s->rules.online) return !holds(&s->containers[at]);
+    if (!s->containers[at].looted) return 1;
     for (size_t i = 0; i < COUNT(emptied); i++) if (emptied[i] == at + 1) return 1;
     return 0;
 }
@@ -166,7 +168,7 @@ void harm_event(const sim *s, const sim_event *e) {
         hits_told++;
         pain_add(e->pos2, e->value, v3_dist(e->pos2, e->pos) < 0.15f);
         break;
-    case EV_PLAYER_DIED: if (e->who == g.me) graves_at = 0; break;
+    case EV_PLAYER_DIED: if (e->who == g.me) { graves_at = 0; memset(emptied, 0, sizeof emptied); } break;
     case EV_HIT_CREATURE:
         if (e->index >= MAX_CREATURES || s->creatures[e->index].def >= s->c->creature_count || e->who != g.me) break;
         foe.index = e->index; foe.def = s->creatures[e->index].def; foe.left = 5; foe.health = creature_health(s, e->index);

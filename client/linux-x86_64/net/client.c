@@ -33,6 +33,7 @@ struct client {
     u64 entered;                            /* the server's tick when we came in, in full */
     own_person self;                        /* what PM_OWN last said of us */
     own_left left;                          /* and where our remains lie */
+    own_raid raid;                          /* the raids that concern us: put into the copy's bases every tick */
     u32 hush;                               /* tenths of a second the server wants silence for, until somebody asked */
     proto_mates mates; u32 mates_tick;      /* where the crew is, and when that was said */
     struct { u64 id; char name[PROTO_NAME]; } ban[CLIENT_BANS]; int ban_count;     /* admins only */
@@ -541,7 +542,7 @@ static int folk_in(client *cl, bitio *b) {
 }
 
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; own_raid raid; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
@@ -557,12 +558,17 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_PERSON) proto_own_person_x(b, &m.self);
     if (parts & OWN_SHOW) proto_own_show_x(b, &m.show);
     if (parts & OWN_LEFT) proto_own_left_x(b, &m.left);
+    if (parts & OWN_RAID) proto_own_raid_x(b, &m.raid);
     /* of what one died: a kind of creature there is, or a person, or nobody */
     if ((parts & OWN_SHOW) && m.show.harm == HARM_CREATURE && m.show.harm_what > (u32)c->creature_count) b->bad = 1;
     if (b->bad || bits_left(b) >= 1) return -1;
     cl->n.own++;
     cl->own_parts |= (u16)parts;
     if (parts & OWN_LEFT) cl->left = m.left;
+    if (parts & OWN_RAID) {
+        for (u32 i = 0; s && i < cl->raid.count; i++) { base_state *const at = &s->bases[cl->raid.at[i].base]; at->raid = RAID_NONE; at->timer = 0; }     /* over, or no business of ours any more */
+        cl->raid = m.raid;
+    }
     if (!s) return 0;
     player *const p = &s->players[cl->me];
     if (parts & OWN_BAG) for (int i = 0; i < OWN_SLOTS; i++) if (m.bag.mask >> i & 1) *(i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS]) = m.bag.slot[i];
@@ -895,6 +901,13 @@ void client_tick(client *cl, const sim_input *held, const sim_cmd *cmds, int cou
             const u32 low = cl->tick + (u32)cl->offset;
             s->tick = ((cl->entered >> 32) + (low < (u32)cl->entered && (u32)cl->entered - low > 1u << 31)) << 32 | low;
         } else s->tick++;
+        /* the raids we were told of, counted down here: the copy's bases answer raid_at as the server's do */
+        for (u32 i = 0; i < cl->raid.count; i++) {
+            base_state *const at = &s->bases[cl->raid.at[i].base];
+            if (!at->used) continue;                    /* who is who has not said so yet */
+            at->raid = cl->raid.at[i].raid; at->pos = cl->raid.at[i].pos;
+            at->timer = cl->raid.at[i].until > s->tick ? (float)(cl->raid.at[i].until - s->tick) / SIM_HZ : 0;
+        }
     }
     cl->inbox_count = 0;
     host_flush(cl->h);

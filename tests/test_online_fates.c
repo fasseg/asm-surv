@@ -251,6 +251,15 @@ static void test_remains(void) {
               S->containers[k].used, wa->containers[k].used, wb->containers[k].used);
     }
     CHECK(slots_count(ada->bag, BAG_SLOTS, plank) == 15 && places(A, at) == 1 && v3_dist(at[0], far_) < 3, "she has her 15 planks, and one place is left: %d planks, %d places", slots_count(ada->bag, BAG_SLOTS, plank), places(A, at));
+    /* she dies there once more with all of it: the new bag takes a number that was an emptied one's, and is a place again */
+    const int top = S->container_top;
+    put_player(S, pa, fell.x - 0.8f, fell.z - 0.8f);
+    online_run(&O, 30);
+    player_hurt(S, pa, 1000, ada->body.pos, HARM_NONE);
+    online_run(&O, 40);
+    const int again = box_of(person_of(S, pa), fell);
+    CHECK(again >= 0 && S->container_top == top && wa->containers[maxi(again, 0)].used && wa->containers[maxi(again, 0)].looted, "a bag in an old place of the table: %d, top %d was %d", again, S->container_top, top);
+    CHECK(places(A, at) == 2 && v3_dist(at[0], fell) < 3 && places(B, at) == 0, "and she is told of it: %d places, the first %.1f m from where she fell", places(A, at), (double)v3_dist(at[0], fell));
     online_end(&O);
 }
 
