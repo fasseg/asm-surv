@@ -27,6 +27,9 @@ enum { TURN = 128 };                /* creatures take turns at going first withi
 #define RAID_WAVE_GAP 75.0f
 #define RAID_HEAT_FULL 100.0f
 #define RAID_FIRST_DAY 2
+#define EARLY_FAR 700.0f            /* how far from the start the worst keeps in the first days, see too_early */
+#define STEADY 1.8f                 /* seconds after a stagger in which nothing staggers it again: time for a blow of its own */
+#define BITE_STOP 0.8f              /* the part of its reach at which an attacker stands still */
 #define OBSTACLES (BODY_SOLID & ~BODY_BIT(BODY_TERRAIN))
 
 /* Things computed once per tick. who/at: everybody who is in the game, dead or alive, in the order of their numbers.
@@ -48,10 +51,20 @@ static int is_scout(const sim *s, const creature_def *d) {
         if (s->c->creatures[i].mind == MIND_DRONE && s->c->creatures[i].damage > d->damage) return 1;
     return 0;
 }
+static int is_heavy_drone(const sim *s, const creature *c) { return alive(c) && cdef(s, c)->mind == MIND_DRONE && !is_scout(s, cdef(s, c)); }
 static float flat_dist(vec3 a, vec3 b) { const float x = a.x - b.x, z = a.z - b.z; return sqrtf(x * x + z * z); }
 static float yaw_to(vec3 from, vec3 to) { return atan2f(from.x - to.x, from.z - to.z); }
 static vec3 ground_at(const sim *s, float x, float z) { return v3(x, terrain_height(s->ground, x, z), z); }
 static vec3 chest_of(const player *p) { return v3_add(p->body.pos, v3(0, p->crouching ? 0.7f : 1.2f, 0)); }
+/* What kills a newcomer in seconds has a from_day. Before that day it is met only in its own regions, well away from where
+ * everybody begins. The day is that of whoever would meet it: on a server that has run for weeks newcomers get their first days too */
+static int too_early(const sim *s, const creature_def *d, vec3 pos, u32 who) {
+    if (d->from_day <= 1 || who >= MAX_PLAYERS) return 0;
+    const int day = 1 + (s->rules.online ? (int)((double)player_ticks(s, who) * (double)SIM_DT / DAY_SECONDS) : day_index(s->time));
+    if (day >= d->from_day) return 0;
+    if (!(d->biomes >> terrain_biome(s->ground, pos.x, pos.z) & 1)) return 1;
+    return s->layout && s->layout->poi_count && s->layout->pois[0].kind == POI_START && flat_dist(pos, s->layout->pois[0].pos) < EARLY_FAR;
+}
 /* The player a creature is busy with: at first the nearest, then whoever it noticed last. 0 once they have left the game */
 static const player *prey(const sim *s, const creature *c) { return player_active(s, c->target) ? &s->players[c->target] : 0; }
 static int raider_of(const sim *s, const creature *c, u32 b) { return c->raid && (!s->rules.online || c->base == b); }
@@ -320,7 +333,7 @@ static int group_size(sim *s, const creature_def *d) {
 }
 
 /* Scavengers hold camps and other places with loot, drones patrol the technical ones. */
-static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from) {
+static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from, u32 who) {
     if (!s->layout) return;
     for (int k = 1; k < s->layout->poi_count; k++) {
         const poi *place = &s->layout->pois[k];
@@ -336,7 +349,7 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from) {
         float total = 0;
         for (int d = 0; d < s->c->creature_count; d++) {
             const creature_def *def = &s->c->creatures[d];
-            if (def->mind != mind || def->density <= 0) continue;
+            if (def->mind != mind || def->density <= 0 || too_early(s, def, place->pos, who)) continue;
             total += def->density;
             if (rng_f(&s->rng) * total < def->density) pick = d;
         }
@@ -411,7 +424,7 @@ static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     }
     const int share = s->rules.online ? clampi(AMBIENT_ONLINE / maxi(t->areas, 1), AMBIENT_LEAST, MAX_AMBIENT) : MAX_AMBIENT;
     if (live >= share || raid_level(s, from) >= RAID_FIRST_WAVE) return;
-    spawn_at_pois(s, t, from);
+    spawn_at_pois(s, t, from, t->who[centre]);
 
     const float area_km2 = PI_F * (SPAWN_MAX * SPAWN_MAX - SPAWN_MIN * SPAWN_MIN) * 1e-6f;
     const float a = rng_range(&s->rng, 0, 2 * PI_F), r = rng_range(&s->rng, SPAWN_MIN + 10, SPAWN_MAX);
@@ -423,7 +436,7 @@ static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     for (int d = 0; d < s->c->creature_count; d++) {
         const creature_def *def = &s->c->creatures[d];
         const float want = def->density * time_factor(def, t->light) * area_km2 * ABUNDANCE;
-        if (!(def->biomes & bit) || want <= 0) continue;
+        if (!(def->biomes & bit) || want <= 0 || too_early(s, def, at, t->who[centre])) continue;
         total += want;
         int have = 0;
         for (int i = 0; i < s->creature_top; i++) have += alive(&s->creatures[i]) && s->creatures[i].def == d && MINE(i);
@@ -582,7 +595,7 @@ static void hurt(sim *s, u32 i, float dmg, damage_type type, vec3 from, u32 by, 
     const float share = dmg / maxf(d->hp, 1) * (type == DMG_BLUNT || type == DMG_EXPLOSIVE ? 1.6f : 1);
     float stun = share > 0.15f ? minf(0.25f + share, 1.2f) : 0;
     if (type == DMG_SHOCK) stun = maxf(stun, d->mind == MIND_DRONE ? 1.5f : 0.6f);
-    if (stun > c->stun) { c->stun = stun; set_anim(c, ANIM_HIT); c->anim_time = 0; }
+    if (stun > 0 && c->stun == 0) { c->stun = stun; set_anim(c, ANIM_HIT); c->anim_time = 0; }    /* below 0 it stands firm */
     const vec3 push = v3_norm(v3_sub(c->body.pos, from));
     c->body.vel = v3_mad(c->body.vel, v3(push.x, 0, push.z), minf(share * 8, 5));
 
@@ -844,6 +857,7 @@ static void attack_player(sim *s, u32 i, const senses *w) {
     }
     const float reach = flat_dist(c->body.pos, p->body.pos) - d->radius - 0.35f, rise = p->body.pos.y - c->body.pos.y;
     if (reach > d->attack_range || rise > d->height + 0.6f || rise < -2.2f) return;
+    if (fabsf(remainderf(yaw_to(c->body.pos, p->body.pos) - c->yaw, 2 * PI_F)) > 0.8f || !line_clear(s, creature_eye(c, d), chest_of(p), BODY_SOLID)) return;
     c->attack_timer = 1 / d->attack_rate;
     set_anim(c, ANIM_ATTACK);
     c->anim_time = 0;
@@ -1025,14 +1039,16 @@ static int find_cover(sim *s, const creature *c, const creature_def *d, const ti
     return best < 1e8f;
 }
 
-/* Keeps its distance and moves sideways while shooting. */
-static void strafe(sim *s, creature *c, const creature_def *d, u32 i, vec3 from) {
-    const float dist = flat_dist(c->body.pos, from), keep = clampf(dist, minf(6, d->attack_range * 0.4f), d->attack_range * 0.8f);
+/* Circles around `from`, no closer than lo and no further than hi. */
+static void circle(const sim *s, creature *c, u32 i, vec3 from, float lo, float hi) {
+    const float dist = flat_dist(c->body.pos, from), keep = clampf(dist, lo, hi);
     const float turn = ((s->tick / 150 + i) & 1 ? 1 : -1) * 3.5f / maxf(keep, 3);
     const vec3 out = yaw_rotate(v3_norm(v3(c->body.pos.x - from.x, 0, c->body.pos.z - from.z)), turn);
     const vec3 p = v3_mad(from, out, keep);
     c->goal = v3(p.x, c->body.pos.y, p.z);
 }
+/* Keeps its distance and moves sideways while shooting. */
+static void strafe(const sim *s, creature *c, const creature_def *d, u32 i, vec3 from) { circle(s, c, i, from, minf(6, d->attack_range * 0.4f), d->attack_range * 0.8f); }
 
 static void think_human(sim *s, u32 i, const senses *w, tick_ctx *t) {
     creature *c = &s->creatures[i];
@@ -1068,15 +1084,20 @@ static void think_human(sim *s, u32 i, const senses *w, tick_ctx *t) {
     else idle_about(s, c, 11);
 }
 
+/* A scout keeps so far away while it watches, for so long; then it stings for a moment */
+#define SCOUT_NEAR 11.0f
+#define SCOUT_FAR 20.0f
+#define SCOUT_WATCH 14.0f
+#define SCOUT_STING 7.0f
+
 static void scout_call(sim *s, u32 i, const senses *w, const tick_ctx *t) {
     creature *c = &s->creatures[i];
     call_group(s, i, 90);
-    int pick = -1, n = 0, near = 0;
-    for (int k = 0; k < s->creature_top; k++) near += alive(&s->creatures[k]) && cdef(s, &s->creatures[k])->mind == MIND_DRONE && !is_scout(s, cdef(s, &s->creatures[k]));
-    if (near >= 3) return;
+    int pick = -1, n = 0;
+    for (int k = 0; k < s->creature_top; k++) if (is_heavy_drone(s, &s->creatures[k]) && flat_dist(s->creatures[k].body.pos, w->player) < DESPAWN) return;   /* they are here already */
     for (int d = 0; d < s->c->creature_count; d++) {
         const creature_def *def = &s->c->creatures[d];
-        if (def->mind == MIND_DRONE && !is_scout(s, def) && rng_below(&s->rng, (u32)++n) == 0) pick = d;
+        if (def->mind == MIND_DRONE && !is_scout(s, def) && !too_early(s, def, w->player, w->who) && rng_below(&s->rng, (u32)++n) == 0) pick = d;
     }
     if (pick < 0) return;
     const u32 count = 1 + rng_below(&s->rng, 2);
@@ -1098,11 +1119,17 @@ static void think_drone(sim *s, u32 i, const senses *w, tick_ctx *t) {
     const creature_def *d = cdef(s, c);
     switch (c->mode) {
     case CM_ALERT:                               /* a scout watching its find */
-        strafe(s, c, d, i, w->player);
+        circle(s, c, i, w->player, SCOUT_NEAR, SCOUT_FAR);
         if (!w->sees) { if (c->timer < -5) lose_track(s, c, w); return; }
-        if (c->timer <= 0) { scout_call(s, i, w, t); c->timer = 40; if (!harmless(d)) set_mode(c, CM_CHASE, 10); }
+        if (c->timer <= 0) { scout_call(s, i, w, t); c->timer = 40; if (!harmless(d)) set_mode(c, CM_CHASE, SCOUT_STING); }
         return;
     case CM_CHASE: case CM_ATTACK:
+        if (is_scout(s, d)) {                    /* comes down for a few stings, within reach of an axe, then watches again */
+            circle(s, c, i, w->player, 1.5f, d->attack_range * 0.5f);
+            c->mode = w->sees && w->dist < d->attack_range ? CM_ATTACK : CM_CHASE;
+            if (c->timer <= 0) { if (w->sees) set_mode(c, CM_ALERT, SCOUT_WATCH); else lose_track(s, c, w); }
+            return;
+        }
         if (w->sees) {
             c->timer = maxf(c->timer, 8);
             if (w->dist < d->attack_range * 0.8f) { c->mode = CM_ATTACK; strafe(s, c, d, i, w->player); }
@@ -1389,11 +1416,18 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
     default: break;
     }
     if (flat_dist(c->body.pos, c->goal) < 0.35f || c->stun > 0) speed = 0;
-    /* Biting distance is close enough */
-    const player *p = prey(s, c);
-    if (c->mode >= CM_CHASE && c->mode != CM_FLEE && !d->flying && p && flat_dist(c->body.pos, p->body.pos) < d->radius + 0.35f + d->attack_range * 0.4f &&
-        !ranged(d) && c->target_piece == NONE32 && !p->life.dead) speed = 0;
     if (c->anim == ANIM_ATTACK && !d->flying) speed *= 0.35f;
+    /* Who bites stops where the bitten sees its head and the blow still arrives, faces them, and backs off when they walk
+     * into it. Not with a wall in between: then the way around goes on */
+    const player *p = prey(s, c);
+    if (c->mode >= CM_CHASE && c->mode != CM_FLEE && !d->flying && p && !ranged(d) && c->target_piece == NONE32 && !p->life.dead) {
+        const float left = flat_dist(c->body.pos, p->body.pos) - (d->radius + 0.35f + d->attack_range * BITE_STOP);
+        if (left < 1.5f && fabsf(p->body.pos.y - c->body.pos.y) < d->height + 1 && line_clear(s, creature_eye(c, d), chest_of(p), BODY_SOLID)) {
+            const float away = maxf(v3_dot(p->body.vel, v3_norm(v3(p->body.pos.x - c->body.pos.x, 0, p->body.pos.z - c->body.pos.z))), 0);
+            speed = left > 0 ? minf(speed, left * 7 + away) : left < -0.12f && c->stun <= 0 ? -d->speed : minf(speed, away);
+            c->target_yaw = yaw_to(c->body.pos, p->body.pos);
+        }
+    }
 
     const float turn = remainderf(c->target_yaw - c->yaw, 2 * PI_F), rate = (c->mode >= CM_CHASE ? 7 : 3.5f) * dt;
     if (c->stun <= 0) c->yaw = remainderf(c->yaw + clampf(turn, -rate, rate), 2 * PI_F);
@@ -1406,7 +1440,7 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
     c->body.vel.z = lerpf(c->body.vel.z, dir.z * speed, grip);
     if (d->flying) {
         const float land = maxf(terrain_height(s->ground, c->body.pos.x, c->body.pos.z), t->water);
-        float height = c->mode == CM_ATTACK || c->mode == CM_CHASE || c->mode == CM_RAID ? 4.5f : 7;
+        float height = (c->mode == CM_ATTACK || c->mode == CM_CHASE) && is_scout(s, d) ? 2.1f : c->mode == CM_ATTACK || c->mode == CM_CHASE || c->mode == CM_RAID ? 4.5f : 7;
         if (c->body.touching_wall) height += 6;                 /* up and over */
         const float bob = 0.3f * sinf((float)(s->tick % 377) * 0.01667f + (float)c->group);
         c->body.vel.y = lerpf(c->body.vel.y, clampf((land + height + bob - c->body.pos.y) * 1.5f, -4, 5), minf(4 * dt, 1));
@@ -1435,7 +1469,8 @@ static void creature_tick(sim *s, u32 i, float dt, int far, tick_ctx *t) {
     c->timer -= dt;
     c->anim_time += dt;
     c->attack_timer = maxf(c->attack_timer - dt, 0);
-    c->stun = maxf(c->stun - dt, 0);
+    if (c->stun > 0) { if ((c->stun -= dt) <= 0) c->stun = -STEADY; }        /* then no blow stops it for a while, or quick ones held it forever */
+    else c->stun = minf(c->stun + dt, 0);
     if (c->burn > 0) {
         c->burn = maxf(c->burn - dt, 0);
         hurt(s, i, 7 * dt, DMG_FIRE, c->body.pos, c->target, 1);     /* the kill goes to the one it was fighting */

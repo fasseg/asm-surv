@@ -768,7 +768,9 @@ static void melee_find(const sim *s, u32 who, float reach, strike *h) {
             const creature *c = &s->creatures[i];
             if (!alive(c)) continue;
             const creature_def *def = &s->c->creatures[c->def];
-            vec3 at = c->body.pos;
+            /* What reaches out with its head can be hit on the head */
+            const vec3 ahead = look_dir(c->yaw, 0), off = v3_sub(eye, c->body.pos);
+            vec3 at = v3_mad(c->body.pos, ahead, clampf(v3_dot(off, ahead), 0, maxf(def->length - def->radius, 0)));
             at.y = clampf(eye.y + dir.y * reach * 0.5f, at.y, at.y + def->height);
             const vec3 to = v3_sub(at, eye);
             const float d = maxf(v3_len(to) - def->radius, 0);

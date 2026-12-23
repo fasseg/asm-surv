@@ -43,7 +43,7 @@ The station tier needed equals the era: stone 0 (none), scrap 1, industrial 2, e
 - `light_radius`, `light_color`, `range`, `noise`, `item_rate`
 
 ## creature
-`name mind model weapon_model loot biomes attack damage_type flying hp speed run_speed damage attack_rate attack_range sight hearing radius height scale group density` (per km2) `raid_cost night_factor resist bleed infect poison` (chance per hit) `tint`
+`name mind model weapon_model loot biomes attack damage_type flying hp speed run_speed damage attack_rate attack_range sight hearing radius length` (from its middle to its nose) `height scale from_day` (before that day it stays in its biomes and 700 m from the start) `group density` (per km2) `raid_cost night_factor resist bleed infect poison` (chance per hit) `tint`
 
 ## node
 - `name model stump_model grounds`, `density` per hectare for coast desert forest highland marsh, `min_height max_height max_slope min_scale max_scale`, `respawn_hours`

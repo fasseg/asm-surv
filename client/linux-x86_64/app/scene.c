@@ -496,7 +496,8 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
 }
 
 /* Teeth and claws start their blow a little out of reach, so the body leaps the rest of the way and back.
-   Heads are longer than the bodies that collide, so whoever stands too close is drawn a step back. */
+   Heads are longer than the bodies that collide, so whoever stands too close is drawn a step back. A low beast keeps
+   further off than a tall one: under the lower edge of the screen nobody would see it bite. */
 static float creature_lunge(const creature *k, const creature_def *d, const rig *body, vec3 pos, float yaw, float scale, vec3 face) {
     if (k->mode == CM_DEAD || d->flying || d->attack_range > 4) return 0;
     const float x = face.x - pos.x, z = face.z - pos.z, dist = sqrtf(x * x + z * z);
@@ -504,7 +505,7 @@ static float creature_lunge(const creature *k, const creature_def *d, const rig 
     const vec3 ahead = look_dir(yaw, 0);
     const float facing = smoothf(0.6f, 0.9f, (ahead.x * x + ahead.z * z) / dist);
     const float blow = k->anim == 3 && k->target_piece == NONE32 ? smoothf(0.1f, 0.3f, k->anim_time) * smoothf(0.75f, 0.4f, k->anim_time) : 0;
-    const float gap = dist + g_assets.models[body->v.model].bounds_min[2] * scale - 0.2f;
+    const float gap = dist + g_assets.models[body->v.model].bounds_min[2] * scale - 0.2f - 1.3f * clampf(face.y - pos.y - d->height, 0, 1);
     return facing * (clampf(gap - 0.1f, 0, 0.9f) * blow + clampf(gap - 0.2f * blow, -0.6f, 0));
 }
 

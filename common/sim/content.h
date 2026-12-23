@@ -145,6 +145,8 @@ typedef struct creature_def {
     float resist[DMG_COUNT];
     float group, density, raid_cost, night_factor; /* density: per km2 */
     float bleed, infect, poison;        /* chance per hit */
+    float length;                       /* from its middle to its nose. 0: no further than its radius */
+    u8 from_day;                        /* before that day it keeps to its regions and far from the start, see too_early */
     float tint[3];
 } creature_def;
 

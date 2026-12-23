@@ -163,7 +163,10 @@ A Raised bed needs the research of the same name, 8 planks, 4 clay and 2 bones. 
 - **Deer** flee. **Boars** and **bears** warn you when you come within 14 m. Back off and they calm down.
 - **Wolves**, **Marsh crawlers** and **Mutants** hunt you, more boldly in groups and at night. Badly hurt ones run.
 - **Scavengers** guard camps and ruins, shoot, and call others. **Heavy scavengers** wear armour and hit twice as hard. Avoid them early on.
-- **Scout drones** watch for about 3 seconds, then call combat drones. Hide in time. They see in the dark.
+- **Scout drones** watch for about 3 seconds, then call others and come down to sting. A few stings later they rise and watch again, so there is time to hide behind trees or walls. While one stings it is within reach of an axe. They see in the dark.
+- **Assault drones** kill in seconds. In your first four days scouts can only call them in the desert and the highland, and nowhere within 700 m of the camp. **Mutants** and **Heavy scavengers** keep away from the camp for the first two days.
+
+Whatever bites stops an arm's length away and faces you. A heavy blow staggers it, but not twice in a row: it will bite back.
 
 Crouching nearly halves the distance from which you are seen, and darkness helps too. A torch in your hand cancels the darkness. Running is heard at 16 m, walking at 7, crouching at 2. A pipe pistol is heard at 90 m, a bow at 6.
 

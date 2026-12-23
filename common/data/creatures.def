@@ -1,4 +1,5 @@
 # Creatures. speed in m/s, attack_rate per second, density per square kilometre, bleed, infect and poison are chances per hit.
+# length: from the middle of the body to the nose. from_day: before that day only in its own biomes and 700 m from the start.
 creature wolf {
   name "Wolf"
   mind predator
@@ -11,10 +12,11 @@ creature wolf {
   damage 12
   damage_type pierce
   attack_rate 0.9
-  attack_range 1.8
+  attack_range 2
   sight 45
   hearing 40
   radius 0.4
+  length 0.8
   height 0.9
   group 3
   density 1.6
@@ -35,10 +37,11 @@ creature boar {
   damage 16
   damage_type blunt
   attack_rate 0.7
-  attack_range 1.7
+  attack_range 1.9
   sight 22
   hearing 30
   radius 0.45
+  length 0.9
   height 0.9
   group 2
   density 1.6
@@ -62,6 +65,7 @@ creature deer {
   sight 60
   hearing 55
   radius 0.4
+  length 0.85
   height 1.5
   group 4
   density 2.6
@@ -79,10 +83,11 @@ creature bear {
   damage 34
   damage_type slash
   attack_rate 0.6
-  attack_range 2.4
+  attack_range 2.2
   sight 35
   hearing 40
   radius 0.75
+  length 1.25
   height 1.6
   density 0.4
   resist blunt 0.3 slash 0.15 pierce 0.1
@@ -101,10 +106,11 @@ creature crawler {
   damage 14
   damage_type pierce
   attack_rate 0.9
-  attack_range 1.7
+  attack_range 1.95
   sight 22
   hearing 50
   radius 0.5
+  length 0.9
   height 0.7
   group 2
   density 2.4
@@ -126,10 +132,11 @@ creature mutant {
   damage 22
   damage_type slash
   attack_rate 0.8
-  attack_range 2.1
+  attack_range 1.8
   sight 32
   hearing 45
   radius 0.45
+  length 0.6
   height 1.9
   group 2
   density 0.9
@@ -139,6 +146,7 @@ creature mutant {
   infect 0.3
   poison 0.1
   raid_cost 3
+  from_day 3
 }
 creature scavenger {
   name "Scavenger"
@@ -190,6 +198,7 @@ creature scavenger_heavy {
   resist blunt 0.3 slash 0.4 pierce 0.35 bullet 0.4 explosive 0.2
   bleed 0.35
   raid_cost 5
+  from_day 3
 }
 creature drone_scout {
   name "Scout drone"
@@ -199,20 +208,20 @@ creature drone_scout {
   biomes coast desert forest highland marsh
   attack beam
   flying 1
-  hp 55
+  hp 32
   speed 4
   run_speed 9
-  damage 7
+  damage 5
   damage_type energy
-  attack_rate 1.5
-  attack_range 30
+  attack_rate 0.5
+  attack_range 9
   sight 70
   hearing 30
   radius 0.35
   height 0.4
   density 0.35
   resist blunt 0.1 slash 0.4 pierce 0.2 fire 0.5
-  raid_cost 3
+  raid_cost 2
 }
 creature drone_assault {
   name "Assault drone"
@@ -236,4 +245,5 @@ creature drone_assault {
   density 0.12
   resist blunt 0.4 slash 0.7 pierce 0.5 bullet 0.35 energy 0.2 fire 0.8 explosive 0.1
   raid_cost 8
+  from_day 5
 }

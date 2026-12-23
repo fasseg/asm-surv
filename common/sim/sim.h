@@ -382,11 +382,11 @@ static inline int at_camp(const sim *s, vec3 pos) {
     const float x = pos.x - s->layout->pois[0].pos.x, z = pos.z - s->layout->pois[0].pos.z;
     return x * x + z * z < CAMP_SAFE * CAMP_SAFE;
 }
-static inline int weather_spares(const sim *s, u32 who) {
+static inline u64 player_ticks(const sim *s, u32 who) {    /* how long they have been in this world, all their visits together */
     const player *const p = &s->players[who];
-    const u64 before = s->rules.online && p->person < MAX_PEOPLE ? s->people[p->person].played : 0;
-    return before + (s->tick - p->since) < NEWCOMER_TICKS && at_camp(s, p->body.pos);
+    return (s->rules.online && p->person < MAX_PEOPLE ? s->people[p->person].played : 0) + (s->tick - p->since);
 }
+static inline int weather_spares(const sim *s, u32 who) { return player_ticks(s, who) < NEWCOMER_TICKS && at_camp(s, s->players[who].body.pos); }
 
 /* --- people.c: who is who, crews, and what belongs to whom --- */
 static inline u32 person_of(const sim *s, u32 who) { return who < MAX_PLAYERS && s->players[who].used ? s->players[who].person : NOBODY; }
