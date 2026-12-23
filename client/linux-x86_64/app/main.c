@@ -231,7 +231,9 @@ static int measure_step(void) {
     return 0;
 }
 
+static int shot_wait;                                  /* frames left for the picture of --shot to be written */
 static void script_step(void) {
+    if (shot_wait && !--shot_wait) eng_quit();
     if (!script) return;
     if (script_ready) { if (g.mode != MODE_GAME) return; script_ready = 0; }
     if (script_wait > 0) { script_wait--; return; }
@@ -250,7 +252,7 @@ static void script_step(void) {
     }
     fclose(script);
     script = 0;
-    if (quit_after_script) eng_quit();
+    if (shot_path) { app_shot(shot_path); shot_wait = 4; } else if (quit_after_script) eng_quit();
 }
 
 /* --- benchmark: a fixed walk through the start area, one run per preset --- */
@@ -689,6 +691,7 @@ int main(int argc, char **argv) {
         else { usage(); return strcmp(a, "--help") != 0; }
     }
     if (record_path && !g.headless) { fputs("asm-surv: --record needs --headless\n", stderr); return 1; }
+    if (shot_path && !script_path) { fputs("asm-surv: --shot needs --exec\n", stderr); return 1; }
     if (find_data(data)) { fprintf(stderr, "asm-surv: data/items.def not found, use --data\n"); return 1; }
     if (content_load(&g.c, app_data_dir)) { fprintf(stderr, "asm-surv: %s\n", g.c.error); return 1; }
     char config_dir[512];
@@ -721,6 +724,5 @@ int main(int argc, char **argv) {
         .flags = ENG_FX | (g.headless ? ENG_HEADLESS : 0) | (validate ? ENG_VALIDATION : 0),
         .init = on_init, .update = on_update, .shutdown = on_shutdown,
     };
-    (void)shot_path;
     return eng_run(&desc);
 }
