@@ -361,7 +361,7 @@ fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f3
         hairline::clear_eyes(o.human, &mut mesh);
         let mut strands = hairline::strands(heads, &mut mesh, matches!(item, "short01" | "short02" | "short04" | "ponytail01"));
         o.human.still(&mut strands);
-        b.add_raw(strands);
+        b.add_raw(simplify_by(&strands, 500, &|_| 3.0));
         hairline::squeeze(&mut mesh);
     }
     o.human.still(&mut mesh);

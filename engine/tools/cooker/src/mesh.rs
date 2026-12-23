@@ -16,6 +16,8 @@ const MIN_REDUCTION: f32 = 0.15;
 const MAX_RELATIVE_ERROR: f32 = 0.2;
 const NORMAL_WEIGHT: f32 = 0.5;
 const PAINT_WEIGHT: f32 = 0.15;
+/// What both count on LOD 1, 2 and 3 of skinned meshes: from afar the outline matters.
+const SKINNED_WEIGHT: [f32; MAX_LODS - 1] = [1.0, 0.3, 0.1];
 /// How much vertex cache efficiency may be traded for less overdraw.
 const OVERDRAW_THRESHOLD: f32 = 1.05;
 
@@ -52,7 +54,7 @@ pub fn cook(source: &Geometry) -> Result<Option<CookedGeometry>> {
     }
 
     let unordered: Vec<Vertex> = vertices.iter().map(|v| v.vertex).collect();
-    let (mut indices, lods) = build_lods(&unordered, &indices);
+    let (mut indices, lods) = build_lods(&unordered, &indices, source.primitive.skin.is_some());
     // LOD 0 comes first, so its order decides the vertex order.
     let vertices = meshopt::optimize_vertex_fetch(&mut indices, &vertices);
     let skinned = source.primitive.skin.is_some();
@@ -116,7 +118,9 @@ fn paint_of(handedness: f32) -> [f32; 3] {
     [part(15, 255), part(7, 255), part(0, 127)]
 }
 
-fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
+/// Hair and lined clothes are full of seams, double sides and separate pieces that would hold up the simplifier at
+/// a third of the way. The far levels of `skinned` meshes may close those and lose pieces as small as their error.
+fn build_lods(vertices: &[Vertex], full: &[u32], skinned: bool) -> (Vec<u32>, Vec<Lod>) {
     let positions: Vec<Vec3> = vertices.iter().map(|v| v.position).collect();
     let painted = vertices.iter().any(|v| v.handedness.abs() != 1.0);
     let attributes: Vec<f32> = vertices
@@ -127,7 +131,6 @@ fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
         })
         .collect();
     let weights = [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT];
-    let weights = &weights[..if painted { 6 } else { 3 }];
     // One entry per vertex is required: the crate hands the raw pointer to C.
     let unlocked = vec![false; vertices.len()];
     let to_mesh_units = meshopt::simplify_scale_decoder(&positions);
@@ -137,22 +140,33 @@ fn build_lods(vertices: &[Vertex], full: &[u32]) -> (Vec<u32>, Vec<Lod>) {
     let mut previous = Lod { ..lods[0] };
     while lods.len() < MAX_LODS && previous.index_count as usize / 3 >= MIN_TRIANGLES {
         let target = previous.index_count as usize / 9 * 3; // a third
-        let mut error = 0.0;
+        let share = if skinned { SKINNED_WEIGHT[lods.len() - 1] } else { 1.0 };
+        let weights = &weights.map(|w| w * share)[..if painted { 6 } else { 3 }];
         // Always from full detail, so errors don't accumulate.
-        let simplified = meshopt::simplify_with_attributes_and_locks_decoder(
-            full,
-            &positions,
-            &attributes,
-            weights,
-            size_of_val(weights),
-            &unlocked,
-            target,
-            MAX_RELATIVE_ERROR,
-            SimplifyOptions::None,
-            Some(&mut error),
-        );
+        let simplify = |options: SimplifyOptions| {
+            let mut error = 0.0;
+            let simplified = meshopt::simplify_with_attributes_and_locks_decoder(
+                full,
+                &positions,
+                &attributes,
+                weights,
+                size_of_val(weights),
+                &unlocked,
+                target,
+                MAX_RELATIVE_ERROR,
+                options,
+                Some(&mut error),
+            );
+            (simplified, error)
+        };
         let limit = previous.index_count as f32 * (1.0 - MIN_REDUCTION);
-        if simplified.is_empty() || simplified.len() as f32 > limit {
+        let useful = |found: &Vec<u32>| !found.is_empty() && found.len() as f32 <= limit;
+        let loose = SimplifyOptions::Prune | SimplifyOptions::Permissive;
+        let (mut simplified, mut error) = simplify(if skinned && lods.len() > 1 { loose } else { SimplifyOptions::None });
+        if skinned && lods.len() == 1 && !useful(&simplified) {
+            (simplified, error) = simplify(loose);
+        }
+        if !useful(&simplified) {
             break;
         }
         previous = Lod {
@@ -186,4 +200,40 @@ fn bounding_sphere(vertices: &[Vertex]) -> [f32; 4] {
 pub fn distance(a: Vec3, b: Vec3) -> f64 {
     let squared = |i: usize| (f64::from(a[i]) - f64::from(b[i])).powi(2);
     (squared(0) + squared(1) + squared(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wavy cloth with two sides that share their positions, and the middle of each quad's uv torn apart by normals.
+    fn cloth() -> (Vec<Vertex>, Vec<u32>) {
+        let (mut vertices, mut indices) = (Vec::new(), Vec::new());
+        for side in [1.0, -1.0f32] {
+            for i in 0..32 * 32 {
+                let base = vertices.len() as u32;
+                let tilt = if i % 2 == 0 { 0.2 } else { -0.2 };
+                for (dx, dy) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                    let (x, y) = ((i % 32 + dx) as f32, (i / 32 + dy) as f32);
+                    let position = [x * 0.02, y * 0.02, (x * 0.3).sin() * 0.01];
+                    vertices.push(Vertex { position, normal: encode_octahedral([tilt, 0.0, side]), handedness: 1.0, ..Vertex::default() });
+                }
+                indices.extend(if side > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] }.map(|i| base + i));
+            }
+        }
+        geometry::weld(&vertices, &indices)
+    }
+
+    #[test]
+    fn far_levels_of_clothes_get_simpler() {
+        let (vertices, indices) = cloth();
+        let lods = build_lods(&vertices, &indices, true).1;
+        assert_eq!(lods.len(), MAX_LODS, "{lods:?}");
+        for pair in lods.windows(2) {
+            assert!(pair[1].index_count * 2 < pair[0].index_count, "{lods:?}");
+            assert!(pair[1].error >= pair[0].error && pair[1].error < 0.1, "{lods:?}");
+        }
+        let rigid = build_lods(&vertices, &indices, false).1;
+        assert!(rigid.last().is_some_and(|l| l.index_count > lods[3].index_count * 2), "{rigid:?}");
+    }
 }
