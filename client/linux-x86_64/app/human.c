@@ -475,7 +475,14 @@ static void bedside(human *h, const human_state *st, xform lain, const pak_clip 
         const float far = v3_dist(at.p, h->stood.p) + (blocked ? 100.0f : 0);
         if (far < least) { least = far; h->bed = (u8)(1 + roll); h->bed_left = (u8)left; h->edge = at; }
     }
+    /* The clips stand him beside the bed on its own level. On a slope the ground there is higher or lower */
+    ray_hit hit;
+    float under = terrain_height(s->ground, h->edge.p.x, h->edge.p.z);
+    if (phys_raycast(s->phys, v3_add(h->edge.p, v3(0, 0.9f, 0)), v3(0, -1, 0), 1.5f, BODY_SOLID, q->body, &hit)) under = maxf(under, h->edge.p.y + 0.9f - hit.t);
+    h->drop = h->bed ? clampf(h->edge.p.y - under, -0.6f, 0.8f) : 0;
 }
+/* Beside the bed he stands on the ground that is there and comes onto the bed's level as he gets in. in: 0 beside it .. 1 in it */
+static xform by_bed(const human *h, float in) { xform at = h->edge; at.p.y -= h->drop * (1 - in); return at; }
 
 /* Does the straight way between two places lead across the bed? Both in the bed's own space, x across and z along it */
 static int crosses(const float half[2], vec3 a, vec3 b) {
@@ -628,7 +635,9 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     const int lying = !st->dead && (st->asleep || st->doing == DOING_LIE), sitting = !st->dead && (st->doing == DOING_SIT || emote == EMOTE_SIT);
     /* At the top of a jump nothing moves up or down for a moment: still in the air */
     h->aloft = st->airborne ? 0.2f : h->aloft - dt;
-    const int flying = h->aloft > 0 && (st->airborne || fabsf(st->vel.y) > 0.05f) && !st->dead && !st->in_water && !lying && !sitting;
+    /* Beside a bed on a slope the game sets him down above the ground: he gets out of it all the same, that is no fall */
+    const int leaves = h->bed && ((h->was_lying && !lying) || (h->rise == 2 && h->moved < 0.6f));
+    const int flying = h->aloft > 0 && (st->airborne || fabsf(st->vel.y) > 0.05f) && !st->dead && !st->in_water && !lying && !sitting && !leaves;
     /* Up to the chest in water he still walks on the bottom */
     const float depth = SEA_LEVEL + g.s->weather.flood - st->pos.y;
     const int afloat = st->in_water && depth > 1.1f;
@@ -701,12 +710,12 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
         /* Out of a bed the way he got in, if he got that far */
         const int settled = h->moved > h->way + 0.5f, lain = h->bed && settled;
         h->rise = !on && !sudden ? !settled ? 3 : 1 + h->was_lying : 0;
-        h->from = h->rise == 2 && lain ? h->edge : h->stood; h->moved = sudden ? 99 : 0;
+        h->from = h->rise == 2 && lain ? by_bed(h, 0) : h->stood; h->moved = sudden ? 99 : 0;
         if (on || !lain || h->rise != 2) h->bed = 0;
         if (there) bedside(h, st, stand, named(h, asleep));
         /* A bed is walked up to at its side, a seat to where its clip begins */
         h->going = on && !sudden; h->way = h->going ? 1e9f : 0; h->hurry = 0; h->went_for = 0; h->heads = yaw_of(h->stood.q);
-        if (h->going) route(h, h->stood.p, h->bed ? h->edge.p : stand.p);
+        if (h->going) route(h, h->stood.p, h->bed ? by_bed(h, 0).p : stand.p);
     } else if (h->was_ground && !squats && !on && !st->dead && !h->came && !h->rise) { h->rise = 4; h->from = h->stood; h->moved = 0; h->going = h->hurry = 0; }
     if (!bed && on) h->bed = 0;                                /* the bed is gone from under him */
     h->was_resting = (u8)on; h->was_lying = (u8)lying; h->was_ground = (u8)squats; h->was_bed = (u8)(bed && (h->was_bed || there || h->sought > 0.5f));
@@ -716,9 +725,9 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     if (on) {
         const pak_clip *const in = h->bed ? named(h, bed_clips[h->bed - 1][0][h->bed_left]) : 0;
         /* At a walk. The clip begins when the body has arrived */
-        if (h->going && walk_on(h, &walked, h->bed ? h->edge : stand, 0, dt)) { h->going = 0; h->way = h->moved; }
+        if (h->going && walk_on(h, &walked, h->bed ? by_bed(h, 0) : stand, 0, dt)) { h->going = 0; h->way = h->moved; }
         if (h->going) { stand = walked; whole = (rig_part){ 0 }; h->walks = 1; }
-        else if (in && h->moved - h->way < length(in)) { whole = (rig_part){ in, h->moved - h->way }; stand = h->edge; }
+        else if (in && h->moved - h->way < length(in)) { whole = (rig_part){ in, h->moved - h->way }; stand = by_bed(h, smoothf(0.25f, 0.6f, (h->moved - h->way) / length(in))); }
         else if (in) whole = (rig_part){ named(h, asleep), h->moved - h->way - length(in), .cut = 1 };
         else if (h->moved < 90) whole = chain(h, lying ? "lie_in" : "sit_in", lying ? asleep : "sit", h->moved - h->way);
     } else if (h->rise) {
@@ -730,7 +739,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
         const float rate = !h->hurry ? 1 : quick && length(quick) > 0.1f ? up / length(quick) : 1.6f;
         if (st->dead || whole.clip) h->rise = 0;
         else if (h->moved < up) h->moved += dt * (rate - 1);
-        if (h->rise && h->moved < up) { whole = (rig_part){ quick ? quick : c, quick ? h->moved / rate : h->moved, .cut = h->rise == 2 && h->bed && p->wholes[0].clip != c && p->wholes[0].clip != quick }; stand = h->from; }
+        if (h->rise && h->moved < up) { whole = (rig_part){ quick ? quick : c, quick ? h->moved / rate : h->moved, .cut = h->rise == 2 && h->bed && p->wholes[0].clip != c && p->wholes[0].clip != quick }; stand = h->rise == 2 && h->bed ? by_bed(h, smoothf(0.6f, 0.2f, h->moved / up)) : h->from; }
         else if (h->rise) {
             if (!h->going) { h->going = 1; h->went_for = 0; h->heads = yaw_of(h->from.q); route(h, h->from.p, stand.p); }
             if (walk_on(h, &walked, stand, speed, dt)) h->rise = 0;

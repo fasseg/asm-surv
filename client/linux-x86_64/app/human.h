@@ -51,7 +51,7 @@ typedef struct human {
     float went_for, heads; vec3 round[2]; u8 rounds;
     /* A bed is got into from beside it: which kind (1 bed, 2 roll on the ground), from which side, where he stands for it,
        its middle and half its width and length */
-    u8 bed, bed_left, was_bed, was_ground; xform edge, cot; float cot_half[2]; float sought;
+    u8 bed, bed_left, was_bed, was_ground; xform edge, cot; float cot_half[2]; float sought, drop;
     /* Who dies on the way goes on for a moment: how he went, how far the body still gets, which way it falls (1 ahead, 2 back) */
     vec3 went, slide; u8 falls;
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
