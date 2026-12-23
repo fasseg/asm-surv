@@ -1242,7 +1242,7 @@ static void raid_wave(sim *s, u32 bi, vec3 at, int wave, int waves, const tick_c
         for (int d = 0; d < s->c->creature_count; d++) {
             const float cost = s->c->creatures[d].raid_cost;
             /* The strongest only join raids that can afford several of them */
-            if (cost <= 0 || cost > budget || (cost > cheapest * 1.5f && cost > strength * 0.4f)) continue;
+            if (cost <= 0 || cost > budget || (cost > cheapest * 1.5f && cost > strength * 0.4f) || too_early(s, &s->c->creatures[d], at, raided(s, bi))) continue;
             if (rng_below(&s->rng, (u32)++n) == 0) pick = d;
         }
         if (pick < 0) break;

@@ -725,7 +725,7 @@ int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     if (getenv("PLAYERS_TIME")) { timing(); return 0; }
     test_same_game(1, 1200, 0);
-    test_same_game(2, 2400, 0);
+    test_same_game(2, 3200, 0);
     test_same_game(2, 3200, 1);
     test_same_game(MAX_PLAYERS, 600, 1);
     test_nothing_doubled();

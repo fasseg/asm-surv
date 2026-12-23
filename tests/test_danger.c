@@ -150,6 +150,25 @@ static void test_early(void) {
     CHECK(!called(30, BIOME_FOREST, 400, 0.01), "a newcomer to a server that has run for a month");
     CHECK(called(30, BIOME_FOREST, 400, d) >= 1, "and once they are no newcomer any more");
     unhush(density);
+    /* The strongest raid there is, on a base near the start */
+    for (int late = 0; late < 2; late++) {
+        int strong = 0, all = 0;
+        for (u64 k = 0; k < 4; k++) {
+            sim *s = field(k + 1);
+            s->layout->pois[0] = (poi){ .kind = POI_START, .pos = v3(300, 20, 0) };
+            s->layout->poi_count = 1;
+            s->time += (late ? 9 : 2) * DAY_SECONDS;
+            s->players[0].cheats.god = s->players[0].cheats.build_free = 1;
+            const sim_cmd build = { .kind = CMD_BUILD, .trusted = 1, .a = (u32)content_find_piece(&C, "foundation_wood"), .pos = v3(0, 20.3f, -4) };
+            sim_tick(s, 0, 0, &build, 1);
+            raid_start(s, 0, 100);
+            int most = 0, any = 0;
+            for (int t = 0; t < 60 * SIM_HZ; t++) { sim_tick(s, 0, 0, 0, 0); most = maxi(most, about(s, "drone_assault")); int n = 0; for (int i = 0; i < s->creature_top; i++) n += s->creatures[i].used && s->creatures[i].raid; any = maxi(any, n); }
+            strong += most; all += any;
+            sim_destroy(s);
+        }
+        CHECK(all > 8 && (late ? strong > 0 : !strong), "a raid %s: %d assault drones among %d", late ? "on day 10" : "on day 3", strong, all);
+    }
     /* A radio tower in the forest near the start: who holds it? */
     for (int late = 0; late < 2; late++) {
         int strong = 0, any = 0;
