@@ -13,6 +13,14 @@ static const void *table(const u8 *base, u64 size, u32 offset, u32 count, size_t
     return base + offset;
 }
 
+u32 assets_skinned(u16 model) {
+    if (model >= g_assets.model_count) return 0;
+    u32 sum = 0;
+    const pak_part *parts = &g_assets.parts[g_assets.models[model].first_part];
+    for (u32 i = 0; i < g_assets.models[model].part_count; i++) if (parts[i].skin_first != 0xffffffffu) sum += parts[i].vertex_count;
+    return sum;
+}
+
 int assets_model(const char *name) {
     for (u32 i = 0; i < g_assets.model_count; i++) if (!strncmp(g_assets.models[i].name, name, 40)) return (int)i;
     return -1;

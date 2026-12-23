@@ -22,6 +22,7 @@ typedef struct human {
     rig body, hair, jeans, worn[WEAR_COUNT];
     rig held; thing thing; xform inside, held_at; float size;
     u16 held_item, worn_item[WEAR_COUNT];
+    u8 fine, open;                                          /* seen large enough for the eyes, for the inside of the mouth. See leave_out */
     u32 look; int cover;                                    /* what body and clothes were made for; what is left of the hair, see dress */
     int shown, fresh;                                       /* all zero = nobody. fresh: something on him has no pose yet */
     u8 came;                                                /* seen for the first time: what he does began before, and is shown as done */

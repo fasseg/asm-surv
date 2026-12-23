@@ -27,6 +27,7 @@ typedef struct app {
     float yaw, pitch;                                      /* the live view, sampled by each tick */
     /* View */
     vec3 eye; float eye_yaw, eye_pitch, fov;
+    float height;                                          /* of the picture, pixels */
     float time;                                            /* real seconds since start */
     int debug_boxes, debug_nets, debug_ai, stat;           /* overlays */
     float hurt, won;
@@ -53,3 +54,5 @@ int scene_person(u32 who, vec3 *head);                     /* another player's h
 float online_talks(u32 who);                               /* ui/online.c: seconds a chat line of theirs still shows */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count, u32 seed);                     /* up to 128 dressed people ahead of the player, to measure with. 0 removes them. The seed picks their looks and gear */
+void scene_crowd_gear(const u16 *gear);                     /* what all of them wear instead, by slot. 0: their own again */
+void scene_crowd_print(void);                               /* what they take: parts, copies, draws, whether somebody lacks something */

@@ -543,6 +543,7 @@ static void timings(const eng_frame *f) {
 
 static void on_update(void *user, const eng_frame *f) {
     (void)user;
+    g.height = (float)f->height;
     const eng_input *in = input_get((float)f->width, (float)f->height);
     g.aiming = in->buttons >> 1 & 1;
     /* A world on a server keeps real time, also without a window */

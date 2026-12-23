@@ -225,6 +225,34 @@ int rig_create(rig *r, int model, u32 tint) {
     return 0;
 }
 
+int rig_leave_out(rig *r, u64 parts) {
+    const u64 changed = r->out ^ parts;
+    if (!changed || !r->v.count) return 0;
+    int back = 0;
+    const pak_part *all = &g_assets.parts[g_assets.models[r->v.model].first_part];
+    pooled *p = r->slot >= 0 ? &pool[r->slot] : 0;
+    for (u32 i = 0; i < r->v.count; i++) {
+        if (!(changed >> i & 1)) continue;
+        u32 *mesh = &scene->mesh[r->v.base + i];
+        const int posed = all[i].skin_first != NONE32;
+        if (parts >> i & 1) {
+            *mesh = ENG_NO_MESH;
+            if (posed && p && p->meshes[i] != NONE32) { eng_skin_destroy(p->meshes[i]); p->meshes[i] = NONE32; copies_given++; }
+            continue;
+        }
+        *mesh = all[i].mesh;
+        if (!posed) continue;
+        const u32 id = p ? eng_skin_create(all[i].mesh, all[i].skin_first, all[i].vertex_count) : ENG_NO_MESH;
+        if (id == ENG_NO_MESH) { no_copy(r, i); continue; }
+        copies_made++;
+        p->meshes[i] = *mesh = id;
+        back = 1;
+    }
+    r->out = parts;
+    eng_scene_touch(r->v.base, r->v.count, 0);
+    return back;
+}
+
 void rig_free(rig *r) {
     if (r->slot >= 0 && pool[r->slot].busy) pooled_give(&pool[r->slot]);
     r->slot = -1;
@@ -241,6 +269,21 @@ static void rig_place(const rig *r, vec3 pos, quat rot, float scale) {
         } else place(r->v.base + i, pos, rot, scale);
     }
     eng_scene_touch(r->v.base, r->v.count, 1);
+}
+
+/* Whether a skeleton begins with all bones of another, as the coat's does with the body's */
+static int begins_with(int skeleton, int with) {
+    static u8 known[MAX_SKELETONS][MAX_SKELETONS];              /* 1 no, 2 yes */
+    u8 *k = &known[skeleton][with];
+    if (*k) return *k == 2;
+    const pak_skeleton *a = &g_assets.skeletons[skeleton], *b = &g_assets.skeletons[with];
+    int same = a->bone_count >= b->bone_count;
+    for (u32 i = 0; same && i < b->bone_count; i++) {
+        const pak_bone *x = &g_assets.bones[a->first_bone + i], *y = &g_assets.bones[b->first_bone + i];
+        same = !strcmp(x->name, y->name) && !memcmp(x->inverse_bind, y->inverse_bind, sizeof x->inverse_bind);
+    }
+    *k = same ? 2 : 1;
+    return same;
 }
 
 static void rig_pose(const rig *r, int driver, const bone_pose *global, const rig *leader) {
@@ -449,6 +492,7 @@ void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, q
             r->global[i] = (bone_pose){ v3_add(p->pos, v3_mul(quat_rotate(p->rot, v3(b->pos[0], b->pos[1], b->pos[2])), p->scale)), turns ? quat_mul(p->rot, turns[i]) : p->rot, p->scale };
         }
         rig_pose(r, own, r->global, own == lead && !turns ? leader : 0);
+        if (turns && sent == r && begins_with(own, lead)) sent = leader;    /* the leader and the rest can take these */
     }
     rig_place(r, pos, rot, scale);
 }

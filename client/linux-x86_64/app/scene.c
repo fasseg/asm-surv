@@ -1029,15 +1029,23 @@ static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
 enum { CROWD_MAX = 128 };
 static human crowd[CROWD_MAX];
 static int crowd_count;
+static u32 crowd_bones;                                                 /* the most a frame sent */
 static u32 crowd_seed;
 static vec3 crowd_at;
 static float crowd_yaw, crowd_time;
 static vec3 crowd_head[CROWD_MAX];
+static u16 crowd_gear[WEAR_COUNT]; static u8 crowd_alike;
+
+void scene_crowd_gear(const u16 *gear) {
+    crowd_alike = gear != 0;
+    if (gear) memcpy(crowd_gear, gear, sizeof crowd_gear);
+}
 
 void scene_crowd(int count, u32 seed) {
     crowd_seed = seed;
     crowd_count = attached ? clampi(count, 0, CROWD_MAX) : 0;
     for (int i = crowd_count; i < CROWD_MAX; i++) human_free(&crowd[i]);
+    crowd_bones = 0;
     if (!crowd_count) return;
     crowd_at = me()->body.pos;
     crowd_yaw = g.yaw;
@@ -1076,11 +1084,42 @@ static void crowd_frame(const sim *s, float dt) {
         st.yaw = speed > 0 ? atan2f(-st.vel.x, -st.vel.z) : crowd_yaw + PI_F + (float)(h >> 4 & 15) * 0.1f - 0.75f;
         for (int w = 0; w < WEAR_COUNT; w++) {
             const u32 k = hash_u32(h + (u32)w);
-            st.worn[w] = wears[w] && k % 10 < 7 ? wear[w][(k >> 8) % (u32)wears[w]] : NONE16;
+            st.worn[w] = crowd_alike ? crowd_gear[w] : wears[w] && k % 10 < 7 ? wear[w][(k >> 8) % (u32)wears[w]] : NONE16;
         }
         human_show(&crowd[i], s->c, &st, dt, human_due(&crowd[i], v3_dist(st.pos, g.eye) * scope, (u32)i, frame));
         crowd_head[i] = v3_add(st.pos, v3(0, st.crouching ? 1.25f : 1.75f, 0));
     }
+    eng_skin_usage u;
+    eng_skin_usage_get(&u);
+    if (u.bones > crowd_bones) crowd_bones = u.bones;
+}
+
+void scene_crowd_print(void) {
+    if (!crowd_count) return;
+    static u32 meshes[CROWD_MAX * 128];
+    u32 parts = 0, out = 0, posed = 0, vertices = 0, shared = 0, lacking = 0;
+    const eng_scene *es = eng_scene_get();
+    for (int i = 0; i < crowd_count; i++) {
+        const human *h = &crowd[i];
+        const rig *of[4 + WEAR_COUNT] = { &h->body, &h->hair, &h->jeans, &h->held };
+        for (int w = 0; w < WEAR_COUNT; w++) { of[4 + w] = &h->worn[w]; lacking += h->worn_item[w] != NONE16 && !h->worn[w].v.count; }
+        for (int k = 0; k < 4 + WEAR_COUNT; k++) for (u32 p = 0; p < of[k]->v.count; p++) {
+            const pak_part *part = &g_assets.parts[g_assets.models[of[k]->v.model].first_part + p];
+            const u32 mesh = es->mesh[of[k]->v.base + p];
+            if (of[k]->out >> p & 1) { out++; continue; }
+            if (mesh == ENG_NO_MESH) { lacking++; continue; }
+            parts++;
+            if (part->skin_first != NONE32) { posed++; vertices += part->vertex_count; continue; }
+            u32 at = 0;                                     /* rigid ones are drawn together with their like */
+            while (at < shared && meshes[at] != mesh) at++;
+            if (at == shared && shared < COUNT(meshes)) meshes[shared++] = mesh;
+        }
+    }
+    char line[240];
+    snprintf(line, sizeof line, "crowd: %d people of %u parts, %u more left out; %u posed with %u vertices, a draw each, and %u others that share %u draws; %u parts lacking; at most %u of %d bones a frame",
+             crowd_count, parts, out, posed, vertices, parts - posed, shared, lacking, crowd_bones, ENG_MAX_BONES);
+    console_print("%s", line);
+    log_msg("%s", line);
 }
 
 /* Where the heads of others are on the screen right now, for their names. The measuring crowd stands in for people in ui.demo */

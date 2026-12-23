@@ -62,6 +62,7 @@ typedef struct rig_person {
 typedef struct rig {
     vis v;
     int slot;                                               /* pool entry, -1 = rigid */
+    u64 out;                                                /* parts left out, see rig_leave_out */
     int clip, last_clip; float time, last_time, fade;
     rig_motion motion; float phase;                         /* of the gait, shared by walk and run */
     bone_pose global[MAX_BONES_PER_RIG];                    /* model space, for held things */
@@ -69,6 +70,8 @@ typedef struct rig {
 } rig;
 int rig_create(rig *r, int pak_model, u32 tint);            /* 0 ok */
 void rig_free(rig *r);
+/* Leaves parts out, one bit each, and gives their copies back. Whether one came back: it needs a pose before it shows. */
+int rig_leave_out(rig *r, u64 parts);
 /* Advances and poses. clip: index into rig_clips. time < 0 lets it run by itself.
    With motion.walk set, idle, walk and run are one blend by motion.speed whose feet keep up with the ground. */
 enum { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE, CLIP_JUMP, CLIP_SWING, CLIP_AIM, CLIP_SHOOT, CLIP_CROUCH, CLIP_COUNT };

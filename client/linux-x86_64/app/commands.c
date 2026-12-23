@@ -191,9 +191,28 @@ static void c_crowd(int argc, const char **argv) {
     NEED_GAME
     NUMBER(n, 1, 40);
     NUMBER(seed, 2, 0);
+    if (argc < 4) { scene_crowd_gear(0); scene_crowd((int)n, (u32)seed); return; }
+    /* Named clothes, or in every slot what gives the engine most to do */
+    const content *c = &g.c;
+    u16 gear[WEAR_COUNT];
+    memset(gear, 0xff, sizeof gear);
+    if (!strcmp(argv[3], "heavy")) {
+        u32 most[WEAR_COUNT] = { 0 };
+        for (int i = 0; i < c->item_count; i++) {
+            const item_def *d = &c->items[i];
+            const u32 size = d->wear < WEAR_COUNT && d->model != NONE16 ? assets_skinned(g_assets.model_of[d->model]) : 0;
+            if (size > (d->wear < WEAR_COUNT ? most[d->wear] : 0)) { most[d->wear] = size; gear[d->wear] = (u16)i; }
+        }
+    } else for (int i = 3; i < argc; i++) {
+        const int item = content_find_item(c, argv[i]);
+        if (item < 0 || c->items[item].wear >= WEAR_COUNT) { console_print("%s can't be worn", argv[i]); return; }
+        gear[c->items[item].wear] = (u16)item;
+    }
+    for (int i = 0; i < WEAR_COUNT; i++) if (gear[i] != NONE16) log_msg("crowd: %s %s", wear_slot_names[i], c->items[gear[i]].id);
+    scene_crowd_gear(gear);
     scene_crowd((int)n, (u32)seed);
 }
-static void c_pool(int argc, const char **argv) { (void)argc; (void)argv; vis_pool_print(); }
+static void c_pool(int argc, const char **argv) { (void)argc; (void)argv; vis_pool_print(); scene_crowd_print(); }
 static void c_pool_churn(int argc, const char **argv) {
     NEED_GAME
     NUMBER(n, 1, 0);
@@ -365,7 +384,7 @@ void commands_init(void) {
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
     cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
-    cmd_register("crowd", "[count] [seed]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
+    cmd_register("crowd", "[count] [seed] [heavy | <item>...]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
     cmd_register("pool", "", "the skinned copies of characters and clothes", 0, c_pool, 0);
     cmd_register("pool.churn", "[count] [seed]", "unseen dressed parts that come and go, a third of them with every call, 0 removes them", C, c_pool_churn, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);

@@ -34,7 +34,7 @@ static const u8 hair_of[LOOK_SKINS][LOOK_HAIR_TINTS] = { { 0, 1, 2, 3, 4, 5 }, {
 static const u8 eyes_of[LOOK_SKINS][LOOK_EYES] = { { 1, 3, 2, 0 }, { 0, 1, 0, 2 }, { 0, 0, 1, 0 } };
 static const u32 shirt_tints[LOOK_SHIRTS] = { 0x2b1f1a, 0x475459, 0x12174d, 0x17291f, 0x2e5473, 0x171717, 0x38331a, 0x1a263d };
 static const u32 skin_tints[2][LOOK_SKINS] = { { 0xffffff, 0x8f9694, 0x292f3b }, { 0xcac2ae, 0xbfcfc4, 0x242830 } };  /* of the arms, against the light man's */
-enum { PART_SHIRT, PART_IRIS, PART_FACE_HAIR };             /* the first parts of char_man_* and char_woman_*, see FORMAT.md */
+enum { PART_SHIRT, PART_IRIS, PART_FACE_HAIR, PART_EYES, PART_TEETH, PART_TONGUE, PART_MOUTH, PART_SHOES };   /* of char_man_* and char_woman_*, see FORMAT.md */
 
 static u32 hair_color(look_parts l) { return 0x80000000u | hair_tints[hair_of[l.skin][l.hair_tint]]; }
 u32 look_skin_tint(look_parts l) { return TINT_INDOOR & skin_tints[l.woman][l.skin]; }
@@ -45,7 +45,7 @@ static int wears(const human *h, int slot, const char *model) {
     if (!h->worn[slot].v.count) return 0;
     const char *name = g_assets.models[h->worn[slot].v.model].name;
     const size_t n = strlen(model);
-    return !strncmp(name, model, n) && (!name[n] || !strcmp(name + n, "_w"));
+    return !strncmp(name, model, n) && (!name[n] || name[n] == '-' || !strcmp(name + n, "_w"));
 }
 
 /* The model of an item for this body */
@@ -117,6 +117,25 @@ static void dress(human *h, const content *c, const human_state *st) {
     const int bare = !wears(h, WEAR_LEGS, "wear_trousers") && !wears(h, WEAR_TORSO, "wear_hazmat") && !wears(h, WEAR_TORSO, "wear_exosuit");
     if (!bare) rig_free(&h->jeans);
     else if (!h->jeans.v.count) { rig_create(&h->jeans, assets_model(l.woman ? "wear_jeans_w" : "wear_jeans"), TINT_DEFAULT); h->fresh = 1; }
+}
+
+/* What nobody can see is not there: it would be posed and drawn like the rest. What counts is how large he is seen, so a
+ * scope brings it back. Sizes are pixels to the metre */
+static void leave_out(human *h, const human_state *st) {
+    enum { FINE = 45, OPEN = 110 };                         /* an iris is half a pixel wide, an open mouth two pixels high */
+    const float size = g.height * set.scale / (2 * tanf(g.fov * PI_F / 360) * maxf(v3_dist(st->pos, g.eye), 0.5f));
+    h->fine = size > (h->fine ? FINE * 0.9f : FINE);
+    h->open = size > (h->open ? OPEN * 0.9f : OPEN) || (h->fine && (st->talk > 0 || st->dead));
+    const int suit = wears(h, WEAR_TORSO, "wear_hazmat") || wears(h, WEAR_TORSO, "wear_exosuit");
+    const int closed = suit || (!h->fine && wears(h, WEAR_TORSO, "wear_coat"));
+    const int shod = wears(h, WEAR_FEET, "wear_boots") || wears(h, WEAR_FEET, "wear_boots_sealed") || wears(h, WEAR_TORSO, "wear_hazmat");
+    u64 out = 0;
+    if (closed) out |= 1u << PART_SHIRT;
+    if (!h->fine) out |= 1u << PART_IRIS | 1u << PART_EYES;
+    if (!h->open) out |= 1u << PART_TEETH | 1u << PART_TONGUE | 1u << PART_MOUTH;
+    if (shod) out |= 1u << PART_SHOES;
+    h->fresh |= rig_leave_out(&h->body, out);
+    if (wears(h, WEAR_LEGS, "wear_trousers")) h->fresh |= rig_leave_out(&h->worn[WEAR_LEGS], suit ? ~(u64)0 : 0);
 }
 
 /* --- arms --- */
@@ -698,6 +717,7 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
         h->ease.hp = st->hp;
     }
     dress(h, c, st);
+    leave_out(h, st);
     timers(h, st, dt);
     const style k = h->thing.style;
     const int bow = k == HOLD_BOW, gun = k >= HOLD_PISTOL && k <= HOLD_HIP;
@@ -722,12 +742,14 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     const int posed = rig_step(&h->body, -1, -1, dt, pose || h->fresh);
     if (posed) { rig_ground(&h->body, pos, q, 1, h->waited); find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, h->waited); }
     if (posed) h->fresh = 0;
-    rig_show(&h->body, pos, q, 1, posed);
+    /* The coat's bones are the body's and a few more: sent first, they serve everything he wears, and a crowd's fit a frame */
+    const int coat = posed && wears(h, WEAR_TORSO, "wear_coat");
+    if (coat) { coat_follow(h, &h->worn[WEAR_TORSO], st, pos, q, h->waited); rig_follow(&h->body, &h->body, pos, q, 1, 1); }
+    else rig_show(&h->body, pos, q, 1, posed);
     rig_follow(&h->hair, &h->body, pos, q, 1, posed);
     rig_follow(&h->jeans, &h->body, pos, q, 1, posed);
     for (int i = 0; i < WEAR_COUNT; i++) {
-        if (posed && i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, pos, q, h->waited);
-        else rig_follow(&h->worn[i], &h->body, pos, q, 1, posed);
+        if (!coat || i != WEAR_TORSO) rig_follow(&h->worn[i], &h->body, pos, q, 1, posed);
     }
     if (posed) h->waited = 0;
     h->tip_shown = 0;
