@@ -16,7 +16,9 @@ const MIN_REDUCTION: f32 = 0.15;
 const MAX_RELATIVE_ERROR: f32 = 0.2;
 const NORMAL_WEIGHT: f32 = 0.5;
 const PAINT_WEIGHT: f32 = 0.15;
-/// What both count on LOD 1, 2 and 3 of skinned meshes: from afar the outline matters.
+/// A metre that the picture slides over a skinned mesh counts as this many metres of deformation.
+const SLIDE_WEIGHT: f32 = 0.5;
+/// What normals and paint count on LOD 1, 2 and 3 of skinned meshes: from afar the outline matters.
 const SKINNED_WEIGHT: [f32; MAX_LODS - 1] = [1.0, 0.3, 0.1];
 /// How much vertex cache efficiency may be traded for less overdraw.
 const OVERDRAW_THRESHOLD: f32 = 1.05;
@@ -126,14 +128,14 @@ fn build_lods(vertices: &[Vertex], full: &[u32], skinned: bool) -> (Vec<u32>, Ve
     let attributes: Vec<f32> = vertices
         .iter()
         .flat_map(|v| {
-            let paint = if painted { paint_of(v.handedness).to_vec() } else { Vec::new() };
-            crate::pak::decode_octahedral(v.normal).into_iter().chain(paint)
+            let paint = if painted { paint_of(v.handedness) } else { [0.0; 3] };
+            crate::pak::decode_octahedral(v.normal).into_iter().chain(paint).chain(v.uv)
         })
         .collect();
-    let weights = [NORMAL_WEIGHT, NORMAL_WEIGHT, NORMAL_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT, PAINT_WEIGHT];
     // One entry per vertex is required: the crate hands the raw pointer to C.
     let unlocked = vec![false; vertices.len()];
     let to_mesh_units = meshopt::simplify_scale_decoder(&positions);
+    let slide = if skinned { SLIDE_WEIGHT * metres_per_uv(vertices, full) / to_mesh_units.max(1e-6) } else { 0.0 };
 
     let mut indices = optimize_order(full, &positions);
     let mut lods = vec![Lod { first_index: 0, index_count: full.len() as u32, error: 0.0 }];
@@ -141,7 +143,8 @@ fn build_lods(vertices: &[Vertex], full: &[u32], skinned: bool) -> (Vec<u32>, Ve
     while lods.len() < MAX_LODS && previous.index_count as usize / 3 >= MIN_TRIANGLES {
         let target = previous.index_count as usize / 9 * 3; // a third
         let share = if skinned { SKINNED_WEIGHT[lods.len() - 1] } else { 1.0 };
-        let weights = &weights.map(|w| w * share)[..if painted { 6 } else { 3 }];
+        let (normal, paint) = (NORMAL_WEIGHT * share, PAINT_WEIGHT * share);
+        let weights = &[normal, normal, normal, paint, paint, paint, slide, slide];
         // Always from full detail, so errors don't accumulate.
         let simplify = |options: SimplifyOptions| {
             let mut error = 0.0;
@@ -178,6 +181,20 @@ fn build_lods(vertices: &[Vertex], full: &[u32], skinned: bool) -> (Vec<u32>, Ve
         lods.push(previous);
     }
     (indices, lods)
+}
+
+/// How large the picture is on the mesh.
+fn metres_per_uv(vertices: &[Vertex], indices: &[u32]) -> f32 {
+    let (mut area, mut uv_area) = (0.0f32, 0.0f32);
+    for t in indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| &vertices[i as usize]);
+        let edge = |p: &Vertex| [0, 1, 2].map(|k| p.position[k] - a.position[k]);
+        let (e, f) = (edge(b), edge(c));
+        let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+        area += n.iter().map(|v| v * v).sum::<f32>().sqrt();
+        uv_area += ((b.uv[0] - a.uv[0]) * (c.uv[1] - a.uv[1]) - (b.uv[1] - a.uv[1]) * (c.uv[0] - a.uv[0])).abs();
+    }
+    if uv_area > 1e-9 { (area / uv_area).sqrt() } else { 0.0 }
 }
 
 fn optimize_order(indices: &[u32], positions: &[Vec3]) -> Vec<u32> {
