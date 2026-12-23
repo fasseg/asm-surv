@@ -25,6 +25,7 @@ static faller fallers[16];
 static vec3 player_prev; static float eye_prev, eye_now;
 static human self;
 static human others[MAX_PLAYERS]; static vec3 other_prev[MAX_PLAYERS]; static float other_shot[MAX_PLAYERS];      /* everybody else in a shared world */
+static u8 swung[MAX_PLAYERS];                                /* a blow has begun: one that follows another at once would not show otherwise */
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, swing_time = 1, kick, land_dip, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
@@ -240,6 +241,7 @@ static void on_event(sim *s, const sim_event *e) {
     /* What somebody else does is heard from where they are, and moves neither our hands nor our view */
     const int other = e->who < MAX_PLAYERS && e->who != g.me;
     if (!other) hands_event(s, e);
+    if (e->kind == EV_SWING && e->who < MAX_PLAYERS) swung[e->who] = 1;
     if (other) switch ((event_kind)e->kind) {
     case EV_SWING: sound_at("swing", e->pos, 0.7f, 25); return;
     case EV_PLAYER_HURT: if (e->value >= 2) sound_at("hurt", e->pos, 0.9f, 40); return;
@@ -694,7 +696,7 @@ static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
         if (!player_rests(p)) st.yaw = g.yaw;
         st.pitch = p->life.sleeping ? 0 : g.pitch;
         st.talk = online_talks(g.me);
-        st.swinging = swing_t < 1;
+        st.swinging = swing_t < 1 && !swung[g.me]; swung[g.me] = 0;
         st.shooting = kick > 0;
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
         hands_hide();
@@ -811,7 +813,7 @@ static void others_frame(const sim *s, float alpha, float dt) {
         if (!here || dist > 320) { if (h->shown) human_free(h); if ((int)i < crowd_count && i != g.me) { person_here[i] = 1; person_head[i] = crowd_head[i]; } continue; }
         human_state st = human_of(s, p, feet, alpha);
         st.talk = online_talks(i);
-        st.swinging = p->swing > 0;
+        st.swinging = p->swing > 0 && !swung[i]; swung[i] = 0;
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));

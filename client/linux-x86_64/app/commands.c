@@ -152,6 +152,16 @@ static void c_kill(int argc, const char **argv) {
     for (u32 i = 0; i < MAX_CREATURES; i++) if (g.s->creatures[i].used && g.s->creatures[i].mode != CM_DEAD) { creature_damage(g.s, i, 1e6f, DMG_EXPLOSIVE, me()->body.pos, g.me); n++; }
     console_print("%d creatures", n);
 }
+/* A blow from a side, to see how it is taken */
+static void c_hurt(int argc, const char **argv) {
+    NEED_GAME
+    static const char *const sides[4] = { "front", "right", "back", "left" };
+    const int side = argc > 1 ? one_of(sides, 4, argv[1]) : 0;
+    NUMBER(points, 2, 5);
+    if (side < 0) { console_print("hurt [front|right|back|left] [points]"); return; }
+    const float yaw = me()->yaw - (float)side * PI_F / 2;
+    player_hurt(g.s, g.me, clampf(points, 0, 1000), v3_add(me()->body.pos, v3_mul(look_dir(yaw, 0), 2)));
+}
 static void c_raid(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 20); raid_start(g.s, g.me, clampf(n, 1, 200)); }
 static void c_climate(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 0); g.s->climate_stage = (u8)clampi((int)n, 0, 5); }
 static void c_place(int argc, const char **argv) {
@@ -351,6 +361,7 @@ void commands_init(void) {
     cmd_register("insight", "<points>", "research points", C, c_insight, 0);
     cmd_register("heal", "", "full health, no afflictions", C, c_heal, 0);
     cmd_register("kill", "[me]", "every creature, or you", C, c_kill, 0);
+    cmd_register("hurt", "[front|right|back|left] [points]", "a blow from that side", C, c_hurt, 0);
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
     cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
