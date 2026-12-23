@@ -11,7 +11,7 @@ static int hint_step;
 typedef struct mark { u32 node; vec3 at; float dist, shown; u8 free; } mark;
 static mark marks[16]; static int mark_count; static float mark_at;
 
-void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = mark_count = 0; mark_at = 0; }
+void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = mark_count = 0; mark_at = 0; harm_reset(); }
 
 static note *note_add(color c) {
     if (note_count == (int)COUNT(notes)) { memmove(notes, notes + 1, sizeof notes - sizeof *notes); note_count--; }
@@ -33,6 +33,7 @@ static void show_banner(const char *title, const char *sub) {
 
 void hud_event(sim *s, const sim_event *e) {
     const content *c = s->c;
+    harm_event(s, e);
     switch ((event_kind)e->kind) {
     case EV_MESSAGE: hud_note(C_TEXT, "%s", e->text); audio_play(audio_sound("message"), BUS_UI, 0.4f, 1); break;
     case EV_PICKUP:
@@ -46,8 +47,8 @@ void hud_event(sim *s, const sim_event *e) {
     case EV_ITEM_BROKE: hud_note(C_BAD, "%s broke", c->items[e->id].name); break;
     case EV_CREW: crew_event(s, e); break;
     case EV_LOCK: if (e->who == g.me) crew_event(s, e); break;
-    case EV_HIT_CREATURE: hit_mark = 0.25f; break;
-    case EV_CREATURE_DIED: if (e->value > 0) kill_mark = 0.6f; break;
+    case EV_HIT_CREATURE: if (e->who == g.me) hit_mark = 0.25f; break;
+    case EV_CREATURE_DIED: if (e->value > 0 && e->who == g.me) kill_mark = 0.6f; break;
     case EV_RAID_START: show_banner("Raid incoming", "They heard your machines. Get behind walls."); break;
     case EV_RAID_END: show_banner(e->value > 0 ? "Raid repelled" : "The raiders left", ""); break;
     case EV_WEATHER: if (e->id != WEATHER_CLEAR && e->id != WEATHER_OVERCAST) hud_note(C_ACCENT, "%s coming in", weather_names[e->id]); break;
@@ -110,7 +111,7 @@ static void compass(const sim *s) {
         ui_box((rect){ x - 4, y + 19, 8, 8 }, k, i < 0 ? 4 : 1);
         if (fabsf(x - cx) >= best) continue;                   /* one name, the one closest to the middle */
         best = fabsf(x - cx); label_x = x; label_c = k;
-        snprintf(label, sizeof label, "%s %.0f m", i < 0 ? "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
+        snprintf(label, sizeof label, "%s %.0f m", i < 0 ? me()->bed_piece != NONE32 ? "Bed" : "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
     }
     scan_update(s);
     for (int i = scan_count - 1; i >= 0; i--) {
@@ -123,7 +124,25 @@ static void compass(const sim *s) {
         snprintf(label, sizeof label, "%s %.0f m", s->c->nodes[n->type].name, (double)scan_marks[i].dist);
     }
     online_compass(p, cx, y, half, &best, label, sizeof label, &label_x, &label_c);
-    if (label[0]) ui_text(label_x, y + 30, 14, label_c, CENTER, label);
+    /* One's own things are never out of sight: at the end of the strip when they lie behind, and always with the distance */
+    vec3 fell[6];
+    const int graves = grave_marks(fell, COUNT(fell));
+    float from_x = 0, to_x = 0;
+    for (int i = graves - 1; i >= 0; i--) {
+        const float dist = hypotf(fell[i].x - p.x, fell[i].z - p.z), true_x = compass_x(p, fell[i], cx);
+        const float x = clampf(true_x, cx - half + 8, cx + half - 8);
+        if (true_x != x && i) continue;
+        ui_box((rect){ x - 6, y + 17, 12, 12 }, RGBA(0, 0, 0, 170), 6);
+        ui_box((rect){ x - 4.5f, y + 18.5f, 9, 9 }, C_LOST, 4.5f);
+        if (i) continue;                                       /* the last death has its name there */
+        char text[48];
+        snprintf(text, sizeof text, "Your things %.0f m", (double)dist);
+        const float w = ui_width(text, 14), left = clampf(x - w * 0.5f, cx - half, cx + half - w);
+        ui_text(left, y + 30, 14, C_LOST, LEFT, text);
+        from_x = left - 8; to_x = left + w + 8;
+    }
+    const float lw = ui_width(label, 14) * 0.5f;
+    if (label[0] && (to_x <= from_x || label_x + lw < from_x || label_x - lw > to_x)) ui_text(label_x, y + 30, 14, label_c, CENTER, label);
     ui_unclip();
 }
 
@@ -181,15 +200,119 @@ static void hotbar(sim *s) {
     if (stack_empty(h)) return;
     const item_def *d = &s->c->items[h->item];
     ui_text(ui.w * 0.5f, y - 28, 17, fade(quality_color(h->quality), 0.9f), CENTER, d->name);
-    if (d->attack == ATTACK_GUN || d->attack == ATTACK_BEAM || d->attack == ATTACK_BOW) {
+    if (d->attack == ATTACK_GUN || d->attack == ATTACK_BEAM || d->attack == ATTACK_BOW || (d->attack == ATTACK_THROW && d->ammo != NONE16)) {
         item_stats st;
         stack_stats(s->c, h, &st);
         const float ax = ui.w - 34, ay = ui.h - 86;
+        const int left = d->ammo != NONE16 ? slots_count(me()->bag, BAG_SLOTS, d->ammo) : 0;
+        const int nocked = d->attack == ATTACK_BOW && st.v[STAT_reload] <= 0;      /* no magazine: every shot comes from the bag (combat.c) */
+        if (nocked) { ui_textf(ax, ay, 40, left ? C_TEXT : C_BAD, RIGHT, "%d", left); ui_text(ax, ay + 44, 18, C_TEXT, RIGHT, d->ammo != NONE16 ? s->c->items[d->ammo].name : ""); return; }
         ui_textf(ax, ay, 40, h->charge ? C_TEXT : C_BAD, RIGHT, "%u", h->charge);
-        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_TEXT, RIGHT, "%s %d", s->c->items[d->ammo].name, slots_count(me()->bag, BAG_SLOTS, d->ammo));
+        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_TEXT, RIGHT, "%s %d", s->c->items[d->ammo].name, left);
         else ui_text(ax, ay + 44, 18, C_TEXT, RIGHT, "charge");
         if (me()->reload > 0) ui_arc(ui.w * 0.5f, ui.h * 0.5f, 24, 4, 0, 1 - me()->reload / maxf(st.v[STAT_reload], 0.1f), C_TEXT);
     }
+}
+
+/* What E and a click do, by the rules of the sim that carry it out: nothing is promised that does not happen */
+static const char *node_prompt(sim *s, const sim_target *t) {
+    static char need[64];
+    static const char *const tools[TOOL_KIND_COUNT] = { "axe", "pickaxe", "knife", "shovel", "hammer", "wire cutter" };
+    const node_def *const d = &s->c->nodes[s->layout->nodes[t->index].type];
+    if (d->pickup) return "E  Take";
+    item_stats tool;
+    sim_target meets;
+    const int strikes = blow_look(s, g.me, &tool, &meets);
+    float power = strikes ? tool.v[d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut] : 0;
+    if (strikes && d->min_power == 0) power = maxf(power, 0.3f);
+    if (power <= 0 || power * 1.15f < d->min_power) {           /* the rule of node_hit */
+        if (node_branches(s, t->index)) return "E  Break off a stick";
+        snprintf(need, sizeof need, power > 0 ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
+        return need;
+    }
+    if (meets.kind == BODY_NODE && meets.index == t->index) return "Left click  Harvest";
+    return meets.kind == BODY_NONE ? "Go closer" : 0;           /* the eye sees further than a tool reaches */
+}
+
+static u32 door_in(const sim *s, const piece *frame) {
+    u32 bodies[32];
+    const int n = phys_sphere(s->phys, v3_add(frame->pos, v3(0, 1, 0)), 1.2f, BODY_BIT(BODY_PIECE), bodies, COUNT(bodies));
+    for (int i = 0; i < n; i++) {
+        const u32 k = phys_get(s->phys, bodies[i])->owner;
+        if (s->c->pieces[s->pieces[k].def].shape == SHAPE_DOOR && v3_dist(s->pieces[k].pos, frame->pos) < 0.12f) return k;
+    }
+    return NONE32;
+}
+
+static const char *core_prompt(const sim *s) {
+    static char text[80];
+    if (s->climate_stage >= 5) return "The station is running";
+    char id[24];
+    snprintf(id, sizeof id, "climate_part_%d", s->climate_stage + 1);
+    const int part = content_find_item(s->c, id);
+    if (part < 0) return 0;
+    snprintf(text, sizeof text, slots_count(me()->bag, BAG_SLOTS, part) ? "E  Fit the part: %s" : "Needs: %s", s->c->items[part].name);
+    return text;
+}
+
+static const char *bed_prompt(const sim *s, u32 at) {
+    const float day = day_fraction(s->time);
+    const int light = day > 0.27f && day < 0.72f;               /* nobody sleeps then */
+    const piece *const p = &s->pieces[at];
+    const u32 user = p->device != NONE16 ? s->devices[p->device].user : 0;
+    if (user && user - 1 != me()->person && p->owner != me()->person) return "Somebody else sleeps here";
+    if (me()->bed_piece == at) return light ? "You wake up here. Sleep is for the night" : "E  Sleep";
+    return light ? "E  Wake up here from now on" : "E  Sleep, and wake up here from now on";
+}
+
+static const char *piece_prompt(sim *s, u32 at, char *name, size_t size) {
+    static char text[64];
+    const piece *p = &s->pieces[at];
+    if (!p->used) return 0;
+    if (s->c->pieces[p->def].shape == SHAPE_DOORWAY) {          /* the frame works the door in it */
+        const u32 door = door_in(s, p);
+        if (door != NONE32) p = &s->pieces[at = door];
+    }
+    const piece_def *const d = &s->c->pieces[p->def];
+    snprintf(name, size, "%s", d->name);
+    if (piece_locked(s, at, text, sizeof text)) return text;
+    const int seat = piece_is_seat(s->c, p->def);
+    if (d->shape != SHAPE_DOOR && d->device == DEVICE_NONE && !d->slots && !seat) return 0;
+    if (v3_dist(p->pos, v3_add(me()->body.pos, v3(0, 1, 0))) >= 5) return "Go closer";       /* near_player of player.c */
+    if (d->shape == SHAPE_DOOR) return p->open ? "E  Close" : "E  Open";
+    if (d->device == DEVICE_BED) return bed_prompt(s, at);
+    if (d->device == DEVICE_CLIMATE_CORE) return core_prompt(s);
+    if (d->device == DEVICE_STATION) return "E  Use";
+    if (!d->slots && p->device != NONE16) {
+        const device *const v = &s->devices[p->device];
+        switch (d->device) {
+        case DEVICE_SWITCH: case DEVICE_LIGHT: case DEVICE_HEATER: case DEVICE_COOLER: case DEVICE_AIR_FILTER: case DEVICE_ALARM: case DEVICE_SHIELD: return p->on ? "E  Turn off" : "E  Turn on";
+        case DEVICE_BATTERY: snprintf(text, sizeof text, "%.0f of %.0f Wh stored", (double)v->stored, (double)d->power_store); return text;
+        case DEVICE_SOLAR: case DEVICE_WIND: case DEVICE_PUMP: case DEVICE_TURRET: case DEVICE_CONVEYOR: return 0;      /* nothing to do by hand */
+        default: break;
+        }
+    }
+    if (d->device != DEVICE_NONE) return d->slots ? "E  Open" : "E  Switch";
+    if (seat) return me()->doing == DOING_SIT ? "E  Get up" : "E  Sit down";
+    return "E  Open";
+}
+
+static const char *loot_prompt(const sim *s, u32 at, char *name, size_t size) {
+    const container *const k = &s->containers[at];
+    if (k->kind == 2 && k->owner == NONE32) {                   /* what a dead player left: may_open of player.c */
+        if (k->player == me()->person) { snprintf(name, size, "Your remains"); return grave_empty(s, at) ? "Empty" : "E  Take your things"; }
+        const int known = k->player < MAX_PEOPLE && s->people[k->player].used;
+        if (known) snprintf(name, size, "Remains of %s", person_name(s, k->player)); else snprintf(name, size, "Remains");
+        return known && !s->rules.pvp ? "Not yours" : "E  Search";
+    }
+    if (k->kind == 2) snprintf(name, size, "Body");
+    else if (at < (u32)s->layout->loot_count) {
+        const char *const id = s->c->loot[s->layout->loot[at].table].id;
+        snprintf(name, size, "%s", strncmp(id, "loot_", 5) ? id : id + 5);
+    }
+    if (name[0] >= 'a' && name[0] <= 'z') name[0] = (char)(name[0] - 32);
+    for (char *q = name; *q; q++) if (*q == '_') *q = ' ';
+    return k->looted && k->kind == 1 ? "E  Search again" : "E  Search";
 }
 
 static const char *prompt(sim *s, char *name, size_t size) {
@@ -197,51 +320,25 @@ static const char *prompt(sim *s, char *name, size_t size) {
     const content *c = s->c;
     name[0] = 0;
     switch (t->kind) {
-    case BODY_NODE: {
-        const node_def *d = &c->nodes[s->layout->nodes[t->index].type];
-        snprintf(name, size, "%s", d->name);
-        if (d->pickup) return "E  Take";
-        static char need[64];
-        static const char *const tools[TOOL_KIND_COUNT] = { "axe", "pickaxe", "knife", "shovel", "hammer", "wire cutter" };
-        item_stats st = { 0 };
-        const item_stack *h = &me()->bag[me()->hotbar];
-        if (!stack_empty(h)) stack_stats(c, h, &st);
-        const float power = d->tool <= TOOL_HAMMER ? st.v[STAT_chop + d->tool] : 0;
-        if (power * 1.15f < d->min_power) {                 /* the rule of node_hit */
-            if (node_branches(s, t->index)) return "E  Break off a stick";
-            snprintf(need, sizeof need, power > 0 ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
-            return need;
-        }
-        return "Left click  Harvest"; }
-    case BODY_PIECE: {
-        const piece *p = &s->pieces[t->index];
-        if (!p->used) return 0;
-        const piece_def *d = &c->pieces[p->def];
-        snprintf(name, size, "%s", d->name);
-        static char shut[64];
-        if (piece_locked(s, t->index, shut, sizeof shut)) return shut;
-        if (d->shape == SHAPE_DOOR) return p->open ? "E  Close" : "E  Open";
-        if (d->device == DEVICE_BED) return "E  Sleep, sets your respawn point";
-        if (d->device == DEVICE_CLIMATE_CORE) return "E  Repair the core";
-        if (d->device == DEVICE_STATION) return "E  Use";
-        if (d->device != DEVICE_NONE) return d->slots ? "E  Open" : "E  Switch";
-        if (piece_is_seat(c, p->def)) return me()->doing == DOING_SIT ? "E  Get up" : "E  Sit down";
-        return d->slots ? "E  Open" : 0; }
-    case BODY_LOOT: {
-        const container *k = &s->containers[t->index];
-        snprintf(name, size, "%s", k->kind == 2 ? (k->owner == NONE32 ? "Your remains" : "Body") : c->loot[s->layout->loot[t->index].table].id + (strncmp(c->loot[s->layout->loot[t->index].table].id, "loot_", 5) ? 0 : 5));
-        if (name[0] >= 'a' && name[0] <= 'z') name[0] = (char)(name[0] - 32);
-        for (char *q = name; *q; q++) if (*q == '_') *q = ' ';
-        return k->looted ? "E  Search again" : "E  Search"; }
+    case BODY_NODE:
+        snprintf(name, size, "%s", c->nodes[s->layout->nodes[t->index].type].name);
+        return node_prompt(s, t);
+    case BODY_PIECE: return piece_prompt(s, t->index, name, size);
+    case BODY_LOOT: return loot_prompt(s, t->index, name, size);
     case BODY_DROP: {
         const drop *d = &s->drops[t->index];
         if (!d->used) return 0;
         snprintf(name, size, d->stack.count > 1 ? "%s x%u" : "%s", c->items[d->stack.item].name, d->stack.count);
-        return "E  Take"; }
+        item_stack bag[BAG_SLOTS], st = d->stack;
+        memcpy(bag, me()->bag, sizeof bag);
+        slots_add(c, bag, BAG_SLOTS, &st);
+        return st.count == d->stack.count ? "Your bag is full" : "E  Take"; }
     case BODY_CREATURE: {
         const creature *k = &s->creatures[t->index];
         snprintf(name, size, "%s", c->creatures[k->def].name);
-        return k->mode == CM_DEAD ? "E  Search" : 0; }
+        if (k->mode != CM_DEAD) return 0;
+        for (int i = s->layout->loot_count; i < s->container_top; i++) if (s->containers[i].used && s->containers[i].kind == 2 && s->containers[i].owner == t->index) return "E  Search";
+        return "Nothing on it"; }
     default: return me()->in_water || (t->kind == BODY_TERRAIN && t->pos.y < SEA_LEVEL + s->weather.flood - 0.05f) ? "E  Drink, probably unwise" : 0;
     }
 }
@@ -292,7 +389,7 @@ static void crosshair(sim *s) {
     /* Health of what is under the crosshair */
     float hp = -1;
     if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
-    if (me()->target.kind == BODY_CREATURE) hp = s->creatures[me()->target.index].hp / s->c->creatures[s->creatures[me()->target.index].def].hp;
+    if (me()->target.kind == BODY_CREATURE) hp = creature_health(s, me()->target.index);
     if (me()->target.kind == BODY_NODE) {
         const node_spawn *n = &s->layout->nodes[me()->target.index];
         if (!s->c->nodes[n->type].pickup) hp = s->nodes[me()->target.index].hp / maxf(s->c->nodes[n->type].hp * n->scale, 0.1f);
@@ -300,15 +397,16 @@ static void crosshair(sim *s) {
     if (hp >= 0 && hp < 0.999f) ui_bar((rect){ cx - 60, cy + (own ? 110.0f : 88.0f), 120, 7 }, hp, C_BAD);
 }
 
-/* A line over the world, on something dark */
+/* A line over the world, on something dark enough for any world behind it */
 static void plated(float x, float y, float size, color c, const char *text) {
     const float w = ui_width(text, size) + 24;
-    ui_box((rect){ x - w * 0.5f, y - 4, w, size + 11 }, RGBA(10, 12, 13, 150), 3);
+    ui_box((rect){ x - w * 0.5f, y - 4, w, size + 11 }, RGBA(10, 12, 13, 215), 3);
     ui_text(x, y, size, c, CENTER, text);
 }
 
 static void build_help(sim *s) {
-    const float cx = ui.w * 0.5f, y = ui.h - 176;
+    const float cx = ui.w * 0.5f, y = ui.h - 200, status = y - 88;      /* above the hotbar. The status keeps clear of the piece in the middle */
+    ui_box((rect){ cx - 400, y - 52, 800, 126 }, RGBA(10, 12, 13, 205), 5);
     static const char *const tools[] = { "Place", "Power line", "Water pipe", "Item belt", "Repair", "Upgrade", "Remove" };
     for (int i = 0; i < 7; i++) {
         const rect r = { cx - 385 + (float)i * 110, y - 44, 106, 28 };
@@ -319,15 +417,17 @@ static void build_help(sim *s) {
         const piece_def *d = &s->c->pieces[g.build_def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         cost_line(s, cx, y + 20, d->cost, d->cost_count, 15);
-        if (!g.ghost.ok) plated(cx, ui.h * 0.5f + 34, 18, C_BAD, g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
-        else { char text[40]; snprintf(text, sizeof text, "Stability %.0f%%", (double)(g.ghost.stability * 100)); plated(cx, ui.h * 0.5f + 34, 16, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, text); }
+        if (!g.ghost.ok) plated(cx, status, 20, RGBA(255, 128, 104, 255), g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
+        else { char text[40]; snprintf(text, sizeof text, "Stability %.0f%%", (double)(g.ghost.stability * 100)); plated(cx, status, 18, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, text); }
     } else if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) {
         const piece *p = &s->pieces[me()->target.index];
         const piece_def *d = &s->c->pieces[p->def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
-        ui_textf(cx, ui.h * 0.5f + 34, 16, C_TEXT, CENTER, "Condition %.0f%%   Stability %.0f%%", (double)(p->hp / d->hp * 100), (double)(p->stability * 100));
+        char state[64];
+        snprintf(state, sizeof state, "Condition %.0f%%   Stability %.0f%%", (double)(p->hp / d->hp * 100), (double)(p->stability * 100));
+        plated(cx, status, 18, C_TEXT, state);
         char whose[64];
-        if (g.build_tool != BUILD_REPAIR && piece_refused(s, me()->target.index, whose, sizeof whose)) plated(cx, ui.h * 0.5f + 62, 16, C_BAD, whose);
+        if (g.build_tool != BUILD_REPAIR && piece_refused(s, me()->target.index, whose, sizeof whose)) ui_text(cx, y + 20, 15, RGBA(255, 128, 104, 255), CENTER, whose);
         else if (g.build_tool == BUILD_UPGRADE) {
             if (d->upgrade_to == NONE16) ui_text(cx, y + 20, 15, C_TEXT, CENTER, "Nothing better to upgrade to");
             else cost_line(s, cx, y + 20, s->c->pieces[d->upgrade_to].cost, s->c->pieces[d->upgrade_to].cost_count, 15);
@@ -338,7 +438,7 @@ static void build_help(sim *s) {
             if (g.build_tool == BUILD_LINK_WATER) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, device_water_dirty(s, p->device) ? ", not drinkable" : "");
         }
     }
-    ui_text(cx, y + 46, 14, C_TEXT, CENTER, g.build_tool == BUILD_PLACE ? "Left click place   Wheel turn   Q next tool   B pieces   Right click leave"
+    ui_text(cx, y + 46, 15, C_TEXT, CENTER, g.build_tool == BUILD_PLACE ? "Left click place   Wheel turn 15\u00b0   R turn 90\u00b0   1 to 8 in hand   Q next tool   B pieces   Right click leave"
         : g.build_tool <= BUILD_LINK_ITEM ? "Left click one device, then the other   R cut its links   Q next tool   Right click leave" : "Left click apply   Q next tool   B pieces   Right click leave");
 }
 
@@ -494,12 +594,8 @@ static void hints(sim *s) {
 static void hud_all(sim *s) {
     hit_mark = maxf(0, hit_mark - ui.dt);
     kill_mark = maxf(0, kill_mark - ui.dt);
-    if (g.hurt > 0) for (int i = 0; i < 4; i++) {
-        const float d = 170;
-        const color c = RGBA(150, 20, 10, (u32)(150 * minf(g.hurt, 1))), o = c & 0xffffff;
-        if (i == 0) ui_gradient((rect){ 0, 0, ui.w, d }, c, o, 0);
-        if (i == 1) ui_gradient((rect){ 0, ui.h - d, ui.w, d }, o, c, 0);
-    }
+    harm_frame(s);
+    pain_draw(s);
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
     if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.16f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
     if (!g.win) emote_draw();
@@ -508,7 +604,8 @@ static void hud_all(sim *s) {
     compass(s);
     clock_box(s);
     vitals();
-    if (!g.building) hotbar(s); else if (!g.win) build_help(s);
+    hotbar(s);
+    if (g.building && !g.win) build_help(s);
     if (!g.win) { marks_draw(s); crosshair(s); }
     if (!g.win) hints(s);
     for (int i = 0; i < note_count; i++) {
@@ -521,8 +618,8 @@ static void hud_all(sim *s) {
     }
     if (me()->craft[0].count && !g.win) {
         const recipe_def *r = &s->c->recipes[me()->craft[0].recipe];
-        ui_textf(ui.w * 0.5f, ui.h - 160 - (g.building ? 90 : 0), 16, C_TEXT, CENTER, "Making %s", r->name);
-        ui_bar((rect){ ui.w * 0.5f - 90, ui.h - 136 - (g.building ? 90 : 0), 180, 8 }, me()->craft[0].progress / maxf(r->seconds, 0.01f), C_ACCENT);
+        ui_textf(ui.w * 0.5f, ui.h - 160 - (g.building ? 180 : 0), 16, C_TEXT, CENTER, "Making %s", r->name);
+        ui_bar((rect){ ui.w * 0.5f - 90, ui.h - 136 - (g.building ? 180 : 0), 180, 8 }, me()->craft[0].progress / maxf(r->seconds, 0.01f), C_ACCENT);
     }
     const vec3 p = me()->body.pos;
     for (int i = 1; i < s->layout->poi_count; i++) {           /* a name when a place is reached */
@@ -538,9 +635,10 @@ static void hud_all(sim *s) {
         ui_box((rect){ ui.w * 0.5f - 90 * a, ui.h * 0.2f + 60, 180 * a, 2 }, fade(C_ACCENT, a), 1);
         ui_text(ui.w * 0.5f, ui.h * 0.2f + 70, 20, fade(C_TEXT, a), CENTER, banner_sub);
     }
+    const float raid_y = foe_draw(s) ? 134 : 92;
     const base_state *const raided = raid_at(s, me()->body.pos);
-    if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, 92, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
-    if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, 92, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
+    if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, raid_y, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
+    if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, raid_y, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
 }
 
 /* Most of it is written right on the picture, which may be a white sky or snow */

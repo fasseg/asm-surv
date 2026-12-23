@@ -1,3 +1,4 @@
+#include "ui/crew.h"
 #include "ui/screens.h"
 #include <stdio.h>
 
@@ -198,7 +199,12 @@ void inventory_draw(sim *s, rect r) {
     if (me()->open_container < MAX_CONTAINERS && s->containers[me()->open_container].used) {
         const container *k = &s->containers[me()->open_container];
         const char *name = k->kind == 0 && k->owner < MAX_PIECES && s->pieces[k->owner].used ? s->c->pieces[s->pieces[k->owner].def].name : k->kind == 2 ? "Remains" : "Contents";
-        ui_text(x, y - 2, 17, C_DIM, LEFT, name);
+        char whose[64];
+        if (k->kind == 2 && k->owner == NONE32 && k->player < MAX_PEOPLE) {
+            if (k->player == me()->person) name = "Your remains";
+            else if (s->people[k->player].used) { snprintf(whose, sizeof whose, "Remains of %s", person_name(s, k->player)); name = whose; }
+        }
+        ui_fit(x, y - 2, 5 * step - gap - 100, 17, C_DIM, name);
         if (ui_button((rect){ x + 5 * step - gap - 90, y - 4, 90, 26 }, "Take all", 1)) for (u32 i = 0; i < k->slots; i++) if (!stack_empty(&k->slot[i])) app_cmd(CMD_QUICK_MOVE, 200 + i, 0, 0);
         for (int i = 0; i < k->slots; i++) slot_draw(s, (rect){ x + (float)(i % 5) * step, y + 30 + (float)(i / 5) * step, size, size }, 200 + (u32)i, 0);
         const u32 dev = me()->open_device;

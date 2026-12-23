@@ -297,9 +297,15 @@ void submenu_draw(void) {
 
 void dead_draw(sim *s) {
     ui_modal(1);
-    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(30, 4, 2, 150), 0);
-    ui_head(ui.w * 0.5f, ui.h * 0.3f, 130, 0.06f, C_TEXT, CENTER, "YOU DIED");
-    ui_textf(ui.w * 0.5f, ui.h * 0.3f + 158, 20, C_DIM, CENTER, "Day %d. Your things stay where you fell.", day_index(s->time) + 1);
+    ui_box((rect){ 0, 0, ui.w, ui.h }, RGBA(30, 4, 2, 130), 0);
+    const float top = ui.h * 0.3f, cx = ui.w * 0.5f;
+    ui_gradient((rect){ 0, top - 110, ui.w, 130 }, RGBA(10, 3, 2, 0), RGBA(10, 3, 2, 200), 0);     /* letters read on snow and in leaves */
+    ui_box((rect){ 0, top + 20, ui.w, 210 }, RGBA(10, 3, 2, 200), 0);
+    ui_gradient((rect){ 0, top + 230, ui.w, 240 }, RGBA(10, 3, 2, 200), RGBA(10, 3, 2, 0), 0);
+    ui_head(cx, top, 130, 0.06f, C_TEXT, CENTER, "YOU DIED");
+    const char *const cause = death_cause();
+    if (cause[0]) ui_text(cx, top + 150, 30, RGBA(255, 150, 120, 255), CENTER, cause);
+    ui_textf(cx, top + (cause[0] ? 196 : 166), 20, C_TEXT, CENTER, grave_marks(&(vec3){ 0 }, 1) ? "Day %d. Your things stay where you fell, the map and the compass show the place." : "Day %d. You had nothing with you.", day_index(s->time) + 1);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f, 280, 50 }, me()->bed_piece != NONE32 ? "Wake up in bed" : "Start over at the old camp", 1)) app_cmd(CMD_RESPAWN, 0, 0, 0);
     if (ui_button((rect){ ui.w * 0.5f - 140, ui.h * 0.55f + 62, 280, 50 }, "Leave", 1)) game_leave();
     ui_modal(0);

@@ -21,7 +21,7 @@ static u32 my_person(void) { return me()->person; }
 static const person *person_at(const sim *s, u32 i) { return i < MAX_PEOPLE && s->people[i].used ? &s->people[i] : 0; }
 static int is_here(const sim *s, u32 i) { const person *p = person_at(s, i); return p && player_active(s, p->slot) && s->players[p->slot].person == i; }
 static const crew *crew_of(const sim *s, const person *p) { return p && p->crew && p->crew <= MAX_CREWS && s->crews[p->crew - 1].used ? &s->crews[p->crew - 1] : 0; }
-static const char *name_at(const sim *s, u32 i) { const person *p = person_at(s, i); return p && p->name[0] ? p->name : i == my_person() ? online_player_name() : "Somebody"; }
+const char *person_name(const sim *s, u32 i) { const person *p = person_at(s, i); return p && p->name[0] ? p->name : i == my_person() ? online_player_name() : "Somebody"; }
 
 static void order(crew_act act, u32 b) { app_cmd(CMD_CREW, act, b, 0); }
 
@@ -47,7 +47,7 @@ static void no_crew(sim *s, float x, float y, float w) {
         ui_fit(x + 18, y + 32, w - 36, 22, C_TEXT, from->name);
         if (ui_button((rect){ x + 18, y + 70, 130, 36 }, "Join", 1)) order(CREW_ACCEPT, 0);
         if (ui_button((rect){ x + 158, y + 70, 130, 36 }, "No, thanks", 1)) order(CREW_DECLINE, 0);
-        ui_textf(x + 306, y + 79, 15, C_DIM, LEFT, "Led by %s, %u of %d people", name_at(s, from->founder), from->count, CREW_SIZE);
+        ui_textf(x + 306, y + 79, 15, C_DIM, LEFT, "Led by %s, %u of %d people", person_name(s, from->founder), from->count, CREW_SIZE);
         y += 140;
     }
     heading(x, y, w, "FOUND A CREW");
@@ -79,7 +79,7 @@ static void my_crew(sim *s, const crew *c, float x, float y, float w, float bott
         const rect q = { x, ry, w - 14, ROW - 4 };
         ui_box(q, RGBA(255, 255, 255, ui_hover(q) ? 18 : i & 1 ? 8 : 4), 2);
         ui_box((rect){ x + 14, ry + 17, 8, 8 }, here ? C_GOOD : C_LINE, 4);
-        const float used = ui_fit(x + 34, ry + 10, w * 0.4f, 18, who == mine ? C_ACCENT : here ? C_CREW : C_DIM, name_at(s, who));
+        const float used = ui_fit(x + 34, ry + 10, w * 0.4f, 18, who == mine ? C_ACCENT : here ? C_CREW : C_DIM, person_name(s, who));
         if (who == c->founder) ui_text(x + 34 + used + 12, ry + 12, 15, C_DIM, LEFT, "founder");
         if (who == mine) { ui_text(q.x + q.w - 16, ry + 11, 16, C_DIM, RIGHT, "you"); continue; }
         if (!here) ui_text(x + w * 0.56f, ry + 12, 15, C_DIM, LEFT, "away");
@@ -109,7 +109,7 @@ static void others(sim *s, const crew *c, float x, float y, float w, float botto
         if (!p || p->crew) continue;
         const rect q = { x, ry, w - 14, ROW - 4 };
         ui_box(q, RGBA(255, 255, 255, ui_hover(q) ? 18 : n++ & 1 ? 8 : 4), 2);
-        ui_fit(x + 14, ry + 10, q.w - 130, 18, C_TEXT, name_at(s, who));
+        ui_fit(x + 14, ry + 10, q.w - 130, 18, C_TEXT, person_name(s, who));
         if (lead && (p->invite == s->people[my_person()].crew || was_invited(s, who))) ui_text(q.x + q.w - 14, ry + 12, 15, C_DIM, RIGHT, "asked");
         else if (lead && ui_button((rect){ q.x + q.w - 100, ry + 5, 94, 32 }, "Invite", spare)) {
             order(CREW_INVITE, who);
@@ -125,7 +125,7 @@ static void others(sim *s, const crew *c, float x, float y, float w, float botto
 static void question(sim *s, rect r) {
     char title[80], text[320];
     const char *yes = "Yes";
-    const char *const who = name_at(s, ask_who);
+    const char *const who = person_name(s, ask_who);
     switch (ask) {
     case ASK_LEAVE: snprintf(title, sizeof title, "Leave the crew?"); yes = "Leave";
         snprintf(text, sizeof text, "What you built in their bases stays theirs, and a bed you have there is lost. Your own base stays yours. For a minute you still get out through their doors."); break;
@@ -178,7 +178,7 @@ static int lockable(const sim *s, const piece *p) {
 
 const char *piece_refused(const sim *s, u32 at, char *text, size_t size) {
     if (!s->rules.online || at >= (u32)s->piece_top || !s->pieces[at].used || sim_may(s, g.me, at, RIGHT_CHANGE)) return 0;
-    snprintf(text, size, "Belongs to %s", name_at(s, s->pieces[at].owner));
+    snprintf(text, size, "Belongs to %s", person_name(s, s->pieces[at].owner));
     return text;
 }
 
@@ -187,8 +187,8 @@ const char *piece_locked(const sim *s, u32 at, char *text, size_t size) {
     if (!s->rules.online || !lockable(s, p)) return 0;
     if (sim_may(s, g.me, at, RIGHT_USE) && (p->device == NONE16 || sim_may_open(s, g.me, p->device))) return 0;
     const u32 busy = p->device != NONE16 ? station_user(s, p->device) : NOBODY;
-    if (sim_may(s, g.me, at, RIGHT_USE) && busy != NOBODY) snprintf(text, size, "In use by %s", name_at(s, busy));
-    else snprintf(text, size, "Locked, belongs to %s", name_at(s, p->owner));
+    if (sim_may(s, g.me, at, RIGHT_USE) && busy != NOBODY) snprintf(text, size, "In use by %s", person_name(s, busy));
+    else snprintf(text, size, "Locked, belongs to %s", person_name(s, p->owner));
     return text;
 }
 
@@ -213,7 +213,7 @@ void piece_lock_next(const sim *s) {
 void crew_event(const sim *s, const sim_event *e) {
     if (e->kind == EV_LOCK) { if (e->id < LOCK_KINDS) hud_note(C_TEXT, "Who may use it now: %s", lock_names[e->id]); return; }
     const int self = (u32)e->value == my_person();
-    const char *const name = e->text[0] ? e->text : name_at(s, (u32)e->value);
+    const char *const name = e->text[0] ? e->text : person_name(s, (u32)e->value);
     switch (e->id) {
     case CREW_FOUNDED: hud_note(C_CREW, "Your crew: %s", name); break;
     case CREW_INVITED: hud_note(C_CREW, "You are invited to %s. Press O to answer", name); ui_beep(3); break;

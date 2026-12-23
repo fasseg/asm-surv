@@ -1024,6 +1024,44 @@ static void lights_frame(const sim *s) {
     light_count = 0;
 }
 
+/* How much of the way from a to b runs through leaves, in metres. Only trunks have a body: a crown is taken as a cylinder */
+static float leaves_between(const sim *s, vec3 a, vec3 b, const u32 *bodies, int n) {
+    enum { STEPS = 12 };
+    float inside = 0;
+    for (int i = 0; i < n; i++) {
+        const phys_body *const body = phys_get(s->phys, bodies[i]);
+        const node_spawn *const at = &s->layout->nodes[body->owner];
+        const node_def *const d = &s->c->nodes[at->type];
+        const model_def *const m = &s->c->models[d->model];
+        if (s->nodes[body->owner].gone || (d->tool != TOOL_CHOP && d->tool != TOOL_CUT) || m->height * at->scale < 1.2f) continue;
+        const float r = m->radius * at->scale * 0.9f, low = at->pos.y + (m->height * at->scale > 4 ? 0.8f : 0), high = at->pos.y + m->height * at->scale;
+        for (int k = 1; k <= STEPS; k++) {
+            const vec3 p = v3_lerp(a, b, (float)k / STEPS);
+            if (p.y > low && p.y < high && hypotf(p.x - at->pos.x, p.z - at->pos.z) < r) inside += k == STEPS ? 1.5f : v3_dist(a, b) / STEPS;
+        }
+    }
+    return inside;
+}
+
+/* From where the dead are seen: from behind and above, unless a wall or leaves are in the way there. Looked for once, he lies still */
+static void dead_view(const sim *s, vec3 head, float yaw, float *turn, float *pitch, float *far_) {
+    u32 bodies[96];
+    const int n = phys_sphere(s->phys, head, 11, BODY_BIT(BODY_NODE), bodies, COUNT(bodies));
+    static const float pitches[] = { -0.55f, -0.9f, -0.3f, -1.25f }, distances[] = { 4.4f, 3.2f, 2.2f };
+    float best = 1e9f;
+    for (int i = 0; i < 12; i++) for (size_t j = 0; j < COUNT(pitches); j++) for (size_t k = 0; k < COUNT(distances); k++) {
+        const float t = (float)(i & 1 ? -(i + 1) / 2 : (i + 1) / 2) * PI_F / 6;
+        const vec3 back = v3_mul(look_dir(yaw + t, pitches[j]), -1);
+        ray_hit hit;
+        float d = distances[k];
+        if (phys_raycast(s->phys, head, back, d + 0.3f, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.3f, 0.3f);
+        const vec3 eye = v3_mad(head, back, d);
+        if (eye.y < terrain_height(s->ground, eye.x, eye.z) + 0.4f) continue;
+        const float cost = 3 * leaves_between(s, head, eye, bodies, n) + 1.5f * (4.4f - d) + 0.35f * fabsf(t) + (float)j * 0.4f;
+        if (cost < best) { best = cost; *turn = t; *pitch = pitches[j]; *far_ = distances[k]; }
+    }
+}
+
 void scene_frame(sim *s, float alpha, float dt) {
     g.hurt = maxf(0, g.hurt - dt * 1.2f);
     static int was;
@@ -1050,10 +1088,14 @@ void scene_frame(sim *s, float alpha, float dt) {
         if (scene_outside()) {
             g.eye_yaw += g.third_angle;
             const int dead = p->life.dead || p->life.sleeping;                     /* from above, clear of the bags of those who fell here before */
-            if (dead) g.eye_pitch = minf(g.eye_pitch, -0.55f);
+            static int lies; static float turn, down = -0.55f, far_ = 4.4f, yaw_then;
+            if (!p->life.dead) { lies = 0; turn = 0; down = -0.55f; far_ = 4.4f; }
+            else if (!lies) { lies = 1; yaw_then = g.yaw; dead_view(s, v3_add(feet, v3(0, 1.5f, 0)), g.yaw + g.third_angle, &turn, &down, &far_); }
+            if (p->life.dead) { g.eye_yaw = yaw_then + g.third_angle + turn; g.eye_pitch = down; }
+            else if (dead) g.eye_pitch = minf(g.eye_pitch, down);
             const vec3 back = v3_mul(look_dir(g.eye_yaw, g.eye_pitch), -1);
             ray_hit hit;
-            float d = dead ? 4.4f : 3.4f;
+            float d = dead ? far_ : 3.4f;
             const float aside = dead || g.third_angle != 0 ? 0 : 0.35f;
             const vec3 from = v3_add(dead ? v3_add(feet, v3(0, 1.7f, 0)) : g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
             if (phys_raycast(s->phys, from, back, d, BODY_SOLID, p->seat && p->seat <= (u32)s->piece_top ? s->pieces[p->seat - 1].body : PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);

@@ -2,6 +2,15 @@
 #include "ui/screens.h"
 #include <stdio.h>
 
+/* side: its name stands below (0), above (1) or to the right (2), so that marks close to each other keep theirs */
+static void mark(float x, float y, color c, const char *name, int side) {
+    const float w = ui_width(name, 15) + 12, nx = side == 2 ? x + 12 : x - w * 0.5f, ny = side == 0 ? y + 10 : side == 1 ? y - 31 : y - 10;
+    ui_box((rect){ x - 7.5f, y - 7.5f, 15, 15 }, RGBA(0, 0, 0, 210), 7.5f);
+    ui_box((rect){ x - 5.5f, y - 5.5f, 11, 11 }, c, 5.5f);
+    ui_box((rect){ nx, ny, w, 21 }, RGBA(0, 0, 0, 190), 3);
+    ui_text(nx + 6, ny + 1, 15, c, LEFT, name);
+}
+
 void map_draw(sim *s, rect r) {
     const float size = r.h - 30, x0 = r.x + 20, y0 = r.y + 15;
     ui_terrain((rect){ x0, y0, size, size }, -WORLD_HALF, -WORLD_HALF, WORLD_HALF, WORLD_HALF, SEA_LEVEL + s->weather.flood);
@@ -25,7 +34,17 @@ void map_draw(sim *s, rect r) {
     online_map(x0, y0, size);
     const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);
     const float hx = -sinf(g.yaw), hy = -cosf(g.yaw);
-    ui_box((rect){ MX(me()->spawn.x) - 5, MY(me()->spawn.z) - 5, 10, 10 }, C_GOOD, 5);
+    /* The way back: where one wakes up, the camp, and what was left behind */
+    const int bed = me()->bed_piece != NONE32;
+    const vec3 camp = bed && s->layout->poi_count ? s->layout->pois[0].pos : me()->spawn;
+    mark(MX(camp.x), MY(camp.z), C_GOOD, "Camp", 0);
+    if (bed) mark(MX(me()->spawn.x), MY(me()->spawn.z), C_GOOD, "Bed", 1);
+    vec3 fell[6];
+    for (int i = grave_marks(fell, COUNT(fell)) - 1; i >= 0; i--) {
+        char text[48];
+        snprintf(text, sizeof text, "Your things %.0f m", (double)v3_dist(fell[i], me()->body.pos));
+        mark(MX(fell[i].x), MY(fell[i].z), C_LOST, text, 2);
+    }
     ui_line(px, py, px + hx * 18, py + hy * 18, 3, C_BAD);
     ui_box((rect){ px - 6, py - 6, 12, 12 }, C_BAD, 6);
 
