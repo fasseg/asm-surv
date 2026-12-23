@@ -1,15 +1,18 @@
 //! The first person arms: skin, sleeves, gloves and a clip for every way to hold something.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, LazyLock};
 
 use glam::{Mat3, Quat, Vec2, Vec3, vec2, vec3};
+use rayon::prelude::*;
 
 use super::chars::{ARMS, CAST};
 use crate::worn::{Paint, Touch, smooth};
 use crate::human::{Hand, Human};
 use crate::mats::Mat;
-use crate::mb::{B, MeshData, loft_mesh, spline};
+use crate::mb::{B, MeshData, cube_mesh, loft_mesh, spline};
 use crate::noise::{fbm, noise, worley};
 use crate::scan::simplify;
 use crate::rig::{Clip, Key, Skeleton, skin_from};
@@ -27,6 +30,7 @@ enum Thumb {
     OverFingers,
 }
 
+#[derive(Clone, Copy)]
 struct Hold {
     name: &'static str,
     /// Radius of what the fingers close around.
@@ -40,6 +44,13 @@ struct Hold {
     /// Fixed bend of a finger's joints in degrees instead of wrapping; index to little.
     fixed: [Option<[f32; 3]>; 4],
     thumb: Thumb,
+}
+
+impl Hold {
+    /// The same for something round of another thickness.
+    fn of(&self, name: &'static str, radius: f32) -> Self {
+        Self { name, radius, ..*self }
+    }
 }
 
 const WRAP: [Option<[f32; 3]>; 4] = [None; 4];
@@ -57,6 +68,229 @@ const HOLDS: &[Hold] = &[
     Hold { name: "grip_palm", radius: 0.045, lean: 0.0, turn: 90.0, shift: vec2(0.02, 0.0), fixed: [Some([12.0, 26.0, 14.0]), Some([13.0, 28.0, 15.0]), Some([16.0, 29.0, 16.0]), Some([22.0, 30.0, 18.0])], thumb: Thumb::To(-0.005, 0.03, 0.062) },
 ];
 
+/// Round things of any thickness, millimetres. `held.c` picks the closest for items without a grip of their own.
+const STICKS: [(&str, f32); 6] =
+    [("grip_stick_06", 6.0), ("grip_stick_10", 10.0), ("grip_stick_14", 14.0), ("grip_stick_18", 18.0), ("grip_stick_22", 22.0), ("grip_stick_26", 26.0)];
+const CARRIED: [(&str, f32); 7] = [
+    ("grip_carry_10", 10.0),
+    ("grip_carry_16", 16.0),
+    ("grip_carry_22", 22.0),
+    ("grip_carry_28", 28.0),
+    ("grip_carry_34", 34.0),
+    ("grip_carry_40", 40.0),
+    ("grip_carry_46", 46.0),
+];
+
+/// Something flat taken by its edge, half its thickness in millimetres. The grip is `EDGE` inside the edge and the
+/// hand points `ASIDE` from there, degrees from left to forward, so that the wrist stays straight.
+const FLAT: [(&str, f32); 5] = [("grip_flat_03", 3.0), ("grip_flat_08", 8.0), ("grip_flat_14", 14.0), ("grip_flat_20", 20.0), ("grip_flat_26", 26.0)];
+const EDGE: f32 = 0.028;
+const ASIDE: f32 = -55.0;
+
+/// Where on an item a hand closes, metres, and how the hand is turned there, degrees as in `held.c`.
+#[derive(Clone, Copy)]
+pub struct Spot(pub &'static str, pub [f32; 3], pub [f32; 3]);
+
+const NO_TURN: [f32; 3] = [0.0; 3];
+/// A shaft along z, `y` above the item's origin.
+const fn haft(y: f32) -> Spot {
+    Spot("grip_haft", [0.0, y, 0.0], NO_TURN)
+}
+/// A pistol grip whose middle, between middle and ring finger, is here.
+const fn grip(y: f32, z: f32) -> Spot {
+    Spot("grip_pistol", [0.0, y, z], NO_TURN)
+}
+/// The wrist of a stock or a bar: held like a grip that is tipped forward.
+const fn stock(y: f32, z: f32, tip: f32) -> Spot {
+    Spot("grip_pistol", [0.0, y, z], [-tip, 0.0, 0.0])
+}
+/// The grip most of the guns share.
+const GUN: Spot = grip(-0.038, 0.024);
+const fn shaft(z: f32, roll: f32) -> Option<Spot> {
+    Some(Spot("grip_haft", [0.0, 0.0, z], [0.0, 0.0, roll]))
+}
+const fn fore(y: f32, z: f32) -> Option<Spot> {
+    Some(Spot("grip_fore", [0.0, y, z], [0.0, 0.0, 72.0]))
+}
+/// An upright grip under the barrel.
+const fn post(y: f32, z: f32) -> Option<Spot> {
+    Some(Spot("grip_haft", [0.0, y, z], [90.0, 0.0, 0.0]))
+}
+
+/// Items with a clip of their own, in which both hands close around the real shape: main hand, other hand.
+/// A test compares the places of the other hand with those in `held.c`.
+pub const ITEMS: &[(&str, Spot, Option<Spot>)] = &[
+    ("tool_hatchet_stone", haft(0.0), None),
+    ("tool_hatchet_metal", haft(0.032), None),
+    ("tool_hammer", haft(-0.006), None),
+    ("tool_hammer_stone", haft(0.0), None),
+    ("tool_wrench", haft(0.021), None),
+    ("tool_sickle", haft(0.0), None),
+    ("tool_knife", haft(0.0), None),
+    ("tool_knife_stone", haft(0.0), None),
+    ("wpn_dagger_bone", haft(0.0), None),
+    ("tool_pickaxe_stone", haft(0.004), shaft(-0.2, 0.0)),
+    ("tool_pickaxe_metal", haft(-0.01), shaft(-0.22, 0.0)),
+    ("tool_shovel", haft(0.006), shaft(-0.2, 0.0)),
+    ("tool_shovel_wood", haft(0.0), shaft(-0.2, 0.0)),
+    ("tool_torch", haft(0.0), None),
+    ("tool_flashlight", Spot("grip_thick", [0.0, 0.003, 0.0], NO_TURN), None),
+    ("tool_scanner", GUN, None),
+    ("tool_drill", grip(0.002, 0.049), None),
+    ("tool_chainsaw", stock(0.046, -0.005, 60.0), Some(Spot("grip_thick", [-0.094, 0.03, -0.2], [90.0, 0.0, 0.0]))),
+    ("wpn_club", haft(0.0), None),
+    ("wpn_mace", haft(0.0), None),
+    ("wpn_sword", haft(-0.003), None),
+    ("wpn_machete", haft(0.004), None),
+    ("wpn_arc_blade", haft(0.0), None),
+    ("wpn_spear_stone", haft(0.0), shaft(-0.26, 100.0)),
+    ("wpn_spear_metal", haft(0.0), shaft(-0.26, 100.0)),
+    ("wpn_sling", haft(0.0), None),
+    ("wpn_grenade", Spot("grip_wide", [0.0, 0.0, 0.0], NO_TURN), None),
+    ("wpn_molotov", Spot("grip_wide", [0.0, 0.0, -0.007], NO_TURN), None),
+    // By the rim, like a plate
+    ("wpn_mine", Spot("grip_wide", [0.064, 0.012, 0.092], [-90.0, ASIDE, 0.0]), None),
+    ("wpn_bow", Spot("grip_bow", [0.0, 0.0, 0.0], NO_TURN), None),
+    ("wpn_bow_compound", Spot("grip_bow", [0.0, -0.012, 0.008], NO_TURN), None),
+    ("wpn_crossbow", GUN, fore(0.024, -0.26)),
+    ("wpn_pipe_pistol", GUN, None),
+    ("wpn_revolver", grip(-0.045, 0.028), None),
+    ("wpn_pistol", grip(-0.018, 0.014), None),
+    ("wpn_laser_pistol", GUN, None),
+    ("wpn_smg", GUN, fore(0.045, -0.2)),
+    ("wpn_rifle_auto", GUN, post(-0.002, -0.33)),
+    ("wpn_rifle_bolt", stock(0.038, 0.057, 48.0), fore(0.07, -0.33)),
+    ("wpn_sniper", stock(0.038, 0.057, 48.0), fore(0.065, -0.33)),
+    ("wpn_shotgun", stock(0.014, 0.05, 46.0), fore(0.02, -0.36)),
+    ("wpn_flamethrower", grip(-0.038, 0.084), fore(0.028, -0.3)),
+    ("wpn_launcher", GUN, post(-0.018, -0.225)),
+    ("wpn_coilgun", GUN, fore(0.055, -0.32)),
+    ("wpn_laser_rifle", GUN, fore(0.055, -0.32)),
+    ("wpn_plasma_rifle", GUN, fore(0.03, -0.28)),
+    ("wpn_tesla", GUN, fore(0.067, -0.28)),
+    ("wpn_railgun", GUN, fore(0.055, -0.34)),
+];
+
+impl Spot {
+    fn turn(&self) -> Quat {
+        crate::biped::euler(self.2[0], self.2[1], self.2[2])
+    }
+}
+
+/// The shapes of `ITEMS` around the main hand and the other one, each as seen from its spot.
+static SHAPES: LazyLock<Vec<[Vec<[Vec3; 3]>; 2]>> = LazyLock::new(|| {
+    ITEMS
+        .par_iter()
+        .map(|&(name, main, other)| {
+            let whole: Vec<[Vec3; 3]> = super::raw(name).parts.iter().flat_map(|p| triangles(&p.mesh)).collect();
+            [main, other.unwrap_or(main)].map(|spot| seen_from(&spot, &whole))
+        })
+        .collect()
+});
+
+fn triangles(m: &MeshData) -> impl Iterator<Item = [Vec3; 3]> {
+    m.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| m.pos[i as usize]))
+}
+
+/// The part of a shape that a hand at the spot can reach.
+fn seen_from(spot: &Spot, whole: &[[Vec3; 3]]) -> Vec<[Vec3; 3]> {
+    let here = whole.iter().map(|t| t.map(|p| spot.turn().inverse() * (p - Vec3::from(spot.1))));
+    here.filter(|t| t[0].min(t[1]).min(t[2]).max(-t[0].max(t[1]).max(t[2])).max_element() < REACH).collect()
+}
+
+/// Farther than this from its middle no finger gets, metres.
+const REACH: f32 = 0.11;
+
+/// Distance to the surface of something up to `NEAR`, worked out on a grid as far as it is asked for.
+struct Solid {
+    triangles: Vec<[Vec3; 3]>,
+    /// Those near each cube of side `NEAR`
+    close: HashMap<[i32; 3], Vec<u32>>,
+    middle: Vec3,
+    known: RefCell<HashMap<[i32; 3], f32>>,
+}
+
+impl Solid {
+    const CELL: f32 = 0.002;
+    const NEAR: f32 = 0.014;
+
+    fn new(triangles: Vec<[Vec3; 3]>, middle: Vec3) -> Self {
+        let mut close: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+        for (i, t) in triangles.iter().enumerate() {
+            let cube = |p: Vec3| ((p - middle).clamp(Vec3::splat(-REACH), Vec3::splat(REACH)) / Self::NEAR).floor().to_array().map(|v| v as i32);
+            let lo = cube(t[0].min(t[1]).min(t[2]) - Self::NEAR);
+            let hi = cube(t[0].max(t[1]).max(t[2]) + Self::NEAR);
+            for x in lo[0]..=hi[0] {
+                for y in lo[1]..=hi[1] {
+                    for z in lo[2]..=hi[2] {
+                        close.entry([x, y, z]).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+        Self { triangles, close, middle, known: RefCell::default() }
+    }
+
+    fn node(&self, at: [i32; 3]) -> f32 {
+        *self.known.borrow_mut().entry(at).or_insert_with(|| {
+            let q = Vec3::from(at.map(|v| v as f32)) * Self::CELL;
+            let near = self.close.get(&(q / Self::NEAR).floor().to_array().map(|v| v as i32));
+            near.into_iter().flatten().map(|&i| to_triangle(self.middle + q, &self.triangles[i as usize])).fold(Self::NEAR.powi(2), f32::min).sqrt()
+        })
+    }
+
+    fn distance(&self, p: Vec3) -> f32 {
+        let q = (p - self.middle) / Self::CELL;
+        let (low, f) = (q.floor(), q - q.floor());
+        let i = low.to_array().map(|v| v as i32);
+        (0..8)
+            .map(|c| {
+                let d = [c & 1, c >> 1 & 1, c >> 2];
+                let w = (0..3).map(|k| if d[k] == 1 { f[k] } else { 1.0 - f[k] }).product::<f32>();
+                if w < 1e-4 { 0.0 } else { w * self.node([i[0] + d[0], i[1] + d[1], i[2] + d[2]]) }
+            })
+            .sum()
+    }
+
+    /// How close a bone comes, from `from` on.
+    fn gap(&self, a: Vec3, b: Vec3, from: f32) -> f32 {
+        (0..=8).map(|i| self.distance(a.lerp(b, from + (1.0 - from) * i as f32 / 8.0))).fold(f32::INFINITY, f32::min)
+    }
+
+    /// Where a ray meets the surface first.
+    fn hit(&self, from: Vec3, dir: Vec3) -> Option<f32> {
+        let one = |t: &[Vec3; 3]| {
+            let (e1, e2) = (t[1] - t[0], t[2] - t[0]);
+            let p = dir.cross(e2);
+            let det = e1.dot(p);
+            if det.abs() < 1e-14 {
+                return None;
+            }
+            let s = from - t[0];
+            let u = s.dot(p) / det;
+            let q = s.cross(e1);
+            let v = dir.dot(q) / det;
+            let far = e2.dot(q) / det;
+            (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0).then_some(far)
+        };
+        self.triangles.iter().filter_map(one).min_by(f32::total_cmp)
+    }
+}
+
+/// Squared distance between a point and a triangle.
+fn to_triangle(p: Vec3, t: &[Vec3; 3]) -> f32 {
+    let edge = |a: Vec3, b: Vec3| {
+        let d = b - a;
+        p.distance_squared(a + d * ((p - a).dot(d) / d.length_squared().max(1e-14)).clamp(0.0, 1.0))
+    };
+    let n = (t[1] - t[0]).cross(t[2] - t[0]);
+    let inside = (0..3).all(|i| (t[(i + 1) % 3] - t[i]).cross(p - t[i]).dot(n) >= 0.0);
+    if inside && n.length_squared() > 1e-18 {
+        return (p - t[0]).dot(n).powi(2) / n.length_squared();
+    }
+    edge(t[0], t[1]).min(edge(t[1], t[2])).min(edge(t[2], t[0]))
+}
+
 /// Clips of the arms: `idle` and `aim` as rough poses of the whole arm, then the holds.
 pub fn skeleton() -> Skeleton {
     let mut s = holds(&CAST.survivor);
@@ -71,18 +305,44 @@ pub fn skeleton() -> Skeleton {
 pub fn holds(h: &Human) -> Skeleton {
     let mut s = h.arm_skeleton();
     let bind = s.bind();
-    s.clips = HOLDS
+    let find = |name: &str| HOLDS.iter().find(|h| h.name == name).expect("listed above");
+    // Fingers are never quite still.
+    let clip = |name: &str, pose: Vec<Key>| Clip { name: name.into(), looped: true, frames: vec![pose; 2] };
+    let round = STICKS.iter().map(|&(n, r)| find("grip_haft").of(n, r * 0.001)).chain(CARRIED.iter().map(|&(n, r)| find("grip_wide").of(n, r * 0.001)));
+    let mut clips: Vec<Clip> = HOLDS
         .iter()
+        .copied()
+        .chain(round)
         .map(|hold| {
             let mut pose = bind.clone();
             for right in [false, true] {
-                close(&s, h, right, hold, &mut pose);
+                close(&s, h, right, &hold, None, &mut pose);
             }
-            // Fingers are never quite still.
-            let frames = (0..2).map(|_| pose.clone()).collect();
-            Clip { name: hold.name.into(), looped: true, frames }
+            clip(hold.name, pose)
         })
         .collect();
+    let around = |name: &str, main: &Spot, other: &Option<Spot>, shape: &[Vec<[Vec3; 3]>; 2]| {
+        let mut pose = bind.clone();
+        // A bow is in the left hand
+        let left = main.0 == "grip_bow";
+        // The place counts, not where the usual grip would be
+        let hold = |spot: &Spot| Hold { shift: vec2(find(spot.0).shift.x, 0.0), ..*find(spot.0) };
+        close(&s, h, !left, &hold(main), Some(&shape[0]), &mut pose);
+        // The grip bone of the main hand is where the item's origin goes
+        let k = &mut pose[s.find(if left { "grip_l" } else { "grip_r" })];
+        k.rot = (k.rot * main.turn().inverse()).normalize();
+        k.pos -= k.rot * Vec3::from(main.1);
+        close(&s, h, left, &hold(&other.unwrap_or(*main)), Some(&shape[1]), &mut pose);
+        clip(name, pose)
+    };
+    clips.par_extend(ITEMS.par_iter().zip(&*SHAPES).map(|((name, main, other), shape)| around(name, main, other, shape)));
+    clips.par_extend(FLAT.par_iter().map(|&(name, half)| {
+        let spot = Spot("grip_wide", [0.0; 3], [-90.0, 0.0, 0.0]);
+        let slab = cube_mesh(vec3(EDGE - 0.1, 0.0, 0.0), vec3(0.1, half * 0.001, 0.12), 0.0, None);
+        let slab = seen_from(&spot, &triangles(&slab).collect::<Vec<_>>());
+        around(name, &Spot(spot.0, spot.1, [-90.0, ASIDE, 0.0]), &None, &[slab.clone(), slab])
+    }));
+    s.clips = clips;
     s
 }
 
@@ -90,13 +350,12 @@ pub fn holds(h: &Human) -> Skeleton {
 pub fn body_clips(arms: &Skeleton, body: &Skeleton) -> Vec<Clip> {
     let hands: Vec<(usize, usize)> =
         ["l", "r"].iter().flat_map(|s| (body.find(&format!("thumb1_{s}"))..=body.find(&format!("grip_{s}"))).map(|i| (i, arms.find(&body.bones[i].name)))).collect();
-    HOLDS
-        .iter()
+    let holds = arms.clips.iter().filter(|c| c.name != "idle" && c.name != "aim");
+    holds
         .map(|hold| {
-            let from = &arms.clips.iter().find(|c| c.name == hold.name).expect("made from the same list").frames[0];
             let mut pose = body.bind();
-            hands.iter().for_each(|&(to, at)| pose[to] = from[at]);
-            Clip { name: hold.name.into(), looped: true, frames: vec![pose; 2] }
+            hands.iter().for_each(|&(to, at)| pose[to] = hold.frames[0][at]);
+            Clip { name: hold.name.clone(), looped: true, frames: vec![pose; 2] }
         })
         .collect()
 }
@@ -138,14 +397,31 @@ fn gap(a: Vec3, b: Vec3, at: Vec3, axis: Vec3, from: f32) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-/// Lays the fingers of a hand around the held thing and puts the grip where the item goes.
-fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
+/// Lays the fingers of a hand around the held thing and puts the grip where the item goes. Without a `shape` it is round.
+fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, shape: Option<&[[Vec3; 3]]>, pose: &mut [Key]) {
     let side = if right { "_r" } else { "_l" };
     let hand: Hand = h.hand(right);
     let lean = hold.lean.to_radians();
     let axis = (hand.up * lean.cos() + hand.forward * lean.sin()).normalize();
     let across = hand.forward.reject_from(axis).normalize();
-    let centre = hand.knuckles - hand.forward * 0.012 + hand.palm * (PALM + hold.radius) + across * hold.shift.x;
+    let touch = hand.knuckles - hand.forward * 0.012 + hand.palm * PALM + across * hold.shift.x;
+    let turn = grip_turn(hold, axis, across);
+    // The palm lies on it, wherever its surface is on that side
+    let mut thick = hold.radius;
+    let solid = shape.map(|shape| {
+        let lay = |at: Vec3| shape.iter().map(|t| t.map(|p| at + axis * hold.shift.y + turn * p)).collect::<Vec<_>>();
+        let probe = Solid::new(lay(Vec3::ZERO), Vec3::ZERO);
+        let rays = (-3..=3).flat_map(|i| (-2..=2).map(move |k| axis * (i as f32 * 0.01) + across * (k as f32 * 0.005)));
+        let mut depth: Vec<f32> = rays.filter_map(|o| probe.hit(o - hand.palm * REACH, hand.palm)).map(|d| REACH - d).collect();
+        depth.sort_by(f32::total_cmp);
+        if let Some(d) = depth.get(depth.len() * 4 / 5) {
+            thick = d.clamp(-0.02, 0.06);
+        }
+        let centre = touch + hand.palm * thick;
+        Solid::new(lay(centre), centre)
+    });
+    let centre = touch + hand.palm * thick;
+    let hold = &Hold { radius: thick.max(0.006), ..*hold };
     let mut segments: Vec<(Vec3, Vec3, f32)> = Vec::new();
     for f in 1..5 {
         let j = h.finger(right, f);
@@ -157,6 +433,22 @@ fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
         let hinge = dir.cross(hand.palm).normalize();
         let mut world = fan;
         let mut from = j[0];
+        // A finger that would miss it, past the end of a handle, bends as if it went on
+        let mut real = solid.as_ref();
+        if let Some(solid) = real {
+            let (mut q, mut at, mut near) = (fan, j[0], f32::INFINITY);
+            for k in 0..3 {
+                let bone = j[k + 1] - j[k];
+                for a in 0..=[88, 104, 62][k] / 4 {
+                    near = near.min(solid.gap(at, at + turned(hinge, a as f32 * 4.0) * q * bone, 0.2) - FINGER[k]);
+                }
+                q = turned(hinge, [50.0, 60.0, 30.0][k]) * q;
+                at += q * bone;
+            }
+            if near > 0.0 {
+                real = None;
+            }
+        }
         for k in 0..3 {
             let bone = j[k + 1] - j[k];
             let limit = [88.0f32, 104.0, 62.0][k];
@@ -165,7 +457,9 @@ fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
                     let mut a: f32 = if k == 0 { -8.0 } else { 4.0 };
                     while a < limit {
                         let end = from + turned(hinge, a + 1.5) * world * bone;
-                        if gap(from, end, centre, axis, if k == 0 { 0.45 } else { 0.2 }) < hold.radius + FINGER[k] - 0.003 {
+                        let start = if k == 0 { 0.45 } else { 0.2 };
+                        let free = real.map_or_else(|| gap(from, end, centre, axis, start) - hold.radius, |s| s.gap(from, end, start));
+                        if free < FINGER[k] - 0.002 {
                             break;
                         }
                         a += 1.5;
@@ -184,20 +478,22 @@ fn close(s: &Skeleton, h: &Human, right: bool, hold: &Hold, pose: &mut [Key]) {
             from = to;
         }
     }
-    thumb(s, h, right, hold, (centre, axis, across), &segments, pose);
+    thumb(s, h, right, hold, (centre, axis, across), solid.as_ref(), &segments, pose);
 
-    let turn = hold.turn.to_radians();
-    // For a haft -z runs along the axis and -y towards the fingers, a pistol is turned from there.
-    let (y, z) = (-across, -axis);
-    let q = Mat3::from_cols(y.cross(z), y, z);
-    let q = Quat::from_mat3(&q) * Quat::from_rotation_x(-turn);
     let id = s.find(&format!("grip{side}"));
     let wrist = h.arm_skeleton().world(&s.bind())[s.find(&format!("hand{side}"))].translation;
-    pose[id] = Key { pos: centre + axis * hold.shift.y - Vec3::from(wrist), rot: q.normalize() };
+    pose[id] = Key { pos: centre + axis * hold.shift.y - Vec3::from(wrist), rot: turn };
+}
+
+/// How the item's axes lie in the hand.
+fn grip_turn(hold: &Hold, axis: Vec3, across: Vec3) -> Quat {
+    // For a haft -z runs along the axis and -y towards the fingers, a pistol is turned from there.
+    let (y, z) = (-across, -axis);
+    (Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z)) * Quat::from_rotation_x(-hold.turn.to_radians())).normalize()
 }
 
 /// Searches the bend of the thumb that brings its tip to the target without cutting through anything.
-fn thumb(s: &Skeleton, h: &Human, right: bool, hold: &Hold, (centre, axis, across): (Vec3, Vec3, Vec3), fingers: &[(Vec3, Vec3, f32)], pose: &mut [Key]) {
+fn thumb(s: &Skeleton, h: &Human, right: bool, hold: &Hold, (centre, axis, across): (Vec3, Vec3, Vec3), solid: Option<&Solid>, fingers: &[(Vec3, Vec3, f32)], pose: &mut [Key]) {
     let side = if right { "_r" } else { "_l" };
     let hand = h.hand(right);
     let j = h.finger(right, 0);
@@ -227,7 +523,8 @@ fn thumb(s: &Skeleton, h: &Human, right: bool, hold: &Hold, (centre, axis, acros
         let mut c = p[3].distance_squared(target) * 4e4;
         for k in 1..3 {
             let r = [0.0, 0.0105, 0.0095][k];
-            let deep = (hold.radius + r - gap(p[k], p[k + 1], centre, axis, 0.0)).max(0.0);
+            let free = solid.map_or_else(|| gap(p[k], p[k + 1], centre, axis, 0.0) - hold.radius, |s| s.gap(p[k], p[k + 1], 0.0));
+            let deep = (r - free).max(0.0);
             c += deep * deep * 4e5;
             for f in fingers {
                 for i in 0..=4 {
@@ -531,6 +828,8 @@ fn sleeve_paint(p: Vec3, n: Vec3) -> Touch {
 
 /// Where the cuff starts and ends, metres from the wrist.
 const CUFF: (f32, f32) = (0.035, 0.078);
+/// Where arms and sleeves end, as part of the way from elbow to shoulder. More would get before the eye.
+const SLEEVE: f32 = 0.55;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
@@ -549,7 +848,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.add_raw(simplify(&CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045), 14000));
             } else {
                 // The rest of an arm without a sleeve, reaching a bit under the skin of the hand
-                let mut m = CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 > CUFF.1 + 0.02);
+                let s = CAST.survivor.arm_skeleton();
+                let world = s.world(&s.bind());
+                let shoulders = ["upper_arm_l", "upper_arm_r"].map(|n| Vec3::from(world[s.find(n)].translation));
+                let mut m = CAST.survivor.arm_skin(1, &|p| {
+                    let (right, elbow) = (usize::from(p.x > 0.0), HANDS[usize::from(p.x > 0.0)].elbow);
+                    let up = shoulders[right] - elbow;
+                    sleeve_uv(p).0 > CUFF.1 + 0.02 && (p - elbow).dot(up) < SLEEVE * up.length_squared()
+                });
                 m.pos.iter_mut().zip(&m.nrm).for_each(|(p, n)| *p -= *n * 0.0004);
                 b.add_raw(simplify(&m, 4000));
             }
@@ -656,7 +962,7 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
         let shoulder = Vec3::from(world[s.find(&format!("upper_arm{side}"))].translation);
-        let path = spline(&[m.elbow.lerp(shoulder, 0.55), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 19);
+        let path = spline(&[m.elbow.lerp(shoulder, SLEEVE), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 19);
         let total: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
         let seg = 44;
         // Skin radius by station and angle

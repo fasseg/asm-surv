@@ -35,14 +35,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tool_hammer" => hold(b, "cross_pein_hammer", &[], 2100, hammer, [0.5, 0.5, 0.8], 0.33),
         "tool_wrench" => hold(b, "adjustable_wrench", &[], 4500, hammer, [0.5, 0.5, 0.8], 0.29),
         "tool_drill" => hold(b, "Drill_01", &[], 2900, ry(-90.0), [0.5, 0.5, 0.6], 0.24),
-        "tool_knife" => hold(b, "fish_knife", &[], 2700, ry(90.0), [0.5, 0.5, 0.74], 0.235),
+        "tool_knife" => hold(b, "fish_knife", &[], 2700, rx(-90.0), [0.5, 0.5, 0.74], 0.235),
         "tool_sickle" => sickle(b),
         "tool_chainsaw" => chainsaw(b),
         "tool_scanner" => scanner(b),
         "tool_torch" => torch(b),
         "tool_flashlight" => {
             hold(b, "small_plastic_torch", &[], 9000, ry(180.0), [0.5, 0.42, 0.62], 0.21);
-            b.mat("glow_white").cyl(vec3(0.0, 0.004, -0.1262), vec3(0.0, 0.004, -0.1268), 0.0265, 0.0265, 24);
+            b.mat("glow_white").cyl(vec3(0.0206, 0.004, -0.1262), vec3(0.0206, 0.004, -0.1268), 0.0225, 0.0225, 24);
         },
         "tool_hammer_stone" => {
             haft(b, 0.12, -0.33, 0.0165, "wood_fresh");
@@ -475,18 +475,25 @@ fn lashing(b: &mut B, z: f32, hx: f32, hz: f32) {
 pub fn charred(name: &str) -> Option<crate::worn::Paint> {
     (name == "tool_torch").then(|| -> crate::worn::Paint {
         std::sync::Arc::new(|p: Vec3, _| {
-            let edge = -0.43 + 0.05 * crate::noise::fbm(p * 38.0, 4, 0, 9);
+            let edge = TORCH_HEAD - 0.43 + 0.05 * crate::noise::fbm(p * 38.0, 4, 0, 9);
             let burnt = ((edge - p.z) / 0.05).clamp(0.0, 1.0);
-            let soot = ((-0.2 - p.z) / 0.25).clamp(0.0, 1.0) * 0.35;
+            let soot = ((TORCH_HEAD - 0.2 - p.z) / 0.25).clamp(0.0, 1.0) * 0.35;
             let ash = burnt * (crate::noise::fbm(p * 90.0, 3, 0, 5) - 0.45).max(0.0);
             Touch { height: burnt * 0.0012 * crate::noise::fbm(p * 210.0, 3, 0, 3), tint: Vec3::splat((1.0 - soot) * (1.0 - 0.93 * burnt) + ash * 0.5), rough: burnt * 0.2 }
         })
     })
 }
 
+/// The head was modelled for a longer handle.
+const TORCH_HEAD: f32 = 0.075;
+
 /// Branch with tarred cloth, burnt at the top. The flame is an effect of the app.
 fn torch(b: &mut B) {
-    haft(b, 0.13, -0.42, 0.0165, "wood");
+    haft(b, 0.1, -0.35, 0.0165, "wood");
+    b.at(t(0.0, 0.0, TORCH_HEAD), torch_head);
+}
+
+fn torch_head(b: &mut B) {
     let r = |z: f32| 0.017 + 0.017 * (1.0 - ((z + 0.455) / 0.105).powi(2)).max(0.0).sqrt();
     b.mat("bark_burnt").sphere(vec3(0.0, 0.0, -0.455), vec3(0.031, 0.031, 0.099), 24);
     bandage(b, "burlap_tar", r, -0.36, -0.545, 0.036, 6.5);

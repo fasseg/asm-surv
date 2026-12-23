@@ -122,7 +122,9 @@ same pose. Each `grip_*` clip is one way to hold something, both hands at once: 
 fore (under a barrel), bow, string, wide, fist, open, palm. The key of `grip_r` or `grip_l` is where the
 item's origin lies in that hand and how it is turned. `client/linux-x86_64/app/hands.c` places the hands and bends the
 elbows, `client/linux-x86_64/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, which has
-the same finger bones. `client/linux-x86_64/app/held.c` knows how each thing is held and moves the bones of `held`; a part
+the same finger bones. Every item of `held.c` has a clip with its own name besides (`tool_torch`, `wpn_pistol`), in which both hands are
+closed around its real shape at the places in `ITEMS` of `models/arms.rs`; `grip_stick_NN` and `grip_carry_NN`
+are for anything else, round and NN millimetres in radius, `grip_flat_NN` for flat things taken by the edge. `client/linux-x86_64/app/held.c` knows how each thing is held and moves the bones of `held`; a part
 that is out of sight is scaled down. Models without moving parts have no skeleton.
 
 `item_*` models lie on the ground around the origin, y = 0 is the ground.

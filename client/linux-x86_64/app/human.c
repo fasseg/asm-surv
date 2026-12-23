@@ -82,7 +82,7 @@ static void dress(human *h, const content *c, const human_state *st) {
         const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
         if (model != NONE16) { rig_create(&h->held, model, TINT_DEFAULT); h->thing = held_find(model, &h->inside, &h->size); }
         /* From outside a pistol is aimed with the other hand around the first */
-        if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.02f, -0.012f); }
+        if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.03f, 0.003f); }
     }
     if (h->look != st->look || !h->body.v.count) embody(h, st->look);
     const look_parts l = look_of(h->look);

@@ -62,6 +62,13 @@ fn painted(name: &str) -> Option<Options> {
     Some(Options { paint: weapons::charred(name).map(|p| (p, 1)), ..Options::new(size, wear) })
 }
 
+/// The bare shape of a model, before dirt and textures.
+pub fn raw(name: &str) -> Model {
+    let mut b = B::new(name);
+    assert!(BUILDERS.iter().any(|build| build(&mut b, name)), "no model {name}");
+    b.finish(name)
+}
+
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
     if names.iter().any(|n| ["char_", "drone_", "wear_jeans"].iter().any(|p| n.starts_with(p))) {

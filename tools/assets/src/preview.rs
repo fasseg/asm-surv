@@ -86,6 +86,10 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         wearers.push(whole.skeleton);
         for _ in 1..name.split('+').count() {
             let mut other = rest.next().expect("one per name");
+            // Weapons with moving parts stay as they are at rest
+            if other.skeleton.is_some_and(|s| set.skeletons[s].name == "held") {
+                other.skeleton = None;
+            }
             if let (None, Some(s)) = (other.skeleton, whole.skeleton) {
                 let s = &set.skeletons[s];
                 let grip = s.find("grip_r");

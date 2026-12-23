@@ -1,4 +1,5 @@
 #include "app/held.h"
+#include <stdlib.h>
 
 /* rest: where the grip is. run: added while sprinting. The blow: drawn back, at the hit and after it, relative to rest. */
 const style_places styles[HOLD_COUNT] = {
@@ -22,6 +23,7 @@ const style_places styles[HOLD_COUNT] = {
 
 #define FORE "grip_fore"
 #define HAFT "grip_haft"
+/* Where the second hand holds on is also in ITEMS of arms.rs, which closes it around the shape there */
 static const thing things[] = {
     { "tool_hatchet_stone", HOLD_HAFT }, { "tool_hatchet_metal", HOLD_HAFT }, { "tool_hammer", HOLD_HAFT }, { "tool_hammer_stone", HOLD_HAFT },
     { "tool_wrench", HOLD_HAFT }, { "tool_sickle", HOLD_BLADE }, { "tool_knife", HOLD_KNIFE }, { "tool_knife_stone", HOLD_KNIFE }, { "wpn_dagger_bone", HOLD_KNIFE },
@@ -34,30 +36,54 @@ static const thing things[] = {
     { "wpn_sling", HOLD_THROW, .right = HAFT }, { "wpn_grenade", HOLD_THROW, .right = HAFT }, { "wpn_molotov", HOLD_THROW }, { "wpn_mine", HOLD_THROW },
     { "wpn_bow", HOLD_BOW, "grip_string", { 0, 0.03f, 0.176f }, .tip = { 0, 0.7f, 0.17212f }, .nock = { 0, 0, 0.17212f }, .bend = 0.3f },
     { "wpn_bow_compound", HOLD_BOW, "grip_string", { 0, 0.03f, 0.165f }, .tip = { 0, 0.5f, 0.16f }, .nock = { 0, 0, 0.16f }, .bend = 0.14f },
-    { "wpn_crossbow", HOLD_LONG, FORE, { 0, 0.03f, -0.26f }, { 0, 0, 72 }, .sight = 0.0895f, .kick = 0.6f, .reload = RELOAD_BREECH, .port = { 0, 0.09f, -0.14f }, .tip = { 0.312f, 0.026f, -0.236f }, .nock = { 0, 0.0462f, -0.06f } },
+    { "wpn_crossbow", HOLD_LONG, FORE, { 0, 0.024f, -0.26f }, { 0, 0, 72 }, .sight = 0.0895f, .kick = 0.6f, .reload = RELOAD_BREECH, .port = { 0, 0.09f, -0.14f }, .tip = { 0.312f, 0.026f, -0.236f }, .nock = { 0, 0.0462f, -0.06f } },
     { "wpn_pipe_pistol", HOLD_PISTOL, .sight = 0.075f, .kick = 1.5f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, 0.0f } },
     { "wpn_revolver", HOLD_PISTOL, .sight = 0.0745f, .kick = 1.5f, .reload = RELOAD_ROUNDS, .port = { -0.02f, 0.04f, -0.05f } },
     { "wpn_pistol", HOLD_PISTOL, .sight = 0.0597f, .kick = 0.9f, .port = { 0, -0.08f, 0.02f }, .travel = 0.035f },
     { "wpn_laser_pistol", HOLD_PISTOL, .sight = 0.0945f, .kick = 0.25f },
-    { "wpn_smg", HOLD_LONG, FORE, { 0, 0.03f, -0.2f }, { 0, 0, 72 }, .sight = 0.0790f, .kick = 0.45f, .port = { 0, -0.03f, -0.1f }, .travel = 0.03f },
-    { "wpn_rifle_auto", HOLD_LONG, FORE, { 0, 0.055f, -0.33f }, { 0, 0, 72 }, .sight = 0.1265f, .kick = 0.6f, .port = { 0, -0.03f, -0.1f }, .travel = 0.05f },
-    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.03f, -0.36f }, { 0, 0, 72 }, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.07f, -0.1f }, .travel = 0.07f },
-    { "wpn_sniper", HOLD_LONG, FORE, { 0, 0.03f, -0.36f }, { 0, 0, 72 }, .sight = 0.1130f, .kick = 1.9f, .port = { 0, 0, -0.1f }, .travel = 0.07f },
+    { "wpn_smg", HOLD_LONG, FORE, { 0, 0.045f, -0.2f }, { 0, 0, 72 }, .sight = 0.0790f, .kick = 0.45f, .port = { 0, -0.03f, -0.1f }, .travel = 0.03f },
+    { "wpn_rifle_auto", HOLD_LONG, "grip_haft", { 0, -0.002f, -0.33f }, { 90, 0, 0 }, .sight = 0.1265f, .kick = 0.6f, .port = { 0, -0.03f, -0.1f }, .travel = 0.05f },
+    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.07f, -0.33f }, { 0, 0, 72 }, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.07f, -0.1f }, .travel = 0.07f },
+    { "wpn_sniper", HOLD_LONG, FORE, { 0, 0.065f, -0.33f }, { 0, 0, 72 }, .sight = 0.1130f, .kick = 1.9f, .port = { 0, 0, -0.1f }, .travel = 0.07f },
     { "wpn_shotgun", HOLD_LONG, FORE, { 0, 0.02f, -0.36f }, { 0, 0, 72 }, .sight = 0.0735f, .kick = 2.0f, .reload = RELOAD_ROUNDS, .port = { 0, 0, -0.13f }, .travel = 0.08f },
-    { "wpn_flamethrower", HOLD_HIP, FORE, { 0, 0.04f, -0.3f }, { 0, 0, 72 }, .kick = 0.08f, .port = { 0, -0.05f, -0.1f } },
-    { "wpn_launcher", HOLD_HIP, FORE, { 0, 0.05f, -0.26f }, { 0, 0, 72 }, .sight = 0.16f, .kick = 2.4f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, -0.3f } },
-    { "wpn_coilgun", HOLD_LONG, FORE, { 0, 0.04f, -0.32f }, { 0, 0, 72 }, .sight = 0.14f, .kick = 0.9f },
-    { "wpn_laser_rifle", HOLD_LONG, FORE, { 0, 0.04f, -0.32f }, { 0, 0, 72 }, .sight = 0.1380f, .kick = 0.2f },
+    { "wpn_flamethrower", HOLD_HIP, FORE, { 0, 0.028f, -0.3f }, { 0, 0, 72 }, .kick = 0.08f, .port = { 0, -0.05f, -0.1f } },
+    { "wpn_launcher", HOLD_HIP, "grip_haft", { 0, -0.018f, -0.225f }, { 90, 0, 0 }, .sight = 0.16f, .kick = 2.4f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, -0.3f } },
+    { "wpn_coilgun", HOLD_LONG, FORE, { 0, 0.055f, -0.32f }, { 0, 0, 72 }, .sight = 0.14f, .kick = 0.9f },
+    { "wpn_laser_rifle", HOLD_LONG, FORE, { 0, 0.055f, -0.32f }, { 0, 0, 72 }, .sight = 0.1380f, .kick = 0.2f },
     { "wpn_plasma_rifle", HOLD_LONG, FORE, { 0, 0.03f, -0.28f }, { 0, 0, 72 }, .sight = 0.15f, .kick = 0.7f },
-    { "wpn_tesla", HOLD_HIP, FORE, { 0, 0.03f, -0.28f }, { 0, 0, 72 }, .kick = 0.12f },
-    { "wpn_railgun", HOLD_LONG, FORE, { 0, 0.03f, -0.34f }, { 0, 0, 72 }, .sight = 0.1600f, .kick = 2.2f, .port = { 0, 0, 0.1f } },
+    { "wpn_tesla", HOLD_HIP, FORE, { 0, 0.067f, -0.28f }, { 0, 0, 72 }, .kick = 0.12f },
+    { "wpn_railgun", HOLD_LONG, FORE, { 0, 0.055f, -0.34f }, { 0, 0, 72 }, .sight = 0.1600f, .kick = 2.2f, .port = { 0, 0, 0.1f } },
 };
 
 
+/* Whether the hands have a clip of this name, made for the item's real shape in arms.rs */
+static int has_clip(const char *name) {
+    const int arms = assets_model("arms_first_person");
+    return arms >= 0 && skeleton_clip(g_assets.models[arms].skeleton, name);
+}
+/* The clip made for something round that comes closest, millimetres. The name ends in them */
+static const char *clip_for(const char *const *names, int count, float radius, float *has) {
+    int best = 0;
+    float off = 1;
+    for (int i = 0; i < count; i++) {
+        const float r = strtof(names[i] + strlen(names[i]) - 2, 0) * 0.001f;
+        if (fabsf(r - radius) < off) { off = fabsf(r - radius); best = i; *has = r; }
+    }
+    return has_clip(names[best]) ? names[best] : 0;
+}
+
 thing held_find(int model, xform *inside, float *size) {
+    static const char *const sticks[] = { "grip_stick_06", "grip_stick_10", "grip_stick_14", "grip_stick_18", "grip_stick_22", "grip_stick_26" };
+    static const char *const carried[] = { "grip_carry_10", "grip_carry_16", "grip_carry_22", "grip_carry_28", "grip_carry_34", "grip_carry_40", "grip_carry_46" };
+    static const char *const flat[] = { "grip_flat_03", "grip_flat_08", "grip_flat_14", "grip_flat_20", "grip_flat_26" };
     const pak_model *m = &g_assets.models[model];
     *inside = at(0, 0, 0); *size = 1;
-    for (size_t i = 0; i < COUNT(things); i++) if (!strcmp(things[i].model, m->name)) return things[i];
+    for (size_t i = 0; i < COUNT(things); i++) if (!strcmp(things[i].model, m->name)) {
+        thing k = things[i];
+        if (has_clip(k.model)) { k.right = k.model; if (k.left && k.style != HOLD_BOW) k.left = k.model; }
+        return k;
+    }
+    float r = 0;
     /* Anything else: long things like a stick, the rest between thumb and fingers */
     thing k = { .style = HOLD_CARRY };
     const vec3 lo = { m->bounds_min[0], m->bounds_min[1], m->bounds_min[2] }, hi = { m->bounds_max[0], m->bounds_max[1], m->bounds_max[2] };
@@ -66,10 +92,18 @@ thing held_find(int model, xform *inside, float *size) {
     const float second = maxf(minf(x, y), minf(maxf(x, y), z));
     if (longest > second * 3.2f) {
         k.style = HOLD_STICK;
-        *size = minf(minf(0.3f / longest, 0.036f / maxf(second, 0.001f)), 1);
+        *size = minf(minf(0.3f / longest, 0.026f / maxf(second, 0.001f)), 1);
+        k.right = clip_for(sticks, COUNT(sticks), second * *size, &r);
         const quat q = longest == z ? NO_TURN : longest == x ? quat_axis(v3(0, 1, 0), PI_F * 0.5f) : quat_axis(v3(1, 0, 0), -PI_F * 0.5f);
         *inside = (xform){ v3_mul(quat_rotate(q, mid), -*size), q };
         inside->p.z -= 0.1f * minf(1, longest * *size / 0.3f);
+    } else if (y < minf(x, z) * 0.62f && has_clip(flat[0])) {
+        /* Flat things by the narrow end, thumb on top. EDGE and ASIDE in arms.rs */
+        *size = minf(minf(0.12f / longest, 0.026f / maxf(y, 0.001f)), 1);
+        k.right = clip_for(flat, COUNT(flat), y * *size, &r);
+        const quat aside = quat_axis(v3(0, 1, 0), -55 * PI_F / 180), q = z > x ? quat_mul(aside, quat_axis(v3(0, 1, 0), PI_F * 0.5f)) : aside;
+        inside->q = q;
+        inside->p = v3_add(v3_mul(quat_rotate(q, mid), -*size), quat_rotate(aside, v3(0.028f - maxf(x, z) * *size, 0, 0)));
     } else {
         /* The narrow side goes into the hand */
         const int sideways = z < x;
@@ -77,7 +111,8 @@ thing held_find(int model, xform *inside, float *size) {
         const float wide = sideways ? z : x;
         *size = minf(minf(0.12f / longest, 0.046f / maxf(wide, 0.001f)), 1);
         *inside = (xform){ v3_mul(quat_rotate(q, mid), -*size), q };
-        inside->p.x += 0.036f - wide * *size;
+        k.right = clip_for(carried, COUNT(carried), wide * *size, &r);
+        inside->p.x += (k.right ? r : 0.036f) - wide * *size;
     }
     return k;
 }

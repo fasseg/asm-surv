@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 use crate::mats::Mat;
-use crate::models::{self, Set, chars};
+use crate::models::{self, Set, arms, chars};
 use crate::{defs, pack};
 
 /// In this order, the game relies on it: hips first, the fingers between hand and grip.
@@ -189,5 +189,25 @@ fn bad_definitions_are_refused() {
     assert_eq!(defs::parse("model a {\n lies\n box 0 1 0 1 1 1 # x\n}\nmodel b {}").unwrap().len(), 2);
     for bad in ["box 0 0 0 1 1 1", "lies", "model a {}\nmodel a {}", "model a { }\nbox 1 2 3", "model a {}\nbox 1 2 3 4 5 x", "mesh a"] {
         assert!(defs::parse(bad).is_err(), "{bad}");
+    }
+}
+
+/// The game moves the second hand, the clips close it: both need to know where.
+#[test]
+fn second_hands_agree_with_the_game() {
+    let held = include_str!("../../../client/linux-x86_64/app/held.c");
+    for (name, main, other) in arms::ITEMS {
+        let (_, line) = held.split_once(&format!("{{ \"{name}\", ")).unwrap_or_else(|| panic!("held.c does not know {name}"));
+        let line = line.split('\n').next().and_then(|l| l.split("{ \"").next()).unwrap_or(line);
+        let vector = |text: &str| -> Vec<f32> { text.split(',').filter_map(|v| v.trim().trim_end_matches('f').parse().ok()).collect() };
+        // The places come before the first named field
+        let plain = line.split(", .").next().unwrap_or(line);
+        let mut found = plain.split('{').skip(1).map(|v| vector(v.split('}').next().unwrap_or(v)));
+        let Some(other) = other else {
+            assert!(main.0 == "grip_bow" || found.next().is_none(), "{name} has a second hand in held.c");
+            continue;
+        };
+        assert_eq!(found.next(), Some(other.1.to_vec()), "{name}: where");
+        assert_eq!(found.next().unwrap_or(vec![0.0; 3]), other.2.to_vec(), "{name}: how turned");
     }
 }
