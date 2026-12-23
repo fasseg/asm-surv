@@ -129,6 +129,12 @@ impl Rig {
         Pose { root: Vec3::ZERO, root_rot: Quat::IDENTITY, turns: Vec::new(), feet: vec![Foot::default(); self.legs.len()], floating: 0.0 }
     }
 
+    /// Offset with which a foot leaves the ground with the body of a pose, `tuck` from where the body carries it.
+    pub fn lifted(&self, p: &Pose, leg: usize, tuck: Vec3) -> Vec3 {
+        let toe = self.bind[self.legs[leg].bones[3]];
+        p.root + p.root_rot * (toe + tuck - self.bind[0]) + self.bind[0] - toe
+    }
+
     pub fn solve(&self, p: &Pose) -> Vec<Key> {
         let bones = &self.skeleton.bones;
         let n = bones.len();
@@ -365,31 +371,43 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
     // The game lands the blow after 0.3 seconds.
     let attack = match m.attack {
         Attack::Bite => {
-            let mut lunge = shifted(-0.24, 0.01, 5.0, with_ears(vec![("neck", euler(-10.0, 0.0, 0.0)), ("head", euler(16.0, 0.0, 0.0)), ("jaw", euler(-36.0, 0.0, 0.0)), ("tail", euler(24.0, 0.0, 0.0))]));
-            let mut shut = shifted(-0.27, -0.03, 1.0, with_ears(vec![("neck", euler(-22.0, 6.0, 0.0)), ("head", euler(0.0, 8.0, 16.0)), ("tail", euler(18.0, 0.0, 0.0))]));
-            let mut tear = shifted(-0.18, -0.04, -2.0, with_ears(vec![("neck", euler(-16.0, -12.0, 0.0)), ("head", euler(4.0, -14.0, -18.0)), ("tail", euler(14.0, 8.0, 0.0))]));
-            for p in [&mut lunge, &mut shut, &mut tear] {
-                (p.feet[0].at, p.feet[1].at) = (vec3(0.0, 0.0, -0.26), vec3(0.0, 0.0, -0.18));
-                (p.feet[2].heel, p.feet[3].heel) = (-22.0, -28.0);
-            }
-            lunge.feet[0].at.y = 0.07;
+            // It jumps at what it bites: whoever is bitten sees the open jaws come up at him, not the back of a wolf at his feet.
+            let leap = |z: f32, y: f32, pitch: f32, paws: Vec3, off: f32, turns: Vec<(&'static str, Quat)>| {
+                let mut p = shifted(z, y, pitch, with_ears(turns));
+                (p.feet[0], p.feet[1]) = (Foot { at: paws, heel: 40.0, toe: 30.0 }, Foot { at: paws + vec3(0.0, -0.06, 0.05), heel: 34.0, toe: 26.0 });
+                (p.feet[2], p.feet[3]) = (Foot { at: vec3(0.0, off, 0.0), heel: -30.0, toe: 0.0 }, Foot { at: vec3(0.0, off * 0.6, 0.04), heel: -36.0, toe: 0.0 });
+                p
+            };
+            let up = leap(-0.2, 0.3, 40.0, vec3(0.0, 0.62, -0.2), 0.1, vec![("neck", euler(-12.0, 0.0, 0.0)), ("head", euler(-8.0, 0.0, 0.0)), ("jaw", euler(-44.0, 0.0, 0.0)), ("tail", euler(30.0, 0.0, 0.0))]);
+            let shut = leap(-0.26, 0.33, 43.0, vec3(0.0, 0.66, -0.24), 0.14, vec![("neck", euler(-12.0, 6.0, 0.0)), ("head", euler(-8.0, 8.0, 18.0)), ("jaw", euler(-3.0, 0.0, 0.0)), ("tail", euler(22.0, 0.0, 0.0))]);
+            let tear = leap(-0.2, 0.2, 30.0, vec3(0.0, 0.42, -0.2), 0.03, vec![("neck", euler(-12.0, -12.0, 0.0)), ("head", euler(-6.0, -14.0, -20.0)), ("jaw", euler(-3.0, 0.0, 0.0)), ("tail", euler(14.0, 10.0, 0.0))]);
+            let mut down = shifted(-0.08, -0.05, -3.0, with_ears(vec![("neck", euler(-8.0, 8.0, 0.0)), ("head", euler(6.0, 6.0, 8.0)), ("jaw", euler(-12.0, 0.0, 0.0)), ("tail", euler(6.0, -6.0, 0.0))]));
+            (down.feet[0].at, down.feet[1].at) = (vec3(0.0, 0.0, -0.14), vec3(0.0, 0.0, -0.08));
             b.keyed("attack", &[
                 (0.0, rest.clone()),
-                (0.14, shifted(0.14, -0.1, 4.0, with_ears(vec![("neck", euler(16.0, 0.0, 0.0)), ("head", euler(-12.0, 0.0, 0.0)), ("jaw", euler(-12.0, 0.0, 0.0)), ("tail", euler(-8.0, 0.0, 0.0))]))),
-                (0.25, lunge), (0.31, shut), (0.47, tear), (0.85, rest.clone()),
+                (0.13, shifted(0.12, -0.13, 7.0, with_ears(vec![("neck", euler(14.0, 0.0, 0.0)), ("head", euler(-6.0, 0.0, 0.0)), ("jaw", euler(-14.0, 0.0, 0.0)), ("tail", euler(-8.0, 0.0, 0.0))]))),
+                (0.25, up), (0.31, shut), (0.46, tear), (0.62, down), (0.9, rest.clone()),
             ])
         }
         Attack::Gore => {
-            let mut hook = shifted(-0.2, 0.03, 8.0, with_ears(vec![("neck", euler(24.0, 10.0, 0.0)), ("head", euler(22.0, 10.0, 16.0)), ("chest", euler(4.0, 6.0, 0.0))]));
-            let mut drive = shifted(-0.24, -0.03, -3.0, with_ears(vec![("neck", euler(-24.0, 0.0, 0.0)), ("head", euler(-10.0, 0.0, 0.0))]));
-            for p in [&mut hook, &mut drive] {
-                (p.feet[0].at, p.feet[1].at) = (vec3(0.0, 0.0, -0.22), vec3(0.0, 0.0, -0.14));
-                (p.feet[2].heel, p.feet[3].heel) = (-20.0, -26.0);
-            }
+            // The tusks come from below: with the hook it throws its front off the ground and its head up at whoever it gores.
+            let toss = |z: f32, y: f32, pitch: f32, turns: Vec<(&'static str, Quat)>| {
+                let mut p = shifted(z, y, pitch, with_ears(turns));
+                for i in 0..2 {
+                    p.feet[i] = Foot { at: b.lifted(&p, i, vec3(0.0, 0.05, 0.04 + 0.04 * i as f32)), heel: 34.0, toe: 24.0 };
+                }
+                (p.feet[2], p.feet[3]) = (Foot { at: vec3(0.0, 0.0, -0.12), heel: -24.0, toe: 0.0 }, Foot { at: vec3(0.0, 0.0, -0.08), heel: -30.0, toe: 0.0 });
+                p
+            };
+            let hook = toss(-0.1, 0.14, 26.0, vec![("neck", euler(14.0, 10.0, 0.0)), ("head", euler(12.0, 10.0, 16.0)), ("chest", euler(4.0, 6.0, 0.0)), ("jaw", euler(-22.0, 0.0, 0.0))]);
+            let top = toss(-0.14, 0.19, 34.0, vec![("neck", euler(26.0, -6.0, 0.0)), ("head", euler(24.0, -8.0, -14.0)), ("chest", euler(6.0, -4.0, 0.0)), ("jaw", euler(-10.0, 0.0, 0.0))]);
+            let mut down = shifted(-0.1, -0.05, -4.0, with_ears(vec![("neck", euler(-12.0, 0.0, 0.0)), ("head", euler(-6.0, 0.0, 0.0))]));
+            (down.feet[0].at, down.feet[1].at) = (vec3(0.0, 0.0, -0.16), vec3(0.0, 0.0, -0.1));
+            (down.feet[2].at, down.feet[3].at) = (vec3(0.0, 0.0, -0.1), vec3(0.0, 0.0, -0.06));
             b.keyed("attack", &[
                 (0.0, rest.clone()),
-                (0.15, shifted(0.14, -0.06, -4.0, with_ears(vec![("neck", euler(-28.0, 0.0, 0.0)), ("head", euler(-20.0, 0.0, 0.0))]))),
-                (0.28, drive), (0.39, hook), (1.0, rest.clone()),
+                (0.14, shifted(0.14, -0.07, -5.0, with_ears(vec![("neck", euler(-30.0, 0.0, 0.0)), ("head", euler(-22.0, 0.0, 0.0))]))),
+                (0.26, hook), (0.34, top), (0.54, down), (1.0, rest.clone()),
             ])
         }
         Attack::Maul => {

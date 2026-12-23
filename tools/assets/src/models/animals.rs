@@ -465,16 +465,23 @@ fn crawler_clips(b: &mut Rig) {
         (p.root, p.root_rot, p.turns) = (root, euler(pitch, 0.0, 0.0), turns);
         p
     };
-    let mut leap = pose(vec3(0.0, 0.1, -0.3), 12.0, vec![("neck", euler(-8.0, 0.0, 0.0)), ("head", euler(12.0, 0.0, 0.0)), ("jaw", euler(-52.0, 0.0, 0.0)), ("tail", euler(-10.0, 0.0, 0.0))]);
-    for f in &mut leap.feet[..2] {
-        f.at = vec3(0.0, 0.2, -0.24);
-    }
+    // It springs at whoever it strikes: reared on its hind legs, the other four and the open jaws in his face.
+    let leap = |root: Vec3, pitch: f32, grasp: f32, turns: Vec<(&'static str, glam::Quat)>| {
+        let mut p = pose(root, pitch, turns);
+        for i in 0..4 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            p.feet[i].at = b.lifted(&p, i, if i < 2 { vec3(side * 0.1 * grasp, 0.12, -0.16 * grasp) } else { vec3(0.0, 0.05, -0.05) });
+        }
+        (p.feet[4].at, p.feet[5].at) = (vec3(0.0, 0.0, -0.16), vec3(0.0, 0.0, -0.12));
+        p
+    };
     let attack = b.keyed("attack", &[
         (0.0, rest.clone()),
-        (0.16, pose(vec3(0.0, -0.12, 0.16), 6.0, vec![("neck", euler(8.0, 0.0, 0.0)), ("head", euler(10.0, 0.0, 0.0)), ("jaw", euler(-34.0, 0.0, 0.0)), ("tail", euler(30.0, 0.0, 0.0)), ("tail_tip", euler(30.0, 0.0, 0.0))])),
-        (0.28, leap),
-        (0.36, pose(vec3(0.0, -0.02, -0.3), -6.0, vec![("head", euler(-12.0, 12.0, 14.0)), ("jaw", euler(2.0, 0.0, 0.0))])),
-        (0.5, pose(vec3(0.02, -0.03, -0.2), -3.0, vec![("neck", euler(0.0, -12.0, 0.0)), ("head", euler(-4.0, -14.0, -18.0))])),
+        (0.15, pose(vec3(0.0, -0.12, 0.14), 8.0, vec![("neck", euler(8.0, 0.0, 0.0)), ("head", euler(10.0, 0.0, 0.0)), ("jaw", euler(-34.0, 0.0, 0.0)), ("tail", euler(30.0, 0.0, 0.0)), ("tail_tip", euler(30.0, 0.0, 0.0))])),
+        (0.26, leap(vec3(0.0, 0.36, -0.14), 50.0, 1.0, vec![("neck", euler(-8.0, 0.0, 0.0)), ("head", euler(-6.0, 0.0, 0.0)), ("jaw", euler(-54.0, 0.0, 0.0)), ("tail", euler(-16.0, 0.0, 0.0)), ("tail_tip", euler(-12.0, 0.0, 0.0))])),
+        (0.33, leap(vec3(0.0, 0.38, -0.18), 52.0, 0.3, vec![("neck", euler(-12.0, 6.0, 0.0)), ("head", euler(-14.0, 12.0, 16.0)), ("jaw", euler(2.0, 0.0, 0.0)), ("tail", euler(-10.0, 8.0, 0.0))])),
+        (0.48, leap(vec3(0.02, 0.2, -0.14), 28.0, 0.6, vec![("neck", euler(-6.0, -12.0, 0.0)), ("head", euler(-8.0, -14.0, -18.0)), ("tail", euler(4.0, -10.0, 0.0))])),
+        (0.62, pose(vec3(0.0, -0.07, -0.06), -3.0, vec![("neck", euler(2.0, -4.0, 0.0)), ("jaw", euler(-16.0, 0.0, 0.0)), ("tail", euler(14.0, 0.0, 0.0))])),
         (0.9, rest.clone()),
     ]);
     let hit = b.keyed("hit", &[

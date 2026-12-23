@@ -11,7 +11,7 @@
 
 typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
 typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw;
-    gait_ease ease; float side, up, drift, lunge; vec3 slope;   /* eased, for the animation */
+    gait_ease ease; float side, up, drift, lunge, tip, jaws; vec3 slope;   /* eased, for the animation */
     vec3 shown; quat faces; float scale; vec3 muzzle; } creature_vis;    /* where it was drawn last; the end of what it holds */
 typedef struct faller { vis v; vec3 pos; float yaw, scale, t, dir; int leafy; } faller;
 
@@ -805,8 +805,11 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
 
 /* Teeth and claws start their blow a little out of reach, so the body leaps the rest of the way and back.
    Heads are longer than the bodies that collide, so whoever stands too close is drawn a step back. A low beast keeps
-   further off than a tall one: under the lower edge of the screen nobody would see it bite. */
-static float creature_lunge(const creature *k, const creature_def *d, const rig *body, vec3 pos, float yaw, float scale, vec3 face) {
+   further off than a tall one: under the lower edge of the screen nobody would see it bite. Such a one jumps at whoever
+   it bites, see its clip, and is drawn with its jaws before his face wherever that leaves them: there he sees all of it.
+   jaws: how far before where it stands its head was drawn last */
+static int jumps(const creature_def *d) { return !d->flying && d->attack_range <= 4 && d->height <= 1.2f; }
+static float creature_lunge(const creature *k, const creature_def *d, const rig *body, vec3 pos, float yaw, float scale, vec3 face, float jaws) {
     if (k->mode == CM_DEAD || d->flying || d->attack_range > 4) return 0;
     const float x = face.x - pos.x, z = face.z - pos.z, dist = sqrtf(x * x + z * z);
     if (dist > 6 || dist < 0.01f) return 0;
@@ -814,7 +817,16 @@ static float creature_lunge(const creature *k, const creature_def *d, const rig 
     const float facing = smoothf(0.6f, 0.9f, (ahead.x * x + ahead.z * z) / dist);
     const float blow = k->anim == 3 && k->target_piece == NONE32 ? smoothf(0.1f, 0.3f, k->anim_time) * smoothf(0.75f, 0.4f, k->anim_time) : 0;
     const float gap = dist + g_assets.models[body->v.model].bounds_min[2] * scale - 0.2f - 1.3f * clampf(face.y - pos.y - d->height, 0, 1);
+    if (jumps(d)) return facing * lerpf(clampf(gap, -0.6f, 0), clampf(dist - 0.85f - jaws, -0.6f, 1.2f), blow);
     return facing * (clampf(gap - 0.1f, 0, 0.9f) * blow + clampf(gap - 0.2f * blow, -0.6f, 0));
+}
+
+/* Its clip jumps as high as his face is on level ground. On a slope he stands higher or lower than that: by so much it
+   tips over its hind feet. length: from them to its jaws. dip: how far these are down already as it stands on the slope */
+static float creature_tip(const sim *s, const creature *k, const creature_def *d, vec3 pos, float length, float dip) {
+    if (k->mode == CM_DEAD || !jumps(d) || k->anim != 3 || k->target_piece != NONE32 || !player_active(s, k->target)) return 0;
+    const float blow = smoothf(0.1f, 0.3f, k->anim_time) * smoothf(0.75f, 0.4f, k->anim_time);
+    return asinf(clampf((player_eye(s, k->target).y - 0.25f - pos.y - d->height - 0.4f + dip) / maxf(length, 0.5f), -0.5f, 0.5f)) * blow;
 }
 
 static void creatures_frame(const sim *s, float alpha, float dt) {
@@ -836,7 +848,7 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
             v->def = k->def;
             v->on = 1;
             v->ease = (gait_ease){ 0 };
-            v->side = v->up = v->drift = v->lunge = 0;
+            v->side = v->up = v->drift = v->lunge = v->tip = v->jaws = 0;
             v->slope = v3(0, 0, 0);
             v->body.time = (float)(i % 7) * 0.9f;               /* a herd does not breathe as one */
             v->body.phase = (float)(i % 5) * 0.2f;
@@ -845,12 +857,18 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
         static const u8 clips[] = { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE };
         const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
         const int every = dist < 40 ? 1 : dist < 90 ? 2 : 5;
-        const quat q = creature_motion(s, k, d, v, pos, yaw, scale, face, dt);
-        v->lunge = lerpf(v->lunge, creature_lunge(k, d, &v->body, pos, yaw, scale, face), 1 - expf(-dt * (k->mode == CM_DEAD ? 2 : 25)));
-        const vec3 at = v3_mad(pos, look_dir(yaw, 0), v->lunge);
+        const quat stands = creature_motion(s, k, d, v, pos, yaw, scale, face, dt);
+        v->lunge = lerpf(v->lunge, creature_lunge(k, d, &v->body, pos, yaw, scale, face, v->jaws), 1 - expf(-dt * (k->mode == CM_DEAD ? 2 : 25)));
+        const pak_model *const shape = &g_assets.models[v->body.v.model];
+        const vec3 hind = v3(0, 0, shape->bounds_max[2] * 0.55f * scale);
+        v->tip = lerpf(v->tip, creature_tip(s, k, d, pos, hind.z - shape->bounds_min[2] * scale, quat_rotate(stands, v3(0, 0, shape->bounds_min[2] * scale)).y * -1), 1 - expf(-dt * 25));
+        const quat q = fabsf(v->tip) > 0.002f ? quat_mul(stands, quat_axis(v3(1, 0, 0), v->tip)) : stands;
+        const vec3 at = v3_add(v3_mad(pos, look_dir(yaw, 0), v->lunge), v3_sub(quat_rotate(stands, hind), quat_rotate(q, hind)));
         rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, at, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
         vec3 hp; quat hq;
         v->shown = at; v->faces = q; v->scale = scale;
+        const vec3 ahead = look_dir(yaw, 0);
+        v->jaws = k->anim == 3 && jumps(d) && !rig_bone(&v->body, "head", at, q, scale, &hp, &hq) ? (hp.x - pos.x) * ahead.x + (hp.z - pos.z) * ahead.z - v->lunge : 0;
         if (v->weapon.count && !rig_bone(&v->body, "grip_r", at, q, scale, &hp, &hq)) {
             const pak_model *const w = &g_assets.models[v->weapon.model];
             vis_move(&v->weapon, hp, hq, 1);
