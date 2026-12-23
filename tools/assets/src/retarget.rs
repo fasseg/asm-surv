@@ -820,7 +820,12 @@ impl<'a> Fit<'a> {
             let angle = 2.0 * relative.xyz().dot(axis).atan2(relative.w);
             let angle = (angle + PI).rem_euclid(TAU) - PI;
             match side.twist {
-                Some(twist) => rot[twist] = (free(lower) * Quat::from_axis_angle(axis, angle * 0.6) * self.bind[twist].1).normalize(),
+                // As `Animator::solve` spreads it
+                Some(twist) => {
+                    let base = free(lower);
+                    rot[lower] = (base * Quat::from_axis_angle(axis, angle * 0.2) * self.bind[lower].1).normalize();
+                    rot[twist] = (base * Quat::from_axis_angle(axis, angle * 0.65) * self.bind[twist].1).normalize();
+                }
                 None => rot[lower] = (free(lower) * Quat::from_axis_angle(axis, angle * 0.4) * self.bind[lower].1).normalize(),
             }
         }

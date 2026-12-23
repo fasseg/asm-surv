@@ -45,6 +45,8 @@ pub struct Pose {
     pub knees: f32,
     /// More of it per leg
     pub knee: [f32; 2],
+    /// Added to the curl of each hand's index finger: negative points with it out of a fist.
+    pub index: [f32; 2],
     /// Shoulders pulled up, degrees
     pub shrug: f32,
 }
@@ -81,6 +83,7 @@ impl Pose {
             feet: [foot(0), foot(1)],
             knees: self.knees + (o.knees - self.knees) * f,
             knee: [0, 1].map(|i| self.knee[i] + (o.knee[i] - self.knee[i]) * f),
+            index: [0, 1].map(|i| self.index[i] + (o.index[i] - self.index[i]) * f),
             shrug: self.shrug + (o.shrug - self.shrug) * f,
         }
     }
@@ -186,7 +189,9 @@ impl<'a> Animator<'a> {
             follow(&mut rot, &mut pos, bone("twist"), Quat::from_axis_angle(axis, twist * 0.45));
             pos[ids[2]] = limb.end;
             rot[ids[2]] = hand_rot;
-            for (name, turns) in FINGERS.iter().zip(curled(self.h, i == 1, pose.curl)) {
+            let (all, pointing) = (curled(self.h, i == 1, pose.curl), curled(self.h, i == 1, pose.curl + p.index[i]));
+            for (f, name) in FINGERS.iter().enumerate() {
+                let turns = if f == 1 { pointing[f] } else { all[f] };
                 for (k, q) in turns.into_iter().enumerate() {
                     follow(&mut rot, &mut pos, bone(&format!("{name}{}", k + 1)), q);
                 }
@@ -242,6 +247,7 @@ impl<'a> Animator<'a> {
             feet: [foot(-1.0), foot(1.0)],
             knees: 0.18,
             knee: [0.0; 2],
+            index: [0.0; 2],
             shrug: 0.0,
         }
     }
@@ -730,6 +736,9 @@ impl<'a> Animator<'a> {
             let a = 2.0 * q.xyz().dot(axis).atan2(q.w);
             (a + PI).rem_euclid(TAU) - PI
         };
+        let spine = Quat::IDENTITY.slerp(local("spine"), 1.0 / 0.55);
+        // How far `curled` was to bend the first joint of the middle finger this much
+        let fist = |degrees: f32| (0..=20).map(|i| i as f32 / 20.0).min_by(|a, b| ((6.0 + 66.0 * a) - degrees).abs().total_cmp(&((6.0 + 66.0 * b) - degrees).abs())).unwrap_or(0.0);
         let to_chest = rot(chest).inverse();
         let hand = |i: usize| {
             let side = if i == 0 { "l" } else { "r" };
@@ -743,7 +752,7 @@ impl<'a> Animator<'a> {
                 at: to_chest * (wrist + turn * (h.centre - h.wrist) - at(chest)),
                 aim: to_chest * turn * h.grip,
                 elbow: if pole.length() > 0.01 { to_chest * pole.normalize() } else { vec3(if i == 0 { -0.25 } else { 0.25 }, 0.0, 1.0) },
-                curl: ((angle(local(&format!("fingers_a_{side}")), curl) - 0.12) / 1.1).clamp(0.0, 1.0),
+                curl: fist(angle(local(&format!("middle1_{side}")), curl).to_degrees()),
             }
         };
         let mut knee = [0.0; 2];
@@ -761,14 +770,16 @@ impl<'a> Animator<'a> {
         Pose {
             hips: at(hips) - self.bind[hips],
             hips_rot: rot(hips),
-            spine: local("spine"),
-            chest: local("chest"),
+            // `solve` spreads both over three bones; the chest ends up turned as it is here.
+            spine,
+            chest: (rot(hips) * spine).inverse() * rot(chest),
             neck: local("neck"),
             head: local("head"),
             hands: [hand(0), hand(1)],
             feet,
             knees: 0.0,
             knee,
+            index: [0.0; 2],
             shrug: 0.0,
         }
     }
@@ -838,7 +849,7 @@ impl<'a> Animator<'a> {
                 vec3(0.15 + 0.55 * wrist, 1.0, -0.1),
                 vec3(0.0, 0.0, -1.0),
                 vec3(1.0, -0.7, 0.3),
-                0.08,
+                -0.05,
             );
             let mut hand = between(&p.hands[1], &top, up);
             // Out and around, not through the hip
@@ -865,11 +876,12 @@ impl<'a> Animator<'a> {
                 vec3(-0.75, -0.65, 0.0),
                 vec3(0.7, -1.0, 0.0),
                 // Less than none: the fingers of the body at rest are bent.
-                -0.35,
+                0.9,
             );
             let mut hand = between(&p.hands[1], &far, out);
             hand.at += vec3(a * 0.1, a * 0.1, 0.0) * (out * PI).sin();
             p.hands[1] = hand;
+            p.index[1] = -0.98 * out;
             p.hands[0].at += vec3(-0.02, 0.01, 0.05) * out;
             p.hips += vec3(-0.01, -0.004, -0.015) * out;
             p.spine = euler(-2.0 * out, 5.0 * out, 0.0) * p.spine;
@@ -926,7 +938,7 @@ impl<'a> Animator<'a> {
                     vec3(-s * 0.22, 0.5, -0.84),
                     vec3(-s, 0.0, 0.1),
                     vec3(s * 0.8, -1.0, 0.3),
-                    -0.25,
+                    -0.06,
                 )
             };
             // The right hand does most of the way.
@@ -972,7 +984,7 @@ impl<'a> Animator<'a> {
                 vec3(-0.86, 0.3, -0.2),
                 vec3(0.1, -0.9, -0.4),
                 vec3(1.0, -0.15, -0.1),
-                -0.3,
+                -0.07,
             );
             let mut hand = between(&p.hands[1], &brow, up);
             hand.at += vec3(0.12, 0.0, -0.14) * (up * PI).sin();
