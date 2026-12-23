@@ -1,5 +1,5 @@
 pkgname=asm-surv
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Survival crafting game after a climate collapse, with a dedicated server"
 arch=('x86_64')
