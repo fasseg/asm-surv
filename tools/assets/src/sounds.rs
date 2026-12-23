@@ -58,6 +58,8 @@ fn options<'a>(words: impl Iterator<Item = &'a str>, known: &[&str], line: usize
     Ok(map)
 }
 
+const SOUND_OPTIONS: &[&str] = &["loud", "hp", "lp", "fade", "sat", "len", "cross", "ch", "rate", "peak", "tau", "soft", "bright", "pitch"];
+
 fn parse(text: &str) -> Result<(HashMap<String, String>, Vec<Sound>)> {
     let (mut sources, mut sounds) = (HashMap::new(), Vec::<Sound>::new());
     for (i, line) in text.lines().enumerate() {
@@ -69,6 +71,16 @@ fn parse(text: &str) -> Result<(HashMap<String, String>, Vec<Sound>)> {
                 sources.insert(words[1].to_string(), words[2].to_string());
                 continue;
             }
+            Some(&"like") => {
+                // The takes of a sound above, treated in another way
+                let [_, name, from, rest @ ..] = words.as_slice() else { return Err(bad(n, "a copy is: like NAME FROM [option value]...")) };
+                let from = sounds.iter().find(|s| s.name == *from).ok_or_else(|| bad(n, &format!("no sound {from} above")))?;
+                let mut opts = from.opts.clone();
+                opts.extend(options(rest.iter().copied(), SOUND_OPTIONS, n)?);
+                let copy = Sound { kind: from.kind, name: (*name).to_string(), opts, takes: from.takes.clone() };
+                sounds.push(copy);
+                continue;
+            }
             Some(&"one") => Some(Kind::One),
             Some(&"loop") => Some(Kind::Loop),
             Some(&"music") => Some(Kind::Music),
@@ -76,7 +88,7 @@ fn parse(text: &str) -> Result<(HashMap<String, String>, Vec<Sound>)> {
         };
         if let Some(kind) = kind.filter(|_| !line.starts_with(' ')) {
             let name = words.get(1).ok_or_else(|| bad(n, "name missing"))?.to_string();
-            let opts = options(words[2..].iter().copied(), &["loud", "hp", "lp", "fade", "sat", "len", "cross", "ch", "rate", "peak"], n)?;
+            let opts = options(words[2..].iter().copied(), SOUND_OPTIONS, n)?;
             sounds.push(Sound { kind, name, opts, takes: Vec::new() });
             continue;
         }
@@ -89,7 +101,7 @@ fn parse(text: &str) -> Result<(HashMap<String, String>, Vec<Sound>)> {
                 return Err(bad(n, &format!("unknown source {key}")));
             }
             let number = |s: &str| s.parse::<f32>().map_err(|_| bad(n, &format!("bad number {s}")));
-            let known = ["gain", "at", "pitch", "hp", "lp", "dn", "nf", "in", "out", "tau", "pan", "wide", "rev", "notch", "dip"];
+            let known = ["gain", "at", "pitch", "hp", "lp", "dn", "nf", "in", "out", "tau", "pan", "wide", "rev", "notch", "dip", "clean"];
             take.push(Layer { key: (*key).to_string(), start: number(start)?, len: number(len)?, opts: options(rest.iter().copied(), &known, n)? });
         }
         sound.takes.push(take);
@@ -111,6 +123,93 @@ fn decode(path: &Path, dn: f32, nf: f32) -> Result<Track> {
     }
     let samples = out.stdout.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect::<Vec<_>>();
     Ok(samples.as_chunks::<2>().0.to_vec())
+}
+
+type Complex = [f32; 2];
+
+/// In-place FFT of 2^n points
+fn fft(x: &mut [Complex]) {
+    let n = x.len();
+    let bits = n.trailing_zeros();
+    for i in 0..n {
+        let j = i.reverse_bits() >> (usize::BITS - bits);
+        if i < j {
+            x.swap(i, j);
+        }
+    }
+    let mut size = 2;
+    while size <= n {
+        let (s, c) = (-std::f32::consts::TAU / size as f32).sin_cos();
+        for block in x.chunks_exact_mut(size) {
+            let (low, high) = block.split_at_mut(size / 2);
+            let mut w = [1f32, 0.0];
+            for (a, b) in low.iter_mut().zip(high) {
+                let t = [b[0] * w[0] - b[1] * w[1], b[0] * w[1] + b[1] * w[0]];
+                *b = [a[0] - t[0], a[1] - t[1]];
+                *a = [a[0] + t[0], a[1] + t[1]];
+                w = [w[0] * c - w[1] * s, w[0] * s + w[1] * c];
+            }
+        }
+        size *= 2;
+    }
+}
+
+/// Takes the hiss and hum out of an old tape, both channels as one: what a band has in the quietest seventh of the
+/// recording it always has, and that goes, at most db deep. Unlike dn it leaves everything where it is in time.
+fn clean(source: &[[f32; 2]], db: f32) -> Track {
+    const N: usize = 1024;
+    const HOP: usize = N / 4;
+    const BANDS: usize = N / 2 + 1;
+    let window: Vec<f32> = (0..N).map(|i| (std::f32::consts::PI * i as f32 / N as f32).sin()).collect();
+    let at = |i: usize| i.checked_sub(N).and_then(|i| source.get(i)).map_or(0.0, |f| f32::midpoint(f[0], f[1]));
+    let count = (source.len() + N).div_ceil(HOP);
+    let spectra: Vec<Vec<Complex>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let mut x: Vec<Complex> = (0..N).map(|k| [at(i * HOP + k) * window[k], 0.0]).collect();
+            fft(&mut x);
+            x.truncate(BANDS);
+            x
+        })
+        .collect();
+    let power: Vec<Vec<f32>> = spectra.iter().map(|s| s.iter().map(|z| z[0] * z[0] + z[1] * z[1]).collect()).collect();
+    // A single bin of noise jumps up and down, so its neighbours in time and pitch have a say
+    let level: Vec<Vec<f32>> = (0..count)
+        .into_par_iter()
+        .map(|i| {
+            let rows = [&power[i.saturating_sub(1)], &power[i], &power[(i + 1).min(count - 1)]];
+            (0..BANDS).map(|k| rows.iter().map(|r| r[k.saturating_sub(1)] + r[k] + r[(k + 1).min(BANDS - 1)]).sum::<f32>() / 9.0).collect()
+        })
+        .collect();
+    // Digital silence before or after the tape says nothing about its hiss
+    let live: Vec<usize> = (0..count).filter(|&i| power[i].iter().sum::<f32>() > 1e-6).collect();
+    let noise: Vec<f32> = (0..BANDS)
+        .into_par_iter()
+        .map(|k| {
+            let mut all: Vec<f32> = live.iter().map(|&i| level[i][k]).collect();
+            let quiet = all.len() * 3 / 20;
+            if all.is_empty() { 0.0 } else { *all.select_nth_unstable_by(quiet, f32::total_cmp).1 }
+        })
+        .collect();
+    let floor = from_db(-db);
+    let gain = |l: f32, n: f32| (1.0 - 4.0 * n / l.max(1e-20)).max(0.0).sqrt().max(floor);
+    let mut out = vec![0f32; (count - 1) * HOP + N];
+    let mut x = vec![[0f32; 2]; N];
+    for (i, spectrum) in spectra.iter().enumerate() {
+        for k in 0..BANDS {
+            let g = gain(level[i][k], noise[k]);
+            // Conjugated, so that the same FFT leads back
+            x[k] = [spectrum[k][0] * g, -spectrum[k][1] * g];
+            if k > 0 && k < N / 2 {
+                x[N - k] = [x[k][0], -x[k][1]];
+            }
+        }
+        fft(&mut x);
+        for k in 0..N {
+            out[i * HOP + k] += x[k][0] * window[k] / (2 * N) as f32;
+        }
+    }
+    (N..N + source.len()).map(|i| [out.get(i).copied().unwrap_or(0.0); 2]).collect()
 }
 
 /// Second-order filter, Butterworth
@@ -136,6 +235,20 @@ impl Biquad {
         let (alpha, a) = (s / (2.0 * q), 10f64.powf(db / 40.0));
         let a0 = 1.0 + alpha / a;
         Self { b: [(1.0 + alpha * a) / a0, -2.0 * c / a0, (1.0 - alpha * a) / a0], a: [-2.0 * c / a0, (1.0 - alpha / a) / a0] }
+    }
+
+    /// Lifts everything above hz by db
+    fn shelf(hz: f32, db: f64) -> Self {
+        let w = 2.0 * std::f64::consts::PI * f64::from(hz) / RATE as f64;
+        let (s, c) = w.sin_cos();
+        let a = 10f64.powf(db / 40.0);
+        let beta = a.sqrt() * s * std::f64::consts::SQRT_2;
+        let (up, down) = (a + 1.0, a - 1.0);
+        let a0 = up - down * c + beta;
+        Self {
+            b: [a * (up + down * c + beta) / a0, -2.0 * a * (down + up * c) / a0, a * (up + down * c - beta) / a0],
+            a: [2.0 * (down - up * c) / a0, (up - down * c - beta) / a0],
+        }
     }
 
     fn run(&self, track: &mut [[f32; 2]]) {
@@ -249,8 +362,12 @@ fn fade(track: &mut [[f32; 2]], rise: f32, fall: f32) {
 
 fn one(sound: &Sound, take: &[Layer], sources: &HashMap<String, Track>) -> Track {
     let mut out = Track::new();
+    let pitch = sound.opts.get("pitch").copied().unwrap_or(1.0);
     for layer in take {
-        let mut t = cut(&sources[&source_id(layer)], layer, layer.start, frames(layer.len));
+        let source = &sources[&source_id(layer)];
+        let mut layer = layer.clone();
+        *layer.opts.entry("pitch".to_string()).or_insert(1.0) *= pitch;
+        let mut t = cut(source, &layer, layer.start, frames(layer.len));
         if let Some(&tau) = layer.opts.get("tau") {
             t.iter_mut().enumerate().for_each(|(i, f)| {
                 let g = (-(i as f32) / (tau * RATE as f32)).exp();
@@ -343,6 +460,16 @@ fn finish(sound: &Sound, mut t: Track) -> Track {
         t.iter_mut().flatten().for_each(|x| *x = (*x * drive).tanh());
         Biquad::pass(true, 24.0).run(&mut t); // lopsided waves leave an offset
     }
+    if let Some(&db) = sound.opts.get("bright") {
+        Biquad::shelf(1500.0, f64::from(db)).run(&mut t);
+    }
+    // tau lets the whole sound die away, soft blunts its first moment
+    let (tau, soft) = (get("tau", 1e9), get("soft", 0.0));
+    for (i, f) in t.iter_mut().enumerate() {
+        let at = i as f32 / RATE as f32;
+        let g = (-at / tau).exp() * if soft > 0.0 { smooth(at / soft) } else { 1.0 };
+        *f = [f[0] * g, f[1] * g];
+    }
     let window = if sound.kind == Kind::One { frames(0.1) } else { 0 };
     let gain = from_db(get("loud", -20.0) - loudness(&t, window));
     t.iter_mut().flatten().for_each(|x| *x *= gain);
@@ -404,7 +531,7 @@ fn ogg(track: &[[f32; 2]], channels: usize, rate: u32, quality: &str, pad: usize
 }
 
 fn source_id(layer: &Layer) -> String {
-    format!("{} {} {}", layer.key, layer.get("dn", 0.0), layer.get("nf", -50.0))
+    format!("{} {} {} {}", layer.key, layer.get("dn", 0.0), layer.get("nf", -50.0), layer.get("clean", 0.0))
 }
 
 fn build_one(sound: &Sound, sources: &HashMap<String, Track>, dir: &Path) -> Result<()> {
@@ -460,7 +587,11 @@ pub fn build(dir: &Path, only: &[&str]) -> Result<()> {
                 let id = source_id(layer);
                 if !sources.contains_key(&id) {
                     let path = PathBuf::from("assets/download").join(&paths[&layer.key]);
-                    sources.insert(id, decode(&path, layer.get("dn", 0.0), layer.get("nf", -50.0))?);
+                    let mut track = decode(&path, layer.get("dn", 0.0), layer.get("nf", -50.0))?;
+                    if layer.get("clean", 0.0) > 0.0 {
+                        track = clean(&track, layer.get("clean", 0.0));
+                    }
+                    sources.insert(id, track);
                 }
             }
             group.iter().try_for_each(|s| build_one(s, &sources, dir))
@@ -502,6 +633,31 @@ mod tests {
         let step = |a: usize, b: usize| (t[a][0] - t[b][0]).abs();
         let usual = (1..t.len()).map(|i| step(i, i - 1)).fold(0.0, f32::max);
         assert!(step(0, t.len() - 1) <= usual);
+    }
+
+    #[test]
+    fn cleaning_takes_the_hiss_and_leaves_the_step() {
+        // Steady hiss, and a burst of 440 Hz at one second
+        let mut seed = 1u32;
+        let mut hiss = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) as f32 / (1 << 23) as f32 - 1.0) * 0.017
+        };
+        let burst = |i: usize| if (48000..52800).contains(&i) { (i as f32 * 0.0576).sin() * 0.5 } else { 0.0 };
+        let t = clean(&(0..96000).map(|i| [burst(i) + hiss(); 2]).collect::<Track>(), 30.0);
+        let rms = |a: usize, b: usize| (t[a..b].iter().map(|f| f[0] * f[0]).sum::<f32>() / (b - a) as f32).sqrt();
+        assert_eq!(t.len(), 96000);
+        let hisses = rms(10000, 40000).max(rms(60000, 90000));
+        assert!(hisses < 0.002, "still hisses at {hisses} of 0.0098");
+        assert!((49000..52000).all(|i| (t[i][0] - burst(i)).abs() < 0.08), "moved or bent");
+    }
+
+    #[test]
+    fn copies_take_over_and_change() {
+        let text = "src a a\none x loud -20 lp 3000\n  a 0 1\nlike y x loud -30 soft 0.02";
+        let (_, sounds) = parse(text).unwrap();
+        assert_eq!((sounds[1].name.as_str(), sounds[1].takes.len(), sounds[1].opts["loud"], sounds[1].opts["lp"]), ("y", 1, -30.0, 3000.0));
+        assert!(parse("like y x").is_err());
     }
 
     #[test]

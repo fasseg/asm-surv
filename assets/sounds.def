@@ -3,12 +3,14 @@
 #   src KEY PATH                     a recording under assets/download/
 #   one|loop|music NAME [option value]...
 #     KEY START LENGTH [option value]... | KEY START LENGTH ...
+#   like NAME OTHER [option value]...  the takes of OTHER again, with these options changed
 #
 # Every indented line is one take of a one-shot (NAME_1, NAME_2, ...); " | " puts layers on top of each other. Seconds, Hz and dB.
 # Sound: loud = level of the loudest 0.1 s (one) or of all (loop, music), K-weighted; hp lp = filters; fade = default fade-out;
-#   sat = drive into tape-like saturation; peak = ceiling; ch rate = channels and sample rate; len cross = loop length and crossfade.
-# Layer: gain, at = delay, pitch = speed, hp lp, dn nf = noise reduction and its floor, in out = fades, tau = extra decay,
-#   pan -1..1, wide = the right ear hears the recording this many seconds later, rev 1 = backwards, notch dip = bell cut.
+#   sat = drive into tape-like saturation; peak = ceiling; ch rate = channels and sample rate; len cross = loop length and crossfade;
+#   pitch = speed of every layer; bright = lift above 1.5 kHz; tau = decay of the whole; soft = seconds its first moment is blunted.
+# Layer: gain, at = delay, pitch = speed, hp lp, dn nf = noise reduction and its floor, clean = noise reduction at most this deep that
+#   moves nothing, in out = fades, tau = extra decay, pan -1..1, wide = the right ear hears the recording this many seconds later, rev 1 = backwards, notch dip = bell cut.
 
 src boots audio/usc/Red_Footsteps_3_R11-14-Walking_Up_Close_with_Boots.flac
 src deepdirt audio/usc/Red_Footsteps_4_R19-19-Slow_Footsteps_Deep_Dirt.flac
@@ -16,8 +18,13 @@ src outdoor audio/usc/Red_Footsteps_2_R10-45-Footsteps_in_Snow_or_Outdoor_Terrai
 src stonestep audio/usc/Red_Footsteps_2_R10-50-Footsteps_On_Hard_Stone.flac
 src snowstep audio/usc/Red_Footsteps_2_R10-35-Footsteps_in_Deep_Snow.flac
 src mudstep audio/usc/Red_Footsteps_4_R25-21-Muddy_Footsteps_with_Bridle_Rattles.flac
-src stairs audio/usc/Red_Footsteps_2_R10-56-Footsteps_on_Metal_Staircase.flac
 src floorboards audio/usc/Red_Footsteps_1_R10-09-Heavy_Boots_on_Wooden_Floor.flac
+src openair audio/usc/Red_Footsteps_2_R10-39-Outdoor_Footsteps.flac
+src leaves audio/usc/Red_Footsteps_2_R10-44-Footsteps_in_Leaves.flac
+src gravel audio/usc/Red_Footsteps_3_R11-01-Footsteps_on_Gravel.flac
+src hardstep audio/usc/Red_Footsteps_4_R27-45-Footsteps_on_Hard_Surface.flac
+src roomstep audio/usc/Red_Footsteps_4_R30-17-Slow_Hard_Footsteps_in_Small_Room.flac
+src ironstairs audio/usc/Red_Footsteps_4_R11-41-Walking_Up_Metal_Stairs.flac
 src wading audio/usc/Red_Footsteps_2_R10-31-Walking_in_Water.flac
 src jumpwater audio/usc/Red_Water_2_R23-45-Jumping_Into_Water.flac
 src swimming audio/usc/GOLD_53_54_Water_G54-26-Person_Swimming.flac
@@ -141,77 +148,195 @@ src wastelands audio/ogam/wastelands.mp3
 src shadows audio/ogam/when_the_shadows_gather.flac
 
 # --- Steps ---
-one footstep_sand loud -25 hp 70 lp 4200 fade 0.14 peak -13
-  deepdirt 0.80 0.44
-  deepdirt 1.50 0.34
-  deepdirt 2.61 0.36
-  deepdirt 3.70 0.38
-  deepdirt 6.94 0.42
-  deepdirt 7.72 0.44
-one footstep_dirt loud -24 hp 60 lp 6000 fade 0.1 peak -13
-  boots 0.595 0.30
-  boots 7.145 0.30
-  boots 14.275 0.30
-  boots 14.79 0.30
-  boots 15.645 0.26
-  boots 7.775 0.22
-one footstep_grass loud -25 hp 90 lp 6500 fade 0.14 peak -13
-  outdoor 4.61 0.42
-  outdoor 6.62 0.42
-  outdoor 13.705 0.30
-  outdoor 29.035 0.32
-  outdoor 28.56 0.36
-  outdoor 23.30 0.40
-one footstep_rock loud -25 hp 70 lp 4500 fade 0.1 peak -13
-  stonestep 0.145 0.24 dn 8 nf -50
-  stonestep 4.325 0.26 dn 8 nf -50
-  stonestep 13.115 0.26 dn 8 nf -50
-  stonestep 13.842 0.24 dn 8 nf -50
-  stonestep 15.272 0.3 dn 8 nf -50
-  stonestep 30.97 0.30 dn 8 nf -50
-one footstep_snow loud -24 hp 80 lp 7000 fade 0.14 peak -13
-  snowstep 28.555 0.40
-  snowstep 39.88 0.44
-  snowstep 52.055 0.40
-  snowstep 56.725 0.46
-  snowstep 20.10 0.34
-  snowstep 38.81 0.34
-one footstep_mud loud -24 hp 60 lp 3200 fade 0.12 peak -13
-  mudstep 12.20 0.30 dn 8 nf -52
-  mudstep 12.79 0.30 dn 8 nf -52
-  mudstep 17.64 0.30 dn 8 nf -52
-  mudstep 22.975 0.38 dn 8 nf -52
-  mudstep 29.58 0.30 dn 8 nf -52
-  mudstep 30.16 0.40 dn 8 nf -52
-one footstep_metal loud -24 hp 60 lp 4500 fade 0.18 peak -13
-  stairs 1.195 0.38
-  stairs 1.725 0.38
-  stairs 2.245 0.38
-  stairs 2.77 0.38
-  stairs 3.85 0.38
-  stairs 5.43 0.34
-one footstep_wood loud -24 hp 50 lp 5000 fade 0.1 peak -13
-  floorboards 0.34 0.26
-  floorboards 1.22 0.26
-  floorboards 3.71 0.26
-  floorboards 4.47 0.26
-  floorboards 7.295 0.26
-  floorboards 11.715 0.26
-one footstep_water loud -23 hp 90 lp 8000 fade 0.18 peak -13
-  wading 1.915 0.40
-  wading 3.655 0.40
-  wading 6.475 0.42
-  wading 7.89 0.42
-  wading 12.765 0.40
-  wading 21.15 0.42
-one jump loud -30 hp 80 lp 5000 fade 0.12 peak -20
-  cloth 11.44 0.28 | boots 0.595 0.22 gain -4
-  cloth 19.02 0.32 | boots 14.275 0.24 gain -4
-  cloth 68.625 0.30 | boots 15.645 0.24 gain -4
-one land loud -21 hp 40 lp 5500 fade 0.15
-  bodyfall 1.68 0.40 | boots 0.595 0.30 gain 4 | cloth 7.82 0.24 gain -12
-  bodyfall 6.42 0.36 | boots 7.145 0.30 gain 4 | cloth 86.815 0.30 gain -12
-  bodyfall 8.18 0.42 | boots 14.79 0.30 gain 4 | cloth 25.72 0.36 gain -12
+# Three ways to tread on each ground: walking, _run and _soft for crouching. client/app/steps.c puts step_weight under a hard
+# tread and step_gear over it. Every take starts where the foot comes down.
+one footstep_sand loud -28 hp 60 lp 3600 fade 0.12 peak -14
+  deepdirt 1.513 0.40 clean 30 in 0.006
+  deepdirt 9.136 0.30 clean 30 in 0.006
+  deepdirt 10.020 0.32 clean 30 in 0.006
+  deepdirt 11.034 0.30 clean 30 in 0.006
+  deepdirt 13.215 0.34 clean 30 in 0.006
+  deepdirt 14.543 0.28 clean 30 in 0.006
+  deepdirt 16.375 0.40 clean 30 in 0.006
+  deepdirt 17.366 0.38 clean 30 in 0.006
+  deepdirt 20.830 0.36 clean 30 in 0.006
+like footstep_sand_run footstep_sand loud -23 bright 3 pitch 1.05 tau 0.16 peak -8
+like footstep_sand_soft footstep_sand loud -36 lp 1800 pitch 0.94 soft 0.03 peak -20
+one footstep_dirt loud -27 hp 50 lp 4800 fade 0.09 peak -13
+  boots 0.605 0.32 clean 30 hp 90
+  boots 7.142 0.26 clean 30 hp 90
+  boots 14.799 0.28 clean 30 hp 90
+  boots 15.215 0.22 clean 30 hp 90
+  openair 11.736 0.34 clean 30
+  openair 15.800 0.20 clean 30
+  openair 19.675 0.26 clean 30
+  openair 21.190 0.24 clean 30
+  openair 22.044 0.26 clean 30
+like footstep_dirt_run footstep_dirt loud -22 bright 3 pitch 1.05 tau 0.16 peak -8
+like footstep_dirt_soft footstep_dirt loud -35 lp 2000 pitch 0.94 soft 0.03 peak -20
+one footstep_grass loud -28 hp 70 lp 5200 fade 0.12 peak -14
+  outdoor 2.297 0.28 clean 30 in 0.006
+  outdoor 3.065 0.32 clean 30 in 0.006
+  outdoor 3.825 0.22 clean 30 in 0.006
+  outdoor 6.631 0.36 clean 30 in 0.006
+  outdoor 8.914 0.32 clean 30 in 0.006
+  outdoor 10.367 0.34 clean 30 in 0.006
+  outdoor 24.750 0.34 clean 30 in 0.006
+  outdoor 28.600 0.32 clean 30 in 0.006
+  outdoor 31.698 0.34 clean 30 in 0.006
+  outdoor 35.477 0.30 clean 30 in 0.006
+like footstep_grass_run footstep_grass loud -23 bright 3 pitch 1.05 tau 0.16 peak -8
+like footstep_grass_soft footstep_grass loud -36 lp 2600 pitch 0.94 soft 0.03 peak -20
+one footstep_forest loud -27 hp 70 lp 6000 fade 0.12 peak -14
+  outdoor 14.810 0.34 clean 30 in 0.006 | leaves 11.420 0.36 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 27.180 0.32 clean 30 in 0.006 | leaves 37.394 0.34 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 36.260 0.30 clean 30 in 0.006 | leaves 63.373 0.34 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 45.830 0.32 clean 30 in 0.006 | leaves 8.050 0.22 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 24.050 0.36 clean 30 in 0.006 | leaves 13.460 0.28 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 34.715 0.36 clean 30 in 0.006 | leaves 39.440 0.22 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 5.840 0.22 clean 30 in 0.006 | leaves 40.110 0.28 clean 26 hp 700 lp 6500 in 0.008 gain 1
+  outdoor 1.515 0.24 clean 30 in 0.006 | leaves 18.350 0.34 clean 26 hp 700 lp 6500 in 0.008 gain 1
+like footstep_forest_run footstep_forest loud -22 bright 2 pitch 1.05 tau 0.16 peak -8
+like footstep_forest_soft footstep_forest loud -35 lp 3000 pitch 0.94 soft 0.03 peak -20
+one footstep_rock loud -26 hp 60 lp 4800 fade 0.08 peak -12
+  stonestep 0.123 0.20 clean 30
+  stonestep 0.839 0.20 clean 30
+  stonestep 4.300 0.20 clean 30
+  stonestep 7.531 0.18 clean 30
+  stonestep 11.010 0.20 clean 30
+  stonestep 13.089 0.24 clean 30
+  stonestep 13.816 0.24 clean 30
+  stonestep 17.470 0.24 clean 30
+  stonestep 28.192 0.28 clean 30
+  stonestep 30.974 0.28 clean 30
+like footstep_rock_run footstep_rock loud -21 bright 3 pitch 1.05 tau 0.12 peak -8
+like footstep_rock_soft footstep_rock loud -34 lp 2000 pitch 0.94 soft 0.012 peak -20
+one footstep_snow loud -27 hp 60 lp 5200 fade 0.12 peak -14
+  snowstep 8.790 0.40 clean 30 in 0.006
+  snowstep 16.320 0.36 clean 30 in 0.006
+  snowstep 17.265 0.30 clean 30 in 0.006
+  snowstep 29.430 0.38 clean 30 in 0.006
+  snowstep 61.400 0.36 clean 30 in 0.006
+  snowstep 39.905 0.34 clean 30 in 0.006
+  snowstep 45.590 0.40 clean 30 in 0.006
+  snowstep 49.310 0.40 clean 30 in 0.006
+  snowstep 51.250 0.36 clean 30 in 0.006
+  snowstep 53.745 0.38 clean 30 in 0.006
+like footstep_snow_run footstep_snow loud -22 bright 3 pitch 1.05 tau 0.16 peak -8
+like footstep_snow_soft footstep_snow loud -35 lp 2600 pitch 0.94 soft 0.03 peak -20
+one footstep_mud loud -27 hp 50 lp 3000 fade 0.1 peak -13
+  mudstep 12.800 0.18 clean 30 in 0.004
+  mudstep 16.825 0.18 clean 30 in 0.004
+  mudstep 22.335 0.25 clean 30 in 0.004
+  mudstep 23.055 0.26 clean 30 in 0.004
+  mudstep 23.723 0.19 clean 30 in 0.004
+  mudstep 28.370 0.18 clean 30 in 0.004
+  mudstep 29.570 0.24 clean 30 in 0.004
+  mudstep 30.225 0.19 clean 30 in 0.004
+  mudstep 34.180 0.28 clean 30 in 0.004
+like footstep_mud_run footstep_mud loud -22 bright 3 lp 3800 pitch 1.05 tau 0.16 peak -8
+like footstep_mud_soft footstep_mud loud -35 lp 1700 pitch 0.94 soft 0.03 peak -20
+one footstep_gravel loud -27 hp 60 lp 5500 fade 0.1 peak -13
+  gravel 10.440 0.38 clean 30 in 0.004
+  gravel 12.031 0.34 clean 30 in 0.004
+  gravel 19.212 0.29 clean 30 in 0.004
+  gravel 20.393 0.22 clean 30 in 0.004
+  gravel 23.322 0.38 clean 30 in 0.004
+  gravel 25.987 0.38 clean 30 in 0.004
+  gravel 36.594 0.36 clean 30 in 0.004
+  gravel 36.182 0.34 clean 30 in 0.004
+  gravel 37.007 0.34 clean 30 in 0.004
+  gravel 38.310 0.26 clean 30 in 0.004
+like footstep_gravel_run footstep_gravel loud -22 bright 2 pitch 1.05 tau 0.16 peak -8
+like footstep_gravel_soft footstep_gravel loud -35 lp 2600 pitch 0.94 soft 0.03 peak -20
+one footstep_wood loud -27 hp 65 lp 4500 fade 0.08 peak -12 bright 3
+  floorboards 0.343 0.24 clean 30 hp 150 | hardstep 0.696 0.12 clean 30 hp 450 lp 3000 gain -7
+  floorboards 1.224 0.30 clean 30 hp 150 | hardstep 2.295 0.12 clean 30 hp 450 lp 3000 gain -7
+  floorboards 2.738 0.28 clean 30 hp 150 | hardstep 3.709 0.14 clean 30 hp 450 lp 3000 gain -7
+  floorboards 4.478 0.32 clean 30 hp 150 | hardstep 6.155 0.14 clean 30 hp 450 lp 3000 gain -7
+  floorboards 6.574 0.26 clean 30 hp 150 | hardstep 6.709 0.12 clean 30 hp 450 lp 3000 gain -7
+  floorboards 7.306 0.30 clean 30 hp 150 | hardstep 7.263 0.12 clean 30 hp 450 lp 3000 gain -7
+  floorboards 15.467 0.32 clean 30 hp 150 | hardstep 8.319 0.14 clean 30 hp 450 lp 3000 gain -7
+  floorboards 18.601 0.34 clean 30 hp 150 | hardstep 10.963 0.12 clean 30 hp 450 lp 3000 gain -7
+  floorboards 28.235 0.32 clean 30 hp 150 | hardstep 12.519 0.14 clean 30 hp 450 lp 3000 gain -7
+  floorboards 29.375 0.30 clean 30 hp 150 | hardstep 9.399 0.12 clean 30 hp 450 lp 3000 gain -7
+like footstep_wood_run footstep_wood loud -22 bright 8 pitch 1.05 tau 0.12 peak -8
+like footstep_wood_soft footstep_wood loud -35 lp 2000 pitch 0.94 soft 0.014 peak -20
+one footstep_metal loud -27 hp 70 lp 4200 fade 0.12 peak -12
+  ironstairs 0.950 0.30 clean 30
+  ironstairs 1.530 0.26 clean 30
+  ironstairs 2.127 0.28 clean 30
+  ironstairs 5.095 0.28 clean 30
+  ironstairs 5.504 0.34 clean 30
+  ironstairs 6.255 0.34 clean 30
+  ironstairs 6.750 0.30 clean 30
+  ironstairs 8.783 0.30 clean 30
+  ironstairs 9.243 0.32 clean 30
+  ironstairs 9.796 0.30 clean 30
+like footstep_metal_run footstep_metal loud -22 bright 2 pitch 1.05 tau 0.12 peak -8
+like footstep_metal_soft footstep_metal loud -35 lp 1900 pitch 0.94 soft 0.014 peak -20
+one footstep_concrete loud -27 hp 60 lp 5000 fade 0.07 peak -12
+  hardstep 0.696 0.18 clean 30
+  hardstep 2.295 0.18 clean 30
+  hardstep 3.011 0.19 clean 30
+  hardstep 3.709 0.25 clean 30
+  hardstep 6.155 0.24 clean 30
+  hardstep 6.709 0.19 clean 30
+  hardstep 7.263 0.21 clean 30
+  hardstep 8.319 0.25 clean 30
+  hardstep 10.963 0.20 clean 30
+  hardstep 12.519 0.23 clean 30
+like footstep_concrete_run footstep_concrete loud -22 bright 3 pitch 1.05 tau 0.12 peak -8
+like footstep_concrete_soft footstep_concrete loud -35 lp 2000 pitch 0.94 soft 0.012 peak -20
+one footstep_composite loud -27 hp 60 lp 4000 fade 0.08 peak -12 bright 4
+  roomstep 3.315 0.18 clean 30
+  roomstep 4.407 0.20 clean 30
+  roomstep 6.504 0.22 clean 30
+  roomstep 7.569 0.24 clean 30
+  roomstep 8.633 0.20 clean 30
+  roomstep 9.631 0.20 clean 30
+  roomstep 10.641 0.18 clean 30
+  roomstep 11.649 0.22 clean 30
+  roomstep 12.662 0.18 clean 30
+  roomstep 13.696 0.18 clean 30
+like footstep_composite_run footstep_composite loud -22 bright 7 pitch 1.05 tau 0.12 peak -8
+like footstep_composite_soft footstep_composite loud -35 lp 1800 pitch 0.94 soft 0.014 peak -20
+one footstep_water loud -25 hp 90 lp 6000 fade 0.14 peak -13
+  wading 1.921 0.34 clean 30 in 0.004
+  wading 5.780 0.40 clean 30 in 0.004
+  wading 7.894 0.38 clean 30 in 0.004
+  wading 11.370 0.44 clean 30 in 0.004
+  wading 14.890 0.40 clean 30 in 0.004
+  wading 20.480 0.44 clean 30 in 0.004
+  wading 21.170 0.42 clean 30 in 0.004
+  wading 19.935 0.28 clean 30 in 0.004
+like footstep_water_run footstep_water loud -20 bright 2 pitch 1.05 tau 0.16 peak -8
+like footstep_water_soft footstep_water loud -33 lp 3000 pitch 0.94 soft 0.03 peak -20
+one step_weight loud -26 hp 38 lp 260 fade 0.08 peak -12
+  boots 0.605 0.20 clean 30
+  boots 7.142 0.20 clean 30
+  boots 14.799 0.20 clean 30
+  floorboards 0.343 0.18 clean 30
+  floorboards 3.717 0.18 clean 30
+  floorboards 7.306 0.18 clean 30
+one step_gear loud -38 hp 140 lp 2600 fade 0.12 peak -22
+  cloth 3.832 0.26 clean 26 in 0.02
+  cloth 9.039 0.26 clean 26 in 0.02
+  cloth 10.412 0.24 clean 26 in 0.02
+  cloth 14.201 0.28 clean 26 in 0.02
+  cloth 14.823 0.26 clean 26 in 0.02
+  cloth 20.728 0.26 clean 26 in 0.02
+  cloth 13.591 0.30 clean 26 in 0.02
+  cloth 17.572 0.18 clean 26 in 0.02
+one jump loud -32 hp 80 lp 3500 fade 0.12 peak -20
+  cloth 11.44 0.28 clean 26
+  cloth 19.02 0.32 clean 26
+  cloth 68.625 0.30 clean 26
+  cloth 7.814 0.30 clean 26
+one land loud -23 hp 40 lp 3200 fade 0.14
+  bodyfall 1.68 0.40 clean 26 | cloth 7.82 0.24 gain -12
+  bodyfall 6.42 0.36 clean 26 | cloth 86.815 0.30 gain -12
+  bodyfall 8.18 0.42 clean 26 | cloth 25.72 0.36 gain -12
 one splash loud -20 hp 60 lp 9000 fade 0.6
   jumpwater 0.95 1.5
   jumpwater 4.55 1.45
