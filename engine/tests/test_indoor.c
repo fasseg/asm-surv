@@ -1,11 +1,12 @@
-/* Indoor light: a room of six cubes far above the ground must be dark inside, get light when one of them is
- * taken away, and be dark again soon after it is put back. Read off the debug view that shows that light alone. */
+/* Indoor light: a room of six cubes far above the ground must be dim inside, not black: no wall is tight. It
+ * must get clearly more light when one of them is taken away, and be as dim as before soon after it is put back.
+ * Read off the debug view that shows that light alone. */
 #include "engine.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CUBE = 2, SETTLE = 90, DARK = 4, LIT = 12 };   /* frames given to follow a change, 8 bit levels */
+enum { CUBE = 2, SETTLE = 90, DIM = 30, MORE = 25, SAME = 20 };   /* frames given to follow a change, 8 bit levels */
 static const char *pak, *dir;
 static uint64_t first;
 static int seen[3], failed;
@@ -58,7 +59,7 @@ static void on_update(void *user, const eng_frame *f) {
         seen[shot] = middle(shot);
         if (shot == 2) {
             printf("indoor light: closed %d, open %d, closed again %d\n", seen[0], seen[1], seen[2]);
-            failed = seen[0] < 0 || seen[0] > DARK || seen[1] < LIT || seen[2] < 0 || seen[2] > DARK;
+            failed = seen[0] < DIM || seen[1] < seen[0] + MORE || seen[2] < DIM || abs(seen[2] - seen[0]) > SAME;
             eng_quit();
             return;
         }

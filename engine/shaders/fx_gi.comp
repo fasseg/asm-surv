@@ -16,6 +16,9 @@ layout(set = 1, binding = 15, r8) uniform image3D giSun;
 // The gains turn a lamp's intensity and the sun on a cell's side into sources that fill a room as the
 // bounces off walls of albedo a = 0.6 would: 16 a (1 - REFLECT) / (1 - a) and a / pi (1 - REFLECT) / (1 - a).
 const float REFLECT = 0.9, RELAX = 1.7, LAMP_GAIN = 2.4, SUN_GAIN = 0.0477;
+// No wall is tight: every closed side lets LEAK of the sky's light through, as cracks and seams do. A room
+// without any opening ends at LEAK / (1 - REFLECT) of the sky's light: dim by day, dark by night.
+const float LEAK = 0.008;
 
 bool inWindow(Fx fx, ivec3 cell) { return all(greaterThanEqual(cell, fx.giOrigin)) && all(lessThan(cell, fx.giOrigin + GI_SIZE)); }
 
@@ -115,6 +118,7 @@ void sweep(Globals g, Fx fx, ivec3 at, uint colour) {
         const float facing = dot(abs(d), vec3(!giOpen(bits, far.x), !giOpen(bits, far.y), !giOpen(bits, far.z)));
         if (facing > 0.0) sum.rgb += fx.env.sunColor * (facing * imageLoad(giSun, to).r * SUN_GAIN);
     }
+    sum.a += LEAK * closed;
     vec4 next = sum / (6.0 - REFLECT * closed);
     next = own + (next - own) * RELAX;
     imageStore(giLight, to, clamp(next, vec4(0.0), vec4(vec3(4000.0), 1.0)));
