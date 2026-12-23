@@ -3,6 +3,13 @@
 
 static int category; static float scroll;
 
+const char *cost_lacks(const sim *s, const amount *cost, int count) {
+    static char text[64];
+    for (int i = 0; i < count && !me()->cheats.build_free; i++)
+        if (slots_count(me()->bag, BAG_SLOTS, cost[i].item) < cost[i].count) { snprintf(text, sizeof text, "Needs %u %s", cost[i].count, s->c->items[cost[i].item].name); return text; }
+    return 0;
+}
+
 void cost_line(sim *s, float cx, float y, const amount *cost, int count, float size) {
     char t[5][64];
     float w = 0;

@@ -65,6 +65,27 @@ void item_tooltip(const sim *s, const item_stack *st) {
     ui_tooltip(title, quality_color(st->quality), b);
 }
 
+/* Out of a box as much as fits, and a word about what does not. `one`: that slot of it, -1: all */
+static char stayed[160]; static float stayed_at = -100;
+static void take_out(const sim *s, int one) {
+    const container *const k = &s->containers[me()->open_container];
+    item_stack bag[BAG_SLOTS];
+    memcpy(bag, me()->bag, sizeof bag);
+    size_t n = 0;
+    int kinds = 0;
+    stayed_at = -100;
+    for (int i = one < 0 ? 0 : one; i < (one < 0 ? k->slots : one + 1); i++) {
+        if (stack_empty(&k->slot[i])) continue;
+        item_stack st = k->slot[i];
+        slots_add(s->c, bag, BAG_SLOTS, &st);
+        if (stack_empty(&st) || st.count < k->slot[i].count) app_cmd(CMD_QUICK_MOVE, 200 + (u32)i, 0, 0);
+        if (stack_empty(&st)) continue;
+        if (++kinds <= 3 && n < sizeof stayed) n += (size_t)snprintf(stayed + n, sizeof stayed - n, "%s%s x%u", n ? ", " : "Your bag is full. Left here: ", s->c->items[st.item].name, st.count);
+        else if (kinds == 4 && n < sizeof stayed) snprintf(stayed + n, sizeof stayed - n, " and more");
+    }
+    if (kinds) { stayed_at = g.time; ui_beep(2); }
+}
+
 static int is_bag(u32 slot) { return slot < BAG_SLOTS; }
 
 static void dropped_on(sim *s, u32 from, u32 to) {
@@ -89,15 +110,19 @@ void slot_draw(sim *s, rect r, u32 slot, int hotkey) {
     if (!stack_empty(st) && drag == NONE32) {
         item_tooltip(s, st);
         if (ui.pressed & 1) {
-            if (ui.shift) app_cmd(CMD_QUICK_MOVE, slot, 0, 0);
+            if (ui.shift && slot >= 200) take_out(s, (int)slot - 200);
+            else if (ui.shift) app_cmd(CMD_QUICK_MOVE, slot, 0, 0);
             else { drag = slot; drag_count = ui.ctrl ? maxi(st->count / 2, 1) : 0; drag_x = ui.mx; drag_y = ui.my; drag_moved = 0; }
         }
         if (ui.pressed & 2 && is_bag(slot)) app_cmd(CMD_USE_ITEM, slot, 0, 0);
+        else if (ui.pressed & 2 && slot >= 200) take_out(s, (int)slot - 200);
         else if (ui.pressed & 2) app_cmd(CMD_QUICK_MOVE, slot, 0, 0);
         if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, slot, 0, ui.ctrl ? 1 : 0);
         for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_MOVE_STACK, slot, (u32)i, 0);
     }
 }
+
+void slots_forget(void) { drag = NONE32; stayed_at = -100; }
 
 void slots_end(sim *s) {
     if (drag != NONE32) {
@@ -205,15 +230,18 @@ void inventory_draw(sim *s, rect r) {
             else if (s->people[k->player].used) { snprintf(whose, sizeof whose, "Remains of %s", person_name(s, k->player)); name = whose; }
         }
         ui_fit(x, y - 2, 5 * step - gap - 100, 17, C_DIM, name);
-        if (ui_button((rect){ x + 5 * step - gap - 90, y - 4, 90, 26 }, "Take all", 1)) for (u32 i = 0; i < k->slots; i++) if (!stack_empty(&k->slot[i])) app_cmd(CMD_QUICK_MOVE, 200 + i, 0, 0);
+        if (ui_button((rect){ x + 5 * step - gap - 90, y - 4, 90, 26 }, "Take all", 1)) take_out(s, -1);
         for (int i = 0; i < k->slots; i++) slot_draw(s, (rect){ x + (float)(i % 5) * step, y + 30 + (float)(i / 5) * step, size, size }, 200 + (u32)i, 0);
+        float below = y + 30 + (float)((k->slots + 4) / 5) * step + 6;
+        if (g.time - stayed_at < 5) below += ui_wrap(x, below, 5 * step - gap, 16, C_BAD, stayed) + 10;
         const u32 dev = me()->open_device;
+        if (dev < MAX_DEVICES && s->devices[dev].used) below += machine_state(s, x, below, 5 * step - gap, dev) + 10;
         if (dev < MAX_DEVICES && s->devices[dev].used && s->devices[dev].kind == DEVICE_SORTER) {
             const u16 f = s->devices[dev].filter;
             const int change = sim_may(s, g.me, s->devices[dev].piece, RIGHT_CHANGE);
-            ui_textf(x, y + 260, 16, C_TEXT, LEFT, "Lets through: %s", f == NONE16 ? "everything" : s->c->items[f].name);
-            if (ui_button((rect){ x, y + 286, 190, 30 }, "Use selected item", change && selected != NONE32 && slot_ptr(s, g.me, selected) && !stack_empty(slot_ptr(s, g.me, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, g.me, selected)->item, 0);
-            if (ui_button((rect){ x + 200, y + 286, 110, 30 }, "Everything", change && f != NONE16)) app_cmd(CMD_SET_FILTER, dev, NONE16, 0);
+            ui_textf(x, below, 16, C_TEXT, LEFT, "Lets through: %s", f == NONE16 ? "everything" : s->c->items[f].name);
+            if (ui_button((rect){ x, below + 26, 190, 30 }, "Use selected item", change && selected != NONE32 && slot_ptr(s, g.me, selected) && !stack_empty(slot_ptr(s, g.me, selected)))) app_cmd(CMD_SET_FILTER, dev, slot_ptr(s, g.me, selected)->item, 0);
+            if (ui_button((rect){ x + 200, below + 26, 110, 30 }, "Everything", change && f != NONE16)) app_cmd(CMD_SET_FILTER, dev, NONE16, 0);
         }
     } else ui_wrap(x, y + 30, 5 * step - gap, 15, fade(C_DIM, 0.8f), "Open a crate, a locker or a body with E to see its contents here.");
     slots_end(s);

@@ -155,19 +155,22 @@ float creature_health(const sim *s, u32 i) {
     return s->rules.online ? clampf(1 - (wounds[i].def == c->def ? wounds[i].taken : 0) / full, 0.03f, 1) : clampf(c->hp / full, 0, 1);
 }
 
+int foe_is(u32 i) { return foe.index == i && foe.left > 0 && foe.health > 0; }
+
 int foe_draw(const sim *s) {
     if (foe.index == NONE32) return 0;
     foe.left -= ui.dt;
     if (foe.left <= 0) { foe.index = NONE32; return 0; }
     const creature *const c = &s->creatures[foe.index];
     if (c->used && c->def == foe.def && foe.health > 0) foe.health = creature_health(s, foe.index);
+    if (foe.health <= 0 && !g.win && me()->target.kind == BODY_CREATURE && me()->target.index == foe.index) return 0;      /* the prompt names the dead one */
     const float a = minf(1, foe.left * 2), cx = ui.w * 0.5f, w = 240;
     const char *const name = s->c->creatures[foe.def].name;
     char text[80];
     snprintf(text, sizeof text, foe.health > 0 ? "%s" : "%s, dead", name);
-    ui_box((rect){ cx - w * 0.5f - 14, 80, w + 28, 46 }, RGBA(10, 12, 13, (u32)(170 * a)), 4);
+    ui_box((rect){ cx - w * 0.5f - 14, 80, w + 28, foe.health > 0 ? 46 : 30 }, RGBA(10, 12, 13, (u32)(170 * a)), 4);
     ui_text(cx, 84, 18, fade(C_TEXT, a), CENTER, text);
-    ui_bar((rect){ cx - w * 0.5f, 110, w, 9 }, foe.health, fade(C_BAD, a));
+    if (foe.health > 0) ui_bar((rect){ cx - w * 0.5f, 110, w, 9 }, foe.health, fade(C_BAD, a));
     return 1;
 }
 

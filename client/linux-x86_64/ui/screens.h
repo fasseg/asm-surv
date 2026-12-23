@@ -19,6 +19,7 @@ void harm_reset(void);
 void harm_event(const sim *s, const sim_event *e);
 void harm_frame(const sim *s);
 void pain_draw(const sim *s);                           /* from which side */
+int foe_is(u32 creature);                               /* its name stands at the top */
 int foe_draw(const sim *s);                             /* whom one hit last, at the top. 1: it is there */
 float creature_health(const sim *s, u32 creature);      /* 0..1 */
 const char *death_cause(void);                          /* "" when unknown */
@@ -30,6 +31,7 @@ void emote_draw(void);
 /* inventory.c */
 void inventory_draw(sim *s, rect r);
 void slot_draw(sim *s, rect r, u32 slot, int hotkey);   /* a live slot: drag, drop, tooltip */
+void slots_forget(void);                                /* the window went: nothing is dragged any more */
 void slots_end(sim *s);                                 /* the dragged stack, call after all slots */
 void item_tooltip(const sim *s, const item_stack *st);
 void stack_icon(const sim *s, rect r, const item_stack *st);
@@ -43,6 +45,18 @@ const char *station_text(int station);                   /* what the player call
 int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
 /* research.c */
 void research_draw(sim *s, rect r);
+void research_opened(void);                             /* the window came up: a table within reach is used, as E would */
+/* machine.c: what a device does, has left and gives */
+int machine_burns(const piece_def *p);
+float machine_fuel(const sim *s, u32 dev);              /* seconds, what is in its box included */
+int machine_powered(const sim *s, u32 dev);             /* something on its grid could give power */
+const char *machine_time(float seconds);                /* "40 s", "12 min" */
+float machine_state(sim *s, float x, float y, float w, u32 dev);       /* the lines for its window; returns their height */
+/* lessons.c: how many of the first steps are done, per world and player */
+void lessons_init(const char *path);
+void lessons_enter(const u8 *server_key);               /* 0: a game of one's own */
+int lessons_learned(void);
+void lessons_learn(int step);
 /* build_menu.c */
 void build_draw(sim *s, rect r);
 void cost_line(sim *s, float x, float y, const amount *cost, int count, float size);

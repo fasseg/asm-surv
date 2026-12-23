@@ -116,6 +116,7 @@ static void join(const char *address, const char *name) {
 }
 
 void online_joined(const u8 key[32]) {
+    lessons_enter(key);
     if (!trying.active) return;
     server_entry *e = key ? book_add(&book, trying.address) : 0;
     if (e) {

@@ -1324,7 +1324,7 @@ static void ghost_frame(const sim *s) {
     vec3 pos; float yaw;
     piece_pose(&fake, &s->c->pieces[g.build_def], &pos, &yaw);
     vis_move(&ghost, pos, quat_yaw(yaw), 1.003f);
-    vis_tint(&ghost, g.ghost.ok ? 0x24a0ff90 : 0x246070ff);
+    vis_tint(&ghost, !g.ghost.ok ? 0x246070ff : cost_lacks(s, s->c->pieces[g.build_def].cost, s->c->pieces[g.build_def].cost_count) ? 0x2440b8ff : 0x24a0ff90);      /* red, amber while something is missing, green */
 }
 
 /* --- weather and light --- */

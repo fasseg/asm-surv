@@ -52,6 +52,7 @@ void scene_frame(sim *s, float alpha, float dt);           /* camera, instances,
 int scene_outside(void);                                    /* the camera shows the player: by choice, or because he sits, lies, waves or is dead */
 int scene_person(u32 who, vec3 *head);                     /* another player's head as shown in this frame. 0: not to be seen */
 float online_talks(u32 who);                               /* ui/online.c: seconds a chat line of theirs still shows */
+const char *cost_lacks(const sim *s, const amount *cost, int count);     /* ui/build_menu.c: "Needs 4 Stone", 0 when it is all there */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count, u32 seed);                     /* up to 128 dressed people ahead of the player, to measure with. 0 removes them. The seed picks their looks and gear */
 void scene_crowd_gear(const u16 *gear);                     /* what all of them wear instead, by slot. 0: their own again */

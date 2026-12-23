@@ -36,6 +36,48 @@ static void layout(const content *c) {
     ready = 1;
 }
 
+/* The piece that opens an era, and what opens now. By the rule of station_reaches in the simulation's research.c */
+static const piece_def *table_for(const content *c, int age) {
+    const piece_def *t = 0;
+    for (int i = 0; i < c->piece_count; i++) if (c->pieces[i].station == STATION_RESEARCH && maxi(c->pieces[i].station_tier, 1) >= age && (!t || c->pieces[i].station_tier < t->station_tier)) t = &c->pieces[i];
+    return t;
+}
+static int table_open(const sim *s) {
+    const u32 d = me()->open_device;
+    if (d >= MAX_DEVICES || !s->devices[d].used) return 0;
+    const piece_def *const p = &s->c->pieces[s->pieces[s->devices[d].piece].def];
+    return p->station == STATION_RESEARCH ? maxi(p->station_tier, 1) : 0;
+}
+
+void research_opened(void) {
+    const sim *const s = g.s;
+    if (me()->open_device != NONE32 || me()->open_container != NONE32) return;
+    int best = -1;
+    for (int i = 0; i < s->device_top; i++) {
+        const device *const d = &s->devices[i];
+        if (!d->used || d->kind != DEVICE_STATION || s->c->pieces[s->pieces[d->piece].def].station != STATION_RESEARCH) continue;
+        if (v3_dist(s->pieces[d->piece].pos, v3_add(me()->body.pos, v3(0, 1, 0))) >= 5) continue;       /* near_player of player.c */
+        if (sim_cmd_check(s, &(sim_cmd){ .kind = CMD_USE_PIECE, .who = (u8)g.me, .a = d->piece })) continue;
+        if (best < 0 || s->c->pieces[s->pieces[d->piece].def].station_tier > s->c->pieces[s->pieces[s->devices[best].piece].def].station_tier) best = i;
+    }
+    if (best >= 0) app_cmd(CMD_USE_PIECE, s->devices[best].piece, 0, 0);
+}
+
+/* Why not, with the names of what is missing */
+static const char *why_not(const sim *s, int i, const char *why) {
+    static char text[240];
+    const research_def *const d = &s->c->research[i];
+    if (d->blueprint_only && me()->known[i] != 2) return why;
+    size_t n = 0;
+    for (int k = 0; k < d->prereq_count && n < sizeof text; k++)
+        if (me()->known[d->prereqs[k]] != 1) n += (size_t)snprintf(text + n, sizeof text - n, "%s%s", n ? ", " : "Research first: ", s->c->research[d->prereqs[k]].name);
+    if (n) return text;
+    const piece_def *const table = d->era == ERA_STONE || table_open(s) >= d->era ? 0 : table_for(s->c, d->era);
+    if (!table) return why;
+    snprintf(text, sizeof text, "This needs %s %c%s. Build one, stand next to it and press E", strchr("AEIOU", table->name[0]) ? "an" : "a", table->name[0] | 32, table->name + 1);
+    return text;
+}
+
 void research_draw(sim *s, rect r) {
     static const char *const titles[ERA_COUNT] = { "Stone", "Scrap", "Industrial", "Electronic", "Fusion" };
     const content *c = s->c;
@@ -104,7 +146,7 @@ void research_draw(sim *s, rect r) {
         char label[48];
         snprintf(label, sizeof label, "Research, %u insight", d->cost);
         if (ui_button((rect){ x, y, 230, 38 }, label, can)) app_cmd(CMD_RESEARCH, (u32)chosen, 0, 0);
-        if (!can) { y += 42; ui_text(x, y, 15, C_BAD, LEFT, why); }
+        if (!can) { y += 42; y += ui_wrap(x, y, w, 15, C_BAD, why_not(s, chosen, why)) - 20; }
     }
     y += 52;
     ui_text(x, y, 16, C_DIM, LEFT, "Unlocks");

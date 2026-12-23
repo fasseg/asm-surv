@@ -66,30 +66,65 @@ const char *station_text(int station) {
 
 static const char *a_or_an(char c) { return strchr("aeiouAEIOU", c) ? "an" : "a"; }
 
-/* Where to get what is missing: ",  from: Fern", ",  made at a workbench", or nothing when nobody knows */
-static void whence(const sim *s, const ingredient *q, char *out, size_t size) {
+/* The simplest piece that is such a station */
+static const piece_def *station_piece(const content *c, int station, int tier) {
+    const piece_def *at = 0;
+    for (int i = 0; i < c->piece_count; i++) if (c->pieces[i].station == station && c->pieces[i].station_tier >= tier && (!at || c->pieces[i].station_tier < at->station_tier)) at = &c->pieces[i];
+    return at;
+}
+static size_t place_name(const content *c, const recipe_def *r, char *out, size_t size) {
+    if (r->station == STATION_HAND) return (size_t)snprintf(out, size, "by hand");
+    const piece_def *const at = station_piece(c, r->station, r->station_tier);
+    const char *const name = at ? at->name : station_text(r->station);
+    return (size_t)snprintf(out, size, "%s %c%s", a_or_an(name[0]), name[0] | 32, name + 1);
+}
+
+/* "made by hand", "made at a kiln or a forge", "made at a workbench, research Hafted tools first". Empty when no recipe
+ * makes it. What one knows counts before what not, then the station that is built first */
+static size_t made_where(const sim *s, const ingredient *q, char *out, size_t size) {
     const content *const c = s->c;
-    char from[96];
-    craft_sources(c, q, from, sizeof from);
-    if (from[0]) { snprintf(out, size, ",  from: %s", from); return; }
-    int best = -1, known = 0;                                  /* by hand rather than elsewhere, what one knows rather than what not */
+    int best[2] = { -1, -1 }, rank[2] = { 1 << 20, 1 << 20 };
+    out[0] = 0;
     for (int i = 0; i < c->recipe_count; i++) {
         const recipe_def *const r = &c->recipes[i];
         if (!gives(c, r->outputs, r->output_count, q)) continue;
-        const int k = recipe_known(s, g.me, i);
-        if (best >= 0 && (k < known || (k == known && (c->recipes[best].station == STATION_HAND || r->station != STATION_HAND)))) continue;
-        best = i; known = k;
+        const piece_def *const at = r->station == STATION_HAND ? 0 : station_piece(c, r->station, r->station_tier);
+        int k = (recipe_known(s, g.me, i) ? 0 : 1000) + (at ? 1 + at->tier * 10 + (at->research != NONE16 ? 1 + c->research[at->research].era : 0) : 0);
+        int n = i;
+        for (int b = 0; b < 2; b++) {
+            const int same = best[b] >= 0 && c->recipes[best[b]].station == c->recipes[n].station;
+            if (k < rank[b]) { const int was = best[b], had = rank[b]; best[b] = n; rank[b] = k; if (same) break; n = was; k = had; if (n < 0) break; }
+            else if (same) break;
+        }
     }
+    if (best[0] < 0) return 0;
+    const recipe_def *const r = &c->recipes[best[0]];
+    size_t n = (size_t)snprintf(out, size, r->station == STATION_HAND ? "made " : "made at ");
+    if (n < size) n += place_name(c, r, out + n, size - n);
+    const int two = best[1] >= 0 && (rank[1] < 1000) == (rank[0] < 1000) && r->station != STATION_HAND;
+    if (two && n < size) { n += (size_t)snprintf(out + n, size - n, " or "); if (n < size) n += place_name(c, &c->recipes[best[1]], out + n, size - n); }
+    if (rank[0] >= 1000 && r->research != NONE16 && n < size) n += (size_t)snprintf(out + n, size - n, ", research %s first", c->research[r->research].name);
+    return n;
+}
+
+/* The same for one recipe, as a sentence of its own */
+static void recipe_where(const sim *s, int i, char *out, size_t size) {
+    const recipe_def *const r = &s->c->recipes[i];
+    size_t n = (size_t)snprintf(out, size, r->station == STATION_HAND ? "Made " : "Made at ");
+    if (n < size) n += place_name(s->c, r, out + n, size - n);
+    if (!recipe_known(s, g.me, i) && r->research != NONE16 && n < size) snprintf(out + n, size - n, ", research %s first", s->c->research[r->research].name);
+}
+
+/* Where to get what is missing: ",  from: Fern", ",  made at a workbench", or nothing when nobody knows */
+static void whence(const sim *s, const ingredient *q, char *out, size_t size) {
+    const content *const c = s->c;
+    char from[96], made[96];
+    craft_sources(c, q, from, sizeof from);
+    if (!made_where(s, q, made, sizeof made) || (from[0] && q->item == NONE16)) made[0] = 0;      /* any stone: the ground is enough of an answer */
     out[0] = 0;
-    if (best >= 0) {
-        const recipe_def *const r = &c->recipes[best];
-        const char *const learn = known || r->research == NONE16 ? 0 : c->research[r->research].name;
-        const piece_def *at = 0;
-        for (int i = 0; i < c->piece_count && r->station != STATION_HAND; i++) if (c->pieces[i].station == r->station && c->pieces[i].station_tier >= r->station_tier && (!at || c->pieces[i].station_tier < at->station_tier)) at = &c->pieces[i];
-        size_t n = (size_t)snprintf(out, size, at ? ",  made at %s %c%s" : ",  made by hand", at ? a_or_an(at->name[0]) : "", at ? at->name[0] | 32 : 0, at ? at->name + 1 : "");
-        if (learn && n < size) snprintf(out + n, size - n, ", research %s first", learn);
-        return;
-    }
+    if (from[0]) snprintf(out, size, ",  from: %s%s%s", from, made[0] ? ", or " : "", made);
+    else if (made[0]) snprintf(out, size, ",  %s", made);
+    if (out[0]) return;
     size_t n = 0;
     int listed = 0;
     for (int i = 0; i < c->creature_count && listed < 3 && n < size; i++) {
@@ -105,28 +140,11 @@ static void whence(const sim *s, const ingredient *q, char *out, size_t size) {
 
 /* --- what a station lacks, by the rules of network.c and craft.c --- */
 
-static int has_fuel(const sim *s, const device *d) {
-    if (d->fuel > 0) return 1;
-    if (d->container >= MAX_CONTAINERS) return 0;
-    const container *const k = &s->containers[d->container];
-    for (int i = 0; i < k->slots; i++) if (!stack_empty(&k->slot[i]) && s->c->items[k->slot[i].item].fuel > 0) return 1;
-    return 0;
-}
-static int burner(const piece_def *p) { return p->max_temperature > 0 && p->power >= 0; }
-/* Could anything on this net give power? What it gives now tells nothing: nothing is made that nobody asks for */
-static int has_power(const sim *s, const device *d) {
-    for (int i = 0; i < s->device_top && d->power_net != NONE16; i++) {
-        const device *const v = &s->devices[i];
-        if (!v->used || v->power_net != d->power_net) continue;
-        if (v->kind == DEVICE_SOLAR || v->kind == DEVICE_WIND ? v->active : v->kind == DEVICE_BATTERY ? v->stored > 0 : (v->kind == DEVICE_GENERATOR || v->kind == DEVICE_REACTOR) && s->pieces[v->piece].on && has_fuel(s, v)) return 1;
-    }
-    return 0;
-}
 enum { LACKS_FUEL = 1, LACKS_POWER = 2, LACKS_WATER = 4 };
 static u32 station_lacks(const sim *s, u32 dev) {
     const device *const d = &s->devices[dev];
     const piece_def *const p = &s->c->pieces[s->pieces[d->piece].def];
-    return (burner(p) && !has_fuel(s, d) ? LACKS_FUEL : 0) | (!has_power(s, d) ? LACKS_POWER : 0) | (p->water < 0 && d->water_stored <= 0 ? LACKS_WATER : 0);
+    return (machine_burns(p) && machine_fuel(s, dev) <= 0 ? LACKS_FUEL : 0) | (!machine_powered(s, dev) ? LACKS_POWER : 0) | (p->water < 0 && d->water_stored <= 0 ? LACKS_WATER : 0);
 }
 static const char *recipe_waits(const recipe_def *r, const piece_def *p, u32 lacks) {
     if (r->temperature > 0 && lacks & LACKS_FUEL) return p->station == STATION_CAMPFIRE ? "Needs fire" : "Needs fuel";
@@ -177,14 +195,16 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
         ui_bar((rect){ x, y + 20, w, 8 }, d->temperature / p->max_temperature, C_ACCENT);
         y += 36;
     }
-    if (d->fuel > 0 || p->max_temperature > 0) { ui_textf(x, y, 15, d->fuel > 0 ? C_DIM : C_BAD, LEFT, d->fuel > 0 ? "Fuel for %.0f s" : "No fuel burning", (double)d->fuel); y += 22; }
-    if (p->power < 0) { ui_textf(x, y, 15, d->satisfied > 0.95f ? C_DIM : C_BAD, LEFT, "Power  %.0f%% of %.0f W", (double)(d->satisfied * 100), (double)-p->power); y += 22; }
+    if (d->fuel > 0 || p->max_temperature > 0) { ui_textf(x, y, 15, d->fuel > 0 ? C_DIM : C_BAD, LEFT, d->fuel > 0 ? "Fuel for %s" : "No fuel burning", machine_time(machine_fuel(s, dev))); y += 22; }
+    const int powered = p->power >= 0 || machine_powered(s, dev);
+    if (p->power < 0 && !d->active) { ui_textf(x, y, 15, powered ? C_DIM : C_BAD, LEFT, powered ? "Has power. Takes %.0f W at work" : "No power. Takes %.0f W at work", (double)-p->power); y += 22; }
+    else if (p->power < 0) { ui_textf(x, y, 15, d->satisfied > 0.95f ? C_DIM : C_BAD, LEFT, "Power  %.0f%% of %.0f W", (double)(d->satisfied * 100), (double)-p->power); y += 22; }
     /* A switch only where there is something to switch: a bench has nothing, a fire without wood isn't lit */
-    const int on = s->pieces[d->piece].on, fuel = has_fuel(s, d);
-    const char *const turn = on ? (d->active || d->queue[0].count) && (p->power < 0 || (burner(p) && fuel)) ? "Turn off" : 0 : burner(p) ? "Light it" : p->power < 0 ? "Turn on" : 0;
+    const int on = s->pieces[d->piece].on, fuel = machine_fuel(s, dev) > 0, burner = machine_burns(p);
+    const char *const turn = on ? (d->active || d->queue[0].count) && (p->power < 0 || (burner && fuel)) ? "Turn off" : 0 : burner ? "Light it" : p->power < 0 ? "Turn on" : 0;
     if (turn && ui_button((rect){ x, y + 4, 120, 30 }, turn, 1)) app_cmd(CMD_TOGGLE_DEVICE, dev, 0, 0);
-    if (burner(p) && !fuel) ui_text(x + (turn ? 134 : 0), y + 9, 15, C_TEXT, LEFT, p->heat > 0 || p->light_radius > 0 ? "Put wood or coal in, it lights by itself" : "Put fuel in, it burns while it works");
-    if (turn || (burner(p) && !fuel)) y += 46;
+    if (burner && !fuel) ui_text(x + (turn ? 134 : 0), y + 9, 15, C_TEXT, LEFT, p->heat > 0 || p->light_radius > 0 ? "Put wood or coal in, it lights by itself" : "Put fuel in, it burns while it works");
+    if (turn || (burner && !fuel)) y += 46;
     if (d->container != NONE16 && me()->open_container < MAX_CONTAINERS) {
         const container *k = &s->containers[me()->open_container];
         ui_text(x, y, 15, C_DIM, LEFT, "Inside. Shift-click moves items over.");
@@ -201,7 +221,8 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
 
 void craft_draw(sim *s, rect r) {
     const content *c = s->c;
-    const u32 dev = me()->open_device < MAX_DEVICES && s->devices[me()->open_device].used && s->devices[me()->open_device].kind == DEVICE_STATION ? me()->open_device : NONE32;
+    const u32 dev = me()->open_device < MAX_DEVICES && s->devices[me()->open_device].used && s->devices[me()->open_device].kind == DEVICE_STATION
+        && c->pieces[s->pieces[s->devices[me()->open_device].piece].def].station != STATION_RESEARCH ? me()->open_device : NONE32;      /* nothing is made at a research table */
     const piece_def *bench = dev == NONE32 ? 0 : &c->pieces[s->pieces[s->devices[dev].piece].def];
     static u32 last_dev = NONE32;
     if (last_dev != dev) { last_dev = dev; tab = -1; scroll = 0; craft_select(-1); craft_closed(); }
@@ -217,30 +238,36 @@ void craft_draw(sim *s, rect r) {
     y += 40;
     const rect list = { x, y, left, r.y + r.h - y - 16 };
     static int shown[MAX_RECIPES];
-    int n = 0;
-    for (int i = 0; i < c->recipe_count; i++) {
+    /* First what is made here. Whoever looks for something by name also learns where else it is made */
+    int n = 0, here = 0;
+    for (int i = 0, away = 0; i < c->recipe_count || (!away && filter[0] && !only_possible); i++) {
+        if (i == c->recipe_count) { i = 0; away = 1; here = n; }
         const recipe_def *q = &c->recipes[i];
-        if (bench ? q->station != bench->station : q->station != STATION_HAND) continue;
-        if (!recipe_known(s, g.me, i)) continue;
+        const int known = recipe_known(s, g.me, i);
+        if ((known && (bench ? q->station == bench->station : q->station == STATION_HAND)) == away) continue;
         if (tab >= 0 && c->items[q->outputs[0].item].kind != tab) continue;
         if (!has_text(q->name, filter)) continue;
         const char *why;
         if (only_possible && !recipe_can(s, g.me, i, dev, &why)) continue;
         shown[n++] = i;
+        if (!away) here = n;
     }
     float ly = ui_scroll(list, &scroll, (float)n * 46);
     for (int i = 0; i < n; i++, ly += 46) {
         if (ly > list.y + list.h || ly < list.y - 46) continue;
         const recipe_def *q = &c->recipes[shown[i]];
         const char *why = "";
-        const int can = recipe_can(s, g.me, shown[i], dev, &why);
+        const u32 at = q->station == STATION_HAND ? NONE32 : dev;
+        const int can = recipe_can(s, g.me, shown[i], at, &why);
+        char where[128];
+        if (i >= here) { recipe_where(s, shown[i], where, sizeof where); why = where; }
         const rect row = { x, ly, left - 12, 42 };
         const int h = ui_hover(row);
         ui_box(row, recipe == shown[i] ? RGBA(82, 58, 34, 235) : h ? C_HOVER : C_SLOT, 4);
         ui_model_icon((rect){ x + 5, ly + 2, 38, 38 }, c->items[q->outputs[0].item].model, can ? 0xffffffff : 0x90a0a0a0);
         ui_textf(x + 52, ly + 4, 17, can ? C_TEXT : C_DIM, LEFT, q->outputs[0].count > 1 ? "%s x%u" : "%s", q->name, q->outputs[0].count);
-        const char *const waits = can && bench ? recipe_waits(q, bench, lacks) : 0;
-        ui_text(x + 52, ly + 23, 14, waits ? C_ACCENT : can ? C_GOOD : C_DIM, LEFT, waits ? waits : can ? "ready" : why);
+        const char *const waits = can && at != NONE32 ? recipe_waits(q, bench, lacks) : 0;
+        ui_fit(x + 52, ly + 23, left - 80, 14, waits ? C_ACCENT : can ? C_GOOD : C_DIM, waits ? waits : can ? i < here ? "ready" : "ready, by hand" : why);
         if (h && ui.pressed & 1) { craft_select(shown[i]); ui_beep(1); }
     }
     ui_scroll_end();
@@ -250,6 +277,7 @@ void craft_draw(sim *s, rect r) {
     const float mx = x + left + 26, mw = r.w - left - 26 - 400;
     if (recipe >= 0 && recipe < c->recipe_count) {
         const recipe_def *q = &c->recipes[recipe];
+        const u32 at = q->station == STATION_HAND ? NONE32 : dev;
         const item_def *out = &c->items[q->outputs[0].item];
         const rect icon = { mx, r.y + 20, 120, 120 };
         ui_box(icon, C_SLOT, 5);
@@ -268,7 +296,7 @@ void craft_draw(sim *s, rect r) {
         iy += 26;
         for (int i = 0; i < q->input_count; i++, iy += 58) {
             const ingredient *g_ = &q->inputs[i];
-            const int own = ingredient_have(s, g.me, recipe, g_, dev), need = g_->count * many;
+            const int own = ingredient_have(s, g.me, recipe, g_, at), need = g_->count * many;
             char name[128];
             ingredient_name(c, g_, name, sizeof name);
             const rect row = { mx, iy, mw, 52 };
@@ -277,7 +305,9 @@ void craft_draw(sim *s, rect r) {
             char from[160] = "", line2[224];
             if (own < need) whence(s, g_, from, sizeof from);
             snprintf(line2, sizeof line2, "%d of %d%s%s", own, need, g_->role == 1 ? ",  sets the material" : "", from);
-            ui_fit(mx + 12, iy + 28, own ? 284 : mw - 24, 13, C_DIM, line2);
+            int stacks = 0;
+            for (int b = 0; b < BAG_SLOTS; b++) stacks += !stack_empty(&me()->bag[b]) && ingredient_matches(c, g_, &me()->bag[b]);
+            ui_fit(mx + 12, iy + 28, maxf(mw - 36 - 46 * (float)stacks, 284), 13, C_DIM, line2);
             /* Which stack to use, best first by default */
             float bx = mx + mw - 6;
             for (int b = BAG_SLOTS - 1; b >= 0; b--) {
@@ -295,7 +325,7 @@ void craft_draw(sim *s, rect r) {
         for (int i = 0; i < 6; i++) if (chosen[i] != NONE16 && (i >= q->input_count || stack_empty(&me()->bag[chosen[i]]) || !ingredient_matches(c, &q->inputs[i], &me()->bag[chosen[i]]))) chosen[i] = NONE16;
         item_stack made;
         iy += 6;
-        if (recipe_preview(s, g.me, recipe, chosen, dev, &made)) {
+        if (recipe_preview(s, g.me, recipe, chosen, at, &made)) {
             const rect pr = { mx, iy, mw, 54 };
             ui_box(pr, C_PANEL2, 4);
             stack_icon(s, (rect){ mx + 4, iy + 3, 48, 48 }, &made);
@@ -305,16 +335,18 @@ void craft_draw(sim *s, rect r) {
             iy += 64;
         }
         const char *why = "";
-        const int can = recipe_can(s, g.me, recipe, dev, &why);
+        const int can = recipe_can(s, g.me, recipe, at, &why), known = recipe_known(s, g.me, recipe);
         ui_textf(mx, iy + 8, 17, C_TEXT, LEFT, "x%d", many);
         float f = (float)many;
         if (ui_slider((rect){ mx + 50, iy + 4, mw - 250, 28 }, &f, 1, 50)) many = clampi((int)roundf(f), 1, 50);
         if (ui_button((rect){ mx + mw - 180, iy, 180, 38 }, "Craft", can)) {
-            sim_cmd cmd = { .kind = CMD_CRAFT, .a = (u32)recipe, .n = (u32)many, .b = dev };
+            sim_cmd cmd = { .kind = CMD_CRAFT, .a = (u32)recipe, .n = (u32)many, .b = at };
             memcpy(cmd.slots, chosen, sizeof chosen);
             app_command(&cmd);
         }
-        const char *const waits = can && bench ? recipe_waits(q, bench, lacks) : 0;
+        const char *const waits = can && at != NONE32 ? recipe_waits(q, bench, lacks) : 0;
+        char where[128];
+        if (!known || (!can && q->station != STATION_HAND && (!bench || bench->station != q->station))) { recipe_where(s, recipe, where, sizeof where); why = where; }
         if (!can) ui_text(mx + mw, iy + 44, 15, C_BAD, RIGHT, why);
         else if (waits) ui_textf(mx + mw, iy + 44, 15, C_ACCENT, RIGHT, "It will wait: %c%s", waits[0] | 32, waits + 1);
     } else ui_wrap(mx, r.y + 30, mw, 17, C_DIM, "Pick a recipe. Many ask for a kind of material, not one item: harder metal makes better blades, springy wood better bows. Quality comes from the materials, the station and your skill.");

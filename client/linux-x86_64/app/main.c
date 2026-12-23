@@ -470,13 +470,17 @@ void app_leave_world(void) {
 /* The window of a chest or a station follows the world, which says what is open. Online that is the server's word, a moment
  * after the key; so a window closed meanwhile stays closed, and one opened by hand is not taken away */
 void app_follow_opened(void) {
+    static int was_dead;                                   /* the world keeps a box open for the dead, and tells them so */
+    if (me()->life.dead) { was_dead = 1; box_seen = me()->open_container; dev_seen = me()->open_device; unseen = shows_box = 0; return; }
+    if (was_dead) { was_dead = 0; if (me()->open_container != NONE32 || me()->open_device != NONE32) app_cmd(CMD_CLOSE, 0, 0, 0); }
     const u32 crate = me()->open_container, dev = me()->open_device, box_before = box_seen, dev_before = dev_seen;
     box_seen = crate; dev_seen = dev;
     /* closed and opened again faster than the line: open for a second, and nobody shows it */
     unseen = (crate != NONE32 || dev != NONE32) && !g.win ? unseen + 1 : 0;
     if (unseen > SIM_HZ || (dev != dev_before && dev != NONE32) || (crate != box_before && crate != NONE32)) {
         const int bench_open = dev != NONE32 && dev < MAX_DEVICES && g.s->devices[dev].kind == DEVICE_STATION;
-        if (!g.win) { app_open(bench_open ? WIN_CRAFT : WIN_INVENTORY); shows_box = 1; }
+        const int study = bench_open && g.s->c->pieces[g.s->pieces[g.s->devices[dev].piece].def].station == STATION_RESEARCH;
+        if (!g.win) { app_open(study ? WIN_RESEARCH : bench_open ? WIN_CRAFT : WIN_INVENTORY); shows_box = 1; }
     } else if (box_before != NONE32 && crate == NONE32 && dev == NONE32 && g.win == WIN_INVENTORY && shows_box) app_open(WIN_NONE);   /* walked away */
 }
 
@@ -584,6 +588,7 @@ static void on_update(void *user, const eng_frame *f) {
             if (set.autosave > 0 && save_timer > set.autosave * 60 && !me()->life.dead && !g.headless) { save_timer = 0; game_save(g.save_name); }
         }
     } else if (g.mode == MODE_TITLE && g.win && ui_key(K_ESC) && !online_escape() && !ui.typing) g.win = WIN_NONE;
+    if (g.mode == MODE_GAME && g.s && me()->life.dead) { if (g.win) app_open(WIN_NONE); g.building = 0; }      /* nothing stays open over the dead */
     settings_apply();
     scene_frame(g.s, alpha, dt);
 
@@ -603,7 +608,12 @@ static void on_update(void *user, const eng_frame *f) {
         else if (g.s && g.won > 0) won_draw(g.s);
     }
     static window shown;
-    if (shown != g.win) { if (shown == WIN_CRAFT || shown == WIN_STATION) craft_closed(); shown = g.win; }
+    if (shown != g.win) {
+        if (shown == WIN_CRAFT || shown == WIN_STATION) craft_closed();
+        slots_forget();
+        if (g.win == WIN_RESEARCH && g.mode == MODE_GAME && g.s) research_opened();
+        shown = g.win;
+    }
     if (g.stat) timings(f);
     if (g.console) console_draw();
     ui_end(free_mouse() && !g.headless);
@@ -710,6 +720,9 @@ int main(int argc, char **argv) {
     static char key_path[560], book_path[560];
     snprintf(book_path, sizeof book_path, "%s/multiplayer.cfg", config_dir);
     online_ui_init(book_path, net.name);
+    static char lesson_path[560];
+    snprintf(lesson_path, sizeof lesson_path, "%s/lessons.txt", config_dir);
+    lessons_init(lesson_path);
     snprintf(key_path, sizeof key_path, "%s/identity.key", save_dir);
     if (!net.key && !g.headless) net.key = key_path;
     net.server_name = "asm-surv";

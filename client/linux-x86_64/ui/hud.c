@@ -7,11 +7,11 @@ typedef struct note { char text[120]; color c; float age; int item, count; } not
 static note notes[10]; static int note_count;
 static float hit_mark, kill_mark, banner_t; static char banner[80], banner_sub[120];
 static float place_seen[MAX_POIS];
-static int hint_step;
+static int hint_step, raid_told;
 typedef struct mark { u32 node; vec3 at; float dist, shown; u8 free; } mark;
 static mark marks[16]; static int mark_count; static float mark_at;
 
-void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = mark_count = 0; mark_at = 0; harm_reset(); }
+void hud_reset(void) { note_count = 0; hit_mark = kill_mark = banner_t = 0; memset(place_seen, 0, sizeof place_seen); hint_step = mark_count = raid_told = 0; mark_at = 0; harm_reset(); lessons_enter(0); }
 
 static note *note_add(color c) {
     if (note_count == (int)COUNT(notes)) { memmove(notes, notes + 1, sizeof notes - sizeof *notes); note_count--; }
@@ -35,12 +35,19 @@ void hud_event(sim *s, const sim_event *e) {
     const content *c = s->c;
     harm_event(s, e);
     switch ((event_kind)e->kind) {
-    case EV_MESSAGE: hud_note(C_TEXT, "%s", e->text); audio_play(audio_sound("message"), BUS_UI, 0.4f, 1); break;
+    case EV_MESSAGE:
+        for (int i = 0; i < note_count; i++) if (notes[i].item < 0 && !strcmp(notes[i].text, e->text)) { notes[i].age = minf(notes[i].age, 0.2f); return; }      /* said already: it stays */
+        hud_note(C_TEXT, "%s", e->text); audio_play(audio_sound("message"), BUS_UI, 0.4f, 1); break;
     case EV_PICKUP:
         for (int i = 0; i < note_count; i++) if (notes[i].item == e->id && notes[i].age < 3) { notes[i].count += (int)e->value; notes[i].age = 0; return; }
         { note *n = note_add(C_TEXT); n->item = e->id; n->count = (int)e->value; }
         break;
-    case EV_CRAFTED: if (e->value > 0) hud_note(C_GOOD, "Made %s x%d", c->items[e->id].name, (int)e->value); break;
+    case EV_CRAFTED: if (e->value > 0) {
+            const u32 at = e->index < MAX_DEVICES && s->devices[e->index].used ? s->devices[e->index].piece : NONE32;      /* made at a station it stays there */
+            if (at < MAX_PIECES && s->pieces[at].used) hud_note(C_GOOD, "Made %s x%d. It lies in the %c%s", c->items[e->id].name, (int)e->value, c->pieces[s->pieces[at].def].name[0] | 32, c->pieces[s->pieces[at].def].name + 1);
+            else hud_note(C_GOOD, "Made %s x%d", c->items[e->id].name, (int)e->value);
+        }
+        break;
     case EV_CRAFT_FAILED: hud_note(C_BAD, "%s", e->text[0] ? e->text : "Can't craft that"); break;
     case EV_RESEARCHED: show_banner(c->research[e->id].name, "Research complete"); break;
     case EV_SKILL_UP: hud_note(C_COLD, "%s skill is now %d", skill_names[e->id], (int)e->value); break;
@@ -49,7 +56,7 @@ void hud_event(sim *s, const sim_event *e) {
     case EV_LOCK: if (e->who == g.me) crew_event(s, e); break;
     case EV_HIT_CREATURE: if (e->who == g.me) hit_mark = 0.25f; break;
     case EV_CREATURE_DIED: if (e->value > 0 && e->who == g.me) kill_mark = 0.6f; break;
-    case EV_RAID_START: show_banner("Raid incoming", "They heard your machines. Get behind walls."); break;
+    case EV_RAID_START: { char waves[40]; snprintf(waves, sizeof waves, e->id > 1 ? "They come in %d waves" : "They come in one wave", e->id); show_banner("The raiders are here", waves); break; }
     case EV_RAID_END: show_banner(e->value > 0 ? "Raid repelled" : "The raiders left", ""); break;
     case EV_WEATHER: if (e->id != WEATHER_CLEAR && e->id != WEATHER_OVERCAST) hud_note(C_ACCENT, "%s coming in", weather_names[e->id]); break;
     default: break;
@@ -223,11 +230,15 @@ static const char *node_prompt(sim *s, const sim_target *t) {
     item_stats tool;
     sim_target meets;
     const int strikes = blow_look(s, g.me, &tool, &meets);
+    const item_stack *const h = &me()->bag[me()->hotbar];
+    item_stats own = { 0 };
+    if (!stack_empty(h)) stack_stats(s->c, h, &own);
+    const int has = own.v[d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut] > 0;      /* fists are no bad axe */
     float power = strikes ? tool.v[d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut] : 0;
     if (strikes && d->min_power == 0) power = maxf(power, 0.3f);
     if (power <= 0 || power * 1.15f < d->min_power) {           /* the rule of node_hit */
         if (node_branches(s, t->index)) return "E  Break off a stick";
-        snprintf(need, sizeof need, power > 0 ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
+        snprintf(need, sizeof need, has ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
         return need;
     }
     if (meets.kind == BODY_NODE && meets.index == t->index) return "Left click  Harvest";
@@ -288,11 +299,16 @@ static const char *piece_prompt(sim *s, u32 at, char *name, size_t size) {
         switch (d->device) {
         case DEVICE_SWITCH: case DEVICE_LIGHT: case DEVICE_HEATER: case DEVICE_COOLER: case DEVICE_AIR_FILTER: case DEVICE_ALARM: case DEVICE_SHIELD: return p->on ? "E  Turn off" : "E  Turn on";
         case DEVICE_BATTERY: snprintf(text, sizeof text, "%.0f of %.0f Wh stored", (double)v->stored, (double)d->power_store); return text;
+        case DEVICE_TANK: case DEVICE_RAIN_COLLECTOR: case DEVICE_PURIFIER:       /* drink of build.c. Online nobody says how much is in it */
+            if (!s->rules.online && v->water_stored < 0.05f) return "Empty";
+            if (me()->life.water >= 99) snprintf(text, sizeof text, "You are not thirsty"); else snprintf(text, sizeof text, device_water_dirty(s, p->device) ? "E  Drink, probably unwise" : "E  Drink");
+            if (!s->rules.online) snprintf(text + strlen(text), sizeof text - strlen(text), v->water_stored < 10 ? ".  %.1f of %.0f l" : ".  %.0f of %.0f l", (double)v->water_stored, (double)maxf(d->water_store, 20));
+            return text;
         case DEVICE_SOLAR: case DEVICE_WIND: case DEVICE_PUMP: case DEVICE_TURRET: case DEVICE_CONVEYOR: return 0;      /* nothing to do by hand */
         default: break;
         }
     }
-    if (d->device != DEVICE_NONE) return d->slots ? "E  Open" : "E  Switch";
+    if (d->device != DEVICE_NONE) return d->slots ? "E  Open" : 0;
     if (seat) return me()->doing == DOING_SIT ? "E  Get up" : "E  Sit down";
     return "E  Open";
 }
@@ -382,6 +398,7 @@ static void crosshair(sim *s) {
     if (g.building) return;
     char lock[64];
     const int own = piece_lock_hint(s, lock, sizeof lock) != 0;
+    if (me()->target.kind == BODY_CREATURE && !what && foe_is(me()->target.index)) return;      /* named at the top, with its health */
     if (name[0] || what) {                             /* readable on snow and on wood */
         const float w = maxf(maxf(name[0] ? ui_width(name, 20) : 0, what ? ui_width(what, 16) : 0), own ? ui_width(lock, 16) : 0) + 24, top = name[0] ? 30 : 56;
         ui_box((rect){ cx - w * 0.5f, cy + top, w, (own ? 104 : what ? 82 : 60) - top }, RGBA(10, 12, 13, 170), 3);
@@ -393,7 +410,7 @@ static void crosshair(sim *s) {
     /* Health of what is under the crosshair */
     float hp = -1;
     if (me()->target.kind == BODY_PIECE && !target_far(&me()->target) && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
-    if (me()->target.kind == BODY_CREATURE) hp = creature_health(s, me()->target.index);
+    if (me()->target.kind == BODY_CREATURE && s->creatures[me()->target.index].mode != CM_DEAD) hp = creature_health(s, me()->target.index);
     if (me()->target.kind == BODY_NODE) {
         const node_spawn *n = &s->layout->nodes[me()->target.index];
         if (!s->c->nodes[n->type].pickup) hp = s->nodes[me()->target.index].hp / maxf(s->c->nodes[n->type].hp * n->scale, 0.1f);
@@ -422,6 +439,7 @@ static void build_help(sim *s) {
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         cost_line(s, cx, y + 20, d->cost, d->cost_count, 15);
         if (!g.ghost.ok) plated(cx, status, 20, RGBA(255, 128, 104, 255), g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
+        else if (cost_lacks(s, d->cost, d->cost_count)) plated(cx, status, 20, C_ACCENT, cost_lacks(s, d->cost, d->cost_count));
         else { char text[40]; snprintf(text, sizeof text, "Stability %.0f%%", (double)(g.ghost.stability * 100)); plated(cx, status, 18, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, text); }
     } else if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) {
         const piece *p = &s->pieces[me()->target.index];
@@ -447,8 +465,9 @@ static void build_help(sim *s) {
         }
         if (g.build_tool >= BUILD_LINK_POWER && g.build_tool <= BUILD_LINK_ITEM && p->device != NONE16) {
             const net_info n = network_info(s, p->device, (link_kind)(g.build_tool - BUILD_LINK_POWER));
-            if (g.build_tool == BUILD_LINK_POWER) ui_textf(cx, y + 20, 15, C_ACCENT, CENTER, "Grid: %.0f W made, %.0f W used, %.0f of %.0f Wh stored, %d devices", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, n.devices);
-            if (g.build_tool == BUILD_LINK_WATER) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, device_water_dirty(s, p->device) ? ", not drinkable" : "");
+            if (s->rules.online) { if (g.build_tool == BUILD_LINK_POWER) ui_text(cx, y + 20, 15, C_ACCENT, CENTER, machine_powered(s, p->device) ? "This grid has power" : "This grid has no power"); }      /* a client is not told the numbers */
+            else if (g.build_tool == BUILD_LINK_POWER) ui_textf(cx, y + 20, 15, C_ACCENT, CENTER, "Grid: %.0f W made, %.0f W used, %.0f of %.0f Wh stored, %d devices", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, n.devices);
+            else if (g.build_tool == BUILD_LINK_WATER) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, device_water_dirty(s, p->device) ? ", not drinkable" : "");
         }
     }
     ui_text(cx, y + 46, 15, C_TEXT, CENTER, g.build_tool == BUILD_PLACE ? "Left click place   Wheel turn 15\u00b0   R turn 90\u00b0   1 to 8 in hand   Q next tool   B pieces   Right click leave"
@@ -537,6 +556,8 @@ static int need_line(const sim *s, char *out, size_t size, const char *name, con
 static void hints(sim *s) {
     enum { STEPS = 9 };
     if (set.hints <= 0 || hint_step >= STEPS) return;
+    hint_step = maxi(hint_step, mini(lessons_learned(), STEPS));
+    if (hint_step >= STEPS) return;
     const player *p = me();
     const content *c = s->c;
     int bench = 0, roof = p->life.sheltered, fire = 0, lit = 0, axe = -1;
@@ -596,7 +617,7 @@ static void hints(sim *s) {
         { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", me()->stats.raids_survived > 0 },
         { "The climate station", "Follow the blue marker. The core needs five parts, one from each era. Repair it to end this.", s->climate_stage >= 5 },
     };
-    if (steps[hint_step].done) { hint_step++; return; }       /* the texts of the next one come with the next frame */
+    if (steps[hint_step].done) { lessons_learn(++hint_step); return; }       /* the texts of the next one come with the next frame */
     const float w = 360, x = ui.w - w - 34, th = ui_wrap(0, 0, w - 28, 16, 0, steps[hint_step].text), h = th + 48;
     ui_box((rect){ x, 150, w, h }, RGBA(14, 16, 17, 170), 5);
     ui_box((rect){ x, 150, 4, h }, C_ACCENT, 2);
@@ -650,6 +671,9 @@ static void hud_all(sim *s) {
     }
     const float raid_y = foe_draw(s) ? 134 : 92;
     const base_state *const raided = raid_at(s, me()->body.pos);
+    const int raid = raided ? raided->raid : 0;
+    if (raid == 1 && !raid_told) show_banner("Raid incoming", "They heard your machines. Get behind walls.");
+    raid_told = raid;
     if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, raid_y, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
     if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, raid_y, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
 }
