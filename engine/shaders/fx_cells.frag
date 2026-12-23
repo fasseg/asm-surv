@@ -7,6 +7,7 @@ layout(set = 1, binding = 14, r32ui) uniform uimage3D giCells;
 layout(location = 0) in vec2 uv;
 layout(location = 1) flat in uint material;
 layout(location = 2) in float along;
+layout(location = 3) in float facing;
 void main() {
     // At half a metre a pixel the smallest mips are read: what is mostly holes lets the light through
     const Material m = pc.g.materials.v[material];
@@ -20,7 +21,10 @@ void main() {
     const int k = int(floor(along - 0.5));
     const float t = along - 0.5 - float(k);   // from the centre of cell k to the next one's
     ivec3 cell = axis == 0 ? ivec3(k, at.yx) : axis == 1 ? ivec3(at.x, k, at.y) : ivec3(at, k);
-    if (k >= 0 && k < deep) imageAtomicOr(giCells, giWrap(fx.giOrigin + cell), giSideBit(t) << (axis * 10));
+    // A cell that sees the surface from behind lies within something solid, a rock: it is not shut in there but has
+    // the light around it, or the ground at the rock's foot would be as black as a sealed room
+    const bool sheet = (m.flags & 1u) != 0;
+    if (k >= 0 && k < deep && (sheet || facing <= 0.0)) imageAtomicOr(giCells, giWrap(fx.giOrigin + cell), giSideBit(t) << (axis * 10));
     cell[axis]++;
-    if (k >= -1 && k + 1 < deep) imageAtomicOr(giCells, giWrap(fx.giOrigin + cell), giSideBit(1.0 - t) << (axis * 10 + 5));
+    if (k >= -1 && k + 1 < deep && (sheet || facing >= 0.0)) imageAtomicOr(giCells, giWrap(fx.giOrigin + cell), giSideBit(1.0 - t) << (axis * 10 + 5));
 }
