@@ -225,7 +225,7 @@ You can bring the first in the Stone era. The station is guarded by drones, so p
 
 **"This is not the server you know."** Every server has a key, and the game remembers it. If another one answers at the same address, either the owner set the server up anew or somebody pretends to be it. Ask the owner for the new fingerprint, not over that server, and compare all of it before you trust it.
 
-**In the world.** The world never pauses. A tap on X waves. Hold X for a wheel of emotes: push the mouse towards wave, point, cheer, clap, shrug or sit and let go. In the console `emote wave` does the same. Everybody looks different: face, hair and shirt come from your key and are the same on every server. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
+**In the world.** The world never pauses. A tap on X waves. Hold X for a wheel of emotes: push the mouse towards wave, point, cheer, clap, shrug, sit, salute, dance, yes, no or talk and let go. Dancing, talking and sitting last until you move. In the console `emote wave` does the same. Everybody looks different: man or woman, face, skin, hair, eyes and shirt come from your key and are the same on every server. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
 
 **Rules on a server**
 
@@ -247,7 +247,7 @@ The game saves every 5 minutes (Settings, Game) and when you leave. F5 saves at 
 
 The key left of 1 opens the console. `help` lists all commands, Tab completes them.
 Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` or `tp`.
-`looks 1234` gives you another face, hair and shirt, `looks 0` your own again (on a server only for admins). `build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
+`looks 1234` gives you another body, face, hair and shirt, `looks 0` your own again (on a server only for admins). `hurt left` deals you a blow from that side, `crowd 40` puts dressed people in front of you and `pool` says how much room their bodies take in the engine. `build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
 
 ## Keys
 

@@ -12,6 +12,8 @@ highland stands a climate station that can still be repaired.
 - **105 researches in five eras,** from the stone hatchet to the plasma rifle
 - **98 building pieces** with stability, power, water and item networks, airtight rooms and turrets
 - **Animals, mutants, scavengers and drones.** Raids follow heat and noise
+- **People who differ:** men and women with their own faces, skin, hair and clothes, who wave, cheer, sit on chairs
+  and sleep in beds
 - **An ending**
 
 The rules are written in C23. The hot loops and the [engine](engine) are x86-64 assembly, drawing with Vulkan 1.3 on Wayland.
@@ -36,6 +38,10 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 **Out there**
 
 <img src="docs/screenshots/mutants.jpg" alt="Mutants at the factory" width="49%"> <img src="docs/screenshots/title.jpg" alt="Title screen" width="49%">
+
+**People**
+
+<img src="docs/screenshots/people.jpg" alt="Survivors in different gear" width="49%"> <img src="docs/screenshots/wave.jpg" alt="A survivor waves" width="49%">
 
 ## What you need
 
