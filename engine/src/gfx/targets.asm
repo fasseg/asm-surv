@@ -92,7 +92,7 @@ vkstruct binding_fx_smp, VkDescriptorSetLayoutBinding
   vkf binding, 8
   vkf descriptorType, VK_DESCRIPTOR_TYPE_SAMPLER
   vkf descriptorCount, FX_SAMPLERS
-  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+  vkf stageFlags, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT
   vkf pImmutableSamplers, fx_samplers
 endvk
 vkstruct binding_fog_tex, VkDescriptorSetLayoutBinding
@@ -115,7 +115,7 @@ vkstruct binding_gi_%1, VkDescriptorSetLayoutBinding
   vkf stageFlags, %3
 endvk
 %endmacro
-gi_binding 11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; indoor light
+gi_binding 11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT   ; indoor light, sprites look it up once for each corner
 gi_binding 12, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; its cells' closed sides
 gi_binding 13, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT
 gi_binding 14, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT   ; fx_cells.glsl draws into it
