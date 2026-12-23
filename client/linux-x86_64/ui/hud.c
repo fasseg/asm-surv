@@ -7,7 +7,7 @@ typedef struct note { char text[120]; color c; float age; int item, count; } not
 static note notes[10]; static int note_count;
 static float hit_mark, kill_mark, banner_t; static char banner[80], banner_sub[120];
 static float place_seen[MAX_POIS];
-static int hint_step, raid_told;
+static int hint_step, raid_told, full_told; static u32 full_item = NONE32; static float full_in;
 typedef struct mark { u32 node; vec3 at; float dist, shown; u8 free; } mark;
 static mark marks[16]; static int mark_count; static float mark_at;
 
@@ -31,6 +31,23 @@ static void show_banner(const char *title, const char *sub) {
     banner_t = 5;
 }
 
+/* A tool that found no room in the hotbar is out of sight: said once. Looked at a moment later, when it lies where it stays */
+static void full_check(const content *c, u32 item) {
+    if (full_told || set.hints <= 0 || item >= (u32)c->item_count || (c->items[item].kind != ITEM_TOOL && c->items[item].kind != ITEM_WEAPON)) return;
+    full_item = item; full_in = 0.4f;
+}
+static void full_frame(const sim *s) {
+    if (full_item == NONE32 || (full_in -= ui.dt) > 0) return;
+    int in_bag = 0;
+    for (int i = 0; i < BAG_SLOTS; i++) {
+        const item_stack *const st = &me()->bag[i];
+        if (i < HOTBAR && (stack_empty(st) || st->item == full_item)) { full_item = NONE32; return; }
+        in_bag |= !stack_empty(st) && st->item == full_item;
+    }
+    if (in_bag) { hud_note(C_ACCENT, "Hotbar full: drag the %c%s there in the inventory (Tab)", s->c->items[full_item].name[0] | 32, s->c->items[full_item].name + 1); full_told = 1; }
+    full_item = NONE32;
+}
+
 void hud_event(sim *s, const sim_event *e) {
     const content *c = s->c;
     harm_event(s, e);
@@ -39,10 +56,12 @@ void hud_event(sim *s, const sim_event *e) {
         for (int i = 0; i < note_count; i++) if (notes[i].item < 0 && !strcmp(notes[i].text, e->text)) { notes[i].age = minf(notes[i].age, 0.2f); return; }      /* said already: it stays */
         hud_note(C_TEXT, "%s", e->text); audio_play(audio_sound("message"), BUS_UI, 0.4f, 1); break;
     case EV_PICKUP:
+        full_check(c, e->id);
         for (int i = 0; i < note_count; i++) if (notes[i].item == e->id && notes[i].age < 3) { notes[i].count += (int)e->value; notes[i].age = 0; return; }
         { note *n = note_add(C_TEXT); n->item = e->id; n->count = (int)e->value; }
         break;
     case EV_CRAFTED: if (e->value > 0) {
+            if (e->index == NONE32) full_check(c, e->id);
             const u32 at = e->index < MAX_DEVICES && s->devices[e->index].used ? s->devices[e->index].piece : NONE32;      /* made at a station it stays there */
             if (at < MAX_PIECES && s->pieces[at].used) hud_note(C_GOOD, "Made %s x%d. It lies in the %c%s", c->items[e->id].name, (int)e->value, c->pieces[s->pieces[at].def].name[0] | 32, c->pieces[s->pieces[at].def].name + 1);
             else hud_note(C_GOOD, "Made %s x%d", c->items[e->id].name, (int)e->value);
@@ -179,6 +198,8 @@ static void vitals(void) {
     STATE(l->body_temp < 35.6f, C_COLD, "Freezing %.1f\u00b0", (double)l->body_temp)
     STATE(l->body_temp > 38.4f, C_ACCENT, "Overheating %.1f\u00b0", (double)l->body_temp)
     STATE(me()->carry_weight > me()->carry_max, C_ACCENT, "Overloaded %.0f/%.0f kg", (double)me()->carry_weight, (double)me()->carry_max)
+    STATE(l->food <= 25, l->food > 0 ? C_ACCENT : C_BAD, l->food > 0 ? "Hungry" : "Starving")
+    STATE(l->water <= 25, l->water > 0 ? C_ACCENT : C_BAD, l->water > 0 ? "Thirsty" : "Dying of thirst")
     STATE(l->sheltered, C_GOOD, "Sheltered")
     #undef STATE
 }
@@ -241,7 +262,11 @@ static const char *node_prompt(sim *s, const sim_target *t) {
         snprintf(need, sizeof need, has ? "Needs a better %s" : *tools[d->tool] == 'a' ? "Needs an %s" : "Needs a %s", tools[d->tool]);
         return need;
     }
-    if (meets.kind == BODY_NODE && meets.index == t->index) return "Left click  Harvest";
+    if (meets.kind == BODY_NODE && meets.index == t->index) {
+        if (has) return "Left click  Harvest";
+        snprintf(need, sizeof need, "Left click  Harvest, slow without %s %s", *tools[d->tool] == 'a' ? "an" : "a", tools[d->tool]);
+        return need;
+    }
     return meets.kind == BODY_NONE ? "Go closer" : 0;           /* the eye sees further than a tool reaches */
 }
 
@@ -381,8 +406,43 @@ static void scope_view(float a) {
     ui_box((rect){ cx - 1.5f, cy - 1.5f, 3, 3 }, fade(RGBA(220, 40, 30, 255), a), 1.5f);
 }
 
+/* A tool swung past a tree or a rock that is near: branches and twigs hold no blow, and nothing said so */
+static const char *miss_hint(sim *s) {
+    enum { FAR = 6 };
+    static char text[96]; static float left;
+    left = maxf(0, left - ui.dt);
+    if (me()->swing <= 0) return left > 0 ? text : 0;
+    const item_stack *const h = &me()->bag[me()->hotbar];
+    item_stats own = { 0 }, tool;
+    sim_target meets;
+    if (stack_empty(h)) return 0;
+    stack_stats(s->c, h, &own);
+    if ((own.v[STAT_chop] <= 0 && own.v[STAT_mine] <= 0) || !blow_look(s, g.me, &tool, &meets)) return 0;
+    if (meets.kind != BODY_NONE) { left = 0; return 0; }
+    u32 bodies[64];
+    const vec3 ahead = look_dir(g.eye_yaw, 0);
+    const node_def *near = 0;
+    float least = FAR;
+    for (int i = 0, n = phys_sphere(s->phys, g.eye, FAR, BODY_BIT(BODY_NODE), bodies, COUNT(bodies)); i < n; i++) {
+        const u32 k = phys_get(s->phys, bodies[i])->owner;
+        const node_def *const d = &s->c->nodes[s->layout->nodes[k].type];
+        const float power = d->tool > TOOL_MINE ? 0 : own.v[STAT_chop + d->tool];
+        const vec3 to = v3_sub(s->layout->nodes[k].pos, g.eye);
+        const float dist = hypotf(to.x, to.z);
+        if (d->pickup || power <= 0 || power * 1.15f < d->min_power || s->nodes[k].gone || dist >= least) continue;
+        if (to.x * ahead.x + to.z * ahead.z < (dist > 1 ? 0.6f : 0.2f) * dist) continue;
+        least = dist; near = d;
+    }
+    if (!near) { left = 0; return 0; }
+    snprintf(text, sizeof text, least > tool.v[STAT_reach] + 0.3f ? "Go closer to the %s%c%s" : "Aim at the %s%c%s", near->tool == TOOL_CHOP ? "trunk of the " : "", near->name[0] | 32, near->name + 1);
+    left = 3;
+    return text;
+}
+
+static int on_screen(vec3 at, float *x, float *y);
+
 static void crosshair(sim *s) {
-    const float cx = ui.w * 0.5f, cy = ui.h * 0.5f;
+    float cx = ui.w * 0.5f, cy = ui.h * 0.5f;
     if (me()->draw > 0) ui_arc(cx, cy, 16, 3, 0, me()->draw, C_ACCENT);
     if (me()->draw < 0) ui_arc(cx, cy, 16, 3, 0, -me()->draw, me()->draw <= -0.99f ? C_BAD : C_ACCENT);   /* beam heat */
     if (g.scope < 0.5f) {
@@ -396,6 +456,14 @@ static void crosshair(sim *s) {
     char name[96];
     const char *what = g.building ? 0 : prompt(s, name, sizeof name);
     if (g.building) return;
+    if (!what && !name[0]) what = miss_hint(s);
+    /* A body lies lower than the animal stood: what is said of it stands where it lies, or not at all */
+    const creature *const body = me()->target.kind == BODY_CREATURE && s->creatures[me()->target.index].mode == CM_DEAD ? &s->creatures[me()->target.index] : 0;
+    if (body) {
+        float x, y;
+        if (!on_screen(v3_add(body->body.pos, v3(0, 0.25f, 0)), &x, &y)) return;
+        if (hypotf(x - cx, y - cy) > 110) { cx = x; cy = minf(y, ui.h - 250); }
+    }
     char lock[64];
     const int own = piece_lock_hint(s, lock, sizeof lock) != 0;
     if (me()->target.kind == BODY_CREATURE && !what && foe_is(me()->target.index)) return;      /* named at the top, with its health */
@@ -554,8 +622,68 @@ static int need_line(const sim *s, char *out, size_t size, const char *name, con
     add_line(out, size, own >= q->count ? "\n%s: %d of %d, enough" : "\n%s: %d of %d%s%s", name, own, q->count, from[0] ? ", from " : "", from);
     return own >= q->count;
 }
+/* Where the plant stands that gives most of an item: the nearest one, else the land it grows in */
+static void grows_line(const sim *s, char *out, size_t size, u16 item) {
+    static const char *const winds[8] = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
+    static float at = -10, dist; static const char *wind;
+    const int best = craft_best_source(s->c, item);
+    if (best < 0) return;
+    if (g.time < at || g.time > at + 1) {
+        const vec3 p = me()->body.pos;
+        at = g.time; dist = 150;
+        for (int i = 0; i < s->layout->node_count; i++) {
+            const node_spawn *const n = &s->layout->nodes[i];
+            if (n->type != best || s->nodes[i].gone) continue;
+            const float x = n->pos.x - p.x, z = n->pos.z - p.z, d = hypotf(x, z);
+            if (d < dist) { dist = d; wind = winds[(int)roundf(atan2f(x, -z) / (PI_F / 4) + 8) % 8]; }
+        }
+    }
+    const node_def *const d = &s->c->nodes[best];
+    add_line(out, size, "\n%s: hit it with the left mouse button.", d->name);
+    if (dist < 150) { add_line(out, size, " The nearest is %.0f m to the %s.", (double)dist, wind); return; }
+    for (int b = 0, n = 0; b < BIOME_COUNT; b++) if (d->density[b] >= 0.5f) add_line(out, size, "%s%s", n++ ? ", " : " It grows in the grass of: ", biome_names[b]);
+}
+
+/* What teaches most cheaply: things made by hand that were not taken apart yet */
+static int cheap_line(const sim *s, char *out, size_t size) {
+    int taught = 0, n = 0;
+    for (int i = 0; i < s->c->item_count; i++) taught += me()->studied[i] != 0;
+    for (int i = 0; i < s->c->recipe_count && n < 4; i++) {
+        const recipe_def *const r = &s->c->recipes[i];
+        const item_def *const d = &s->c->items[r->outputs[0].item];
+        if (r->station != STATION_HAND || !recipe_known(s, g.me, i) || !d->insight || d->kind == ITEM_MATERIAL || me()->studied[r->outputs[0].item]) continue;
+        add_line(out, size, "%s%s", n++ ? ", " : " Cheap ones: ", d->name);
+    }
+    return taught;
+}
+
+static void hint_card(const char *title, const char *text) {
+    const float w = 360, x = ui.w - w - 34, th = ui_wrap(0, 0, w - 28, 16, 0, text), h = th + 48;
+    ui_box((rect){ x, 150, w, h }, RGBA(14, 16, 17, 170), 5);
+    ui_box((rect){ x, 150, 4, h }, C_ACCENT, 2);
+    ui_text(x + 16, 158, 19, C_ACCENT, LEFT, title);
+    ui_wrap(x + 16, 184, w - 28, 16, C_TEXT, text);
+}
+
+/* The first evenings, until there is a bed under a roof */
+static int night_hint(sim *s) {
+    const float day = day_fraction(s->time);
+    if (day_index(s->time) > 2 || (day > 0.23f && day < 0.68f) || (me()->bed_piece != NONE32 && me()->life.sheltered)) return 0;
+    char text[420];
+    snprintf(text, sizeof text, "The night is dark and cold. It is warmest in a hut with floor, walls, roof and door, all closed, and a fire burning inside. In the open, stay close to a fire.%s",
+             me()->bed_piece == NONE32 ? " Put a bedroll beside it (B, under Comfort) and press E on it to sleep until morning." : " Sleep in your bed near a fire.");
+    const int roll = me()->bed_piece == NONE32 ? content_find_piece(s->c, "bed_roll") : -1;
+    for (int i = 0; roll >= 0 && i < s->c->pieces[roll].cost_count; i++) {
+        const amount *const a = &s->c->pieces[roll].cost[i];
+        const ingredient q = { .item = a->item, .count = (typeof(q.count))a->count };
+        need_line(s, text, sizeof text, s->c->items[a->item].name, &q);
+    }
+    hint_card("Warm through the night", text);
+    return 1;
+}
+
 static void hints(sim *s) {
-    enum { STEPS = 9 };
+    enum { STEPS = 10, INSIGHT = 4 };
     if (set.hints <= 0 || hint_step >= STEPS) return;
     hint_step = maxi(hint_step, mini(lessons_learned(), STEPS));
     if (hint_step >= STEPS) return;
@@ -574,7 +702,7 @@ static void hints(sim *s) {
         if (d->device == DEVICE_STATION && (!s->rules.online || friends(s, person_of(s, g.me), b->owner))) { if (d->station == STATION_CAMPFIRE) { fire = 1; lit |= s->devices[i].active; } else bench = 1; }
     }
     const int settled = me()->stats.built > 4 || bench;                      /* no beginner, whatever the bag holds now */
-    char find[420] = "", wood[200], burn[420] = "";
+    char find[640] = "", wood[200], burn[420] = "", learn[420] = "";
     int all = 1, logs = 0;
     if (hint_step == 0) {
         const int r = content_find_recipe(c, "hatchet_stone");
@@ -582,7 +710,10 @@ static void hints(sim *s) {
         for (int i = 0; r >= 0 && i < c->recipes[r].input_count; i++) {
             const ingredient *q = &c->recipes[r].inputs[i];
             all &= need_line(s, find, sizeof find, q->item != NONE16 ? c->items[q->item].name : "Stone", q);
+            if (craft_have(s, q) < q->count) grows_line(s, find, sizeof find, q->item);
         }
+        const int torch = content_find_item(c, "torch");
+        for (int i = 0; i < HOTBAR; i++) if (torch >= 0 && !stack_empty(&p->bag[i]) && p->bag[i].item == torch) { add_line(find, sizeof find, "\nYou have a torch for the night: key %d.", i + 1); break; }
     }
     const int log_item = content_find_item(c, "log");
     if (log_item >= 0) logs = slots_count(p->bag, BAG_SLOTS, (u32)log_item);
@@ -606,6 +737,12 @@ static void hints(sim *s) {
             need_line(s, burn, sizeof burn, c->items[a->item].name, &q);
         }
     } else snprintf(burn, sizeof burn, "Look at the campfire and press E. Shift-click sticks or logs in your bag to put them in: it lights by itself. It warms you, cooks food and boils water.");
+    int taught = 0;
+    if (hint_step == INSIGHT) {
+        snprintf(learn, sizeof learn, "Research (N) costs insight. You get some when you dismantle a kind of thing for the first time: click it in the inventory (Tab), then Dismantle.");
+        taught = cheap_line(s, learn, sizeof learn);
+        add_line(learn, sizeof learn, "\nKinds taken apart: %d of 3", mini(taught, 3));
+    }
     u32 studied = 0;
     for (int i = 0; i < c->research_count; i++) studied += me()->known[i] == 1;
     const struct { const char *title, *text; int done; } steps[STEPS] = {
@@ -613,18 +750,46 @@ static void hints(sim *s) {
         { "Make a hatchet", "Press C, choose Stone hatchet in the list and click Craft. Your hands are enough. A stone pickaxe, for rocks, is made the same way.", axe >= 0 || settled },
         { "Gather wood", wood, (axe >= 0 && logs >= 4) || fire || settled },
         { "Make a fire", burn, lit || settled },
+        { "Insight", learn, taught >= 3 || studied > 3 },
         { "Shelter", "Build a foundation, walls and a roof. Weather hurts out in the open.", roof && me()->stats.built > 4 },
         { "A place to work", "Build a workbench. Better stations unlock better recipes.", bench },
-        { "Learn", "Dismantle finds in the inventory to gain insight, then spend it at N. Ruins hold blueprints.", studied > 3 },
+        { "Learn", "Dismantle every new kind of thing you find and spend the insight at N. Ruins hold blueprints.", studied > 3 },
         { "Survive a raid", "Heat and noise draw attention. Walls, traps and turrets answer.", me()->stats.raids_survived > 0 },
         { "The climate station", "Follow the blue marker. The core needs five parts, one from each era. Repair it to end this.", s->climate_stage >= 5 },
     };
     if (steps[hint_step].done) { lessons_learn(++hint_step); return; }       /* the texts of the next one come with the next frame */
-    const float w = 360, x = ui.w - w - 34, th = ui_wrap(0, 0, w - 28, 16, 0, steps[hint_step].text), h = th + 48;
-    ui_box((rect){ x, 150, w, h }, RGBA(14, 16, 17, 170), 5);
-    ui_box((rect){ x, 150, 4, h }, C_ACCENT, 2);
-    ui_text(x + 16, 158, 19, C_ACCENT, LEFT, steps[hint_step].title);
-    ui_wrap(x + 16, 184, w - 28, 16, C_TEXT, steps[hint_step].text);
+    if (hint_step >= INSIGHT && night_hint(s)) return;
+    hint_card(steps[hint_step].title, steps[hint_step].text);
+}
+
+static int in_window(void) { return g.win && g.win != WIN_PAUSE && g.win < WIN_SETTINGS; }
+
+static void over_line(float right, float w, float y, color c, float a, const char *text) {
+    const float wide = minf(ui_width(text, 17) + 2, w - 22);
+    ui_box((rect){ right - wide - 22, y, wide + 22, 24 }, RGBA(14, 16, 17, (u32)(200 * a)), 4);
+    ui_fit(right - wide - 11, y + 1, wide, 17, fade(c, a), text);
+}
+/* Beside the tabs, the last thing said nearest to the window; on a narrow screen below it. free_x: where the tabs end */
+void hud_over_window(sim *s, rect r, float free_x) {
+    if (set.hud <= 0 || me()->life.dead) return;
+    const float edge = minf(r.x + r.w, ui.w - 190), space = edge - free_x - 10;
+    const int above = space > 340;
+    const float right = above ? edge : r.x + r.w, w = above ? space : r.w - 380, step = above ? -27 : 27;
+    float y = above ? r.y - 32 : r.y + r.h + 4;
+    char t[220];
+    int left = above ? 3 : 2;
+    const base_state *const raided = raid_at(s, me()->body.pos);
+    if (raided && raided->raid) {
+        if (raided->raid == 1) snprintf(t, sizeof t, "Raid in %.0f s", (double)raided->timer); else snprintf(t, sizeof t, "UNDER ATTACK, wave %d", raided->raid - 1);
+        over_line(right, w, y, raided->raid == 1 ? C_ACCENT : C_BAD, 1, t);
+        y += step; left--;
+    }
+    if (banner_t > 0) { snprintf(t, sizeof t, banner_sub[0] ? "%s. %s" : "%s", banner, banner_sub); over_line(right, w, y, C_TEXT, minf(1, banner_t), t); y += step; left--; }
+    for (int i = note_count - 1; i >= 0 && left > 0; i--, left--, y += step) {
+        const note *const n = &notes[i];
+        if (n->item >= 0) snprintf(t, sizeof t, "+%d  %s", n->count, s->c->items[n->item].name); else snprintf(t, sizeof t, "%s", n->text);
+        over_line(right, w, y, n->c, minf(1, (6 - n->age) * 1.2f), t);
+    }
 }
 
 static void hud_all(sim *s) {
@@ -633,6 +798,7 @@ static void hud_all(sim *s) {
     harm_frame(s);
     pain_draw(s);
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
+    full_frame(s);
     if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.16f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
     if (!g.win) emote_draw();
     if (g.scope > 0.02f && !g.win) scope_view(g.scope);
@@ -644,7 +810,8 @@ static void hud_all(sim *s) {
     if (g.building && !g.win) build_help(s);
     if (!g.win) { marks_draw(s); crosshair(s); }
     if (!g.win) hints(s);
-    for (int i = 0; i < note_count; i++) {
+    const int covered = in_window();                           /* hud_over_window says it all then */
+    for (int i = 0; i < note_count && !covered; i++) {
         const note *n = &notes[i];
         const float a = minf(1, (6 - n->age) * 1.2f), y = ui.h * 0.42f + (float)i * 27;
         char t[160];
@@ -664,18 +831,19 @@ static void hud_all(sim *s) {
         place_seen[i] = maxf(0, place_seen[i] - ui.dt);
         if (dx * dx + dz * dz < q->radius * q->radius) { if (place_seen[i] <= 0) show_banner(poi_names[q->kind], biome_names[q->biome]); place_seen[i] = 300; }
     }
-    if (banner_t > 0) {
-        banner_t -= ui.dt;
+    banner_t = maxf(0, banner_t - ui.dt);
+    if (banner_t > 0 && !covered) {
         const float a = minf(1, banner_t) * smoothf(5, 4.5f, banner_t);
         ui_text(ui.w * 0.5f, ui.h * 0.2f, 46, fade(C_TEXT, a), CENTER, banner);
         ui_box((rect){ ui.w * 0.5f - 90 * a, ui.h * 0.2f + 60, 180 * a, 2 }, fade(C_ACCENT, a), 1);
         ui_text(ui.w * 0.5f, ui.h * 0.2f + 70, 20, fade(C_TEXT, a), CENTER, banner_sub);
     }
-    const float raid_y = foe_draw(s) ? 134 : 92;
+    const float raid_y = foe_draw(s) && !covered ? 134 : 92;
     const base_state *const raided = raid_at(s, me()->body.pos);
     const int raid = raided ? raided->raid : 0;
     if (raid == 1 && !raid_told) show_banner("Raid incoming", raid_cause(s, raided->pos));
     raid_told = raid;
+    if (covered) return;
     if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, raid_y, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
     if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, raid_y, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
 }

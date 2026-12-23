@@ -48,6 +48,7 @@ static void test_queue(sim *s) {
     CHECK(have(s, I_BLADE) == 1);
     craft_command(s, 0, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = NONE32 });
     CHECK(have(s, I_IRON) == 3 && s->players[0].craft[0].count == 0);
+    CHECK(recipe_most(s, 0, R_BLADE, any_slot, NONE32, 50) == 5 && recipe_most(s, 0, R_BLADE, any_slot, NONE32, 3) == 3);
     /* More than there is material for: as many as possible */
     sim_cmd many = craft_cmd(R_BLADE, 50, NONE32);
     craft_command(s, 0, &many);
@@ -59,7 +60,7 @@ static void test_queue(sim *s) {
     clear_bag(s);
     player_give(s, 0, stack_make(&g_c, I_IRON, 1, 50));
     player_give(s, 0, stack_make(&g_c, I_STEEL, 1, 50));
-    CHECK(!recipe_can(s, 0, R_GREEDY, NONE32, &why));
+    CHECK(!recipe_can(s, 0, R_GREEDY, NONE32, &why) && recipe_most(s, 0, R_GREEDY, any_slot, NONE32, 50) == 0);
     player_give(s, 0, stack_make(&g_c, I_STEEL, 1, 50));
     CHECK(recipe_can(s, 0, R_GREEDY, NONE32, &why));
     clear_bag(s);

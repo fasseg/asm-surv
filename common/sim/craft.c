@@ -213,6 +213,17 @@ static const char *blocked(const sim *s, u32 who, int recipe, u32 dev) {
     return 0;
 }
 
+int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, int most) {
+    if (recipe < 0 || recipe >= s->c->recipe_count || s->players[who].cheats.craft_free) return most;
+    int can = 0;
+    for (int no = most + 1; no - can > 1;) {
+        plan p;
+        const int half = (can + no) / 2;
+        if (plan_make(&p, s, who, &s->c->recipes[recipe], slots, half, dev)) can = half; else no = half;
+    }
+    return can;
+}
+
 int recipe_can(const sim *s, u32 who, int recipe, u32 dev, const char **why) {
     const char *reason = blocked(s, who, recipe, dev);
     if (!reason && !s->players[who].cheats.craft_free) {

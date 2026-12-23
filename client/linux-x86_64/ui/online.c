@@ -140,6 +140,7 @@ void online_show_failure(int reason, int was_playing, const char *text) {
 }
 void online_show_key_change(const u8 old_key[32], const u8 new_key[32]) { key_changed(old_key, new_key); }
 
+static void offer_last(void);
 static int page;                                     /* 0 join, 1 host */
 void online_ended(int reason, int was_playing, const char *text) {
     const int ours = trying.active;
@@ -147,6 +148,7 @@ void online_ended(int reason, int was_playing, const char *text) {
     g.win = WIN_ONLINE;
     dialog = DLG_NONE; focus = F_NONE;
     if (ours) page = 0;
+    if (book_open) offer_last();
     if (reason == NET_OK) { forget_password(); return; }
     if (ours && reason == NET_PASSWORD) { const int had = trying.password[0] != 0; sec_wipe(trying.password, sizeof trying.password); ask_password(had); return; }
     if (ours && reason == NET_KEY_CHANGED) {
@@ -162,6 +164,19 @@ void online_ended(int reason, int was_playing, const char *text) {
 
 static char address[ADDRESS_TEXT], picked[ADDRESS_TEXT], renamed[SERVER_NAME];
 static float list_scroll;
+static char last_address[ADDRESS_TEXT];
+
+void online_going(const char *to) { snprintf(last_address, sizeof last_address, "%s", to); }
+
+/* The server played last stands in the field, unless the list has it anyway */
+static void offer_last(void) {
+    const server_entry *late = 0;
+    for (int i = 0; i < book.server_count; i++) if (book.servers[i].joined > 0 && (!late || book.servers[i].joined > late->joined)) late = &book.servers[i];
+    const char *const last = last_address[0] ? last_address : late ? late->address : "";
+    const server_entry *const e = book_find(&book, last);
+    if (address[0] || !last[0] || (e && e->favourite)) return;
+    snprintf(address, sizeof address, "%s", last);
+}
 
 void online_open(void) {
     if (!book_open) { book_open = 1; if (book_load(&book, book_path, PROTO_PORT)) { log_msg("could not read %s", book_path); book_open = 0; book_failed = 1; } }
@@ -169,6 +184,7 @@ void online_open(void) {
     picked[0] = 0;
     for (int i = 0; i < book.server_count && !picked[0]; i++) if (book.servers[i].favourite) snprintf(picked, sizeof picked, "%s", book.servers[i].address);
     if (!picked[0]) focus = F_ADDRESS;
+    offer_last();
 }
 
 typedef struct row { const char *address, *name; const lobby_info *seen; const server_entry *entry; } row;

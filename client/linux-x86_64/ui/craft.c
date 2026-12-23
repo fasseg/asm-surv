@@ -42,10 +42,32 @@ static int gives(const content *c, const amount *a, int n, const ingredient *q) 
     }
     return 0;
 }
+/* All that one plant or rock gives of an item in the end */
+static float node_total(const node_def *d, u16 item) {
+    float n = 0;
+    for (int i = 0; i < 4; i++) if (d->yield[i].count && d->yield[i].item == item) n += (float)d->yield[i].count * d->hp;
+    for (int i = 0; i < 3; i++) if (d->finish[i].count && d->finish[i].item == item) n += (float)d->finish[i].count;
+    return n;
+}
+
+/* What bare hands can beat down and what gives far more than anything that is picked up: flax beside the bushes. -1 without */
+int craft_best_source(const content *c, u16 item) {
+    float hand = 0, most = 0;
+    int best = -1;
+    for (int i = 0; i < c->node_count && item != NONE16; i++) {
+        const node_def *const d = &c->nodes[i];
+        const float all = node_total(d, item);
+        if (d->pickup) hand = maxf(hand, all); else if (!d->min_power && all > most) { most = all; best = i; }
+    }
+    return hand > 0 && most >= 3 * hand ? best : -1;
+}
+
 void craft_sources(const content *c, const ingredient *q, char *out, size_t size) {
     size_t n = 0;
     int listed = 0;
     out[0] = 0;
+    const int best = craft_best_source(c, q->item);
+    if (best >= 0) { n += (size_t)snprintf(out, size, "%s (most)", c->nodes[best].name); listed++; }
     for (int by_tool = 0; by_tool < 2 && !(by_tool && listed); by_tool++)
         for (int i = 0; i < c->node_count && listed < 3 && n < size; i++) {
             const node_def *const d = &c->nodes[i];
@@ -219,6 +241,13 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
     queue_draw(s, x, y, w, dev);
 }
 
+/* Which of its ingredients has that in its name, + 1 */
+static int uses_text(const content *c, const recipe_def *q, const char *needle) {
+    char name[128];
+    for (int i = 0; i < q->input_count; i++) { ingredient_name(c, &q->inputs[i], name, sizeof name); if (has_text(name, needle)) return i + 1; }
+    return 0;
+}
+
 void craft_draw(sim *s, rect r) {
     const content *c = s->c;
     const u32 dev = me()->open_device < MAX_DEVICES && s->devices[me()->open_device].used && s->devices[me()->open_device].kind == DEVICE_STATION
@@ -238,17 +267,21 @@ void craft_draw(sim *s, rect r) {
     y += 40;
     const rect list = { x, y, left, r.y + r.h - y - 16 };
     static int shown[MAX_RECIPES];
-    /* First what is made here. Whoever looks for something by name also learns where else it is made */
+    /* First what is made here, by its name and then by what goes into it. Whoever looks for something by name also learns where else it is made */
+    static u8 used[MAX_RECIPES];                                /* found by an ingredient: which, + 1 */
     int n = 0, here = 0;
-    for (int i = 0, away = 0; i < c->recipe_count || (!away && filter[0] && !only_possible); i++) {
-        if (i == c->recipe_count) { i = 0; away = 1; here = n; }
+    for (int i = 0, pass = 0; i < c->recipe_count || pass < (!filter[0] ? 0 : only_possible ? 1 : 3); i++) {
+        if (i == c->recipe_count) { i = 0; pass++; }
+        const int away = pass > 1;
         const recipe_def *q = &c->recipes[i];
         const int known = recipe_known(s, g.me, i);
         if ((known && (bench ? q->station == bench->station : q->station == STATION_HAND)) == away) continue;
         if (tab >= 0 && c->items[q->outputs[0].item].kind != tab) continue;
-        if (!has_text(q->name, filter)) continue;
+        const int named = has_text(q->name, filter), part = named ? 0 : uses_text(c, q, filter);
+        if (pass & 1 ? !part : !named) continue;
         const char *why;
         if (only_possible && !recipe_can(s, g.me, i, dev, &why)) continue;
+        used[n] = (u8)part;
         shown[n++] = i;
         if (!away) here = n;
     }
@@ -267,7 +300,15 @@ void craft_draw(sim *s, rect r) {
         ui_model_icon((rect){ x + 5, ly + 2, 38, 38 }, c->items[q->outputs[0].item].model, can ? 0xffffffff : 0x90a0a0a0);
         ui_textf(x + 52, ly + 4, 17, can ? C_TEXT : C_DIM, LEFT, q->outputs[0].count > 1 ? "%s x%u" : "%s", q->name, q->outputs[0].count);
         const char *const waits = can && at != NONE32 ? recipe_waits(q, bench, lacks) : 0;
-        ui_fit(x + 52, ly + 23, left - 80, 14, waits ? C_ACCENT : can ? C_GOOD : C_DIM, waits ? waits : can ? i < here ? "ready" : "ready, by hand" : why);
+        const char *state = waits ? waits : can ? i < here ? "ready" : "ready, by hand" : why;
+        char with[224];
+        if (used[i]) {
+            char name[96];
+            ingredient_name(c, &q->inputs[used[i] - 1], name, sizeof name);
+            snprintf(with, sizeof with, "Uses %s. %c%s", name, state[0] & ~32, state + 1);
+            state = with;
+        }
+        ui_fit(x + 52, ly + 23, left - 80, 14, waits ? C_ACCENT : can ? C_GOOD : C_DIM, state);
         if (h && ui.pressed & 1) { craft_select(shown[i]); ui_beep(1); }
     }
     ui_scroll_end();
@@ -336,9 +377,14 @@ void craft_draw(sim *s, rect r) {
         }
         const char *why = "";
         const int can = recipe_can(s, g.me, recipe, at, &why), known = recipe_known(s, g.me, recipe);
+        /* No more than there is material for */
+        static int most = 1, most_of = -1; static float most_at;
+        if (most_of != recipe || g.time < most_at || g.time >= most_at + 0.2f) { most_of = recipe; most_at = g.time; most = recipe_most(s, g.me, recipe, chosen, at, 50); }
+        many = clampi(many, 1, maxi(most, 1));
         ui_textf(mx, iy + 8, 17, C_TEXT, LEFT, "x%d", many);
         float f = (float)many;
-        if (ui_slider((rect){ mx + 50, iy + 4, mw - 250, 28 }, &f, 1, 50)) many = clampi((int)roundf(f), 1, 50);
+        if (most > 1 && ui_slider((rect){ mx + 50, iy + 4, mw - 350, 28 }, &f, 1, (float)most)) many = clampi((int)roundf(f), 1, most);
+        if (can && most > 0) ui_textf(most > 1 ? mx + mw - 194 : mx + 50, iy + 9, 15, C_DIM, most > 1 ? RIGHT : LEFT, most > 1 ? "of %d" : "Material for %d", most);
         if (ui_button((rect){ mx + mw - 180, iy, 180, 38 }, "Craft", can)) {
             sim_cmd cmd = { .kind = CMD_CRAFT, .a = (u32)recipe, .n = (u32)many, .b = at };
             memcpy(cmd.slots, chosen, sizeof chosen);

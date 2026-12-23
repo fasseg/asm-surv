@@ -44,6 +44,7 @@ void online_hud(sim *s);                            /* chat, player list, name t
 int online_keys(const eng_input *in);               /* before the game sees them. 1: the keyboard is taken */
 int online_escape(void);                            /* 1: Esc closed something of ours */
 int online_chatting(void);
+void online_going(const char *address);              /* a server is tried: its address is offered again afterwards */
 void online_open(void);                             /* the page, from the title */
 void online_compass(vec3 from, float cx, float y, float half, float *best, char *label, size_t size, float *label_x, color *label_c);
 void online_map(float x0, float y0, float size);

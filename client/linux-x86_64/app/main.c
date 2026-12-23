@@ -527,6 +527,7 @@ static void game_windows(sim *s) {
     if (g.win == WIN_BUILD) build_draw(s, r);
     if (g.win == WIN_MAP) map_draw(s, r);
     if (g.win == WIN_CREW) crew_draw(s, r);
+    hud_over_window(s, r, r.x + (float)(5 + (s->rules.online != 0)) * 150);
 }
 
 static void timings(const eng_frame *f) {

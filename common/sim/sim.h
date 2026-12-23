@@ -472,6 +472,7 @@ int recipe_known(const sim *s, u32 who, int recipe);
 int ingredient_matches(const content *c, const ingredient *g, const item_stack *st);
 int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 device);  /* in the bag and in the station the recipe is made at */
 int recipe_can(const sim *s, u32 who, int recipe, u32 device, const char **why);      /* why: short reason, static text */
+int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, int most);     /* how many units the material is enough for, up to `most` */
 int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, item_stack *out); /* what crafting now would give */
 void craft_command(sim *s, u32 who, const sim_cmd *cmd);
 void craft_tick(sim *s);                                                     /* hand queues and station queues */

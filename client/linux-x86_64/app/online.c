@@ -132,6 +132,7 @@ int online_start(const online_options *opt) {
         if (start_job()) { o.on = 0; return refuse("The computer has no thread to spare."); }
     } else {
         snprintf(o.address, sizeof o.address, "%s", opt->address);
+        online_going(o.address);
         if (connect_now()) { o.on = 0; return refuse("There is no network on this computer."); }
     }
     console_cheats_elsewhere(ask_server);

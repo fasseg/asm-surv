@@ -19,6 +19,7 @@ void harm_reset(void);
 void harm_event(const sim *s, const sim_event *e);
 void harm_frame(const sim *s);
 void pain_draw(const sim *s);                           /* from which side */
+void hud_over_window(sim *s, rect r, float free_x);     /* notes, title and raid above an open window: behind it nobody sees them */
 int foe_is(u32 creature);                               /* its name stands at the top */
 int foe_draw(const sim *s);                             /* whom one hit last, at the top. 1: it is there */
 float creature_health(const sim *s, u32 creature);      /* 0..1 */
@@ -40,6 +41,7 @@ color quality_color(int quality);
 void craft_draw(sim *s, rect r);
 void craft_select(int recipe);
 void craft_closed(void);                                /* the window went: what was searched for goes too */
+int craft_best_source(const content *c, u16 item);                /* node index, -1 without: what gives by far the most of it */
 void craft_sources(const content *c, const ingredient *q, char *out, size_t size);     /* "Fallen branches, Dead tree" */
 const char *station_text(int station);                   /* what the player calls it: "arc furnace", "by hand" */
 int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
