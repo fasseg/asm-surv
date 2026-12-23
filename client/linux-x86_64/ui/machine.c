@@ -128,3 +128,25 @@ float machine_state(sim *s, float x, float y, float w, u32 dev) {
     if (p->power != 0 && ui_button((rect){ x, y + 4, 120, 30 }, s->pieces[d->piece].on ? "Turn off" : "Turn on", 1)) app_cmd(CMD_TOGGLE_DEVICE, dev, 0, 0);
     return y + (p->power != 0 ? 44 : 0) - top;
 }
+
+/* What drew the raiders to the base at a place, weighed like raid_heat of creatures.c. Shots count there too, but nobody
+ * keeps a record of them */
+const char *raid_cause(const sim *s, vec3 at) {
+    enum { NEAR = 60 };
+    static char text[96];
+    float built = 0, runs = 0, most = 0;
+    const piece_def *loudest = 0;
+    for (int i = 0; i < s->piece_top; i++) {
+        const piece *const p = &s->pieces[i];
+        if (!p->used || v3_dist(p->pos, at) > NEAR) continue;
+        const piece_def *const d = &s->c->pieces[p->def];
+        built += 1 + 2.0f * d->tier + (d->device != DEVICE_NONE ? 6 : 0);
+        if (p->device >= MAX_DEVICES || !s->devices[p->device].used || !s->devices[p->device].active) continue;
+        const float one = d->noise * 0.2f + maxf(d->heat, 0) * 0.002f;
+        runs += one;
+        if (one > most) { most = one; loudest = d; }
+    }
+    if (loudest && minf(runs, 30) > minf(built * 0.08f, 40)) snprintf(text, sizeof text, "Your %c%s drew them. Get behind walls.", loudest->name[0] | 32, loudest->name + 1);
+    else snprintf(text, sizeof text, built > 0 ? "What you have built is seen from afar. Get behind walls." : "They know where you are. Get behind walls.");
+    return text;
+}

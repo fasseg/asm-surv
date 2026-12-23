@@ -56,7 +56,7 @@ void hud_event(sim *s, const sim_event *e) {
     case EV_LOCK: if (e->who == g.me) crew_event(s, e); break;
     case EV_HIT_CREATURE: if (e->who == g.me) hit_mark = 0.25f; break;
     case EV_CREATURE_DIED: if (e->value > 0 && e->who == g.me) kill_mark = 0.6f; break;
-    case EV_RAID_START: { char waves[40]; snprintf(waves, sizeof waves, e->id > 1 ? "They come in %d waves" : "They come in one wave", e->id); show_banner("The raiders are here", waves); break; }
+    case EV_RAID_START: { char waves[40]; snprintf(waves, sizeof waves, e->id > 1 ? "Up to %d waves" : "They come in one wave", e->id); show_banner("The raiders are here", waves); break; }
     case EV_RAID_END: show_banner(e->value > 0 ? "Raid repelled" : "The raiders left", ""); break;
     case EV_WEATHER: if (e->id != WEATHER_CLEAR && e->id != WEATHER_OVERCAST) hud_note(C_ACCENT, "%s coming in", weather_names[e->id]); break;
     default: break;
@@ -672,7 +672,7 @@ static void hud_all(sim *s) {
     const float raid_y = foe_draw(s) ? 134 : 92;
     const base_state *const raided = raid_at(s, me()->body.pos);
     const int raid = raided ? raided->raid : 0;
-    if (raid == 1 && !raid_told) show_banner("Raid incoming", "They heard your machines. Get behind walls.");
+    if (raid == 1 && !raid_told) show_banner("Raid incoming", raid_cause(s, raided->pos));
     raid_told = raid;
     if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, raid_y, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
     if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, raid_y, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);

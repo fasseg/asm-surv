@@ -52,6 +52,7 @@ float machine_fuel(const sim *s, u32 dev);              /* seconds, what is in i
 int machine_powered(const sim *s, u32 dev);             /* something on its grid could give power */
 const char *machine_time(float seconds);                /* "40 s", "12 min" */
 float machine_state(sim *s, float x, float y, float w, u32 dev);       /* the lines for its window; returns their height */
+const char *raid_cause(const sim *s, vec3 at);          /* the line under "Raid incoming" */
 /* lessons.c: how many of the first steps are done, per world and player */
 void lessons_init(const char *path);
 void lessons_enter(const u8 *server_key);               /* 0: a game of one's own */
