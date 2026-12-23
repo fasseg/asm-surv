@@ -2,6 +2,14 @@
 #pragma once
 #include "app/held.h"
 
+/* A player's look, drawn from their key. Models: char_<man|woman>_<face>_<skin>, hair_<man|woman>_<hair>; gear for her is wear_<name>_w. */
+enum { LOOK_FACES = 4, LOOK_SKINS = 3, LOOK_HAIRS = 6, LOOK_HAIR_TINTS = 6, LOOK_EYES = 4, LOOK_SHIRTS = 8 };
+typedef struct look_parts { u8 woman, face, skin, hair, hair_tint, eyes, shirt; } look_parts;
+static inline look_parts look_of(u32 look) {
+    return (look_parts){ look & 1, (u8)((look >> 1) % LOOK_FACES), (u8)((look >> 4) % LOOK_SKINS), (u8)((look >> 8) % LOOK_HAIRS),
+                         (u8)((look >> 12) % LOOK_HAIR_TINTS), (u8)((look >> 16) % LOOK_EYES), (u8)((look >> 20) % LOOK_SHIRTS) };
+}
+
 typedef struct human_state {
     vec3 pos, vel;                                          /* feet, m/s */
     float yaw, pitch;                                       /* where he looks */
@@ -10,6 +18,11 @@ typedef struct human_state {
     u8 airborne, crouching, swinging, aiming, shooting, dead;
     float draw;                                             /* 0..1, bows and throws */
     u8 empty;                                               /* nothing is loaded */
+    u32 look;                                               /* see look_of */
+    u8 sprinting, in_water, asleep;
+    u8 doing, doing_arg; float doing_time;                  /* doing_kind, e.g. which emote, seconds since it began */
+    u8 hits, hit_from;                                      /* counts up with every blow taken; where the last came from: 0 front, 1 right, 2 back, 3 left */
+    float talk;                                             /* seconds a chat line of theirs still shows */
 } human_state;
 
 typedef struct human {

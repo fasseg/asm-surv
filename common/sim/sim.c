@@ -6,6 +6,8 @@
 #include <sys/sysinfo.h>
 #include <time.h>
 
+const char *const emote_names[EMOTE_COUNT] = { "wave", "point", "cheer", "clap", "shrug", "sit" };
+
 /* --- events --- */
 
 sim_event *sim_emit(sim *s, event_kind kind, vec3 pos, u32 index, u16 id, float value) {

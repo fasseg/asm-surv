@@ -50,6 +50,12 @@ typedef struct sim_target { body_kind kind; u32 index; vec3 pos, normal; float d
 typedef struct sim_stats { u32 kills, crafted, built, harvested, deaths, raids_survived; float distance; } sim_stats;
 typedef struct player_cheats { u8 god, noclip, build_free, craft_free; } player_cheats;   /* set by the host, per player */
 
+/* What a body is seen doing beside moving and fighting. For show only: no rule depends on it. */
+typedef enum doing_kind { DOING_NONE, DOING_EMOTE /* arg: emote_kind */, DOING_PICKUP, DOING_EAT, DOING_DRINK, DOING_RELOAD, DOING_WORK /* at a bench */,
+                          DOING_SIT, DOING_LIE, DOING_COUNT } doing_kind;
+typedef enum emote_kind { EMOTE_WAVE, EMOTE_POINT, EMOTE_CHEER, EMOTE_CLAP, EMOTE_SHRUG, EMOTE_SIT, EMOTE_COUNT } emote_kind;
+extern const char *const emote_names[EMOTE_COUNT];   /* lower case, as the console and the wheel show them */
+
 typedef struct player {
     u8 used, online;                       /* used: the slot belongs to somebody. online: in the world right now */
     u8 id[32];                             /* public key of the owner. Reserved: the server fills it in, the sim only keeps it */
