@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "app/assets.h"
 
 assets g_assets;
@@ -24,6 +25,14 @@ u32 assets_skinned(u16 model) {
 int assets_model(const char *name) {
     for (u32 i = 0; i < g_assets.model_count; i++) if (!strncmp(g_assets.models[i].name, name, 40)) return (int)i;
     return -1;
+}
+
+int assets_carried(int model) {
+    char name[44];
+    if (model < 0 || (u32)model >= g_assets.model_count || strncmp(g_assets.models[model].name, "wear_", 5)) return model;
+    snprintf(name, sizeof name, "fold_%.38s", g_assets.models[model].name + 5);
+    const int folded = assets_model(name);
+    return folded < 0 ? model : folded;
 }
 
 int skeleton_bone(int skeleton, const char *name) {

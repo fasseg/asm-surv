@@ -4,7 +4,7 @@
 item stick {
   name "Stick"
   desc "A dry branch. Handles, tinder and the start of everything."
-  model stick_pile
+  model item_stick
   weight 0.2
   kind material
   era stone
@@ -63,7 +63,7 @@ item fiber {
 item bone {
   name "Bone"
   desc "Light, strong and easy to carve."
-  model bone_pile
+  model item_bone
   weight 0.3
   kind material
   era stone
@@ -153,7 +153,7 @@ item feather {
 item charcoal {
   name "Charcoal"
   desc "Burns hotter than wood and cleans water."
-  model ore_coal
+  model item_charcoal
   weight 0.2
   kind material
   era stone
@@ -384,7 +384,7 @@ item acid {
 item quartz {
   name "Quartz crystal"
   desc "Pure enough for silicon and lenses."
-  model crystal_quartz
+  model item_quartz
   weight 0.4
   kind material
   era industrial
@@ -2154,7 +2154,7 @@ item railgun {
 item sling_stone {
   name "Sling stone"
   desc "Smooth and heavy for its size."
-  model stone_small
+  model item_sling_stone
   weight 0.1
   kind ammo
   era stone
@@ -2820,7 +2820,7 @@ item exo_legs {
 item sandals {
   name "Fibre sandals"
   desc "Hot sand, cool feet."
-  model wear_boots-fiber
+  model wear_sandals
   weight 0.2
   kind wearable
   wear feet
@@ -2976,7 +2976,7 @@ item berries {
 item mushroom {
   name "Mushroom"
   desc "Probably the good kind."
-  model mushroom_cluster
+  model item_mushroom
   weight 0.05
   kind consumable
   era stone
@@ -3024,7 +3024,7 @@ item cactus_fruit {
 item aloe_leaf {
   name "Aloe leaf"
   desc "Cools burns and settles a dry throat."
-  model aloe
+  model item_aloe
   weight 0.1
   kind consumable
   era stone
@@ -3036,7 +3036,7 @@ item aloe_leaf {
 item red_herb {
   name "Red herb"
   desc "The base of most field medicine."
-  model herb_red
+  model item_herb
   weight 0.02
   kind consumable
   era stone
@@ -3048,7 +3048,7 @@ item red_herb {
 item kelp {
   name "Kelp"
   desc "Salty, slimy, full of iodine."
-  model kelp
+  model item_kelp
   weight 0.2
   kind consumable
   era stone
@@ -3188,7 +3188,7 @@ item herbal_tea {
 item ice_chunk {
   name "Ice chunk"
   desc "Old snow. Melt it first."
-  model ice_block
+  model item_ice
   weight 0.5
   kind consumable
   era stone

@@ -133,9 +133,14 @@ fn styles_change_something() {
     for def in crate::defs::load().unwrap() {
         let name = def.name.strip_suffix("_w").unwrap_or(&def.name);
         let Some((base, _)) = name.split_once('-') else { continue };
-        let style = crate::models::wear::style(name);
+        let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
         let used: Vec<String> = crate::models::raw(base).parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect();
+        if name.starts_with("fold_") {
+            // Not everything worn is seen on the pile
+            assert!(style.iter().any(|s| used.iter().any(|u| u == s.0)), "{name} looks like {base}");
+            continue;
+        }
         for (from, _) in style {
             assert!(used.iter().any(|u| u == from), "{name}: {base} has no {from}, only {used:?}");
         }

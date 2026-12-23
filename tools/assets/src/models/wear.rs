@@ -40,6 +40,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wear_trousers" => trousers(b, h),
         "wear_leg_armor" => leg_armor(b, h),
         "wear_boots" => boots(b, h, "leather", 0.3, 0.014),
+        "wear_sandals" => boots(b, h, "burlap", 0.165, 0.007),
         "wear_boots_sealed" => {
             boots(b, h, "rubber", 0.42, 0.018);
             for s in ["l", "r"] {
@@ -90,7 +91,6 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
         "wear_gloves-wraps" => &[("leather", "linen"), ("steel_dark", "")],
         "wear_gloves-wool" => &[("leather", "wool_grey")],
         "wear_gloves-sealed" => &[("leather", "plastic_yellow"), ("steel_dark", "plastic_black")],
-        "wear_boots-fiber" => &[("leather", "burlap"), ("rubber", "straw")],
         "wear_boots-wool" => &[("leather", "wool_grey")],
         "wear_boots-combat" => &[("leather", "leather_dark"), ("rope", "plastic_black")],
         "wear_trousers-fiber" => &[("canvas_olive", "burlap"), ("leather", "linen"), ("leather_dark", "rope")],
@@ -228,7 +228,7 @@ impl Cut {
     }
 }
 
-fn joint(h: &Human, bone: &str) -> Vec3 {
+pub fn joint(h: &Human, bone: &str) -> Vec3 {
     let s = &h.skeleton;
     s.world(&s.bind())[s.find(bone)].translation.into()
 }
@@ -1254,11 +1254,12 @@ fn knee_pad(b: &mut B, h: &Human, s: &str, knee: Vec3, mat: &str, out: f32, tall
     b.mat(mat).vary().add(h.shell("helper-tights", &keep, &|p| over(h, p, out, out - 0.012) - (p.y - knee.y).powi(2) * 1.5, 4));
 }
 
-/// `height` of the shaft in metres, wall `thick`.
+/// `height` of the shaft in metres, wall `thick`. Sandals are straw soles tied on over cloth that is wound around the foot.
 fn boots(b: &mut B, h: &Human, mat: &str, height: f32, thick: f32) {
+    let sandals = mat == "burlap";
     let bones = ["foot_l", "foot_r", "toe_l", "toe_r", "lower_leg_l", "lower_leg_r"];
     let keep = keep_in(h, &bones, move |p| p.y < height);
-    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| if p.y < 0.02 { thick * 0.4 } else { over(h, p, thick + smooth(0.07, 0.16, p.y) * 0.02, 0.012) }, 2));
+    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| if p.y < 0.02 { thick * 0.4 } else if sandals { over(h, p, thick, 0.004) + 0.0016 * (p.y * 260.0 + p.z * 90.0).sin() } else { over(h, p, thick + smooth(0.07, 0.16, p.y) * 0.02, 0.012) }, 2));
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let foot = joint(h, &format!("foot_{s}"));
         let toe = joint(h, &format!("toe_{s}"));
@@ -1296,14 +1297,54 @@ fn boots(b: &mut B, h: &Human, mat: &str, height: f32, thick: f32) {
             });
         };
         on_bone(b, h, &format!("foot_{s}"), |b| {
-            b.mat("rubber");
-            solid(b, outline(0.0, 0.62), -0.004, 0.022);
-            solid(b, outline(0.0, 0.3), -0.012, 0.002);
+            b.mat(if sandals { "straw" } else { "rubber" });
+            solid(b, outline(0.0, 0.62), -0.004, if sandals { 0.012 } else { 0.022 });
+            if !sandals {
+                solid(b, outline(0.0, 0.3), -0.012, 0.002);
+            }
         });
         on_bone(b, h, &format!("toe_{s}"), |b| {
-            b.mat("rubber");
-            solid(b, outline(0.6, 1.0), -0.004, 0.02);
+            b.mat(if sandals { "straw" } else { "rubber" });
+            solid(b, outline(0.6, 1.0), -0.004, if sandals { 0.011 } else { 0.02 });
         });
+        if sandals {
+            // Cords from edge to edge of the sole: over the toes, crossed over the instep, around the ankle
+            let from = h.support(-d, &side).dot(d);
+            let long = h.support(d, &side).dot(d) - from;
+            let axis = foot.dot(across);
+            let cord = |lo: f32, hi: f32, high: f32| -> Vec<Vec3> {
+                (0..=14)
+                    .map(|i| i as f32 / 14.0)
+                    .map(|k| {
+                        let (l, a) = (from + long * (lo + (hi - lo) * k), k * PI);
+                        let out = across * -a.cos() + Vec3::Y * a.sin();
+                        let c = d * l + across * axis + Vec3::Y * (0.012 + high * a.sin());
+                        let near = |p: Vec3| p.x * x > 0.0 && (p.dot(d) - l).abs() < 0.026 && p.y < 0.13;
+                        c + out * ((h.support(out, &near) - c).dot(out).max(0.0) + thick + 0.0075)
+                    })
+                    .collect()
+            };
+            on_bone(b, h, &format!("toe_{s}"), |b| {
+                b.mat("leather_dark").cable(&cord(0.8, 0.77, 0.0), 0.0046, 8);
+            });
+            on_bone(b, h, &format!("foot_{s}"), |b| {
+                b.mat("leather_dark");
+                b.cable(&cord(0.64, 0.42, 0.0), 0.0046, 8);
+                b.cable(&cord(0.42, 0.64, 0.0), 0.0046, 8);
+            });
+            on_bone(b, h, &format!("lower_leg_{s}"), |b| {
+                for (y, lean) in [(0.105f32, 0.012f32), (0.117, -0.01)] {
+                    let c = vec3(foot.x, y, foot.z);
+                    let near = |p: Vec3| p.x * x > 0.0 && (p.y - y).abs() < 0.016;
+                    let mut ring: Vec<Vec3> = (0..20).map(|i| i as f32 / 20.0 * TAU).map(|a| vec3(a.cos(), 0.0, a.sin())).map(|out| {
+                        let r = (h.support(out, &near) - c).dot(out);
+                        c + out * (over(h, c + out * r, thick, 0.004) + r + 0.004) + Vec3::Y * lean * out.z
+                    }).collect();
+                    ring.push(ring[0]);
+                    b.mat("leather_dark").cable(&ring, 0.0046, 8);
+                }
+            });
+        }
         if mat != "leather" {
             continue;
         }

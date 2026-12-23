@@ -2,7 +2,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use glam::{Vec2, Vec3, vec2, vec3};
+use glam::{Affine3A, Vec2, Vec3, vec2, vec3};
 
 use super::finds::{around, lump, lying};
 use crate::mb::{B, rx, ry, rz, t};
@@ -10,7 +10,9 @@ use crate::texgen::label;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name.strip_prefix("item_").unwrap_or("") {
-        "berries" => berries(b),
+        "berries" => {
+            b.at(Affine3A::from_scale(Vec3::splat(0.62)), berries);
+        }
         "splint" => splint(b),
         "water" => {
             b.mat("water_clear").lathe(&[(0.0, 0.0), (0.034, 0.0), (0.04, 0.006), (0.04, 0.05), (0.037, 0.056), (0.037, 0.066), (0.04, 0.072), (0.04, 0.15), (0.034, 0.172), (0.0175, 0.2), (0.0165, 0.222)], 28, TAU);
@@ -25,7 +27,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("burlap").vary().lathe(&[(0.0145, 0.238), (0.016, 0.25), (0.021, 0.262), (0.015, 0.275), (0.0, 0.278)], 12, TAU);
             b.mat("water_mud").lathe(&[(0.0, -0.0005), (0.0365, -0.0005), (0.0416, 0.006), (0.0416, 0.03)], 28, TAU);
         }
-        "meat_cooked" => meat(b, "meat_cooked", "meat_crust"),
         "jerky" => {
             for i in 0..5 {
                 let (x, turn, l) = (-0.05 + 0.025 * i as f32, b.rng.range(-14.0, 14.0), b.rng.range(0.075, 0.1));
@@ -295,32 +296,6 @@ fn splint(b: &mut B) {
             b.cable(&[vec3(0.014, 0.037, z), vec3(0.034, 0.041, z + 0.012), vec3(0.052, 0.028, z + 0.02)], 0.0032, 6);
         }
     });
-}
-
-fn meat(b: &mut B, flesh: &str, crust: &str) {
-    let rings: Vec<Vec<Vec3>> = (0..=10)
-        .map(|i| {
-            let f = i as f32 / 10.0;
-            let r = 0.072 * (f * PI).sin().powf(0.6).max(0.05) * (1.0 - 0.25 * f);
-            (0..16).rev().map(|k| k as f32 / 16.0 * TAU).map(|a| {
-                let j = b.rng.range(0.94, 1.06);
-                vec3((f - 0.5) * 0.23, 0.035 + a.sin() * r * 0.47 * j, a.cos() * r * j)
-            }).collect()
-        })
-        .collect();
-    b.mat(flesh).loft(&rings, true, false, 70.0);
-    // The marks of the grill
-    b.mat(crust);
-    for i in 0..5 {
-        let x = -0.075 + 0.034 * i as f32;
-        let w = 0.056 * (1.0 - (x / 0.13).powi(2)).max(0.0).sqrt();
-        let y = |z: f32| 0.032 + 0.0285 * (1.0 - (x / 0.125).powi(2)).max(0.0).powf(0.35) * (1.0 - (z / 0.072).powi(2)).max(0.0).sqrt();
-        b.cable(&[-1.0f32, -0.5, 0.0, 0.5, 1.0].map(|k| vec3(x + 0.012 * k, y(k * w), k * w)), 0.0036, 7);
-    }
-    b.mat("bone").cyl(vec3(0.07, 0.036, 0.0), vec3(0.19, 0.034, 0.012), 0.0125, 0.0105, 10);
-    for s in [1.0f32, -1.0] {
-        b.sphere(vec3(0.193, 0.034, 0.012 + s * 0.011), vec3(0.0155, 0.0135, 0.0135), 10);
-    }
 }
 
 fn injectors(b: &mut B, liquid: &str, cap: &str) {

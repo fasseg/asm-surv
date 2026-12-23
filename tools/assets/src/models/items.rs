@@ -63,24 +63,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "item_can" => {
             b.scan_in("can_rusted", &[], 1800, ry(-60.0), vec3(0.0, 0.06, 0.0), Vec3::splat(0.06));
         }
-        "item_meat" => {
-            let mut rings = Vec::new();
-            for i in 0..=8 {
-                let f = i as f32 / 8.0;
-                let r = 0.075 * (f * PI).sin().powf(0.6).max(0.05) * (1.0 - 0.25 * f);
-                rings.push((0..14).rev().map(|k| {
-                    let a = k as f32 / 14.0 * TAU;
-                    let j = b.rng.range(0.93, 1.07);
-                    vec3((f - 0.5) * 0.24, 0.035 + a.sin() * r * 0.45 * j, a.cos() * r * j)
-                }).collect::<Vec<_>>());
-            }
-            b.mat("flesh").loft(&rings, true, false, 70.0);
-            b.mat("fat").cable(&[vec3(-0.1, 0.045, 0.02), vec3(-0.05, 0.05, 0.062), vec3(0.02, 0.05, 0.066), vec3(0.08, 0.045, 0.035)], 0.011, 8);
-            b.mat("bone").cyl(vec3(0.07, 0.036, 0.0), vec3(0.2, 0.034, 0.012), 0.013, 0.011, 10);
-            for s in [1.0f32, -1.0] {
-                b.sphere(vec3(0.203, 0.034, 0.012 + s * 0.011), vec3(0.016, 0.014, 0.014), 10);
-            }
-        }
         "item_circuit" => {
             b.scan_in("circuit_board", &[], 3500, ry(20.0), vec3(0.0, 0.05, 0.0), vec3(0.1, 0.05, 0.1));
         }
@@ -136,7 +118,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("copper").cable(&[vec3(0.086, 0.045, 0.0), vec3(0.1, 0.055, 0.05), vec3(0.13, 0.02, 0.09), vec3(0.16, 0.006, 0.08)], 0.0052, 6);
         }
         "item_medkit" => {
-            b.scan_fit("medical_box", &[], 2600, ry(0.0), vec3(0.0, 0.034, 0.0), vec3(0.13, 0.034, 0.09));
+            b.scan_fit("medical_box", &[], 2600, ry(180.0), vec3(0.0, 0.034, 0.0), vec3(0.13, 0.034, 0.09));
         }
         "loot_crate" => {
             b.scan_fit("wooden_military_crate", &[], 9000, ry(0.0), vec3(0.0, 0.35, 0.0), vec3(0.45, 0.35, 0.35));

@@ -395,7 +395,7 @@ fn sprig(b: &mut B, p: Vec3, d: Vec3, side: Vec3, w: f32, l: f32, r: [f32; 4], b
 }
 
 /// A single flat leaf, both sides.
-fn leaf(b: &mut B, p: Vec3, d: Vec3, l: f32, w: f32) {
+pub fn leaf(b: &mut B, p: Vec3, d: Vec3, l: f32, w: f32) {
     let side = d.cross(Vec3::Y).normalize_or(Vec3::X) * w * 0.5;
     let (m, e) = (p + d * l * 0.5 + Vec3::Y * l * 0.05, p + d * l);
     let uv = [Vec2::ZERO, Vec2::X * 0.1, Vec2::ONE * 0.1, Vec2::Y * 0.1];
@@ -869,7 +869,7 @@ pub fn crag(b: &mut B, c: Vec3, h: Vec3, rough: f32) {
 }
 
 /// Six-sided crystal with a pointed end.
-fn crystal(b: &mut B, p: Vec3, n: Vec3, l: f32, r: f32) {
+pub fn crystal(b: &mut B, p: Vec3, n: Vec3, l: f32, r: f32) {
     let q = Quat::from_rotation_arc(Vec3::Y, n) * Quat::from_rotation_y(b.rng.range(0.0, TAU));
     let tip = vec3(b.rng.range(-0.3, 0.3) * r, l, b.rng.range(-0.3, 0.3) * r);
     let ring = |y: f32, k: f32| -> Vec<Vec3> {

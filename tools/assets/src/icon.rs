@@ -34,7 +34,7 @@ fn view(name: &str) -> Mat3 {
     } else if ["lamp_wall", "switch_box", "alarm"].contains(&name) {
         // Wall-mounted, these front to -z.
         look(180.0 + 32.0, 16.0, 0.0)
-    } else if ["item_blade", "item_feather", "item_glass", "item_plastic", "item_paper", "item_book", "item_tool_head", "item_splint", "item_egg_fried", "item_stew", "item_tea", "item_silicon", "item_scrap", "item_berries", "item_jerky", "item_charcoal_pills", "item_receiver", "item_grip", "item_haft", "item_nails"].contains(&name) {
+    } else if ["item_meat", "item_meat_cooked", "item_kelp", "item_aloe", "item_herb", "item_stick", "item_bone", "item_blade", "item_feather", "item_glass", "item_plastic", "item_paper", "item_book", "item_tool_head", "item_splint", "item_egg_fried", "item_stew", "item_tea", "item_silicon", "item_scrap", "item_berries", "item_jerky", "item_charcoal_pills", "item_receiver", "item_grip", "item_haft", "item_nails"].contains(&name) {
         // Flat things are seen from further above.
         look(28.0, 56.0, 0.0)
     } else {
@@ -48,8 +48,12 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
     let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     // Hands are far apart in the bind pose, one glove is enough.
     let shown = |p: &Vec3| !["wear_gloves", "wear_gauntlets"].iter().any(|n| model.name.starts_with(n)) || p.x > 0.0;
+    // Boots stand beside each other, not as wide as in the bind pose.
+    let feet = ["wear_boots", "wear_sandals"].iter().any(|n| model.name.starts_with(n));
+    let apart = if feet { model.parts.iter().flat_map(|p| &p.mesh.pos).map(|p| p.x.abs()).fold(f32::INFINITY, f32::min) - 0.008 } else { 0.0 };
+    let stand = |p: Vec3| p - Vec3::X * p.x.signum() * apart;
     for p in model.parts.iter().flat_map(|p| &p.mesh.pos).filter(|p| shown(p)) {
-        let v = to_view * *p;
+        let v = to_view * stand(*p);
         (lo, hi) = (lo.min(v), hi.max(v));
     }
     let extent = (hi - lo).truncate().max_element().max(1e-4);
@@ -70,7 +74,7 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
                 continue;
             }
             let v = t.map(|i| {
-                let p = to_view * mesh.pos[i as usize] - centre;
+                let p = to_view * stand(mesh.pos[i as usize]) - centre;
                 vec3(p.x * scale + N as f32 / 2.0, N as f32 / 2.0 - p.y * scale, p.z)
             });
             let area = (v[1] - v[0]).truncate().perp_dot((v[2] - v[0]).truncate());

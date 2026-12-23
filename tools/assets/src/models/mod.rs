@@ -2,6 +2,7 @@
 
 pub mod animals;
 mod buildings;
+mod carried;
 pub mod arms;
 pub mod chars;
 mod devices;
@@ -40,7 +41,7 @@ pub struct Set {
 type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
-const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build, finds::build, supplies::build, parts::build];
+const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build, finds::build, supplies::build, parts::build, carried::build];
 /// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
 const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
@@ -91,7 +92,7 @@ pub fn build_all(names: &[&str]) -> Set {
             // Hers are made from his
             let hers = name.strip_prefix("wear_").is_some_and(|n| n.ends_with("_w") && n != "jeans_w");
             let name = &if hers { &name[..name.len() - 2] } else { *name };
-            let (base, style) = name.split_once('-').map_or((*name, &[][..]), |n| (n.0, wear::style(name)));
+            let (base, style) = name.split_once('-').map_or((*name, &[][..]), |n| (n.0, wear::style(&name.replacen("fold_", "wear_", 1))));
             let mut b = B::new(base);
             if let Some(id) = name.strip_prefix("scan:") {
                 // For looking at the sources in previews

@@ -63,6 +63,26 @@ impl MeshData {
     }
 }
 
+/// The mesh without vertices that no triangle has.
+pub fn used(m: &MeshData) -> MeshData {
+    let mut at = vec![u32::MAX; m.pos.len()];
+    let mut out = MeshData::default();
+    for &i in &m.idx {
+        let v = i as usize;
+        if at[v] == u32::MAX {
+            at[v] = out.push(m.pos[v], m.nrm[v], m.uv[v]);
+            if let Some(s) = m.skin.get(v) {
+                out.skin.push(*s);
+            }
+            if !m.paint.is_empty() {
+                out.paint.push(m.paint.get(v).copied().unwrap_or(Vec3::ZERO));
+            }
+        }
+        out.idx.push(at[v]);
+    }
+    out
+}
+
 /// Meshes of one model, one per material and bone.
 #[derive(Clone, Debug, Default)]
 pub struct Model {

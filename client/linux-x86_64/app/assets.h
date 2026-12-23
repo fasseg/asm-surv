@@ -31,6 +31,7 @@ void assets_init(const content *c);           /* after eng_scene_load */
 /* For eng_texture_detail: fonts, icons, noise and grass are data or read up close, they stay whole */
 void assets_whole_textures(const void *extra, u64 extra_size, u8 *whole, u32 count);
 int assets_model(const char *name);           /* pak model index or -1 */
+int assets_carried(int model);                /* clothes nobody wears are folded or a pair: fold_X for wear_X, others as they are */
 u32 assets_skinned(u16 model);                /* vertices of it that are posed for everybody who wears it */
 int skeleton_bone(int skeleton, const char *name);
 const pak_clip *skeleton_clip(int skeleton, const char *name); /* 0 when missing */

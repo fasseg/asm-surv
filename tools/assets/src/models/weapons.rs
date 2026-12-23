@@ -1568,7 +1568,7 @@ fn arrow(b: &mut B, len: f32, r: f32, bolt: bool) {
         b.mat("rope").wrap(vec3(0.0, 0.0, tip + 0.03), vec3(0.0, 0.0, tip + 0.004), r * 1.15, 0.0012, 8);
         b.wrap(vec3(0.0, 0.0, tail - 0.02), vec3(0.0, 0.0, tail - 0.03), r * 1.1, 0.001, 5);
     }
-    b.mat(if bolt { "plastic_red" } else { "linen" });
+    b.mat(if bolt { "vane" } else { "linen" });
     let (l, h) = if bolt { (0.05, 0.012) } else { (0.085, 0.016) };
     for k in 0..3 {
         b.at(rz(120.0 * k as f32 + 30.0) * ry(90.0), |b| {
