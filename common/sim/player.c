@@ -300,16 +300,45 @@ static void take_drop(sim *s, u32 who, u32 index) {
     if (stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, (int)index); }
 }
 
-/* Open water saves a life now and costs some health later. */
-static void drink_raw(sim *s, u32 who) {
-    player *const p = &s->players[who];
+water_kind water_ahead(const sim *s, u32 who, vec3 *at) {
+    const player *const p = &s->players[who];
     const vec3 eye = player_eye(s, who), dir = look_dir(p->yaw, p->pitch);
     const float level = SEA_LEVEL + s->weather.flood;
     const float reach = dir.y < -0.1f ? (level - eye.y) / dir.y : -1;
-    if (reach < 0 || reach > REACH || reach > p->target.distance) return;
+    vec3 on = v3_mad(eye, dir, reach);
+    if (reach < 0 || reach > REACH || reach > p->target.distance) {
+        if (!p->in_water) return WATER_NONE;
+        on = v3(p->body.pos.x, level, p->body.pos.z);
+    }
+    if (at) *at = on;
+    return terrain_biome(s->ground, on.x, on.z) == BIOME_COAST ? WATER_SALT : WATER_FRESH;
+}
+
+int vessel_room(const sim *s, u32 who) {
+    const player *const p = &s->players[who];
+    const item_stack *const held = &p->bag[p->hotbar];
+    const u16 fills = stack_empty(held) || !s->c->items[held->item].holds ? NONE16 : s->c->items[held->item].fills;
+    if (fills == NONE16) return -1;
+    int left = -slots_count(p->bag, BAG_SLOTS, fills);
+    for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&p->bag[i]) && s->c->items[p->bag[i].item].fills == fills) left += s->c->items[p->bag[i].item].holds * p->bag[i].count;
+    return maxi(left, 0);
+}
+
+/* Open water saves a life now and costs some health later. With a vessel in the hand it is taken along. */
+static void drink_raw(sim *s, u32 who) {
+    player *const p = &s->players[who];
     survival *const l = &p->life;
-    const vec3 at = v3_mad(eye, dir, reach);
-    if (terrain_biome(s->ground, at.x, at.z) == BIOME_COAST) { sim_message(s, who, "Salt water"); return; }
+    vec3 at;
+    const water_kind water = water_ahead(s, who, &at);
+    if (water == WATER_NONE) return;
+    if (water == WATER_SALT) { sim_message(s, who, "Salt water"); return; }
+    const int left = vessel_room(s, who);
+    if (left == 0) { sim_message(s, who, "It is full"); return; }
+    if (left > 0) {
+        player_give(s, who, stack_make(s->c, s->c->items[p->bag[p->hotbar].item].fills, left, 50));
+        sim_emit_by(s, who, EV_DRINK, at, NONE32, NONE16, 0.3f);
+        return;
+    }
     if (l->water > 95) { sim_message(s, who, "You are not thirsty"); return; }
     l->water = minf(l->water + 15, 100);
     l->toxicity = minf(l->toxicity + 5, 100);

@@ -15,7 +15,7 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands and a torch in place 1.
 4. **Fell two or three trees.** Hold the left mouse button. A Dead tree gives about 16 logs. Split logs into planks at C (1 log makes 2 planks).
 5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20.
-6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Press 4 Wild roots (from ferns) into Dirty water at C, then boil it at the campfire into Clean water. Berries, roots and coconuts also contain water.
+6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Make a Water bag at C (8 plant fibre, 1 stick), take it in your hand and press E at a pond: each bag carries 4 Dirty water. Boil it at the campfire into Clean water. The sea is salt. Without water near, press 4 Wild roots (from ferns) into Dirty water at C. Berries, roots and coconuts also contain water.
 7. **A hut for the night.** The table shows a small one with two modules. No research needed.
 8. **Sleep.** Place a Bedroll (24 plant fibre, 4 sticks) and use it with E after about 17:15. It is also where you come back after death.
 

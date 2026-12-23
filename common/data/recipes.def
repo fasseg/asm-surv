@@ -104,6 +104,14 @@ recipe bandana {
   output bandana 1
   seconds 5
 }
+recipe water_bag {
+  station hand
+  skill crafting
+  input fiber 8
+  input stick 1
+  output water_bag 1
+  seconds 8
+}
 recipe root_water {
   station hand
   name "Press roots"

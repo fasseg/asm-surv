@@ -339,7 +339,11 @@ static const char *prompt(sim *s, char *name, size_t size) {
         if (k->mode != CM_DEAD) return 0;
         for (int i = s->layout->loot_count; i < s->container_top; i++) if (s->containers[i].used && s->containers[i].kind == 2 && s->containers[i].owner == t->index) return "E  Search";
         return "Nothing on it"; }
-    default: return me()->in_water || (t->kind == BODY_TERRAIN && t->pos.y < SEA_LEVEL + s->weather.flood - 0.05f) ? "E  Drink, probably unwise" : 0;
+    default: {
+        const water_kind water = water_ahead(s, g.me, 0);
+        if (water != WATER_FRESH) return water == WATER_SALT ? "Salt water" : 0;
+        const int left = vessel_room(s, g.me);
+        return left > 0 ? "E  Fill with water" : !left ? "Full" : "E  Drink, probably unwise"; }
     }
 }
 

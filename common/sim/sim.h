@@ -448,6 +448,9 @@ int slots_add(const content *c, item_stack *slots, int n, item_stack *in);   /* 
 int slots_count(const item_stack *slots, int n, int item);
 int slots_take(item_stack *slots, int n, int item, int count);               /* returns taken */
 item_stack *slot_ptr(sim *s, u32 who, u32 slot);                             /* CMD_* slot numbering, 0 when invalid */
+typedef enum water_kind { WATER_NONE, WATER_FRESH, WATER_SALT } water_kind;
+water_kind water_ahead(const sim *s, u32 who, vec3 *at);                     /* open water they look at within reach, or stand in. at may be 0 */
+int vessel_room(const sim *s, u32 who);                                      /* how much more goes into their vessels, -1: none in the hand */
 int player_give(sim *s, u32 who, item_stack st);                             /* drops the rest at the feet, returns count kept */
 void drop_spawn(sim *s, item_stack st, vec3 pos, vec3 vel);
 void container_closed(sim *s, u32 container);                                /* it is going away: nobody has it open any more */

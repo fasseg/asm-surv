@@ -21,6 +21,7 @@ A key may appear once unless marked *repeats*. Name lists (stats, slots, station
 - `scale` STAT FACTOR, *repeats*: a part multiplies the finished item.
 - `food drink heal stamina cure_toxin cure_radiation cure_infection stop_bleeding` points of 100, `warmth` degrees, `splint` 1, `spoil_hours` game hours, `fuel` seconds. Fuel of 3600 or more is for reactors only.
 - `salvage` ITEM COUNT, *repeats*, up to 4. Default: half the exact inputs of the first recipe that makes it.
+- `fills` ITEM and `holds` N for a vessel: E at open fresh water with it in the hand puts that item into the bag, up to N for each vessel carried.
 - `insight` when first taken apart. Default by era: 3 6 10 16 24, blueprints 0.
 - `stack` default: material 100, component 50, part 10, consumable and misc 20, ammo 100, else 1. `glyph` and `color`: fallback icon, default initials and the material's colour.
 

@@ -3149,6 +3149,17 @@ item dirty_water {
   cure_infection -8
   color 0.35 0.32 0.2
 }
+item water_bag {
+  name "Water bag"
+  desc "Plant fibre, wound tight and swollen until it holds. Take it in your hand and fill it at any fresh water: 4 drinks."
+  model item_bag
+  weight 0.3
+  kind misc
+  era stone
+  fuel 8
+  fills dirty_water
+  holds 4
+}
 item clean_water {
   name "Clean water"
   desc "Boiled or filtered, safe either way."
