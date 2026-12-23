@@ -995,7 +995,9 @@ void piece_damage(sim *s, u32 i, float hurt, damage_type type, u32 by) {
     if (!alive(s, i) || !(hurt > 0) || !may_break(s, by, i)) return;
     const float loss = hurt * (1 - clampf(s->c->pieces[s->pieces[i].def].resist[type], 0, 1));
     if (loss > 0 && by < MAX_PLAYERS && s->pieces[i].owner < MAX_PEOPLE && s->pieces[i].owner != person_of(s, by)) fight_mark(s, by, NOBODY);   /* razing is fighting */
+    const u32 base = s->rules.online ? s->pieces[i].base : 0;
     if (loss > 0) piece_hurt(s, i, loss);
+    if (by == NOBODY && !s->pieces[i].used) raid_took(s, base);
 }
 
 /* --- commands --- */
@@ -1172,7 +1174,7 @@ static void use_door(sim *s, u32 who, u32 i) {
 
 static void drink(sim *s, u32 who, u32 i, device *v) {
     survival *l = &s->players[who].life;
-    if (v->water_stored < 0.05f) { refuse(s, who, "It is empty"); return; }
+    if (v->water_stored < 0.05f) { sim_message(s, who, "%s: no water in it", s->c->pieces[s->pieces[i].def].name); return; }
     if (l->water >= 99) { refuse(s, who, "You are not thirsty"); return; }
     const float litres = minf(minf(v->water_stored, 0.5f), (100 - l->water) / 80);        /* like a bottle: 0.5 l are 40 points */
     v->water_stored -= litres;

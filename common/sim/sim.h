@@ -162,7 +162,8 @@ typedef struct base_state {
     u32 pieces;                            /* how many belong to it */
     float heat, timer;                     /* heat: attention drawn so far. timer: seconds left of the warning or of the raid */
     vec3 pos;                              /* middle of its pieces */
-    u16 holder, spare;                     /* person + 1 whose base it is: who founded it. What others build in it is theirs while they are crew */
+    u16 holder;                            /* person + 1 whose base it is: who founded it. What others build in it is theirs while they are crew */
+    u16 taken;                             /* pieces the raiders have broken. Not saved: after loading they count anew */
     u32 changed;                           /* (u32)tick when a lock or an owner in it last changed */
 } base_state;
 
@@ -496,6 +497,8 @@ void doing_hit(sim *s, u32 who, vec3 from);
 void doing_tick(sim *s, u32 who, const sim_input *in);
 void player_command(sim *s, u32 who, const sim_cmd *cmd);                    /* interact, use piece, close, sleep */
 void player_drop_corpse(sim *s, u32 who);                                    /* bag, worn items and queued inputs into corpse containers */
+void raid_took(sim *s, u32 base);                                            /* raiders broke one of its pieces */
+const char *danger_near(const sim *s, u32 who);                              /* what keeps that player from sleeping, or 0 */
 int raid_near(const sim *s, vec3 pos);                                       /* a raid is on at a base around here */
 const base_state *raid_at(const sim *s, vec3 pos);                           /* ... and which: the most advanced one, or 0 */
 

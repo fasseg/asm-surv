@@ -1,5 +1,6 @@
 /* The body: hunger, thirst, temperature, poison, radiation, wounds, sleep, death. */
 #include "sim/sim.h"
+#include <stdio.h>
 
 #define FOOD_PER_S (100 / (2 * DAY_SECONDS))   /* a full bar lasts two idle days, water one */
 #define WATER_PER_S (100 / DAY_SECONDS)
@@ -271,12 +272,13 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
     if (l->radiation > 30) drain(s, who, 0.005f * (l->radiation - 30) * dt);
 }
 
-static int danger_near(const sim *s, u32 who) {
+/* What keeps somebody from sleeping, or 0 */
+const char *danger_near(const sim *s, u32 who) {
     const vec3 pos = s->players[who].body.pos;
-    if (raid_near(s, pos)) return 1;
+    if (raid_near(s, pos)) return "Raiders";
     for (int i = 0; i < s->creature_top; i++) {
         const creature *const c = &s->creatures[i];
-        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, pos) < 40) return 1;
+        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, pos) < 40) return s->c->creatures[c->def].name;
     }
     return 0;
 }
@@ -285,11 +287,12 @@ static void sleep_tick(sim *s, u32 who) {
     survival *const l = &s->players[who].life;
     if (!l->sleeping) return;
     const float day = day_fraction(s->time);
-    const char *why = 0;
+    const char *why = 0, *const danger = danger_near(s, who);
+    char text[64];
     if (day > 0.27f && day < 0.72f) why = "Good morning";
-    else if (danger_near(s, who)) why = "Something woke you up";
+    else if (danger) { snprintf(text, sizeof text, "You wake up: %.40s nearby", danger); why = text; }
     else if (l->body_temp < 35.5f || l->body_temp > 39) why = l->body_temp < 37 ? "You wake up freezing" : "You wake up sweating";
-    else if (l->food <= 1 || l->water <= 1) why = "Hunger and thirst wake you up";
+    else if (l->food <= 1 || l->water <= 1) why = l->water > 1 ? "Hunger wakes you up" : l->food > 1 ? "Thirst wakes you up" : "Hunger and thirst wake you up";
     if (!why) return;
     l->sleeping = 0;
     sim_message(s, who, "%s", why);
@@ -317,8 +320,14 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     }
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const float work = l->sleeping ? 0.6f : 1 + (speed > 1 ? 0.3f : 0) + (p->sprinting ? 1.2f : 0);
+    const float food = l->food, water = l->water;
     l->food = maxf(l->food - FOOD_PER_S * work * (1 + 0.15f * maxf(36.5f - l->body_temp, 0)) * dt, 0);
     l->water = maxf(l->water - WATER_PER_S * work * (1 + 1.2f * maxf(l->body_temp - 37.3f, 0) + (l->air_temp > 32 ? 0.5f : 0)) * dt, 0);
+    /* Said once on the way down: below 25 nothing heals, at nothing it costs health */
+    if (food > 25 && l->food <= 25) sim_message(s, who, "You are hungry. Wounds do not heal until you eat");
+    if (food > 0 && l->food <= 0) sim_message(s, who, "You are starving. Eat something");
+    if (water > 25 && l->water <= 25) sim_message(s, who, "You are thirsty. Wounds do not heal until you drink");
+    if (water > 0 && l->water <= 0) sim_message(s, who, "You are dying of thirst. Drink something");
     if (l->food <= 0) drain(s, who, 0.10f * dt);
     if (l->water <= 0) drain(s, who, 0.20f * dt);
 

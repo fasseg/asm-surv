@@ -12,6 +12,7 @@
  * `timer` holds how open a solar panel, wind turbine, rain collector or farm plot is to the sky and whether a pump
  * reaches water (0..1, below 0 = not measured yet). For a farm plot `aim_yaw` is the lamp light it gets. */
 #include "sim/sim.h"
+#include <stdio.h>
 
 enum { STEP = 6, SLOW = 32 };      /* ticks per network step, steps between two looks at the surroundings */
 #define LINK_RANGE 25.0f
@@ -633,6 +634,7 @@ net_info network_info(const sim *s, u32 index, link_kind kind) {
 static void cmd_link(sim *s, u32 who, const sim_cmd *cmd) {
     u32 a = cmd->a, b = cmd->b;
     const char *why = 0;
+    char text[64];
     if (!used(s, a) || !used(s, b) || cmd->n > LINK_ITEM) return;
     if (cmd->n == LINK_WATER && s->devices[a].kind == DEVICE_PURIFIER && is_raw(&s->devices[b])) { a = cmd->b; b = cmd->a; }   /* raw water only goes in */
     const device *da = &s->devices[a], *db = &s->devices[b];
@@ -640,7 +642,12 @@ static void cmd_link(sim *s, u32 who, const sim_cmd *cmd) {
     int slot = 0;
     while (slot < s->link_top && s->links[slot].used) slot++;
     if (a == b) why = "Pick two different devices";
-    else if (!takes_link(da, def_of(s, da), (int)cmd->n) || !takes_link(db, def_of(s, db), (int)cmd->n)) why = "These don't connect";
+    else if (!takes_link(da, def_of(s, da), (int)cmd->n) || !takes_link(db, def_of(s, db), (int)cmd->n)) {
+        static const char *const lacks[] = { [LINK_POWER] = "power", [LINK_WATER] = "water", [LINK_ITEM] = "item" };
+        const piece_def *const p = def_of(s, takes_link(da, def_of(s, da), (int)cmd->n) ? db : da);
+        snprintf(text, sizeof text, "%.36s has no %s connection", p->name, lacks[cmd->n]);
+        why = text;
+    }
     else if (cmd->n == LINK_ITEM && !is_mover(da) && !is_mover(db)) why = "Items need a conveyor or sorter in between";
     else if (v3_dist(pa, pb) > LINK_RANGE) why = "Too far apart, 25 m at most";
     else if (slot >= MAX_LINKS) why = "Too many links";

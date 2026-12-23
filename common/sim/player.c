@@ -244,12 +244,11 @@ static void go_to_sleep(sim *s, u32 who) {
     player *const p = &s->players[who];
     if (p->bed_piece >= MAX_PIECES || !s->pieces[p->bed_piece].used || !near_player(s, who, s->pieces[p->bed_piece].pos)) { sim_message(s, who, "You need a bed"); return; }
     if (is_day(s)) { sim_message(s, who, "You can only sleep at night"); return; }
-    if (raid_near(s, p->body.pos)) { sim_message(s, who, "Not during a raid"); return; }
-    for (int i = 0; i < s->creature_top; i++) {
-        const creature *const c = &s->creatures[i];
-        if (c->used && (c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID) && v3_dist(c->body.pos, p->body.pos) < 40) { sim_message(s, who, "You are not safe here"); return; }
-    }
+    const char *const danger = danger_near(s, who);
+    if (danger) { sim_message(s, who, "You can't sleep: %s nearby", danger); return; }
     if (p->life.body_temp < 35.8f) { sim_message(s, who, "You are too cold to sleep"); return; }
+    if (p->life.body_temp > 38.8f) { sim_message(s, who, "You are too hot to sleep"); return; }
+    if (p->life.food <= 1 || p->life.water <= 1) { sim_message(s, who, p->life.water > 1 ? "You are too hungry to sleep" : "You are too thirsty to sleep"); return; }
     p->life.sleeping = 1;
     p->open_container = p->open_device = NONE32;
     player_lie(s, who);

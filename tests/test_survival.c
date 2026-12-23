@@ -66,6 +66,54 @@ static void test_hunger(void) {
     sim_destroy(s);
 }
 
+/* Every message of a second, the last one is returned */
+static const char *heard(sim *s, float seconds, int *count) {
+    static char last[64];
+    last[0] = 0; *count = 0;
+    for (int i = 0; i < (int)(seconds * SIM_HZ); i++) {
+        live(s, SIM_DT * 1.5f);
+        for (int k = 0; k < s->event_count; k++) if (s->events[k].kind == EV_MESSAGE) { ++*count; snprintf(last, sizeof last, "%s", s->events[k].text); }
+    }
+    return last;
+}
+/* Hunger and thirst are announced, once each, and whoever wakes up is told what really woke them */
+static void test_told(void) {
+    sim *s = fixture_sim(4);
+    s->time = evening() + 0.2 * DAY_SECONDS;
+    s->tick = 3600 * SIM_HZ;                                 /* no newcomer, whom the weather spares */
+    s->players[0].worn[WEAR_TORSO] = stack_make(&g_c, I_COAT, 1, 100);
+    survival *l = &s->players[0].life;
+    const survival fine = { .health = 100, .stamina = 100, .food = 40, .water = 40, .body_temp = 37 };
+    static const struct { float food, water; const char *text; } lows[] = { { 25.001f, 40, "You are hungry. Wounds do not heal until you eat" }, { 0.001f, 40, "You are starving. Eat something" },
+        { 40, 25.001f, "You are thirsty. Wounds do not heal until you drink" }, { 40, 0.001f, "You are dying of thirst. Drink something" } };
+    int n;
+    for (size_t i = 0; i < sizeof lows / sizeof *lows; i++) {
+        *l = fine; l->food = lows[i].food; l->water = lows[i].water;
+        const char *text = heard(s, 5, &n);
+        CHECK(n == 1 && !strcmp(text, lows[i].text));
+        if (n != 1 || strcmp(text, lows[i].text)) printf("  %d messages, \"%s\" for \"%s\"\n", n, text, lows[i].text);
+    }
+    static const struct { float food, water, temp; const char *text; } wakes[] = { { 40, 0, 37, "Thirst wakes you up" }, { 0, 40, 37, "Hunger wakes you up" }, { 0, 0, 37, "Hunger and thirst wake you up" },
+        { 40, 40, 34, "You wake up freezing" }, { 40, 40, 41, "You wake up sweating" } };
+    for (size_t i = 0; i < sizeof wakes / sizeof *wakes; i++) {
+        *l = fine; l->food = wakes[i].food; l->water = wakes[i].water; l->body_temp = wakes[i].temp; l->sleeping = 1;
+        const char *text = heard(s, 0.1f, &n);
+        CHECK(n == 1 && !l->sleeping && !strcmp(text, wakes[i].text));
+        if (strcmp(text, wakes[i].text)) printf("  woken by \"%s\", not \"%s\"\n", text, wakes[i].text);
+    }
+    *l = fine; l->sleeping = 1;
+    heard(s, 1, &n);
+    CHECK(l->sleeping && !n);
+    const vec3 at = s->players[0].body.pos;
+    s->creatures[0] = (creature){ .used = 1, .mode = CM_CHASE, .hp = 50, .target = NOBODY, .base = NOBODY, .body_id = PHYS_NONE, .target_piece = NONE32, .body.pos = v3_add(at, v3(20, 0, 0)) };
+    s->creature_top = 1;
+    char want[80];
+    snprintf(want, sizeof want, "You wake up: %s nearby", s->c->creatures[0].name);
+    const char *text = heard(s, 0.1f, &n);
+    CHECK(!l->sleeping && !strcmp(text, want));
+    sim_destroy(s);
+}
+
 static void test_wounds(void) {
     sim *s = fixture_sim(5);
     survival *l = &s->players[0].life;
@@ -169,6 +217,7 @@ int main(void) {
     fixture_content();
     test_cold();
     test_hunger();
+    test_told();
     test_wounds();
     test_death();
     test_spoilage();

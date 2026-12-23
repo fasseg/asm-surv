@@ -358,6 +358,11 @@ static int repairs_with(const content *c, const item_stack *broken, const item_s
     return c->items[broken->item].salvage[0].count && st->item == c->items[broken->item].salvage[0].item;
 }
 
+static const char *repair_name(const content *c, const item_stack *broken) {
+    const amount rest = c->items[broken->item].salvage[0];
+    return rest.count && rest.item < c->item_count ? c->items[rest.item].name : broken->material < c->material_count ? c->materials[broken->material].name : "of its material";
+}
+
 static void repair(sim *s, u32 who, u32 slot) {
     const content *const c = s->c;
     player *const p = &s->players[who];
@@ -371,7 +376,7 @@ static void repair(sim *s, u32 who, u32 slot) {
     int have = 0;
     for (int i = 0; i < BAG_SLOTS; i++)
         if (&p->bag[i] != st && repairs_with(c, st, &p->bag[i])) have += p->bag[i].count;
-    if (have < need && !p->cheats.craft_free) { sim_message(s, who, "Repairing needs %d of its material", need); return; }
+    if (have < need && !p->cheats.craft_free) { sim_message(s, who, "Repairing needs %d %s", need, repair_name(c, st)); return; }
     for (int i = 0, left = p->cheats.craft_free ? 0 : need; i < BAG_SLOTS && left; i++) {
         item_stack *const m = &p->bag[i];
         if (m == st || !repairs_with(c, st, m)) continue;

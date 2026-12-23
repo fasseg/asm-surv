@@ -25,6 +25,7 @@ enum { TURN = 128 };                /* creatures take turns at going first withi
 #define CORPSE_TIME 300.0f
 #define RAID_LIMIT 420.0f           /* seconds until raiders give up */
 #define RAID_WAVE_GAP 75.0f
+#define RAID_TAKES 0.5f             /* pieces they break per point of strength before they have enough: a small raid levels nobody's hut */
 #define RAID_HEAT_FULL 100.0f
 #define RAID_FIRST_DAY 2
 #define EARLY_FAR 700.0f            /* how far from the start the worst keeps in the first days, see too_early */
@@ -1279,6 +1280,7 @@ static void raid_begin(sim *s, u32 bi, u32 who, float strength) {
     for (u32 k = 0; k < (u32)s->player_top; k++)      /* nobody sleeps through the warning */
         if (!s->rules.online || flat_dist(s->players[k].body.pos, at) < EVENT_RANGE) s->players[k].life.sleeping = 0;
     b->heat = clampf(strength, 1, 1000);
+    b->taken = 0;
     const int alarm = has_alarm(s, bi);
     b->timer = alarm ? 90 : 30;
     sim_message_at(s, at, alarm ? "ALARM: raiders are on their way" : "You hear distant engines. Someone is coming");
@@ -1296,6 +1298,9 @@ void raid_start(sim *s, u32 who, float strength) {
     raid_begin(s, b, who, strength);
 }
 
+void raid_took(sim *s, u32 bi) { if (bi < MAX_BASES && s->bases[bi].raid >= RAID_FIRST_WAVE && s->bases[bi].taken < 0xffff) s->bases[bi].taken++; }
+static int raid_sated(const base_state *b) { return (float)b->taken >= maxf(b->heat * RAID_TAKES, 2); }
+
 static void raid_end(sim *s, u32 bi, int beaten) {
     base_state *b = &s->bases[bi];
     const u32 who = raided(s, bi);
@@ -1310,6 +1315,7 @@ static void raid_end(sim *s, u32 bi, int beaten) {
         start_flee(s, i, at);
         c->timer = 25;
     }
+    const char *const why = beaten ? "The raid is beaten" : raid_sated(b) ? "The raiders have done their damage and leave" : "The raiders give up";
     b->raid = RAID_NONE;
     b->timer = 0;
     b->heat = 0;
@@ -1319,7 +1325,7 @@ static void raid_end(sim *s, u32 bi, int beaten) {
         s->players[k].stats.raids_survived++;
     }
     sim_emit(s, EV_RAID_END, at, NONE32, 0, (float)beaten);
-    sim_message_at(s, at, beaten ? "The raid is beaten" : "The raiders pull back");
+    sim_message_at(s, at, "%s", why);
     if (s->rules.online && !b->pieces) base_end(s, bi);            /* nothing left of it */
 }
 
@@ -1358,7 +1364,8 @@ static void raid_heat(sim *s, const u8 *busy) {
         vec3 at;
         if (b->heat < RAID_HEAT_FULL || day_index(s->time) < RAID_FIRST_DAY || v < 15 || !player_active(s, who) || s->players[who].life.dead) continue;
         if (!base_anchor(s, bi, who, &at) || flat_dist(at, s->players[who].body.pos) > RAID_NEAR) continue;
-        raid_begin(s, bi, who, 4 + minf(v * 0.04f, 40) + 0.8f * (float)day_index(s->time));
+        const float day = (float)day_index(s->time);
+        raid_begin(s, bi, who, minf(v * 0.04f, 40) + minf(1.5f + 1.1f * day, 4 + 0.8f * day));      /* the first ones are for beginners */
     }
 }
 
@@ -1380,6 +1387,7 @@ static void raid_run(sim *s, u32 bi, const tick_ctx *t) {
         return;
     }
     if (s->tick % 30) return;
+    if (raid_sated(b)) { raid_end(s, bi, 0); return; }
     int left = 0;
     for (int i = 0; i < s->creature_top; i++) left += alive(&s->creatures[i]) && raider_of(s, &s->creatures[i], bi);
     const int wave = b->raid - RAID_FIRST_WAVE + 1;              /* waves sent so far */

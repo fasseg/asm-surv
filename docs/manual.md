@@ -172,7 +172,7 @@ Crouching nearly halves the distance from which you are seen, and darkness helps
 
 Search bodies within 5 minutes. Spears of 2.5 m reach and more can be thrown: hold right, then hold and release left.
 
-**Raids.** Your base slowly draws attention. A wooden piece counts 1 point, scrap 3, concrete 5, composite 7, every device 6 more. Running machines, fires and loud shots add to it. A quiet base below about 50 points is left alone. The first raid comes on day 3 at the earliest, and only while you are within 150 m of your base. You get a 30 second warning, 90 with a powered Motion alarm. Up to five waves follow. After 7 minutes the raiders give up.
+**Raids.** Your base slowly draws attention. A wooden piece counts 1 point, scrap 3, concrete 5, composite 7, every device 6 more. Running machines, fires and loud shots add to it. A quiet base below about 50 points is left alone. The first raid comes on day 3 at the earliest, and only while you are within 150 m of your base. You get a 30 second warning, 90 with a powered Motion alarm. Up to five waves follow. Raiders leave when they have broken enough, about one piece for every two points of the raid's strength, and give up after 7 minutes. The first raid is two to four of them and breaks about three pieces of a wooden hut when nobody stops it, one on day 10 about seven.
 
 Raiders go for turrets, closed doors, storage and generators first. Sharpened stakes, strong walls and a Gun turret with rifle rounds and 60 W are a good start.
 

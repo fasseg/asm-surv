@@ -102,7 +102,7 @@ void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at) {
     const u16 type = s->layout->nodes[node].type;
     if (power <= 0 || power * 1.15f < (float)d->min_power) { /* poor work on the right tool still counts */
         sim_emit_by(s, who, EV_HIT_NODE, at, node, type, 0);
-        sim_message(s, who, "%s: needs a better tool to %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        sim_message(s, who, power <= 0 ? "%s: needs a tool that can %s" : "%s: needs a better tool to %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
         return;
     }
     node_state *const n = &s->nodes[node];
