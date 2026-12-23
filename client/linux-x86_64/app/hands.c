@@ -324,6 +324,8 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
             hold_clip(k->left, b);
             fingers(pose, b, 0, 1);
             xform spot = { k->left_at, degrees(k->left_turn.x, k->left_turn.y, k->left_turn.z) };
+            /* From behind the eye that arm would cross the picture: here it has the end of the haft */
+            if (k->style == HOLD_HEAVY) spot.p.z = 0.18f;
             const xform hold = hand_on(mul(it, spot), b, 0);
             left = hold;
             left.p.y -= 0.4f * k->low * ease(clampf(h.aim, 0, 1));
