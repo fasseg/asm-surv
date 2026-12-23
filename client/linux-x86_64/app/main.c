@@ -380,10 +380,11 @@ static void game_keys(const eng_input *in, sim_input *held) {
     if (online_keys(in)) return;
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
     if (me()->life.dead || g.won > 0) return;
+    int used_e = 0;                                         /* it closed a window: not to open the same one again */
     if (!ui.typing) {
         const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
         for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && (keys[i].win != WIN_CREW || s->rules.online) && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
-        if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
+        if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) { app_open(WIN_NONE); used_e = 1; }
     }
     if (ui_key(K_ESC) && !wheel && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
         if (g.building && !g.win) g.building = 0;
@@ -402,6 +403,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
     held->sprint = (u8)DOWN(K_LSHIFT);
     held->crouch = (u8)DOWN(K_LCTRL);
     if (wheel) return;                                    /* walking goes on, the mouse is busy */
+    for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_SELECT_HOTBAR, (u32)i, 0, 0);
     if (g.building) {
         if (in->wheel != 0) g.build_yaw += (in->wheel > 0 ? 1.0f : -1.0f) * PI_F / 12;
         if (ui_key(K_R)) {
@@ -414,7 +416,6 @@ static void game_keys(const eng_input *in, sim_input *held) {
     } else {
         held->attack = in->buttons & 1;
         held->aim = in->buttons >> 1 & 1;
-        for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_SELECT_HOTBAR, (u32)i, 0, 0);
         static float roll;
         roll += in->wheel;
         if (fabsf(roll) >= 9) { app_cmd(CMD_SELECT_HOTBAR, (u32)((me()->hotbar + (roll > 0 ? 1 : HOTBAR - 1)) % HOTBAR), 0, 0); roll = 0; }
@@ -422,7 +423,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
         if (ui_key(K_F)) app_cmd(CMD_USE_ITEM, me()->hotbar, 0, 0);
         if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, me()->hotbar, 0, DOWN(K_LSHIFT) ? 0 : 1);
     }
-    if (ui_key(K_E)) app_cmd(CMD_INTERACT, 0, 0, 0);
+    if (ui_key(K_E) && !used_e) app_cmd(CMD_INTERACT, 0, 0, 0);
     if (ui_key(K_L)) piece_lock_next(s);
     if (ui_key(K_V)) g.third_person = !g.third_person;
 }
@@ -600,6 +601,8 @@ static void on_update(void *user, const eng_frame *f) {
         if (g.s && me()->life.dead) dead_draw(g.s);
         else if (g.s && g.won > 0) won_draw(g.s);
     }
+    static window shown;
+    if (shown != g.win) { if (shown == WIN_CRAFT || shown == WIN_STATION) craft_closed(); shown = g.win; }
     if (g.stat) timings(f);
     if (g.console) console_draw();
     ui_end(free_mouse() && !g.headless);

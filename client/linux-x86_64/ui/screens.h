@@ -13,6 +13,17 @@ void hud_draw(sim *s);
 void hud_event(sim *s, const sim_event *e);
 void hud_reset(void);
 void hud_note(color c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+#define C_LOST RGBA(250, 214, 96, 255)                  /* where one's things lie */
+/* harm.c: blows taken and dealt, the cause of death, the way back to one's things */
+void harm_reset(void);
+void harm_event(const sim *s, const sim_event *e);
+void harm_frame(const sim *s);
+void pain_draw(const sim *s);                           /* from which side */
+int foe_draw(const sim *s);                             /* whom one hit last, at the top. 1: it is there */
+float creature_health(const sim *s, u32 creature);      /* 0..1 */
+const char *death_cause(void);                          /* "" when unknown */
+int grave_marks(vec3 *out, int max);                    /* where one's things lie, the last death first */
+int grave_empty(const sim *s, u32 at);                  /* a box with one's things */
 /* emotes.c: X tapped waves, held it opens a wheel of emotes */
 int emote_keys(const eng_input *in, int allowed);       /* once a frame. 1: the wheel has the mouse */
 void emote_draw(void);
@@ -26,6 +37,7 @@ color quality_color(int quality);
 /* craft.c */
 void craft_draw(sim *s, rect r);
 void craft_select(int recipe);
+void craft_closed(void);                                /* the window went: what was searched for goes too */
 void craft_sources(const content *c, const ingredient *q, char *out, size_t size);     /* "Fallen branches, Dead tree" */
 int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
 /* research.c */
