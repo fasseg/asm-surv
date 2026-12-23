@@ -173,7 +173,7 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
     if (groups & AG_MOVE) { place_x(b, &a->pos); Q(a->vel.x, -40, 40, 9); Q(a->vel.y, -40, 40, 9); Q(a->vel.z, -40, 40, 9); }
     if (groups & AG_LOOK) { bits_angle(b, &a->yaw, 11); if (kind == NK_PLAYER) Q(a->pitch, -1.6f, 1.6f, 9); }
     if (groups & AG_GEAR) {
-        if (kind == NK_PLAYER) { bits_uint(b, &a->look, 0, ~0u); item_x(b, &a->def, c); for (int i = 0; i < WEAR_COUNT; i++) item_x(b, &a->worn[i], c); }
+        if (kind == NK_PLAYER) { bits_uint(b, &a->look, 0, LOOK_MAX); item_x(b, &a->def, c); for (int i = 0; i < WEAR_COUNT; i++) item_x(b, &a->worn[i], c); }
         else { BITS_UINT(b, a->def, 0, MAX_CREATURE_DEFS - 1); if (!b->writing && c && a->def >= c->creature_count) { b->bad = 1; a->def = 0; } }
     }
     if (groups & AG_ACT) {
@@ -337,7 +337,7 @@ void proto_own_person_x(bitio *b, own_person *m) {
     tick_x(b, &m->joined); tick_x(b, &m->invited); tick_x(b, &m->grace_until); tick_x(b, &m->unstuck); tick_x(b, &m->founder_seen); tick_x(b, &m->unstuck_at); tick_x(b, &m->fight_until);
 }
 void proto_own_show_x(bitio *b, own_show *m) {
-    bits_uint(b, &m->look, 0, ~0u); BITS_UINT(b, m->hits, 0, 255); BITS_UINT(b, m->hit_from, 0, 3);
+    bits_uint(b, &m->look, 0, LOOK_MAX); BITS_UINT(b, m->hits, 0, 255); BITS_UINT(b, m->hit_from, 0, 3);
     BITS_UINT(b, m->doing, 0, DOING_COUNT - 1);
     if (!m->doing) return;
     BITS_UINT(b, m->doing_arg, 0, 7); tick_x(b, &m->since); tick_x(b, &m->until);

@@ -266,14 +266,13 @@ static void c_cull(int argc, const char **argv) { NUMBER(v, 1, 1); eng_debug_set
 
 static void c_open(int argc, const char **argv) { const int w = argc > 1 ? one_of(window_ids, COUNT(window_ids), argv[1]) : 0; if (w < 0) console_print("no such window"); else app_open((window)w); }
 static void c_look(int argc, const char **argv) { NUMBER(y, 1, 0); NUMBER(p, 2, 0); g.yaw = y * PI_F / 180; g.pitch = clampf(p, -89, 89) * PI_F / 180; }
-/* Somebody else is here: turn to the nearest */
 static void c_looks(int argc, const char **argv) {
     NEED_GAME
     if (argc > 1) {
         char *end;
         const unsigned long v = strtoul(argv[1], &end, 0);
         if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) { console_print("looks [number], 0 for your own"); return; }
-        me()->look = v ? (u32)v : app_own_look();
+        me()->look = v ? look_make(look_of((u32)v)) : app_own_look();
         person_look(me());
     }
     console_print("looks %u", me()->look);
@@ -285,6 +284,7 @@ static void c_emote(int argc, const char **argv) {
     if (e >= 0) { app_cmd(CMD_EMOTE, (u32)e, 0, 0); return; }
     for (int i = 0; i < EMOTE_COUNT; i++) console_print("%s", emote_names[i]);
 }
+/* Somebody else is here: turn to the nearest */
 static void c_face(int argc, const char **argv) {
     (void)argc; (void)argv;
     if (!g.s) return;

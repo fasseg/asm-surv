@@ -45,6 +45,23 @@ static void test_looks(void) {
     u8 key[32], other[32];
     memset(key, 7, 32); memcpy(other, key, 32); other[31] ^= 1;
     CHECK(sim_look_of(key) && sim_look_of(key) == sim_look_of(key) && sim_look_of(key) != sim_look_of(other));
+    /* Any number is a look, and only the choices are kept */
+    rng r = rng_seed(4);
+    u32 used = 0;
+    int kinds[LOOK_SHIRTS] = { 0 };
+    for (int i = 0; i < 20000; i++) {
+        const u32 any = rng_u32(&r);
+        const look_parts p = look_of(any), q = look_of(look_make(p));
+        CHECK(p.face < LOOK_FACES && p.skin < LOOK_SKINS && p.hair < LOOK_HAIRS && p.hair_tint < LOOK_HAIR_TINTS && p.eyes < LOOK_EYES && p.shirt < LOOK_SHIRTS);
+        CHECK(!memcmp(&p, &q, sizeof p) && look_make(q) == look_make(p) && look_make(p) && look_make(p) <= LOOK_MAX, "%x", any);
+        memcpy(key, &any, 4);
+        const u32 look = sim_look_of(key);
+        CHECK(look == look_make(look_of(look)));
+        used |= look; kinds[look_of(look).shirt]++;
+    }
+    memset(key, 7, 32);
+    CHECK(used <= LOOK_MAX);
+    for (int i = 0; i < LOOK_SHIRTS; i++) CHECK(kinds[i] > 20000 / LOOK_SHIRTS / 2, "shirt %d: %d of 20000", i, kinds[i]);
     begin();
     CHECK(S->players[0].look && S->players[1].look && S->players[0].look != S->players[1].look && S->players[1].look != S->players[2].look, "without keys they differ as well");
     const int slot = sim_player_join(S, key, "Seven");

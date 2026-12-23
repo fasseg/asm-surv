@@ -17,8 +17,7 @@ static float flat_dist(vec3 a, vec3 b) { const float x = a.x - b.x, z = a.z - b.
 
 u32 sim_look_of(const u8 id[32]) {
     const u64 h = hash_bytes(id, 32, LOOK_SEED);
-    const u32 look = hash_u32((u32)(h ^ h >> 32));
-    return look ? look : 1;
+    return look_make(look_of(hash_u32((u32)(h ^ h >> 32))));       /* only what shows is kept */
 }
 
 int piece_is_seat(const content *c, u32 def) { return def < (u32)c->piece_count && !strcmp(c->pieces[def].id, "chair"); }

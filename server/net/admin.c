@@ -145,7 +145,7 @@ int admin_run(sim *s, u32 who, const char *text, char *reply, size_t size, sim_c
             char *end;
             const unsigned long v = strtoul(argv[1], &end, 0);
             if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) return SAY("looks [number], 0 for your own");
-            p->look = (u32)v;
+            p->look = v ? look_make(look_of((u32)v)) : 0;
             person_look(p);
         }
         return SAY("looks %u", p->look);

@@ -751,6 +751,7 @@ static void mend_people(sim *n, u32 version) {
         sim_name_clean(name, q->name, NAME_SIZE); memcpy(q->name, name, NAME_SIZE);
         player *const p = q->slot < MAX_PLAYERS ? &n->players[q->slot] : &q->saved;
         p->used = 1; p->person = (u16)i;
+        if (p->look) p->look = look_make(look_of(p->look));       /* there may have been more to choose from */
         if (n->rules.online && version < 4) person_look(p);
         if (p->seat && !n->pieces[p->seat - 1].used) p->seat = 0;
         if (q->slot >= MAX_PLAYERS) { q->slot = NOBODY; p->online = 0; }

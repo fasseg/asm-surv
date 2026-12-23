@@ -1402,11 +1402,11 @@ static void test_saved(void) {
     run(2);
     CHECK(S->players[1].life.sleeping && S->players[1].doing == DOING_LIE && S->players[1].doing_arg == 1 && S->players[1].seat == 4, "who slept lies in the bed now");
     CHECK(sim_player_join(S, key, "Away") == 2 && has(2, "plank") == 13 && S->players[2].look == sim_look_of(key));
-    S->players[2].look = 1234567;                                      /* an admin's doing: kept */
+    S->players[2].look = look_make(look_of(1234567));                                      /* an admin's doing: kept */
     const player was[2] = { S->players[1], S->players[2] };
     const u64 as = sim_hash(S);
     CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0 && sim_hash(S) == as, "%s", error);
-    CHECK(S->players[1].doing == DOING_LIE && S->players[1].seat == 4 && S->players[1].doing_since == was[0].doing_since && v3_dist(S->players[1].stood, was[0].stood) == 0 && S->players[2].look == 1234567);
+    CHECK(S->players[1].doing == DOING_LIE && S->players[1].seat == 4 && S->players[1].doing_since == was[0].doing_since && v3_dist(S->players[1].stood, was[0].stood) == 0 && S->players[2].look == look_make(look_of(1234567)));
     damage(S, "tests/players_v3.sav", "PERSCREWPIEC", 160, "a version 3 save");
     sim_destroy(S);
 

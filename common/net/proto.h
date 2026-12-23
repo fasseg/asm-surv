@@ -100,7 +100,7 @@ typedef struct net_actor {
     u16 worn[WEAR_COUNT];           /* players */
     u16 flags;                      /* creatures use the low eight only */
     u8 anim;                        /* creature: clip */
-    u32 look;                       /* players, with their gear: sim_look_of their key, unless an admin changed it. Says nothing of the key */
+    u32 look;                       /* players, with their gear: look_make in sim/sim.h: what shows, nothing else of the key */
     u8 doing, doing_arg;            /* players: doing_kind and what belongs to it (sim.h) */
     u16 doing_since;                /* the tick it began, its low 16 bits. Never how long ago: that would be news in every snapshot */
     u8 hits, hit_from;              /* players: counts every blow taken; where the last came from: 0 front, 1 right, 2 back, 3 left */

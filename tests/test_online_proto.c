@@ -122,7 +122,7 @@ static void make(rng *r, int kind, any *m) {
                                 .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u16)(rng_u32(r) % (kind == K_PLAYER ? 512 : 256)), .anim = kind == K_PLAYER ? 0 : (u8)(rng_u32(r) % 16),
                                 .draw = kind == K_PLAYER ? (u8)(rng_u32(r) % 16) : 0, .empty = kind == K_PLAYER && rng_u32(r) % 2 };
         if (kind == K_PLAYER) {
-            m->actor.look = rng_u32(r); m->actor.hits = (u8)rng_u32(r); m->actor.hit_from = (u8)(rng_u32(r) % 4); m->actor.doing = (u8)(rng_u32(r) % DOING_COUNT);
+            m->actor.look = rng_u32(r) & LOOK_MAX; m->actor.hits = (u8)rng_u32(r); m->actor.hit_from = (u8)(rng_u32(r) % 4); m->actor.doing = (u8)(rng_u32(r) % DOING_COUNT);
             if (m->actor.doing) { m->actor.doing_arg = (u8)(rng_u32(r) % 8); m->actor.doing_since = (u16)rng_u32(r); }
         }
         for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
@@ -186,7 +186,7 @@ static void make(rng *r, int kind, any *m) {
     case K_FOLK: m->folk = (proto_folk){ rng_u32(r) % FK_COUNT, rng_u32(r) % (PROTO_FOLK + 1) }; break;
     case K_SHOW:
         memset(&m->show, 0, sizeof m->show);
-        m->show.look = rng_u32(r); m->show.hits = (u8)rng_u32(r); m->show.hit_from = (u8)(rng_u32(r) % 4); m->show.doing = (u8)(rng_u32(r) % DOING_COUNT);
+        m->show.look = rng_u32(r) & LOOK_MAX; m->show.hits = (u8)rng_u32(r); m->show.hit_from = (u8)(rng_u32(r) % 4); m->show.doing = (u8)(rng_u32(r) % DOING_COUNT);
         if (m->show.doing) { m->show.doing_arg = (u8)(rng_u32(r) % 8); m->show.since = some64(r); m->show.until = rng_u32(r) % 2 ? some64(r) : 0; m->show.yaw = some(r, -3, 3); m->show.stood = somewhere(r); }
         break;
     case K_WHO: m->who = (net_person){ .index = rng_u32(r) % MAX_PEOPLE, .used = rng_u32(r) % 4 != 0, .slot = NOBODY };

@@ -122,9 +122,9 @@ static void play(float delay, float loss) {
 
     /* Another look: for admins */
     client_admin(O.cl[B], "looks 77"); online_run(&O, 60);
-    CHECK(S->players[pb].look != 77);
+    CHECK(S->players[pb].look == sim_look_of(O.cid[B].pk));
     client_admin(O.cl[A], "looks 77"); online_run(&O, 60);
-    CHECK(ada->look == 77); same("another face");
+    CHECK(ada->look == look_make(look_of(77))); same("another face");
     client_admin(O.cl[A], "looks 0"); online_run(&O, 60);
     CHECK(ada->look == sim_look_of(O.cid[A].pk)); same("her own face again");
     /* Emotes as fast as the line carries them: a few get through, the rest are dropped at the door */

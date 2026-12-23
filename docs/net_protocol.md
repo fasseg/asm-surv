@@ -667,7 +667,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | `PM_SHOTS` | s → c | unreliable | what flies, burns or lies armed near you: up to 48, with every snapshot while there is any | 863 |
 | `PM_MATES` | s → c | unreliable | where the people of your crew are, to the metre, once a second, wherever they are | 83 |
 | `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 53 each, 11 to 15 typically |
-| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing) | 313, 494, 109, 14, 22, 263, 456, 60, 45 |
+| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing) | 313, 494, 109, 14, 22, 263, 456, 60, 44 |
 | `PM_FOLK` | s → c | state | who is who: up to 96 people (index, name, crew, slot while in the world), crews (members, founder, name) or bases (holder, size) | 22, 55, 4 each |
 | `PM_THINGS` | s → c | bulk | what stands and lies in one 256 m square: pieces (with owner, lock, base), devices (with their user), links, containers from outside, drops, changed nodes; or "gone" | 32, 18, 6, 19, 40, 7 each; 30,000 a message |
 | `PM_SETTLED` | s → c | bulk | all that is near you has been told: after joining and after every larger load | 1 |
@@ -743,7 +743,7 @@ Measured, two clients, 40 s of walking, turning, strafing, jumping (`test_online
 type 8 | tick 32 | newest input taken 32 | own body, exact | [own numbers] | [sky] | entities ... | 0
 entity:  1 | kind 1 | index | groups 1..16 | the groups' bits
 groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOOK yaw 11, pitch 9
-         GEAR players: look 32, held item, what is worn. Creature: its kind   ACT creature: 8 flags, 4 bits of animation
+         GEAR players: look 25, held item, what is worn. Creature: its kind   ACT creature: 8 flags, 4 bits of animation
          16 = gone                                                                 player: 9 flags, draw 4, loaded 1, blows 8, side 2,
                                                                                    does something 1: what 4, argument 3, since 16
 ```
@@ -776,7 +776,7 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
 | its own body, health, hunger, weight, spawn | yes, exact |
 | other players: place, view, held and worn item, pose, bow draw, loaded or not, asleep, what they are seen doing and since when, the side a blow came from | within 250 m and not hidden |
 | other players: health, bag, research, skills, name of what they craft | never. A hit shows as a counter going up |
-| other players: the number their face, hair and shirt are drawn from | with the above. It is a hash of the public key without a secret, so that a player looks the same on every server; who collects such numbers can tell that it is the same player |
+| other players: their look (sex, face, skin, hair and its colour, eyes, shirt) | with the above. The choices themselves (`look_make`), drawn from a hash of the public key; no more of the hash travels or is saved. The same key gives the same visible look on every server, by design |
 | creatures: place, kind, clip | within 250 m and not hidden |
 | creatures: health, target, mode | never |
 | pieces, devices, links, containers from outside, drops, felled trees and mined rocks | by 256 m squares of the map around the player (`things.c`); health and stability included |

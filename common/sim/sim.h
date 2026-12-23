@@ -58,6 +58,20 @@ extern const char *const emote_names[EMOTE_COUNT];   /* lower case, as the conso
 extern const float emote_seconds[EMOTE_COUNT];       /* how long each is shown. 0: until something ends it */
 extern const float doing_seconds[DOING_COUNT];       /* the same for what is over by itself */
 
+/* A player's look, drawn from their key. Models: char_<man|woman>_<face>_<skin>, hair_<man|woman>_<hair>; gear for her is wear_<name>_w.
+ * The number holds the choices and nothing else of the key: bits 0 woman, 1 face, 4 skin, 8 hair, 12 its tint, 16 eyes, 20 shirt, and
+ * LOOK_DRAWN, because 0 means that nobody has drawn yet. The counts may grow to what a field holds: any number is a look */
+enum { LOOK_FACES = 4, LOOK_SKINS = 3, LOOK_HAIRS = 6, LOOK_HAIR_TINTS = 6, LOOK_EYES = 4, LOOK_SHIRTS = 8, LOOK_DRAWN = 1 << 24, LOOK_MAX = 2 * LOOK_DRAWN - 1 };
+static_assert(LOOK_FACES <= 8 && LOOK_SKINS <= 16 && LOOK_HAIRS <= 16 && LOOK_HAIR_TINTS <= 16 && LOOK_EYES <= 16 && LOOK_SHIRTS <= 16);
+typedef struct look_parts { u8 woman, face, skin, hair, hair_tint, eyes, shirt; } look_parts;
+static inline look_parts look_of(u32 look) {
+    return (look_parts){ look & 1, (u8)((look >> 1 & 7) % LOOK_FACES), (u8)((look >> 4 & 15) % LOOK_SKINS), (u8)((look >> 8 & 15) % LOOK_HAIRS),
+                         (u8)((look >> 12 & 15) % LOOK_HAIR_TINTS), (u8)((look >> 16 & 15) % LOOK_EYES), (u8)((look >> 20 & 15) % LOOK_SHIRTS) };
+}
+static inline u32 look_make(look_parts p) {
+    return LOOK_DRAWN | (u32)p.woman | (u32)p.face << 1 | (u32)p.skin << 4 | (u32)p.hair << 8 | (u32)p.hair_tint << 12 | (u32)p.eyes << 16 | (u32)p.shirt << 20;
+}
+
 typedef struct player {
     u8 used, online;                       /* used: the slot belongs to somebody. online: in the world right now */
     u8 id[32];                             /* public key of the owner. Reserved: the server fills it in, the sim only keeps it */
@@ -91,7 +105,7 @@ typedef struct player {
     u64 since;                             /* the tick they came into the world */
     u64 unstuck_at; vec3 unstuck_pos; float unstuck_health;   /* CMD_UNSTUCK waits until then, standing there unharmed */
     /* How they look and what they are seen doing (doing.c). For show, except that who sits or lies stays put */
-    u32 look;                              /* sim_look_of their key. 0: nobody asked yet, only in a game alone */
+    u32 look;                              /* look_make of the choices. 0: nobody asked yet, only in a game alone */
     u8 doing, doing_arg;                   /* doing_kind. arg: which emote; WORK: 1 at a device, 0 in a box; LIE: 1 in a bed, 0 on the ground */
     u8 hits, hit_from;                     /* counts every blow taken, and from where the last came: 0 front, 1 right, 2 back, 3 left */
     u64 doing_since, doing_until;          /* ticks. until 0: no end of its own */
@@ -444,7 +458,7 @@ void player_hurt(sim *s, u32 who, float amount, vec3 from);                  /* 
 void player_tick(sim *s, u32 who, const sim_input *in);
 vec3 player_eye(const sim *s, u32 who);
 /* doing.c */
-u32 sim_look_of(const u8 id[32]);                                            /* the same for a key everywhere, never 0 */
+u32 sim_look_of(const u8 id[32]);                                            /* the look that goes with a key, the same everywhere, never 0 */
 int piece_is_seat(const content *c, u32 def);
 int player_rests(const player *p);                                           /* sits or lies: the body stays where it is */
 void player_do(sim *s, u32 who, doing_kind what, u32 arg, float seconds);    /* 0 seconds: no end of its own */
