@@ -1,4 +1,47 @@
 #include "net/own.h"
+#include <stdlib.h>
+
+/* --- remains: the few containers that are somebody's and not empty, found by what changed --- */
+
+#define TOGETHER 6.0f               /* metres: what lies this close is one place */
+typedef struct grave { u32 box; u16 person; vec3 pos; } grave;
+struct own_graves { u64 tick; u32 version; int count, cap, top; grave *at; };
+
+own_graves *own_graves_create(void) { own_graves *const g = calloc(1, sizeof *g); if (!g) die("out of memory"); g->tick = ~0ull; return g; }
+void own_graves_destroy(own_graves *g) { if (g) free(g->at); free(g); }
+
+static void grave_look(own_graves *g, const sim *s, u32 i) {
+    const container *const k = &s->containers[i];
+    int holds = 0, at = 0;
+    if (k->used && k->kind == 2 && k->owner == NONE32 && k->player < MAX_PEOPLE) for (int q = 0; q < k->slots && !holds; q++) holds = !stack_empty(&k->slot[q]);
+    while (at < g->count && g->at[at].box != i) at++;
+    if (at < g->count) {
+        if (holds && g->at[at].person == k->player && !memcmp(&g->at[at].pos, &k->pos, sizeof k->pos)) return;
+        memmove(g->at + at, g->at + at + 1, sizeof *g->at * (size_t)(--g->count - at));
+        g->version++;
+    }
+    if (!holds) return;
+    if (g->count == g->cap && !(g->at = realloc(g->at, sizeof *g->at * (size_t)(g->cap = g->cap ? 2 * g->cap : 64)))) die("out of memory");
+    g->at[g->count++] = (grave){ i, k->player, k->pos };       /* the newest last */
+    g->version++;
+}
+void own_graves_tick(own_graves *g, const sim *s) {
+    const sim_stamps *const st = s->stamps;
+    const int all = !st || s->tick != g->tick + 1, top = maxi(s->container_top, g->top);     /* a tick that was not looked at: everything again */
+    g->tick = s->tick; g->top = s->container_top;
+    if (!all && !st->changed[STAMP_CONTAINER]) return;
+    for (int i = s->layout->loot_count; i < top && i < MAX_CONTAINERS; i++) if (all || st->container[i] == s->tick) grave_look(g, s, (u32)i);
+}
+/* One's places, the last death first */
+static void left_of(const own_graves *g, u32 whose, own_left *out) {
+    out->count = 0;
+    for (int i = g->count - 1; i >= 0 && out->count < OWN_PLACES; i--) {
+        if (g->at[i].person != whose) continue;
+        int near = 0;
+        for (u32 k = 0; k < out->count && !near; k++) near = v3_dist(out->pos[k], g->at[i].pos) < TOGETHER;
+        if (!near) out->pos[out->count++] = g->at[i].pos;
+    }
+}
 
 #define SKILL_STEPS 16383
 static u16 skill_step(float v) { return (u16)lroundf(clampf(v, 0, 100) * (SKILL_STEPS / 100.0f)); }
@@ -9,7 +52,7 @@ static int same_stack(const item_stack *a, const item_stack *b) {
 }
 static int same_stacks(const item_stack *a, const item_stack *b, int n) { for (int i = 0; i < n; i++) if (!same_stack(&a[i], &b[i])) return 0; return 1; }
 
-u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *buf, u32 cap) {
+u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *seen, own_seen *next, u8 *buf, u32 cap) {
     const player *const p = &s->players[who];
     const u32 tick = (u32)s->tick;
     u32 parts = 0, type = PM_OWN;
@@ -111,14 +154,21 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
     if (!seen->any || self.person != o->person || self.crew != o->crew || self.invite != o->invite || self.grace_crew != o->grace_crew || self.grace_person != o->grace_person || self.rights != o->rights
         || self.pieces != o->pieces || self.devices != o->devices || self.joined != o->joined || self.invited != o->invited || self.grace_until != o->grace_until || self.unstuck != o->unstuck
         || self.unstuck_at != o->unstuck_at || self.fight_until != o->fight_until || self.founder_seen != o->founder_seen) { parts |= OWN_PERSON; next->person = self; }
-    own_show show = { .look = p->look, .doing = p->doing, .hits = p->hits, .hit_from = p->hit_from };
+    own_show show = { .look = p->look, .doing = p->doing, .hits = p->hits, .hit_from = p->hit_from, .harm = p->life.dead ? p->harm : 0, .harm_what = p->life.dead && p->harm ? p->harm_what : 0 };
     if (p->doing) {
         show.doing_arg = p->doing_arg; show.since = p->doing_since; show.until = p->doing_until;
         if (player_rests(p)) { show.yaw = p->seat_yaw; show.stood = p->stood; }
     }
     const own_show *const w = &seen->show;
     if (!seen->any || show.look != w->look || show.doing != w->doing || show.doing_arg != w->doing_arg || show.hits != w->hits || show.hit_from != w->hit_from
-        || show.since != w->since || show.until != w->until || show.yaw != w->yaw) { parts |= OWN_SHOW; next->show = show; }
+        || show.since != w->since || show.until != w->until || show.yaw != w->yaw || show.harm != w->harm || show.harm_what != w->harm_what) { parts |= OWN_SHOW; next->show = show; }
+    /* Where one's remains lie: looked up again only when any remains anywhere changed */
+    own_left left = { 0 };
+    if (graves && (!seen->any || seen->left_version != graves->version)) {
+        left_of(graves, me, &left);
+        next->left_version = graves->version;
+        if (!seen->any || left.count != seen->left.count || memcmp(left.pos, seen->left.pos, sizeof left.pos[0] * left.count)) { parts |= OWN_LEFT; next->left = left; }
+    }
     if (!parts) return 0;
 
     bitio b = bits_writer(buf, cap);
@@ -133,5 +183,6 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
     if (parts & OWN_PANEL) proto_own_panel_x(&b, &panel, s->c);
     if (parts & OWN_PERSON) proto_own_person_x(&b, &self);
     if (parts & OWN_SHOW) proto_own_show_x(&b, &show);
+    if (parts & OWN_LEFT) proto_own_left_x(&b, &left);
     return b.bad ? 0 : (u32)bits_size(&b);
 }

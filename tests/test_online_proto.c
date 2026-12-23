@@ -8,15 +8,15 @@ typedef union any {
     proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
     item_stack stack; proto_things things; net_thing thing; proto_shots shots;
-    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person; own_show show;
+    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person; own_show show; own_left left;
     proto_hush hush; proto_mates mates; proto_folk folk; net_person who; net_crew crew_; net_base base; proto_bans bans; proto_case case_;
 } any;
 enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
        K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS,
-       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, K_SHOW, KINDS };
+       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, K_SHOW, K_VITAL, K_LEFT, KINDS };
 static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
                                                  "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots",
-                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case", "own looks" };
+                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case", "own looks", "creature with its health", "own remains" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -48,6 +48,8 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_SHOTS: proto_shots_x(b, &m->shots, c); break;
     case K_PERSON: proto_own_person_x(b, &m->person); break;
     case K_SHOW: proto_own_show_x(b, &m->show); break;
+    case K_VITAL: proto_actor_x(b, &m->actor, NK_CREATURE, AG_ALL | AG_VITAL, c); break;
+    case K_LEFT: proto_own_left_x(b, &m->left); break;
     case K_HUSH: proto_hush_x(b, &m->hush); break;
     case K_MATES: proto_mates_x(b, &m->mates); break;
     case K_FOLK: proto_folk_x(b, &m->folk); break;
@@ -117,7 +119,8 @@ static void make(rng *r, int kind, any *m) {
         m->world.weather.intensity = some(r, 0, 1); m->world.weather.wind = some(r, 0, 20); m->world.weather.wind_yaw = some(r, -3, 3); m->world.weather.cloud = some(r, 0, 1);
         m->world.weather.rain = some(r, 0, 1); m->world.weather.snow = some(r, 0, 1); m->world.weather.dust = some(r, 0, 1); m->world.weather.acid = some(r, 0, 1); m->world.weather.flood = some(r, 0, 3);
         break;
-    case K_PLAYER: case K_CREATURE:
+    case K_PLAYER: case K_CREATURE: case K_VITAL:
+        if (kind == K_VITAL) { make(r, K_CREATURE, m); m->actor.vital = (u8)(rng_u32(r) % (VITAL_FULL + 1)); m->actor.told = 1; break; }
         m->actor = (net_actor){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .yaw = some(r, -3, 3), .pitch = kind == K_PLAYER ? some(r, -1.5f, 1.5f) : 0,
                                 .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u16)(rng_u32(r) % (kind == K_PLAYER ? 512 : 256)), .anim = kind == K_PLAYER ? 0 : (u8)(rng_u32(r) % 16),
                                 .draw = kind == K_PLAYER ? (u8)(rng_u32(r) % 16) : 0, .empty = kind == K_PLAYER && rng_u32(r) % 2 };
@@ -187,8 +190,10 @@ static void make(rng *r, int kind, any *m) {
     case K_SHOW:
         memset(&m->show, 0, sizeof m->show);
         m->show.look = rng_u32(r) & LOOK_MAX; m->show.hits = (u8)rng_u32(r); m->show.hit_from = (u8)(rng_u32(r) % 4); m->show.doing = (u8)(rng_u32(r) % DOING_COUNT);
+        if (rng_u32(r) % 2) { m->show.harm = (u8)(1 + rng_u32(r) % (HARM_COUNT - 1)); m->show.harm_what = (u16)(rng_u32(r) % (MAX_PEOPLE + 1)); }
         if (m->show.doing) { m->show.doing_arg = (u8)(rng_u32(r) % 8); m->show.since = some64(r); m->show.until = rng_u32(r) % 2 ? some64(r) : 0; m->show.yaw = some(r, -3, 3); m->show.stood = somewhere(r); }
         break;
+    case K_LEFT: m->left = (own_left){ .count = rng_u32(r) % (OWN_PLACES + 1) }; for (u32 i = 0; i < m->left.count; i++) m->left.pos[i] = somewhere(r); break;
     case K_WHO: m->who = (net_person){ .index = rng_u32(r) % MAX_PEOPLE, .used = rng_u32(r) % 4 != 0, .slot = NOBODY };
         if (m->who.used) { m->who.here = rng_u32(r) & 1; if (m->who.here) m->who.slot = (u16)(rng_u32(r) % MAX_PLAYERS); m->who.crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)); snprintf(m->who.name, NAME_SIZE, "%s", rng_u32(r) % 2 ? "Ada" : "Bob the Builder ~{}"); }
         break;
@@ -274,6 +279,16 @@ static void test_values(void) {
         make(&r, K_SHOW, &m);
         get(K_SHOW, &back, buf, put(K_SHOW, &m, buf, sizeof buf), &C);
         CHECK(!memcmp(&back.show, &m.show, sizeof m.show));
+        /* A creature's health to the step, and where one's remains lie to the metre */
+        make(&r, K_VITAL, &m);
+        get(K_VITAL, &back, buf, put(K_VITAL, &m, buf, sizeof buf), &C);
+        CHECK(back.actor.told && back.actor.vital == m.actor.vital && back.actor.flags == m.actor.flags && back.actor.anim == m.actor.anim, "health %d came as %d", m.actor.vital, back.actor.vital);
+        get(K_CREATURE, &back, buf, put(K_CREATURE, &m, buf, sizeof buf), &C);
+        CHECK(!back.actor.told && back.actor.flags == m.actor.flags, "and is not there when it was not said");
+        make(&r, K_LEFT, &m);
+        get(K_LEFT, &back, buf, put(K_LEFT, &m, buf, sizeof buf), &C);
+        CHECK(back.left.count == m.left.count);
+        for (u32 i = 0; i < m.left.count; i++) CHECK(fabsf(back.left.pos[i].x - m.left.pos[i].x) <= 0.51f && fabsf(back.left.pos[i].y - m.left.pos[i].y) <= 0.51f && fabsf(back.left.pos[i].z - m.left.pos[i].z) <= 0.51f, "place %u", i);
         /* The own body: bit for bit, the prediction replays on it */
         make(&r, K_SELF, &m);
         get(K_SELF, &back, buf, put(K_SELF, &m, buf, sizeof buf), &C);
@@ -421,7 +436,7 @@ static void test_fuzz(int rounds) {
         if (kind == K_BODY) { CHECK(back.body.held == NONE16 || back.body.held < C.item_count); for (int i = 0; i < WEAR_COUNT; i++) CHECK(back.body.worn[i] == NONE16 || back.body.worn[i] < C.item_count); }
         if (kind == K_WORLD) CHECK(isfinite(back.world.time) && isfinite(back.world.weather.rain + back.world.weather.wind + back.world.weather.flood));
         if (kind == K_PLAYER) CHECK(back.actor.def == NONE16 || back.actor.def < C.item_count);
-        if (kind == K_CREATURE) CHECK(back.actor.def < C.creature_count);
+        if (kind == K_CREATURE || kind == K_VITAL) CHECK(back.actor.def < C.creature_count && back.actor.vital <= VITAL_FULL);
         if (kind == K_PLAYER || kind == K_CREATURE) CHECK(fabsf(back.actor.pos.x) <= WORLD_HALF && fabsf(back.actor.pos.z) <= WORLD_HALF && fabsf(back.actor.vel.y) <= 40);
         if (kind == K_STACK) CHECK(stack_empty(&back.stack) || (back.stack.item < C.item_count && (back.stack.material == 0xff || back.stack.material < C.material_count)));
         if (kind == K_THINGS) CHECK(back.things.kind < TK_COUNT && back.things.cell < THING_CELLS);
@@ -446,7 +461,8 @@ static void test_fuzz(int rounds) {
         if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
         if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
         if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PEOPLE))); }
-        if (kind == K_SHOW) CHECK(back.show.doing < DOING_COUNT && back.show.doing_arg < 16 && back.show.hit_from < 4 && isfinite(back.show.yaw));
+        if (kind == K_LEFT) { CHECK(back.left.count <= OWN_PLACES); for (u32 i = 0; i < back.left.count; i++) CHECK(fabsf(back.left.pos[i].x) <= WORLD_HALF && fabsf(back.left.pos[i].z) <= WORLD_HALF); }
+        if (kind == K_SHOW) CHECK(back.show.harm < HARM_COUNT && back.show.harm_what <= MAX_PEOPLE && (back.show.harm || !back.show.harm_what) && back.show.doing < DOING_COUNT && back.show.doing_arg < 16 && back.show.hit_from < 4 && isfinite(back.show.yaw));
         if (kind == K_PLAYER) CHECK(back.actor.doing < DOING_COUNT && back.actor.doing_arg < 16 && back.actor.hit_from < 4 && back.actor.flags < 512);
         if (kind == K_PERSON) CHECK((back.person.person == NONE16 || back.person.person < MAX_PEOPLE) && back.person.crew <= MAX_CREWS && back.person.invite <= MAX_CREWS && back.person.grace_crew <= MAX_CREWS && back.person.grace_person <= MAX_PEOPLE);
         if (kind == K_MATES) { CHECK(back.mates.count <= CREW_SIZE); for (u32 i = 0; i < back.mates.count; i++) CHECK(back.mates.slot[i] < MAX_PLAYERS && fabsf(back.mates.pos[i].x) <= WORLD_HALF && fabsf(back.mates.pos[i].z) <= WORLD_HALF); }

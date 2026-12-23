@@ -11,6 +11,7 @@ enum { SAMPLES = 6, DELAY = 6 /* ticks the others are shown in the past: 100 ms 
 typedef struct sample { u32 tick; vec3 pos, vel; } sample;
 typedef struct actor {
     u8 have, count, hits;
+    u8 told;                        /* creatures: their health has been said. Until then they count as whole */
     u32 stamp[AG_COUNT], floor;     /* floor: it left with this snapshot, older news of it are void */
     net_actor now;                  /* the newest of every group */
     u32 since;                      /* players: the tick what they do began, in full */
@@ -31,6 +32,7 @@ struct client {
     u16 own_parts;
     u64 entered;                            /* the server's tick when we came in, in full */
     own_person self;                        /* what PM_OWN last said of us */
+    own_left left;                          /* and where our remains lie */
     u32 hush;                               /* tenths of a second the server wants silence for, until somebody asked */
     proto_mates mates; u32 mates_tick;      /* where the crew is, and when that was said */
     struct { u64 id; char name[PROTO_NAME]; } ban[CLIENT_BANS]; int ban_count;     /* admins only */
@@ -74,6 +76,11 @@ int client_case_next(client *cl, char out[PROTO_CASE]) {
     return 1;
 }
 u32 client_hushed(client *cl) { const u32 t = cl->hush; cl->hush = 0; return t; }
+int client_left(const client *cl, vec3 *out, int max) {
+    const int n = mini((int)cl->left.count, max);
+    for (int i = 0; i < n; i++) out[i] = cl->left.pos[i];
+    return n;
+}
 int client_mate(const client *cl, u32 who, vec3 *pos) {
     if (cl->tick - cl->mates_tick > 5 * SIM_HZ) return 0;          /* no news for seconds: we are in no crew any more, or they are gone */
     for (u32 i = 0; i < cl->mates.count; i++) if (cl->mates.slot[i] == who) { *pos = cl->mates.pos[i]; return 1; }
@@ -270,7 +277,8 @@ static void show(client *cl) {
         a->anim_time += SIM_DT;
         c->used = 1; c->def = a->now.def; c->anim = a->now.anim; c->anim_time = a->anim_time;
         c->mode = a->now.flags & ACT_DEAD ? CM_DEAD : a->moving ? CM_WANDER : CM_IDLE;
-        c->hp = a->now.flags & ACT_DEAD ? 0 : 1;
+        /* as much as a bar needs: told for what is near, after us or fought by us, and whole until then */
+        c->hp = a->now.flags & ACT_DEAD ? 0 : s->c->creatures[c->def].hp * (a->told ? (float)maxi(a->now.vital, 1) / VITAL_FULL : 1);
         c->body.pos = a->pos; c->body.vel = a->vel; c->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
         c->yaw = c->target_yaw = a->yaw;
         c->target = c->base = NOBODY; c->body_id = PHYS_NONE; c->target_piece = NONE32;
@@ -533,7 +541,7 @@ static int folk_in(client *cl, bitio *b) {
 }
 
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
@@ -548,9 +556,13 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_PANEL) proto_own_panel_x(b, &m.panel, c);
     if (parts & OWN_PERSON) proto_own_person_x(b, &m.self);
     if (parts & OWN_SHOW) proto_own_show_x(b, &m.show);
+    if (parts & OWN_LEFT) proto_own_left_x(b, &m.left);
+    /* of what one died: a kind of creature there is, or a person, or nobody */
+    if ((parts & OWN_SHOW) && m.show.harm == HARM_CREATURE && m.show.harm_what > (u32)c->creature_count) b->bad = 1;
     if (b->bad || bits_left(b) >= 1) return -1;
     cl->n.own++;
     cl->own_parts |= (u16)parts;
+    if (parts & OWN_LEFT) cl->left = m.left;
     if (!s) return 0;
     player *const p = &s->players[cl->me];
     if (parts & OWN_BAG) for (int i = 0; i < OWN_SLOTS; i++) if (m.bag.mask >> i & 1) *(i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS]) = m.bag.slot[i];
@@ -584,7 +596,7 @@ static int own_in(client *cl, bitio *b) {
         }
     }
     if (parts & OWN_SHOW) {
-        p->look = m.show.look; p->hits = m.show.hits; p->hit_from = m.show.hit_from;
+        p->look = m.show.look; p->hits = m.show.hits; p->hit_from = m.show.hit_from; p->harm = m.show.harm; p->harm_what = m.show.harm_what;
         p->doing = m.show.doing; p->doing_arg = m.show.doing_arg; p->doing_since = m.show.since; p->doing_until = m.show.until; p->seat = 0;
         if (player_rests(p)) { p->seat_yaw = m.show.yaw; p->stood = m.show.stood; }
     }
@@ -679,9 +691,13 @@ static void snapshot(client *cl, bitio *b) {
         proto_actor_x(b, &in, (int)kind, groups, cl->cfg.c);
         if (b->bad) break;
         if (a->floor && (i32)(tick - a->floor) <= 0) continue;
+        if (in.told) groups |= AG_VITAL;        /* it came with what the creature does */
         for (int g = 0; g < AG_COUNT; g++) {
-            if (!(groups >> g & 1) || ((a->have >> g & 1) && (i32)(tick - a->stamp[g]) < 0)) continue;
-            a->stamp[g] = tick; a->have |= (u8)(1 << g);
+            const int had = 1 << g == AG_VITAL ? a->told : a->have >> g & 1;
+            if (!(groups >> g & 1) || (had && (i32)(tick - a->stamp[g]) < 0)) continue;
+            a->stamp[g] = tick;
+            if (1 << g == AG_VITAL) { a->now.vital = in.vital; a->told = 1; continue; }
+            a->have |= (u8)(1 << g);
             switch (1 << g) {
             case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); cl->n.player_moves += kind == NK_PLAYER; break;
             case AG_LOOK: a->now.yaw = in.yaw; a->now.pitch = in.pitch; break;

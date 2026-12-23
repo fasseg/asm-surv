@@ -1,6 +1,10 @@
 #include "net/snapshot.h"
 #include <stdlib.h>
 
+enum { VITAL_AT = 4 };              /* where AG_VITAL sits in a replica and in the wire form */
+static_assert(1 << VITAL_AT == AG_VITAL && VITAL_AT == AG_COUNT - 1);
+#define VITAL_MARK(v) (2u * (u32)(v) + 1)
+
 void snap_actor_of_player(const sim *s, u32 who, net_actor *a) {
     const player *p = &s->players[who];
     const item_stack *h = &p->bag[p->hotbar % HOTBAR];
@@ -16,7 +20,10 @@ void snap_actor_of_player(const sim *s, u32 who, net_actor *a) {
 }
 void snap_actor_of_creature(const sim *s, u32 index, net_actor *a) {
     const creature *c = &s->creatures[index];
+    const float full = maxf(s->c->creatures[c->def].hp, 1);
+    /* rounded up: only what is dead shows an empty bar */
     *a = (net_actor){ .pos = c->body.pos, .vel = c->body.vel, .yaw = c->yaw, .def = c->def, .anim = c->anim & 15,
+                      .vital = c->mode == CM_DEAD || c->hp <= 0 ? 0 : (u8)clampi((int)ceilf(c->hp / full * VITAL_FULL), 1, VITAL_FULL),
                       .flags = (u8)((c->body.grounded ? ACT_GROUNDED : 0) | (c->mode == CM_DEAD ? ACT_DEAD : 0)) };
     for (int i = 0; i < WEAR_COUNT; i++) a->worn[i] = NONE16;
 }
@@ -26,9 +33,10 @@ void snap_wire_make(snap_wire *w, const net_actor *a, int kind) {
     memset(w->bytes, 0, sizeof w->bytes);
     for (int g = 0; g < AG_COUNT; g++) {
         bitio b = bits_writer(w->bytes[g], SNAP_GROUP_BYTES);
-        proto_actor_x(&b, &copy, kind, 1u << g, 0);
+        /* a creature's health: what it does once more, with the health behind it. Its mark is of the health alone */
+        if (1 << g != AG_VITAL) proto_actor_x(&b, &copy, kind, 1u << g, 0); else if (kind == NK_CREATURE) proto_actor_x(&b, &copy, kind, AG_ACT | AG_VITAL, 0);
         w->bits[g] = (u8)b.at;
-        w->hash[g] = (u32)hash_bytes(w->bytes[g], SNAP_GROUP_BYTES, 77 + (u64)g) | 1;      /* never 0: that is "nothing sent yet" */
+        w->hash[g] = 1 << g == AG_VITAL ? VITAL_MARK(kind == NK_CREATURE ? copy.vital : VITAL_FULL) : (u32)hash_bytes(w->bytes[g], SNAP_GROUP_BYTES, 77 + (u64)g) | 1;      /* never 0: that is "nothing sent yet" */
     }
     w->pos = a->pos;
     w->used = 1;
@@ -65,16 +73,20 @@ void snap_verdict(snap_client *sc, u32 tag, int delivered) {
 }
 
 /* One candidate: what of this entity has the client not got? */
-static void consider(want *list, int *n, replica *r, const snap_wire *w, u32 id, int wanted, vec3 eye) {
+static void consider(want *list, int *n, replica *r, const snap_wire *w, u32 id, int wanted, int vital, vec3 eye) {
     if (!wanted || !w || !w->used) {
         if (r->known || (r->again & SNAP_GONE)) list[(*n)++] = (want){ .id = (u16)id, .groups = SNAP_GONE, .prio = 60000, .bits = 0, .r = r };
         return;
     }
-    u8 groups = r->known ? r->again & AG_ALL : AG_ALL;
+    u8 groups = r->known ? r->again & (AG_ALL | (vital ? AG_VITAL : 0)) : AG_ALL;
     u16 bits = 0;
-    for (int g = 0; g < AG_COUNT; g++) if (r->hash[g] != w->hash[g]) groups |= (u8)(1 << g);
+    for (int g = 0; g < AG_COUNT; g++) if (1 << g != AG_VITAL && r->hash[g] != w->hash[g]) groups |= (u8)(1 << g);
+    /* a client takes whoever it meets for whole: health is news only once it is not, and only to whom it concerns */
+    if (!r->known) r->hash[VITAL_AT] = VITAL_MARK(VITAL_FULL);
+    if (vital && r->hash[VITAL_AT] != w->hash[VITAL_AT]) groups |= AG_VITAL;
     if (!groups) { r->prio = 0; return; }
-    for (int g = 0; g < AG_COUNT; g++) if (groups >> g & 1) bits += w->bits[g];
+    if (groups & AG_VITAL) groups |= AG_ACT;            /* it rides on that group */
+    for (int g = 0; g < AG_COUNT; g++) if ((groups >> g & 1) && !(1 << g == AG_ACT && (groups & AG_VITAL))) bits += w->bits[g];
     /* Waiting makes it more urgent, the faster the nearer it is; what the client has never seen, and what it wears, at once */
     const float d = v3_dist(eye, w->pos);
     r->prio = (u16)mini(r->prio + 2 + (int)(600 / (d + 10)) + (r->known ? 0 : 200) + (groups & AG_GEAR ? 100 : 0), 50000);
@@ -127,22 +139,25 @@ int snap_build(snap_client *sc, const snap_job *j, u8 *out, int cap, u32 *tag) {
     /* Everybody else, most urgent first, while there is room */
     int n = 0;
     const vec3 eye = me->body.pos;
-    for (u32 i = 0; i < MAX_PLAYERS; i++) if (i != j->who) consider(list, &n, &sc->players[i], &j->cache->players[i], NK_PLAYER << NK_SHIFT | i, j->see->see_player[i], eye);
+    for (u32 i = 0; i < MAX_PLAYERS; i++) if (i != j->who) consider(list, &n, &sc->players[i], &j->cache->players[i], NK_PLAYER << NK_SHIFT | i, j->see->see_player[i], 0, eye);
     for (u32 i = 0; i < j->creatures && i < MAX_CREATURES; i++) {
         const int fake = j->decoy && i == j->decoy_index;
-        consider(list, &n, &sc->creatures[i], fake ? j->decoy : &j->cache->creatures[i], NK_CREATURE << NK_SHIFT | i, fake || j->see->see_creature[i], eye);
+        consider(list, &n, &sc->creatures[i], fake ? j->decoy : &j->cache->creatures[i], NK_CREATURE << NK_SHIFT | i, fake || j->see->see_creature[i], j->vital && (j->vital[i >> 3] >> (i & 7) & 1), eye);
     }
     qsort(list, (size_t)n, sizeof *list, by_prio);
     for (int i = 0; i < n && rec->count < SNAP_ENTRIES; i++) {
         const want *const w = &list[i];
         if (b.end - b.at < (u64)w->bits + 24) continue;                       /* this one waits; a smaller one may still fit */
-        u32 kind = w->id >> NK_SHIFT, index = w->id & NK_INDEX, groups = w->groups == SNAP_GONE ? 16 : w->groups;
+        u32 kind = w->id >> NK_SHIFT, index = w->id & NK_INDEX, groups = w->groups == SNAP_GONE ? 16 : w->groups & AG_ALL;
         flag = 1;
         bits_flag(&b, &flag); bits_uint(&b, &kind, 0, 1); bits_uint(&b, &index, 0, kind == NK_PLAYER ? MAX_PLAYERS - 1 : MAX_CREATURES - 1); bits_uint(&b, &groups, 1, 16);
         replica *const r = w->r;
         if (w->groups == SNAP_GONE) { *r = (replica){ .seq = { seq } }; }
         else {
-            for (int g = 0; g < AG_COUNT; g++) if (w->groups >> g & 1) { put_bits(&b, w->w->bytes[g], w->w->bits[g]); r->hash[g] = w->w->hash[g]; r->seq[g] = seq; }
+            for (int g = 0; g < AG_COUNT; g++) if (w->groups >> g & 1) {
+                if (!(1 << g == AG_ACT && (w->groups & AG_VITAL))) put_bits(&b, w->w->bytes[g], w->w->bits[g]);      /* VITAL_AT comes after and holds both */
+                r->hash[g] = w->w->hash[g]; r->seq[g] = seq;
+            }
             r->again &= (u8)~w->groups; r->known = 1; r->prio = 0;
         }
         rec->e[rec->count++] = (snap_entry){ w->id, w->groups };

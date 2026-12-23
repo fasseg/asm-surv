@@ -16,8 +16,16 @@ typedef struct own_seen {
     own_panel panel;
     own_person person;
     own_show show;
+    own_left left; u32 left_version;
 } own_seen;
 
+/* Whose remains lie where and still hold something. Kept up from the simulation's stamps, so that nobody has to go
+ * through every container for every player: call own_graves_tick after every sim_tick. */
+typedef struct own_graves own_graves;
+own_graves *own_graves_create(void);
+void own_graves_destroy(own_graves *g);
+void own_graves_tick(own_graves *g, const sim *s);
+
 /* Writes a PM_OWN message with what is new for `who`. Returns its length, 0 when there is nothing. `next` is what
- * `seen` has to become once the message is on its way: own_seen is only changed by the caller. */
-u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *buf, u32 cap);
+ * `seen` has to become once the message is on its way: own_seen is only changed by the caller. graves: 0 tells no places. */
+u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *seen, own_seen *next, u8 *buf, u32 cap);

@@ -33,6 +33,7 @@ typedef struct session {
     own_seen own;                   /* what it was told of its own bag and the like */
     u8 catching, settled;           /* a square new to it is on its way; it was told once that all is there */
     u8 shots_after; u32 shots_turn;
+    u8 fought[MAX_CREATURES / 8], vital[MAX_CREATURES / 8];   /* creatures it hit and still knows of; those whose health it is told */
     snap_wire decoy; u32 decoy_index; vec3 decoy_prev;
     u64 malformed;
     float rtt_ms, jitter_ms;
@@ -59,6 +60,7 @@ struct server {
     snap_cache cache;
     vec3 (*past_player)[MAX_PLAYERS], (*past_creature)[MAX_CREATURES], kept_player[MAX_PLAYERS], kept_creature[MAX_CREATURES];
     things *th;
+    own_graves *graves;
     u8 moved[MAX_CREATURES];
     u32 ctop;                       /* the most creature slots the world ever used: nobody looks further */
     sim_cmd cmds[SV_CMDS]; int cmd_count;
@@ -778,6 +780,39 @@ static void watch(server *sv) {
 
 /* --- telling the clients --- */
 
+/* What the events of this tick mean for who is told what: a creature somebody hit is theirs to follow, and a death is
+ * news for everybody. Only that it happened and how: never where */
+static void news(server *sv) {
+    sim *const s = sv->s;
+    for (int k = 0; k < s->event_count; k++) {
+        const sim_event *const e = &s->events[k];
+        if (e->kind == EV_HIT_CREATURE && e->index < MAX_CREATURES) { session *const x = of(sv, e->who); if (x) x->fought[e->index >> 3] |= (u8)(1 << (e->index & 7)); }
+        const u32 who = e->who, dead = person_of(s, who);
+        if (e->kind != EV_PLAYER_DIED || who >= MAX_PLAYERS) continue;
+        char text[PROTO_CHAT], name[PROTO_NAME];
+        snprintf(name, sizeof name, "%s", sv->body[who].name[0] ? sv->body[who].name : dead < MAX_PEOPLE ? s->people[dead].name : "Somebody");
+        harm_text(s, e->id, e->index, dead, name, text, sizeof text);
+        if (!text[0]) snprintf(text, sizeof text, "%s died", name);
+        for (int i = 0; i < SV_SESSIONS; i++) if (sv->sess[i].state == S_PLAYING && sv->sess[i].slot != who) line_to(sv, &sv->sess[i], MAX_PLAYERS, CHAT_SERVER, text);
+        if (!sv->cfg.quiet) log_msg("server: %s", text);
+    }
+}
+/* Whose health this client is told: of what is near, of what is after it, and of what it fights at any range. A decoy
+ * goes by the same rule */
+static void vital_update(server *sv, session *x, const guard_decoy *d) {
+    const sim *const s = sv->s;
+    const vec3 here = s->players[x->slot].body.pos;
+    for (u32 i = 0; i < x->ctop; i++) {
+        const creature *const c = &s->creatures[i];
+        const u8 bit = (u8)(1 << (i & 7));
+        int on;
+        if (x->decoy_on && i == x->decoy_index) on = d && v3_dist(d->pos, here) < INTEREST_NEAR;
+        else if (!c->used || !x->see.see_creature[i]) { on = 0; x->fought[i >> 3] &= (u8)~bit; }
+        else on = (x->fought[i >> 3] & bit) || c->target == x->slot || v3_dist(c->body.pos, here) < INTEREST_NEAR;
+        if (on) x->vital[i >> 3] |= bit; else x->vital[i >> 3] &= (u8)~bit;
+    }
+}
+
 static int small_sound(u32 kind) { return kind == EV_FOOTSTEP || kind == EV_JUMP || kind == EV_LAND || kind == EV_SPLASH; }
 
 static void events_out(server *sv) {
@@ -923,8 +958,8 @@ static void tell(server *sv) {
         if ((now + x->slot) % 3 == 1) {
             static own_seen next;
             u8 msg[8192];
-            const u32 len = own_make(s, x->slot, &x->own, &next, msg, sizeof msg);
-            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (((msg[1] | (u32)msg[2] << 8) & 511) + 1) >> k & 1; }
+            const u32 len = own_make(s, x->slot, sv->graves, &x->own, &next, msg, sizeof msg);
+            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (((msg[1] | (u32)msg[2] << 8) & OWN_ALL) + 1) >> k & 1; }
             else if (!len) x->own = next;
         }
         if ((now + x->slot) % 20 == 3) {
@@ -965,17 +1000,18 @@ static void tell(server *sv) {
         if (x->decoy_on) x->ctop = (u32)maxi((int)x->ctop, (int)x->decoy_index + 1);
         if (x->decoy_on) {
             net_actor a = { .pos = d->pos, .vel = v3_mul(v3_sub(d->pos, x->decoy_prev), (float)SIM_HZ / PROTO_SNAP_TICKS), .yaw = d->yaw,
-                            .def = (u16)(d->look % maxi(s->c->creature_count, 1)), .flags = ACT_GROUNDED, .anim = 1 };
+                            .def = (u16)(d->look % maxi(s->c->creature_count, 1)), .flags = ACT_GROUNDED, .anim = 1, .vital = VITAL_FULL };
             for (int k = 0; k < WEAR_COUNT; k++) a.worn[k] = NONE16;
             x->decoy_prev = d->pos;
             snap_wire_make(&x->decoy, &a, NK_CREATURE);
         }
 
+        vital_update(sv, x, d);
         shots_out(sv, x, now);
         u8 pkt[CHAN_MAX_UNRELIABLE];
         u32 tag = 0;
         const snap_job job = { .s = s, .cache = &sv->cache, .see = &x->see, .who = x->slot, .tick = now, .ack = x->done_seq,
-                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index, .creatures = x->ctop,
+                               .decoy = x->decoy_on ? &x->decoy : 0, .decoy_index = x->decoy_index, .creatures = x->ctop, .vital = x->vital,
                                .budget = clampi(mini(host_budget(sv->h, x->conn), DOWN_BYTES * PROTO_SNAP_TICKS / SIM_HZ - PACKET_COST - (int)x->other_bytes), 200, 1100) };
         x->other_bytes = 0;
         const int len = snap_build(&x->snap, &job, pkt, sizeof pkt, &tag);
@@ -998,9 +1034,11 @@ void server_tick(server *sv) {
         roster_all(sv, slot, 0);
     }
     things_tick(sv->th, s);
+    own_graves_tick(sv->graves, s);
     folk_tick(sv->folk, s);
     sv->cmd_count = 0;
     inputs(sv);
+    news(sv);
     const u32 now = (u32)s->tick;
     for (u32 i = 0; i < MAX_PLAYERS; i++) sv->past_player[now % SV_HISTORY][i] = s->players[i].body.pos;
     for (u32 i = 0; i < (u32)s->creature_top; i++) sv->past_creature[now % SV_HISTORY][i] = s->creatures[i].body.pos;
@@ -1033,6 +1071,7 @@ server *server_create(const server_config *cfg) {
     sv->g = guard_create(secret[1], cfg->guard);
     if (sv->g && cfg->guard_file) guard_load(sv->g, cfg->guard_file);
     sv->th = things_create(s);
+    sv->graves = own_graves_create();
     sv->folk = folk_create();
     sec_random(sv->id_key, sizeof sv->id_key);
     if (cfg->host.identity) { const u64 a = sec_hash64(cfg->host.identity->sk, "player ids 1", 12), c = sec_hash64(cfg->host.identity->sk + 16, "player ids 2", 12); memcpy(sv->id_key, &a, 8); memcpy(sv->id_key + 8, &c, 8); }
@@ -1054,6 +1093,7 @@ void server_destroy(server *sv) {
     if (!sv) return;
     if (sv->cfg.guard_file) guard_save(sv->g, sv->cfg.guard_file);
     things_destroy(sv->th);
+    own_graves_destroy(sv->graves);
     folk_destroy(sv->folk);
     host_destroy(sv->h);
     guard_destroy(sv->g);

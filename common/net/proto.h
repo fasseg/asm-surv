@@ -90,9 +90,11 @@ typedef struct proto_body {
 } proto_body;
 typedef struct proto_world { double time; weather weather; u8 climate_stage; } proto_world;   /* weather: what shows, not what comes next */
 
-/* A player or a creature as others see it. Never health, bag or anything else that is the owner's business. */
+/* A player or a creature as others see it. Never a player's health, bag or anything else that is the owner's business.
+ * A creature's health goes to whoever fights it or stands near it (AG_VITAL), in VITAL_FULL steps: enough for a bar. */
 enum { ACT_GROUNDED = 1, ACT_CROUCH = 2, ACT_DEAD = 4, ACT_AIM = 8, ACT_SWING = 16, ACT_SPRINT = 32, ACT_WATER = 64, ACT_SHOOT = 128, ACT_ASLEEP = 256 };
-enum { AG_MOVE = 1, AG_LOOK = 2, AG_GEAR = 4, AG_ACT = 8, AG_ALL = 15, AG_COUNT = 4 };
+/* AG_VITAL is no group of its own on the wire: it rides on a creature's AG_ACT, which says in one bit whether it is there */
+enum { AG_MOVE = 1, AG_LOOK = 2, AG_GEAR = 4, AG_ACT = 8, AG_ALL = 15, AG_VITAL = 16, AG_COUNT = 5, VITAL_FULL = 127 };
 typedef struct net_actor {
     vec3 pos, vel;
     float yaw, pitch;
@@ -105,6 +107,7 @@ typedef struct net_actor {
     u16 doing_since;                /* the tick it began, its low 16 bits. Never how long ago: that would be news in every snapshot */
     u8 hits, hit_from;              /* players: counts every blow taken; where the last came from: 0 front, 1 right, 2 back, 3 left */
     u8 draw, empty;                 /* players: how far the bow is drawn or the arm is back, 0..15; nothing loaded in the held thing */
+    u8 vital, told;                 /* creatures: health, 0 dead .. VITAL_FULL whole, rounded up; told: read from the wire just now */
 } net_actor;
 /* What a snapshot names: kind in the top bits, index below */
 enum { NK_PLAYER, NK_CREATURE, NK_META, NK_KINDS, NK_SHIFT = 12, NK_INDEX = (1 << NK_SHIFT) - 1, META_BODY = 0, META_WORLD = 1 };
@@ -145,7 +148,8 @@ typedef struct net_shot { u32 index; u8 kind, from_player; u16 owner, item /* a 
 typedef struct proto_shots { u32 tick, all, count; net_shot shot[PROTO_SHOTS]; } proto_shots;
 
 /* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
-enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_SHOW = 256, OWN_ALL = 511, OWN_PARTS = 9 };
+enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_SHOW = 256, OWN_LEFT = 512,
+       OWN_ALL = 1023, OWN_PARTS = 10 };
 enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
 typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
 typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
@@ -159,7 +163,11 @@ typedef struct own_person {
     u64 joined, invited, grace_until, unstuck, founder_seen, unstuck_at, fight_until;
 } own_person;
 /* How one looks oneself, seen from outside */
-typedef struct own_show { u32 look; u8 doing, doing_arg, hits, hit_from; u64 since, until; float yaw; vec3 stood; } own_show;   /* yaw, stood: only while one rests */
+/* harm, harm_what: while one lies dead, of what (harm_kind in sim.h) */
+typedef struct own_show { u32 look; u8 doing, doing_arg, hits, hit_from, harm; u16 harm_what; u64 since, until; float yaw; vec3 stood; } own_show;   /* yaw, stood: only while one rests */
+/* Where one's remains lie that still hold something, to the metre: one place for what lies together. Nobody else is told */
+enum { OWN_PLACES = 6 };
+typedef struct own_left { u32 count; vec3 pos[OWN_PLACES]; } own_left;
 typedef struct own_box { u32 index, slots, mask; item_stack slot[CONTAINER_SLOTS]; } own_box;   /* the open container, or the open device's */
 typedef struct own_panel {                                                                      /* the open device, inside */
     u32 index;
@@ -204,6 +212,7 @@ void proto_own_skill_x(bitio *b, float skill[SKILL_COUNT]);
 void proto_own_misc_x(bitio *b, own_misc *m);
 void proto_own_person_x(bitio *b, own_person *m);
 void proto_own_show_x(bitio *b, own_show *m);
+void proto_own_left_x(bitio *b, own_left *m);
 void proto_own_box_x(bitio *b, own_box *m, const content *c);
 void proto_own_panel_x(bitio *b, own_panel *m, const content *c);
 

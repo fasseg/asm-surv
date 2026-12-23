@@ -59,6 +59,7 @@ int client_chat_next(client *cl, proto_chat *out);                 /* 1: a line 
 int client_bans(const client *cl, u64 *ids, char (*names)[PROTO_NAME], int max);   /* what the server told us as its admin */
 int client_case_next(client *cl, char out[PROTO_CASE]);            /* 1: a case of the guard, one line of JSON; admins and wardens get them */
 u32 client_hushed(client *cl);                                     /* tenths of a second the server asked us to keep quiet for after our last line, once; 0 none */
+int client_left(const client *cl, vec3 *out, int max);              /* where our remains lie that still hold something, the last death first, to the metre */
 int client_mate(const client *cl, u32 who, vec3 *pos);              /* 1: that player is of our crew, and there to the metre, wherever that is */
 int client_word_next(client *cl, proto_chat *out);                 /* the server's own lines once more, for the console: a second reader of the same lines */
 int client_admin(client *cl, const char *line);                    /* a console line for the server; the answer comes as chat of kind CHAT_SERVER */

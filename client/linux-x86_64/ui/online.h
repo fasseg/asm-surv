@@ -26,6 +26,7 @@ typedef struct online_feed {
     float stay, stay_fight;            /* seconds the body stays after leaving, in peace and after a fight. 0 = unknown */
     online_person people[MAX_PLAYERS];
     online_ban bans[ONLINE_BANS]; int ban_count;
+    vec3 left[6]; int left_count;      /* where one's remains lie that still hold something, the last death first */
 } online_feed;
 extern online_feed online_now;
 

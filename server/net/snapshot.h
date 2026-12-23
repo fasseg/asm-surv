@@ -3,6 +3,8 @@
  * packet. A group goes out again when it changed, or when the channel reports its packet lost and nothing newer
  * went out since; so the client's baseline is always "the last one that was not lost", and what is sent is only what
  * differs from it. Values are absolute and quantised: a lost packet never breaks a later one.
+ * A creature's health is a group like the others here (AG_VITAL), told only to those the caller names, and never while
+ * the creature is whole: that is what a client assumes of whatever it meets.
  * When more changed than fits, those waiting longest and standing nearest go first. */
 #pragma once
 #include "net/proto.h"
@@ -33,6 +35,7 @@ typedef struct snap_job {
     const sim *s; const snap_cache *cache; const interest *see;
     u32 who, tick, ack;             /* ack: the last input of this client that was carried out */
     const snap_wire *decoy; u32 decoy_index;   /* a creature only this client is told about, or 0 */
+    const u8 *vital;                /* a bit per creature: this client is told its health. 0: of none */
     int budget;                     /* bytes */
     u32 creatures;                  /* creature slots to look at: past every one this client may know and the decoy */
 } snap_job;

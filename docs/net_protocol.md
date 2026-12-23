@@ -656,7 +656,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | `PM_ROSTER` | s → c | control | one line of the list: slot, here, away (the body stands, its owner left), role, crew, person, the player's permanent number, ping, name | 37 |
 | `PM_INFO` | s → c | control | the server's name and note, places, rules, the receiver's role, how long a body stays (30 s, 300 s after a fight) | 56 + texts |
 | `PM_PINGS` | s → c | control | round trips that moved by 5 ms or more, every 5 s | 3 per player |
-| `PM_CHAT` | both | control | a line to all or to the crew; down also the server's own notices | 200 |
+| `PM_CHAT` | both | control | a line to all or to the crew; down also the server's own notices, among them of what somebody died ("Ada was killed by a wolf"), to everybody but the dead | 200 |
 | `PM_HUSH` | s → c | control | your last line was not passed on: wait so many tenths of a second | 2 |
 | `PM_ADMIN` | c → s | control | a console line. Carried out for admins; wardens may read cases; anybody else is told no | 200 |
 | `PM_BANS` | s → c | control | to admins: who is banned (number and name), 16 a message, the whole list when it changes | 383 |
@@ -667,7 +667,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | `PM_SHOTS` | s → c | unreliable | what flies, burns or lies armed near you: up to 48, with every snapshot while there is any | 863 |
 | `PM_MATES` | s → c | unreliable | where the people of your crew are, to the metre, once a second, wherever they are | 83 |
 | `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 53 each, 11 to 15 typically |
-| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing) | 313, 494, 109, 14, 22, 263, 456, 60, 44 |
+| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing, and while dead of what one died: kind 5 bits, then whose or what 13 bits), where one's remains lie (up to 6 places to the metre: count 3 bits, 34 bits each) | 313, 494, 109, 14, 22, 263, 456, 60, 44, 26 |
 | `PM_FOLK` | s → c | state | who is who: up to 96 people (index, name, crew, slot while in the world), crews (members, founder, name) or bases (holder, size) | 22, 55, 4 each |
 | `PM_THINGS` | s → c | bulk | what stands and lies in one 256 m square: pieces (with owner, lock, base), devices (with their user), links, containers from outside, drops, changed nodes; or "gone" | 32, 18, 6, 19, 40, 7 each; 30,000 a message |
 | `PM_SETTLED` | s → c | bulk | all that is near you has been told: after joining and after every larger load | 1 |
@@ -743,13 +743,20 @@ Measured, two clients, 40 s of walking, turning, strafing, jumping (`test_online
 type 8 | tick 32 | newest input taken 32 | own body, exact | [own numbers] | [sky] | entities ... | 0
 entity:  1 | kind 1 | index | groups 1..16 | the groups' bits
 groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOOK yaw 11, pitch 9
-         GEAR players: look 25, held item, what is worn. Creature: its kind   ACT creature: 8 flags, 4 bits of animation
-         16 = gone                                                                 player: 9 flags, draw 4, loaded 1, blows 8, side 2,
+         GEAR players: look 25, held item, what is worn. Creature: its kind   ACT creature: 8 flags, 4 bits of animation,
+         16 = gone                                                                 health follows 1: health 7 (1..127 of 127, 0 dead)
+                                                                                   player: 9 flags, draw 4, loaded 1, blows 8, side 2,
                                                                                    does something 1: what 4, argument 3, since 16
 ```
 
 - **Per client baseline**: for every entity and group the server remembers the hash of what that client was last
   sent (`replica`). A group goes out when its hash differs. A group that did not change costs nothing.
+- **A creature's health** has no group of its own: it rides on ACT behind one bit, and only for the clients who are told
+  it (section 19). The baseline is "whole", which is never sent: a creature nobody hurt costs the one bit when its ACT
+  goes anyway, and nothing else. A wound alone sends ACT again with the health behind it, 36 bits with the entity's
+  header; mostly the creature flinches in the same tick and ACT goes anyway, then it is 7 bits. The health is rounded up
+  to 127 steps, so only the dead show nothing. Measured in `test_online_fates`: twenty wounds in ten seconds are 97 bytes
+  more to who is told than the same ten seconds without, 4.8 bytes a wound; a wounded creature that stands costs nothing.
 - **What somebody does** (emote, eating, sitting ...) goes as the low 16 bits of the tick it began, never as time gone by,
   which would be news in every snapshot. The receiver completes the tick when the group arrives; a thing that has lasted
   longer than 18 minutes shows a wrong, but harmless, moment of its clip to who comes into view then.
@@ -778,11 +785,14 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
 | other players: health, bag, research, skills, name of what they craft | never. A hit shows as a counter going up |
 | other players: their look (sex, face, skin, hair and its colour, eyes, shirt) | with the above. The choices themselves (`look_make`), drawn from a hash of the public key; no more of the hash travels or is saved. The same key gives the same visible look on every server, by design |
 | creatures: place, kind, clip | within 250 m and not hidden |
-| creatures: health, target, mode | never |
+| creatures: health, in 127 steps | only what a bar needs, and only of those within 40 m, those that are after you, and those you hit (until they are out of your view): `vital_update`. Everybody else's copy shows them whole |
+| creatures: target, mode | never |
 | pieces, devices, links, containers from outside, drops, felled trees and mined rocks | by 256 m squares of the map around the player (`things.c`); health and stability included |
 | whose a piece is, how it is locked, which base it belongs to; who works at a station | with the piece and the device |
 | container contents, a device's numbers | only while one has it open, and only to who has it open (`own.c`) |
 | one's own bag, queue, research, skills, bed, counts; one's person: crew, invitation, rights | to oneself (`PM_OWN`) |
+| where one's remains lie that still hold something | to oneself, wherever one is: on coming in and when the list changes (`own_graves`, kept from the containers' stamps, not by looking through all of them). Nobody else is told; who is near sees the bag itself like any other thing |
+| of what somebody died | the kind and whose blow it was to the dead (`PM_OWN`, also on coming back while dead); to everybody else one line of chat with the names, and no place |
 | people: name, crew, slot | everybody in the world, one's own crew, the owners and holders of what one was shown (`folk.c`) |
 | crews (name, founder, members) and whose base is whose | everybody: it says nothing of where anything is |
 | who was asked into which crew, when somebody was last here, what those away left where, their keys | never. One's own founder's last visit is told to the crew |
@@ -906,6 +916,7 @@ have got, at a place never in her sight; the other client is told nothing).
 | `test_online_proto` | round trips, exact values, ranges, canonical inputs, fuzz of every decoder |
 | `test_online_join` | join, walk at three link qualities with the numbers of section 17, leaving |
 | `test_online_world` | copies against the server's truth (things, bodies, creatures, clock, sky, own numbers, events once, who is who and every right asked on both sides); what flies; chests, crafting, sleep, death; hiding; secrets; corrections; look back; decoy; 30% loss; talk; the admin's console; joining a world of 30,000 pieces |
+| `test_online_fates` | a creature's health reaches who is near and who fights it, to a step of 127, and not who watches from afar; what it costs; of what one died (a wolf, cold against hunger, a fall, another player, their turret, one's own explosive) on one's screen, also after coming back dead, and as a line to the others and not to oneself; where one's remains lie, to the owner alone, on coming in far from them, merged when side by side, gone from the list when emptied; emptied remains gone on every copy |
 | `test_online_doing` | a line of chat and how long the speaker is seen speaking, muted or not; looks, emotes, chair, bed, blows, running, swimming: the server, her own copy and his copy of her agree, at 0 and 60 ms with 4% loss; nothing is sent while nothing changes; emotes are rationed |
 | `test_online_people` | crews, invitations, locks and claims asked on the copies; crew talk and crew positions to the crew alone; the body that stays and coming back into it; kick, ban, unban, the ban file; cases to admins and wardens; new keys per address; the world saved, loaded and joined again |
 | `test_online_play` | the play bot's game through a client, the guard and the server's door; the copy compared on the way |

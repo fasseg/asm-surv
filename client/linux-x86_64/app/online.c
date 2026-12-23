@@ -247,6 +247,7 @@ void online_feed_frame(void) {
     text_clean(f->server, sizeof f->server, card->name);
     text_clean(f->note, sizeof f->note, card->note);
     f->slots = card->slots;
+    f->left_count = client_left(o.cl, f->left, COUNT(f->left));
     for (u32 i = 0; i < MAX_PLAYERS; i++) {
         const proto_roster *const r = online_player(i);
         online_person *const p = &f->people[i];

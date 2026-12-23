@@ -4,6 +4,7 @@
 /* What a doing_arg may be on the wire: every emote has to fit */
 enum { DOING_ARG_MAX = 15 };
 static_assert(EMOTE_COUNT - 1 <= DOING_ARG_MAX, "an emote would not cross the wire");
+static_assert((int)MAX_CREATURE_DEFS <= (int)MAX_PEOPLE, "harm_what holds a creature's kind + 1 or a person + 1");
 
 #define F(field) bits_float(b, &(field))
 #define Q(field, lo, hi, n) bits_quant(b, &(field), lo, hi, n)
@@ -188,7 +189,14 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
             bits_flag(b, &busy);
             if (busy) { BITS_UINT(b, a->doing, 1, DOING_COUNT - 1); BITS_UINT(b, a->doing_arg, 0, DOING_ARG_MAX); BITS_UINT(b, a->doing_since, 0, 0xffff); }
             else if (!b->writing) a->doing = a->doing_arg = 0, a->doing_since = 0;
-        } else { BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15); }
+        } else {
+            BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15);
+            /* its health comes along when it is news to this receiver */
+            u32 vital = (groups & AG_VITAL) != 0;
+            bits_flag(b, &vital);
+            if (vital) BITS_UINT(b, a->vital, 0, VITAL_FULL);
+            if (!b->writing) a->told = (u8)vital;
+        }
     }
 }
 
@@ -342,10 +350,16 @@ void proto_own_person_x(bitio *b, own_person *m) {
 }
 void proto_own_show_x(bitio *b, own_show *m) {
     bits_uint(b, &m->look, 0, LOOK_MAX); BITS_UINT(b, m->hits, 0, 255); BITS_UINT(b, m->hit_from, 0, 3);
+    BITS_UINT(b, m->harm, 0, HARM_COUNT - 1);
+    if (m->harm) BITS_UINT(b, m->harm_what, 0, MAX_PEOPLE); else if (!b->writing) m->harm_what = 0;
     BITS_UINT(b, m->doing, 0, DOING_COUNT - 1);
     if (!m->doing) return;
     BITS_UINT(b, m->doing_arg, 0, DOING_ARG_MAX); tick_x(b, &m->since); tick_x(b, &m->until);
     F(m->yaw); vec_x(b, &m->stood);
+}
+void proto_own_left_x(bitio *b, own_left *m) {
+    bits_uint(b, &m->count, 0, OWN_PLACES);
+    for (u32 i = 0; i < m->count && !b->bad; i++) { Q(m->pos[i].x, -WORLD_HALF, WORLD_HALF, 12); Q(m->pos[i].y, -256, 768, 10); Q(m->pos[i].z, -WORLD_HALF, WORLD_HALF, 12); }
 }
 void proto_own_box_x(bitio *b, own_box *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);
