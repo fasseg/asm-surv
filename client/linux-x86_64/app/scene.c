@@ -25,6 +25,9 @@ static vec3 shot_prev[MAX_PROJECTILES];
 /* What flew in the last frame. kind + 1, 0 = nothing. shown: where it was drawn; aside: from there to where it is, because
    shots leave the eye and are seen to leave the barrel, which is ahead of the eye by that much */
 static struct { u8 kind, from; vec3 pos, vel, shown, aside; float ahead; } flying[MAX_PROJECTILES];
+/* Balls of plasma fired a moment ago. Online one is told with the snapshots, when it may have landed long since: until the true
+   one turns up its double flies from `from` along `way`. eye, dir: its true way, by which its end is known */
+static struct bolt { vec3 from, way, eye, dir; float speed, reach, flown; u64 tick; u8 used, twin, machine; } bolts[48]; static int bolt_next;
 static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
@@ -164,7 +167,7 @@ void scene_attach(sim *s) {
     steps_reset();
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
-    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(flying, 0, sizeof flying);
+    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts);
     ghost = (vis){ 0 };
     ghost_model = -1;
     for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
@@ -339,12 +342,51 @@ static void tracers(const sim *s, fx_gun gun, vec3 from, vec3 eye, vec3 dir, int
     }
 }
 
+static void bolt_fired(const sim *s, int machine, vec3 from, vec3 eye, vec3 dir, float speed) {
+    const vec3 end = v3_mad(eye, dir, shot_reach(s, eye, dir, 90)), way = v3_sub(end, from);
+    int twin = 1;
+    for (int i = 0; i < s->projectile_top && twin; i++) {
+        const projectile *p = &s->projectiles[i];
+        if (p->used && p->kind == PROJ_PLASMA && (p->from_player == 0) == machine && v3_dist(p->pos, eye) < speed * SIM_DT * 1.6f + 1) twin = 0;
+    }
+    bolts[bolt_next] = (struct bolt){ from, v3_norm(way), eye, dir, speed, v3_len(way), 0, s->tick, 1, (u8)twin, (u8)machine };
+    bolt_next = (bolt_next + 1) % (int)COUNT(bolts);
+}
+static float beside_way(const struct bolt *k, vec3 pos, float *far) {
+    const vec3 to = v3_sub(pos, k->eye);
+    *far = v3_dot(to, k->dir);
+    return v3_len(v3_mad(to, k->dir, -*far));
+}
+static void bolt_known(vec3 pos, int machine) {                /* the true one is here */
+    float far;
+    for (size_t i = 0; i < COUNT(bolts); i++) if (bolts[i].twin && bolts[i].machine == machine && beside_way(&bolts[i], pos, &far) < 0.5f + far * 0.05f && far > -1) { bolts[i].twin = 0; return; }
+}
+static void bolt_lands(vec3 end, vec3 dir, int machine) {
+    const float red[3] = { 20, 4, 3 }, blue[3] = { 5, 10, 22 };
+    fx_burst(BURST_ENERGY, end, v3_mul(dir, -1), 0.8f, machine ? 0xff3850ff : 0xffffb050);
+    fx_burst(BURST_SMOKE, end, v3(0, 1, 0), 0.12f, 0x50303030);
+    fx_flash(end, 7, machine ? red : blue, 0.12f);
+}
+static void bolts_fly(float dt) {
+    for (size_t i = 0; i < COUNT(bolts); i++) {
+        struct bolt *k = &bolts[i];
+        if (!k->twin) continue;
+        const vec3 last = v3_mad(k->from, k->way, k->flown);
+        k->flown = minf(k->flown + k->speed * dt, k->reach);
+        const vec3 at = v3_mad(k->from, k->way, k->flown);
+        fx_bolt(k->machine ? GUN_DRONE : GUN_PLASMA, last, at);
+        if (k->flown < k->reach) continue;
+        k->twin = 0;
+        if (k->machine) bolt_lands(at, k->way, 1);             /* a player's ends with an explosion, which is told */
+    }
+}
+
 /* Machines and armed people: fire at the barrel and the way to where they aim. A machine's bolt then flies by itself, see loose_frame */
 static void creature_shot(const sim *s, const sim_event *e) {
     const creature_def *d = &s->c->creatures[e->id];
     const creature_vis *v = e->index < MAX_CREATURES && creatures[e->index].on ? &creatures[e->index] : 0;
     const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
-    if (d->attack == ATTACK_BEAM) { fx_muzzle(GUN_DRONE, e->pos, dir, clampf(d->radius * 2, 0.8f, 1.5f)); return; }
+    if (d->attack == ATTACK_BEAM) { fx_muzzle(GUN_DRONE, e->pos, dir, clampf(d->radius * 2, 0.8f, 1.5f)); bolt_fired(s, 1, e->pos, e->pos, dir, 70); return; }
     if (d->attack != ATTACK_GUN) return;
     const fx_gun gun = d->weapon_model < s->c->model_count && strstr(s->c->models[d->weapon_model].id, "shotgun") ? GUN_SHOTGUN : GUN_PISTOL;
     /* It fires as it takes aim: with the arms still down the flash would sit at its knees */
@@ -358,6 +400,19 @@ static int flown_into(const sim *s, vec3 pos) {
     for (int i = 0; i < MAX_PROJECTILES; i++)
         if (flying[i].kind && v3_dist(flying[i].pos, pos) < v3_len(flying[i].vel) * SIM_DT * 3 + 0.4f && (!s->projectiles[i].used || s->projectiles[i].kind + 1 != flying[i].kind)) return flying[i].kind;
     return 0;
+}
+/* An explosion doesn't tell what burst */
+static int plasma_burst(const sim *s, vec3 pos) {
+    const int seen = flown_into(s, pos) == PROJ_PLASMA + 1;
+    for (size_t i = 0; i < COUNT(bolts); i++) {
+        struct bolt *k = &bolts[i];
+        float far;
+        if (!k->used || k->machine || s->tick - k->tick > 90 || beside_way(k, pos, &far) > 0.5f + far * 0.03f || far < 0) continue;
+        if (k->twin && k->flown < far) fx_streak(v3_mad(k->from, k->way, k->flown), pos, 0x98ffb050, 0.030f, 14, 0, 0.22f);
+        k->used = k->twin = 0;
+        return 1;
+    }
+    return seen;
 }
 
 static struct { vec3 from, to; u64 tick; } last_beam;
@@ -468,8 +523,13 @@ static void on_event(sim *s, const sim_event *e) {
         sound_at(chop ? "chop" : mine ? "mine" : d->tool == TOOL_CUT ? "hit_plant" : d->tool == TOOL_HAMMER || d->tool == TOOL_WIRE ? "hit_metal" : "hit_dirt", e->pos, 1, 60);
         u32 color;
         const fx_stuff stuff = stuff_of_node(d, &color);
-        fx_impact(stuff, e->pos, v3_norm(v3_add(back, v3(0, 0.4f, 0))), e->value > 0 ? 1.6f : 0.6f, color);     /* a tool that is no good for it only scratches */
-        if (chop && s->c->models[d->model].height * s->layout->nodes[e->index].scale > 3 && leafy(d))
+        const node_spawn *n = &s->layout->nodes[e->index];
+        const int tree = chop && s->c->models[d->model].height * n->scale > 3;
+        vec3 at = e->pos;
+        const float off = hypotf(at.x - n->pos.x, at.z - n->pos.z), trunk = 0.15f * n->scale;
+        if (tree && off > trunk) { at.x = lerpf(n->pos.x, at.x, trunk / off); at.z = lerpf(n->pos.z, at.z, trunk / off); }      /* what stops the blow is wider than the bark */
+        fx_impact(stuff, at, v3_norm(v3_add(back, v3(0, 0.4f, 0))), e->value > 0 ? 1.6f : 0.6f, color);     /* a tool that is no good for it only scratches */
+        if (tree && leafy(d))
             fx_burst(BURST_LEAVES, v3_add(s->layout->nodes[e->index].pos, v3(0, 1.4f, 0)), up, 0.15f, 0xff34506a);
         break; }
     case EV_NODE_GONE: node_felled(s, e->index, e->who); break;
@@ -506,6 +566,7 @@ static void on_event(sim *s, const sim_event *e) {
             const vec3 out_of = turret ? e->pos : muzzle_of(e->who, e->pos, dir, &size);
             const vec3 at = v3_add(out_of, v3(0, kind == GUN_RAIL ? -0.05f * size : 0, 0));     /* its scope sits high, see hands_tip */
             fx_muzzle(kind, at, dir, size);
+            if (kind == GUN_PLASMA) { const float speed = c->items[e->id].stats.v[STAT_velocity]; bolt_fired(s, 0, at, e->pos, dir, speed > 0 ? speed : 300); }
             const float range = turret || e->id >= c->item_count ? 60 : c->items[e->id].stats.v[STAT_range];
             if (kind <= GUN_RAIL) tracers(s, kind, at, e->pos, dir, turret ? 2 : 1, person_of(s, e->who), clampf(range * 1.3f, 20, 160));
         }
@@ -538,7 +599,7 @@ static void on_event(sim *s, const sim_event *e) {
         if (e->index == NONE32) sound(shot_sound(c, e->id), BUS_SFX, 0.8f); else sound_at("laser", e->pos, 1, 120);
         break; }
     case EV_EXPLOSION:
-        if (flown_into(s, e->pos) == PROJ_PLASMA + 1) fx_burst(BURST_ENERGY, e->pos, up, 2.5f, 0xffffb050);
+        if (plasma_burst(s, e->pos)) fx_burst(BURST_ENERGY, e->pos, up, 2.5f, 0xffffb050);
         else fx_burst(BURST_EXPLOSION, e->pos, up, clampf(e->value / 5, 0.4f, 2), 0);
          sound_at("explosion", e->pos, 1, 300);
         shake = maxf(shake, clampf(1.4f - near / (e->value * 5 + 1), 0, 1)); break;
@@ -765,11 +826,7 @@ static void shot_ended(const sim *s, int i, int kind, vec3 pos, vec3 vel) {
         const vec3 dir = v3_norm(vel);
         const int solid = phys_raycast(s->phys, pos, dir, reach, BODY_SOLID, PHYS_NONE, &wall);
         const vec3 end = solid ? v3_mad(wall.pos, wall.normal, 0.04f) : v3_mad(pos, dir, reach * 0.3f);
-        const u32 color = flying[i].from ? 0xffffb050 : 0xff3850ff;
-        const float red[3] = { 20, 4, 3 }, blue[3] = { 5, 10, 22 };
-        fx_burst(BURST_ENERGY, end, v3_mul(dir, -1), 0.8f, color);
-        fx_burst(BURST_SMOKE, end, v3(0, 1, 0), 0.12f, 0x50303030);
-        fx_flash(end, 7, flying[i].from ? blue : red, 0.12f);
+        bolt_lands(end, dir, !flying[i].from);
         return;
     }
     if ((kind != PROJ_ARROW && kind != PROJ_BULLET && kind != PROJ_SPEAR) || v3_dist(pos, g.eye) > 120) return;
@@ -842,6 +899,7 @@ static void loose_frame(const sim *s, float alpha, float dt) {
             if (near_by && who == g.me && !scene_outside() && (p->kind == PROJ_ARROW || p->kind == PROJ_SPEAR))
                 flying[i].aside = quat_rotate(quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), v3(0.05f, -0.12f, 0)), flying[i].ahead = 0;
             flying[i].from = p->from_player;
+            if (p->kind == PROJ_PLASMA) bolt_known(p->pos, !p->from_player);
         }
         const float flown = v3_dist(at, eye), out = maxf(flown - flying[i].ahead, 0);
         const vec3 pos = v3_mad(v3_mad(at, flying[i].aside, clampf(1 - flown / 14, 0, 1)), dir, maxf(flying[i].ahead - flown, 0)), last = fresh ? pos : flying[i].shown;
@@ -863,6 +921,7 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (p->kind == PROJ_FLAME) fx_jet(pos, p->vel, out, dt);
         if (p->kind == PROJ_FIRE || p->kind == PROJ_MOLOTOV) fx_fire(pos, p->kind == PROJ_FIRE ? 1.6f : 0.2f, dt);
     }
+    bolts_fly(dt);
     for (size_t i = 0; i < COUNT(fallers); i++) {
         faller *f = &fallers[i];
         if (!f->v.count) continue;

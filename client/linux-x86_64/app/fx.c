@@ -18,6 +18,8 @@ enum { SMOKE, SPARK, CHIP, RING, FLAME };
 static vec3 eye_at;
 static float day = 1;                                       /* 0..1. What is bright enough for noon blinds at night */
 
+/* What is new is shown at least once, however long the frame took: a flash must not be over before it was drawn */
+static float aged(float age, float dt) { return age + (age > 0 ? dt : minf(dt, 0.016f)); }
 static float R(float lo, float hi) { return rng_range(&rnd, lo, hi); }
 static vec3 sphere(void) { return v3_norm(v3(R(-1, 1), R(-1, 1), R(-1, 1))); }
 static particle *add(vec3 pos, vec3 vel, float life, float size, u8 kind, u32 color) {
@@ -374,7 +376,7 @@ static u32 streak_draw(const streak *k, vec3 a, vec3 b, float alpha, u32 n) {
 static u32 streaks_frame(u32 n, float dt) {
     for (int i = 0; i < streak_count;) {
         streak *k = &streaks[i];
-        k->age += dt;
+        k->age = aged(k->age, dt);
         const float len = v3_dist(k->a, k->b), head = k->speed > 0 ? minf(k->speed * k->age, len) : len, tail = k->speed > 0 ? k->speed * maxf(k->age - TAIL, 0) : 0;
         if (k->speed > 0 ? tail >= len : k->life > 0 && k->age >= k->life) { *k = streaks[--streak_count]; continue; }
         const vec3 dir = v3_norm(v3_sub(k->b, k->a));
@@ -391,7 +393,7 @@ void fx_frame(vec3 eye, vec3 wind, float dt) {
     for (int i = 0; i < part_count;) {
         particle *p = &parts[i];
         if (p->once) { if (p->once++ == 1) i++; else *p = parts[--part_count]; continue; }      /* made anew every frame */
-        p->age += dt;
+        p->age = aged(p->age, dt);
         if (p->age >= p->life || p->size <= 0) { *p = parts[--part_count]; continue; }
         const float slow = expf(-p->drag * dt);
         if (p->kind == SMOKE) p->vel = v3_mad(p->vel, wind, dt * 0.5f);
@@ -412,7 +414,7 @@ void fx_frame(vec3 eye, vec3 wind, float dt) {
             (p->color & 0xffffff) | (u32)((float)(p->color >> 24) * a) << 24, p->glow * (1 - t), p->kind, p->stretch };
     }
     eng_sprites_set(sprites, streaks_frame((u32)part_count, dt));
-    for (int i = 0; i < flash_count;) { flashes[i].age += dt; if (flashes[i].age >= flashes[i].life) flashes[i] = flashes[--flash_count]; else i++; }
+    for (int i = 0; i < flash_count;) { flashes[i].age = aged(flashes[i].age, dt); if (flashes[i].age >= flashes[i].life) flashes[i] = flashes[--flash_count]; else i++; }
     eng_lines_set(lines, line_count);
     line_count = 0;
 }
