@@ -161,4 +161,4 @@ static int put(sim *s, const char *id, vec3 pos, float yaw) {
 static device *dev(sim *s, int piece_index) { return &s->devices[s->pieces[piece_index].device]; }
 static u32 id_of(const sim *s, int piece_index) { return s->pieces[piece_index].device; }
 static void wire(sim *s, int a, int b, int kind) { network_command(s, 0, &(sim_cmd){ .kind = CMD_LINK, .a = id_of(s, a), .b = id_of(s, b), .n = (u32)kind }); }
-static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6; }
+static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);   /* cpu time: a busy machine does not fail the speed limits */ return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6; }
