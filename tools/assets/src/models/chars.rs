@@ -6,12 +6,10 @@ use std::sync::LazyLock;
 use glam::{Vec3, vec3};
 
 use crate::biped::{Animator, Style};
-use crate::fur::{self, Tuft};
 use super::dress;
 use crate::human::{FINGERS, Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
-use crate::noise::Rng;
 use crate::rig::Skeleton;
 use crate::scan::{simplify, simplify_by};
 
@@ -203,7 +201,9 @@ impl Outfit<'_> {
     fn brows(&mut self, b: &mut B, n: u32, color: [f32; 3]) {
         let [r, g, _] = color.map(|c| (c * 1000.0) as u32);
         let base = format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}.png");
-        let mat = live_mat("hair", &format!("brow_{n}_{r}_{g}"), &base, HAIR_OPS, hair_tint(color), 0.34);
+        // Skin shows between the hairs, which are too fine for the texture
+        let thin = std::array::from_fn(|i| color[i] * 0.8 + [0.15, 0.09, 0.062][i]);
+        let mat = file_mat(&format!("brow_{n}_{r}_{g}"), &base, &format!("{HAIR_OPS}#c65"), hair_tint(thin), 0.8, 0.45);
         self.add(b, &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}"), Mat::register(mat), 400);
         let mat = live_mat("hair", "lashes", "eyelashes/eyelashes01/eyelashes01.png", HAIR_OPS, hair_tint([0.012, 0.009, 0.007]), 0.4);
         self.add(b, "eyelashes/eyelashes01/eyelashes01", Mat::register(mat), 400);
@@ -263,26 +263,6 @@ fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, color: [f32; 3]) {
     o.human.still(&mut mesh);
     b.mat_id(Mat::register(mat));
     b.add_raw(simplify(&mesh, 2200));
-    // Loose locks break up the outline. They grow away from the crown and only where hair is drawn.
-    let picture = crate::tex::read_image(&crate::tex::download(&format!("{SYSTEM}/hair/short0{n}/short0{n}_diffuse.png"))).unwrap_or_else(|e| panic!("hair {n}: {e}"));
-    let drawn = |i: u32| {
-        let at = |v: f32, size: u32| ((v.rem_euclid(1.0) * size as f32) as u32).min(size - 1);
-        let uv = mesh.uv[i as usize];
-        picture.pixels[((at(uv.y, picture.height) * picture.width + at(uv.x, picture.width)) * 4 + 3) as usize] > 170
-    };
-    let idx = mesh.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().filter(|&&i| drawn(i)).count() > 1).flatten().copied().collect();
-    let scalp = MeshData { idx, ..mesh.clone() };
-    let crown = centre + vec3(0.012, 0.11, 0.055);
-    let flow = |p: Vec3, n: Vec3| (p - crown).reject_from(n).normalize_or(Vec3::NEG_Y);
-    let lock = |p: Vec3, _: Vec3| {
-        let tone = 1.25 + 0.4 * crate::noise::noise(p * 70.0, 0, 61);
-        let length = if p.z < o.human.eye(true).z + 0.03 { 0.023 } else { 0.032 };
-        (p.y < crown.y - 0.025).then(|| Tuft { length, width: 0.013, lift: 17.0, density: 9000.0, color: Vec3::splat(HAIR_GREY * tone) })
-    };
-    let (locks, _) = fur::cards(&scalp, &flow, &mut Rng::from_name("hair"), 700, &lock);
-    let base = Some("body:cards_hair:base".into());
-    b.mat_id(Mat::register(Mat { name: format!("hair_locks_{n}"), base, tint: hair_tint(color), metallic: 0.0, rough: 0.52, cutoff: 0.4, ..Mat::default() }));
-    b.add_raw(locks);
 }
 
 fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
@@ -321,7 +301,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             hair(&mut o, b, 2, [0.06, 0.038, 0.023]);
             eyes(&mut o, b, "brown", 1100);
-            o.brows(b, 1, [0.06, 0.038, 0.023]);
+            o.brows(b, 8, [0.06, 0.038, 0.023]);
             o.teeth(b);
             o.skin(b, dress::material("skin_survivor"), 14000);
         }
@@ -334,6 +314,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "grey", 500);
             o.brows(b, 1, [0.04, 0.028, 0.019]);
+            o.teeth(b);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "hood", 4200);
             dress::put(b, "gloves", 1200);
@@ -349,6 +330,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             eyes(&mut o, b, "brown", 500);
             o.brows(b, 1, [0.04, 0.028, 0.019]);
+            o.teeth(b);
             o.skin(b, dress::material("skin_raider"), 5200);
             dress::put(b, "beanie", 2400);
             dress::put(b, "rig", 3000);
@@ -364,6 +346,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "ice", 500);
             o.brows(b, 1, [0.04, 0.028, 0.019]);
+            o.teeth(b);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "knit_mask", 2600);
             dress::put(b, "wraps", 3600);
@@ -378,6 +361,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_casualsuit05", "suit_jacket", 4200);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "brown", 500);
+            o.teeth(b);
             o.skin(b, dress::material("skin_heavy"), 5500);
             dress::put(b, "armor_heavy", 6200);
             if name.ends_with("_b") {

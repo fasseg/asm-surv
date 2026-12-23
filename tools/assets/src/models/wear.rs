@@ -368,8 +368,12 @@ fn hood(b: &mut B, h: &Human, mat: &str) {
         (1.34, 0.02, 0.0), (1.33, 0.3, 0.02), (1.24, 0.72, 0.05), (1.02, 1.08, 0.08), (0.7, 1.3, 0.1), (0.3, 1.38, 0.1), (-0.15, 1.36, 0.02),
         (-0.6, 1.4, -0.12), (-0.95, 1.42, -0.16), (-1.15, 1.58, -0.22), (-1.36, 1.86, -0.18), (-1.55, 2.15, -0.12),
     ];
+    // Finer than drawn, for a round opening
+    let rows: Vec<(f32, f32, f32)> = crate::mb::spline(&rows.map(|(y, r, z)| vec3(y, r, z)), 3).iter().map(|p| (p.x, p.y, p.z)).collect();
+    let (top, bottom) = (0.93f32, -0.82f32);
     let open = |y: f32| {
-        let a = if y > -0.75 && y <= 0.95 { PI * (0.82 - 0.05 * (0.6 - y).abs()) } else { PI };
+        let f = (y - (top + bottom) * 0.5) / ((top - bottom) * 0.5);
+        let a = PI * (1.0 - 0.215 * (1.0 - f.abs().powf(2.4)).max(0.0).sqrt());
         (-a, a)
     };
     let mut rings = dome(c, half, &rows, open, 34);
@@ -382,10 +386,12 @@ fn hood(b: &mut B, h: &Human, mat: &str) {
     let m = loft_mesh(&rings, false, false, 70.0);
     fitted(b, h, mat, two_sided(&flipped(m), 0.006));
     // Hem around the face
-    let edge = |k: usize| -> Vec<Vec3> { rings[3..9].iter().map(|r| r[if k == 0 { 0 } else { r.len() - 1 }]).collect() };
-    let mut rim = edge(0);
+    let inside: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].0 < top && rows[i].0 > bottom).collect();
+    let edge = |right: bool| -> Vec<Vec3> { inside.iter().map(|&i| if right { rings[i][34] } else { rings[i][0] }).collect() };
+    let mut rim = edge(false);
     rim.reverse();
-    rim.extend(edge(1));
+    rim.extend(edge(true));
+    rim.push(rim[0]);
     let mut m = MeshData::default();
     m.append(&crate::mb::tube_mesh(&crate::mb::spline(&rim, 3), &vec![0.007; (rim.len() - 1) * 3 + 1], 7));
     fitted(b, h, mat, m);

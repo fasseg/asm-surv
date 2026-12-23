@@ -21,7 +21,11 @@ const FINGER: [f32; 3] = [0.0092, 0.0084, 0.0076];
 /// How the thumb goes: towards a point given from the item's centre in the hand's directions
 /// (across the palm towards the fingers, away from the palm, towards the index).
 #[derive(Clone, Copy)]
-struct Thumb(f32, f32, f32);
+enum Thumb {
+    To(f32, f32, f32),
+    /// Across the bent fingers, as in a fist
+    OverFingers,
+}
 
 struct Hold {
     name: &'static str,
@@ -41,16 +45,16 @@ struct Hold {
 const WRAP: [Option<[f32; 3]>; 4] = [None; 4];
 
 const HOLDS: &[Hold] = &[
-    Hold { name: "grip_haft", radius: 0.0135, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb(0.004, 0.036, 0.012) },
-    Hold { name: "grip_thick", radius: 0.023, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb(0.006, 0.042, 0.014) },
-    Hold { name: "grip_pistol", radius: 0.015, lean: 12.0, turn: 108.0, shift: vec2(0.0, 0.03), fixed: [Some([38.0, 42.0, 22.0]), None, None, None], thumb: Thumb(0.054, 0.022, 0.03) },
-    Hold { name: "grip_fore", radius: 0.026, lean: 30.0, turn: 0.0, shift: vec2(0.004, 0.0), fixed: WRAP, thumb: Thumb(-0.004, 0.02, 0.05) },
-    Hold { name: "grip_bow", radius: 0.0155, lean: 4.0, turn: 90.0, shift: vec2(-0.004, 0.0), fixed: WRAP, thumb: Thumb(0.02, 0.026, 0.02) },
-    Hold { name: "grip_string", radius: 0.003, lean: 0.0, turn: 90.0, shift: vec2(0.052, 0.0), fixed: [Some([20.0, 78.0, 38.0]), Some([22.0, 80.0, 38.0]), Some([26.0, 80.0, 36.0]), Some([40.0, 85.0, 40.0])], thumb: Thumb(-0.03, 0.018, 0.02) },
-    Hold { name: "grip_wide", radius: 0.036, lean: 8.0, turn: 90.0, shift: vec2(0.012, 0.0), fixed: WRAP, thumb: Thumb(0.0, 0.05, 0.03) },
-    Hold { name: "grip_fist", radius: 0.007, lean: 6.0, turn: 90.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb(0.018, 0.03, 0.01) },
-    Hold { name: "grip_open", radius: 0.03, lean: 0.0, turn: 90.0, shift: vec2(0.02, 0.0), fixed: [Some([16.0, 20.0, 10.0]), Some([22.0, 25.0, 13.0]), Some([27.0, 29.0, 15.0]), Some([32.0, 32.0, 17.0])], thumb: Thumb(0.0, 0.04, 0.05) },
-    Hold { name: "grip_palm", radius: 0.045, lean: 0.0, turn: 90.0, shift: vec2(0.02, 0.0), fixed: [Some([12.0, 26.0, 14.0]), Some([13.0, 28.0, 15.0]), Some([16.0, 29.0, 16.0]), Some([22.0, 30.0, 18.0])], thumb: Thumb(-0.005, 0.03, 0.062) },
+    Hold { name: "grip_haft", radius: 0.0135, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb::To(0.004, 0.036, 0.012) },
+    Hold { name: "grip_thick", radius: 0.023, lean: 16.0, turn: 0.0, shift: vec2(0.0, 0.0), fixed: WRAP, thumb: Thumb::To(0.006, 0.042, 0.014) },
+    Hold { name: "grip_pistol", radius: 0.015, lean: 12.0, turn: 108.0, shift: vec2(0.0, 0.03), fixed: [Some([38.0, 42.0, 22.0]), None, None, None], thumb: Thumb::To(0.054, 0.022, 0.03) },
+    Hold { name: "grip_fore", radius: 0.026, lean: 30.0, turn: 0.0, shift: vec2(0.004, 0.0), fixed: WRAP, thumb: Thumb::To(-0.004, 0.02, 0.05) },
+    Hold { name: "grip_bow", radius: 0.0155, lean: 4.0, turn: 90.0, shift: vec2(-0.004, 0.0), fixed: WRAP, thumb: Thumb::To(0.02, 0.026, 0.02) },
+    Hold { name: "grip_string", radius: 0.003, lean: 0.0, turn: 90.0, shift: vec2(0.052, 0.0), fixed: [Some([20.0, 78.0, 38.0]), Some([22.0, 80.0, 38.0]), Some([26.0, 80.0, 36.0]), Some([40.0, 85.0, 40.0])], thumb: Thumb::To(-0.03, 0.018, 0.02) },
+    Hold { name: "grip_wide", radius: 0.036, lean: 8.0, turn: 90.0, shift: vec2(0.012, 0.0), fixed: WRAP, thumb: Thumb::To(0.0, 0.05, 0.03) },
+    Hold { name: "grip_fist", radius: 0.007, lean: 6.0, turn: 90.0, shift: vec2(0.0, 0.0), fixed: [Some([72.0, 90.0, 34.0]), Some([74.0, 92.0, 36.0]), Some([76.0, 92.0, 36.0]), Some([78.0, 90.0, 34.0])], thumb: Thumb::OverFingers },
+    Hold { name: "grip_open", radius: 0.03, lean: 0.0, turn: 90.0, shift: vec2(0.02, 0.0), fixed: [Some([16.0, 20.0, 10.0]), Some([22.0, 25.0, 13.0]), Some([27.0, 29.0, 15.0]), Some([32.0, 32.0, 17.0])], thumb: Thumb::To(0.0, 0.04, 0.05) },
+    Hold { name: "grip_palm", radius: 0.045, lean: 0.0, turn: 90.0, shift: vec2(0.02, 0.0), fixed: [Some([12.0, 26.0, 14.0]), Some([13.0, 28.0, 15.0]), Some([16.0, 29.0, 16.0]), Some([22.0, 30.0, 18.0])], thumb: Thumb::To(-0.005, 0.03, 0.062) },
 ];
 
 /// Clips of the arms: `idle` and `aim` as rough poses of the whole arm, then the holds.
@@ -192,7 +196,14 @@ fn thumb(s: &Skeleton, h: &Human, right: bool, hold: &Hold, (centre, axis, acros
     let side = if right { "_r" } else { "_l" };
     let hand = h.hand(right);
     let j = h.finger(right, 0);
-    let target = centre + across * hold.thumb.0 + hand.palm * hold.thumb.1 + axis * hold.thumb.2;
+    let target = match hold.thumb {
+        Thumb::To(x, y, z) => centre + across * x + hand.palm * y + axis * z,
+        Thumb::OverFingers => {
+            // Halfway down the middle bones of index and middle finger, on their outside
+            let on = |f: usize| fingers[f * 3 + 1].0.lerp(fingers[f * 3 + 1].1, 0.55);
+            on(0).lerp(on(1), 1.35) + hand.palm * (FINGER[1] + 0.0085)
+        }
+    };
     let dir = (j[2] - j[1]).normalize();
     // The thumb bends towards the little finger.
     let hinge = dir.cross((-hand.up + hand.palm * 0.35).normalize()).normalize();
@@ -224,27 +235,32 @@ fn thumb(s: &Skeleton, h: &Human, right: bool, hold: &Hold, (centre, axis, acros
         }
         c + a.iter().zip([26.0f32, 26.0, 20.0, 40.0, 50.0]).map(|(a, w)| (a / w).powi(2)).sum::<f32>() * 0.12
     };
-    let mut best = ([0.0f32, 0.0, 0.0, 15.0, 15.0], f32::INFINITY);
-    best.1 = cost(best.0);
-    let mut step = 24.0f32;
-    let (lo, hi) = ([-45.0f32, -30.0, -35.0, -5.0, -8.0], [45.0f32, 55.0, 35.0, 55.0, 75.0]);
-    while step > 0.4 {
-        let mut better = false;
-        for i in 0..5 {
-            for d in [-step, step] {
-                let mut a = best.0;
-                a[i] = (a[i] + d).clamp(lo[i], hi[i]);
-                let c = cost(a);
-                if c < best.1 - 1e-5 {
-                    best = (a, c);
-                    better = true;
+    let (lo, hi) = ([-60.0f32, -30.0, -60.0, -5.0, -8.0], [60.0f32, 60.0, 60.0, 60.0, 80.0]);
+    // From several poses, as it can get stuck behind a finger
+    let search = |start: [f32; 5]| {
+        let mut best = (start, cost(start));
+        let mut step = 24.0f32;
+        while step > 0.4 {
+            let mut better = false;
+            for i in 0..5 {
+                for d in [-step, step] {
+                    let mut a = best.0;
+                    a[i] = (a[i] + d).clamp(lo[i], hi[i]);
+                    let c = cost(a);
+                    if c < best.1 - 1e-5 {
+                        best = (a, c);
+                        better = true;
+                    }
                 }
             }
+            if !better {
+                step *= 0.6;
+            }
         }
-        if !better {
-            step *= 0.6;
-        }
-    }
+        best
+    };
+    let starts = [-30.0f32, 0.0, 30.0].into_iter().flat_map(|a| [-20.0f32, 10.0, 40.0].map(|b| [a, b, 0.0, 15.0, 15.0]));
+    let best = starts.map(search).min_by(|a, b| a.1.total_cmp(&b.1)).expect("nine starts");
     let (q1, q2, q3, _) = solve(best.0);
     for (k, q) in [q1, q1.inverse() * q2, q2.inverse() * q3].into_iter().enumerate() {
         pose[s.find(&format!("thumb{}{side}", k + 1))].rot = q.normalize();

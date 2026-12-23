@@ -207,7 +207,7 @@ fn beard_area(q: Vec3) -> f32 {
     let q = vec3(q.x.abs(), q.y, q.z);
     let wobble = noise(q * 160.0, 0, 61) * 0.005;
     let top = -0.05 + 0.034 * smooth(-0.01, 0.05, q.z);
-    let lips = ((q - vec3(0.0, -0.066, -0.036)) / vec3(0.026, 0.0095, 0.024)).length();
+    let lips = ((q - vec3(0.0, -0.066, -0.036)) / vec3(0.026, if q.y > -0.066 { 0.0068 } else { 0.0095 }, 0.024)).length();
     let low = -0.135 - 0.012 * smooth(0.0, 0.05, q.z);
     smooth(top + 0.006, top - 0.01, q.y + wobble) * smooth(low - 0.012, low + 0.012, q.y + wobble) * smooth(0.075, 0.055, q.z) * smooth(0.9, 1.25, lips) * smooth(0.12, 0.1, q.x)
 }
@@ -240,7 +240,8 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
             rough -= 0.13 * shine * head;
             let lips = ((m - vec3(0.0, -0.066, -0.036)) / vec3(0.026, 0.0095, 0.024)).length();
             let lip = smooth(1.2, 0.8, lips) * head;
-            c *= Vec3::ONE.lerp(vec3(0.86, 0.62, 0.62), lip * 0.6);
+            // The source has them painted red
+            c = c.lerp(luma(c) * vec3(1.36, 0.74, 0.63), lip * 0.7);
             height += lip * noise(p * vec3(900.0, 120.0, 900.0), 0, 65) * 0.0001;
             let speck = smooth(0.0, 0.55, noise(p * 1150.0, 0, 66) + 0.35 * noise(p * 520.0, 0, 67));
             let beard = beard_area(q) * head * f.stubble;
@@ -248,7 +249,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
             let scalp = smooth(line - 0.007, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * f.scalp * head;
             let hair = beard.max(scalp) * (0.42 + 0.4 * speck);
             c = c.lerp(vec3(0.028, 0.022, 0.018), hair);
-            height += beard.max(scalp) * speck * 0.00025;
+            height += beard.max(scalp) * speck * 0.0001;
             rough += (0.72 - rough) * beard.max(scalp) * 0.7;
             if f.scar {
                 let d = scratch(q, vec3(0.05, 0.012, -0.018), vec3(0.038, -0.075, -0.018)).min(scratch(q, vec3(-0.02, 0.045, -0.035), vec3(-0.045, 0.03, -0.025)));
