@@ -247,7 +247,7 @@ The game saves every 5 minutes (Settings, Game) and when you leave. F5 saves at 
 
 The key left of 1 opens the console. `help` lists all commands, Tab completes them.
 Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` or `tp`.
-`look 1234` gives you another face, hair and shirt, `look 0` your own again (on a server only for admins). `build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
+`looks 1234` gives you another face, hair and shirt, `looks 0` your own again (on a server only for admins). `build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
 
 ## Keys
 

@@ -140,15 +140,15 @@ int admin_run(sim *s, u32 who, const char *text, char *reply, size_t size, sim_c
         p->known[i] = 1;
         return SAY("%s known", c->research[i].id);
     }
-    if (!strcmp(name, "look.person") || !strcmp(name, "look")) {
+    if (!strcmp(name, "looks")) {
         if (argc > 1) {
             char *end;
             const unsigned long v = strtoul(argv[1], &end, 0);
-            if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) return SAY("look [number], 0 for your own");
+            if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) return SAY("looks [number], 0 for your own");
             p->look = (u32)v;
             person_look(p);
         }
-        return SAY("look %u", p->look);
+        return SAY("looks %u", p->look);
     }
     if (!strcmp(name, "insight")) { NUM(0, 1, 100); p->insight = (u32)clampf((float)p->insight + n[0], 0, 1e6f); return SAY("%u insight", p->insight); }
     if (!strcmp(name, "heal")) {

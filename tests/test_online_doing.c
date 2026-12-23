@@ -121,11 +121,11 @@ static void play(float delay, float loss) {
     S->weather.flood = 0; online_run(&O, 120);
 
     /* Another look: for admins */
-    client_admin(O.cl[B], "look 77"); online_run(&O, 60);
+    client_admin(O.cl[B], "looks 77"); online_run(&O, 60);
     CHECK(S->players[pb].look != 77);
-    client_admin(O.cl[A], "look 77"); online_run(&O, 60);
+    client_admin(O.cl[A], "looks 77"); online_run(&O, 60);
     CHECK(ada->look == 77); same("another face");
-    client_admin(O.cl[A], "look 0"); online_run(&O, 60);
+    client_admin(O.cl[A], "looks 0"); online_run(&O, 60);
     CHECK(ada->look == sim_look_of(O.cid[A].pk)); same("her own face again");
     /* Emotes as fast as the line carries them: a few get through, the rest are dropped at the door */
     server_get_stats(O.sv, &st);

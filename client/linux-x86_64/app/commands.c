@@ -265,19 +265,18 @@ static void c_third(int argc, const char **argv) {
 static void c_cull(int argc, const char **argv) { NUMBER(v, 1, 1); eng_debug_set((u32)v); console_print("engine debug bits %u: 1 no occlusion, 2 no culling", (u32)v); }
 
 static void c_open(int argc, const char **argv) { const int w = argc > 1 ? one_of(window_ids, COUNT(window_ids), argv[1]) : 0; if (w < 0) console_print("no such window"); else app_open((window)w); }
-/* One number is a face, two are a direction */
-static void c_look(int argc, const char **argv) { if (argc < 3) { char line[64]; snprintf(line, sizeof line, "look.person %.40s", argc > 1 ? argv[1] : ""); console_exec(line); return; } NUMBER(y, 1, 0); NUMBER(p, 2, 0); g.yaw = y * PI_F / 180; g.pitch = clampf(p, -89, 89) * PI_F / 180; }
+static void c_look(int argc, const char **argv) { NUMBER(y, 1, 0); NUMBER(p, 2, 0); g.yaw = y * PI_F / 180; g.pitch = clampf(p, -89, 89) * PI_F / 180; }
 /* Somebody else is here: turn to the nearest */
-static void c_look_person(int argc, const char **argv) {
+static void c_looks(int argc, const char **argv) {
     NEED_GAME
     if (argc > 1) {
         char *end;
         const unsigned long v = strtoul(argv[1], &end, 0);
-        if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) { console_print("look [number], 0 for your own"); return; }
+        if (*end || end == argv[1] || argv[1][0] == '-' || v > 0xffffffffu) { console_print("looks [number], 0 for your own"); return; }
         me()->look = v ? (u32)v : app_own_look();
         person_look(me());
     }
-    console_print("look %u", me()->look);
+    console_print("looks %u", me()->look);
 }
 COMPLETE(emotes_list, EMOTE_COUNT, emote_names[i])
 static void c_emote(int argc, const char **argv) {
@@ -351,7 +350,7 @@ void commands_init(void) {
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
     cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | crowd <n> | chat | host | key | error <n> [playing] | crew [invited]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
-    cmd_register("look.person", "[number]", "what you look like, 0 for your own", C, c_look_person, 0);
+    cmd_register("looks", "[number]", "what you look like, 0 for your own", C, c_looks, 0);
     #undef C
     cmd_register("inspect", "", "what is under the crosshair", 0, c_inspect, 0);
     cmd_register("net.dump", "", "every device and its networks", 0, c_net_dump, 0);
@@ -365,7 +364,7 @@ void commands_init(void) {
     cmd_register("show.cull", "<bits>", "1 no occlusion culling, 2 no culling", 0, c_cull, 0);
     cmd_register("freeze", "[0|1]", "stop the simulation", 0, c_freeze, 0);
     cmd_register("thirdperson", "[0|1] [degrees]", "camera behind you or around you", 0, c_third, 0);
-    cmd_register("look", "<yaw> <pitch> | [number]", "turn the view, degrees. One number, a cheat: what you look like, 0 for your own", 0, c_look, 0);
+    cmd_register("look", "<yaw> [pitch]", "turn the view, degrees", 0, c_look, 0);
     cmd_register("emote", "<name>", "wave, point and so on, lists them without a name", 0, c_emote, emotes_list);
     cmd_register("face", "", "turn to the nearest other player", 0, c_face, 0);
     cmd_register("open", "<window>", "open a window", 0, c_open, window_list);
