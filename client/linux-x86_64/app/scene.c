@@ -22,6 +22,9 @@ static u8 container_looted[MAX_CONTAINERS];
 static u32 container_owner[MAX_CONTAINERS];
 static creature_vis creatures[MAX_CREATURES];
 static vis drops[MAX_DROPS], shots[MAX_PROJECTILES];
+/* Shots of those seen from outside wait for the pose of their frame: with the first one the gun has only just come up */
+static struct { sim_event e; int jump; } late[64];
+static int late_count;
 static u16 drop_item[MAX_DROPS]; static u8 shot_kind[MAX_PROJECTILES];
 static vec3 shot_prev[MAX_PROJECTILES];
 /* What flew in the last frame. kind + 1, 0 = nothing. shown: where it was drawn; aside: from there to where it is, because
@@ -174,6 +177,7 @@ void scene_attach(sim *s) {
     for (int i = 0; i < MAX_PLAYERS; i++) human_free(&others[i]);
     steps_reset();
     vis_reset(); links_reset();
+    late_count = 0;
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(down_wait, 0, sizeof down_wait); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts); memset(landings, 0, sizeof landings); memset(lying, 0, sizeof lying);
     ghost = (vis){ 0 };
@@ -284,10 +288,14 @@ static vec3 look_of_player(const sim *s, u32 who) {
     if (who == g.me || who >= MAX_PLAYERS || !player_active(s, who)) return look_dir(g.yaw, g.pitch);
     return look_dir(s->players[who].yaw, s->players[who].pitch);
 }
-/* The muzzle of somebody seen from outside. The first shot comes while he still raises the gun: then where it will be */
+/* The muzzle of somebody seen from outside, asked for when he stands as this frame shows him. One whose gun is down or who is not shown: about where it would be */
 static vec3 held_out(const human *h, vec3 eye, vec3 dir) {
-    const vec3 aimed = v3_mad(v3_mad(v3_add(eye, v3(0, -0.4f, 0)), v3_norm(v3(-dir.z, 0, dir.x)), 0.1f), dir, 0.8f);
-    return h && h->shown && h->tip_shown && v3_dist(h->tip, aimed) < 0.36f ? v3_mad(h->tip, dir, 0.04f) : aimed;
+    if (h && h->shown && h->tip_shown) {
+        const vec3 to = v3_sub(h->tip, eye);
+        const float ahead = v3_dot(to, dir);
+        if (h->snap || (ahead > 0.15f && v3_len(v3_mad(to, dir, -ahead)) < 0.8f)) return v3_mad(h->tip, dir, 0.04f);
+    }
+    return v3_mad(v3_mad(v3_add(eye, v3(0, -0.4f, 0)), v3_norm(v3(-dir.z, 0, dir.x)), 0.1f), dir, 0.8f);
 }
 /* Out of the barrel as it is seen, not out of the eye. size: how large its fire is to be drawn */
 static vec3 muzzle_of(u32 who, vec3 eye, vec3 dir, float *size) {
@@ -516,6 +524,44 @@ static vec3 at_bark(const sim *s, const node_spawn *n, vec3 at) {
     return v3(lerpf(n->pos.x, at.x, trunk / off), at.y, lerpf(n->pos.z, at.z, trunk / off));
 }
 
+static void shot_seen(const sim *s, const sim_event *e, int jump);
+static void shot_later(const sim *s, const sim_event *e, int jump) {
+    const int own = e->who == g.me || e->who == NOBODY, seen = e->kind == EV_CREATURE_ATTACK || (e->index == NONE32 && (!own || scene_outside()));
+    if (!seen || late_count == COUNT(late)) { shot_seen(s, e, jump); return; }
+    late[late_count].e = *e; late[late_count++].jump = jump;
+}
+static void late_shots(const sim *s) {
+    for (int i = 0; i < late_count; i++) shot_seen(s, &late[i].e, late[i].jump);
+    late_count = 0;
+}
+/* Its fire at the muzzle and its way through the air */
+static void shot_seen(const sim *s, const sim_event *e, int jump) {
+    const content *c = s->c;
+    const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
+    float size = 1;
+    if (e->kind == EV_CREATURE_ATTACK) { creature_shot(s, e); return; }
+    if (e->kind == EV_SHOT) {
+        const int turret = e->index != NONE32;
+        const fx_gun kind = turret ? GUN_RIFLE : gun_of(c, e->id);
+        const vec3 out_of = turret ? e->pos : muzzle_of(e->who, e->pos, dir, &size);
+        const vec3 at = v3_add(out_of, v3(0, kind == GUN_RAIL ? -0.05f * size : 0, 0));     /* its scope sits high, see hands_tip */
+        fx_muzzle(kind, at, dir, size);
+        if (kind == GUN_PLASMA) { const float speed = c->items[e->id].stats.v[STAT_velocity]; bolt_fired(s, 0, at, e->pos, dir, speed > 0 ? speed : 300); }
+        const float range = turret || e->id >= c->item_count ? 60 : c->items[e->id].stats.v[STAT_range];
+        if (kind <= GUN_RAIL) tracers(s, kind, at, e->pos, dir, turret ? 2 : 1, person_of(s, e->who), clampf(range * 1.3f, 20, 160));
+        return;
+    }
+    const int held = e->index == NONE32;
+    const fx_gun kind = held ? gun_of(c, e->id) : GUN_LASER;
+    const vec3 from = held && !jump ? muzzle_of(e->who, e->pos, dir, &size) : e->pos, end = to_water(s, e->pos, e->pos2, 0);
+    if (!jump) fx_muzzle(kind, from, dir, size);
+    fx_shot(kind, from, end);
+    fx_burst(BURST_ENERGY, end, v3_mul(dir, -1), 0.5f, kind == GUN_TESLA ? 0xffffb090 : 0xff4058ff);
+    if (end.y != e->pos2.y) fx_burst(BURST_SMOKE, v3_add(end, v3(0, 0.1f, 0)), v3(0, 1, 0), 0.2f, 0x50e8e8e8);      /* steam */
+    const float red[3] = { 16, 3, 2 }, blue[3] = { 6, 8, 20 };
+    fx_flash(end, 6, kind == GUN_TESLA ? blue : red, 0.1f);
+}
+
 static void on_event(sim *s, const sim_event *e) {
     const content *c = s->c;
     const vec3 up = { 0, 1, 0 }, back = v3_mul(e->who < MAX_PLAYERS ? look_of_player(s, e->who) : look_dir(g.yaw, g.pitch), -1);
@@ -584,7 +630,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_CREATURE_ATTACK:
         sound_at(creature_sound(&c->creatures[e->id], "attack"), e->pos, 1, 80);
         danger = 1;
-        if (e->value > 0) creature_shot(s, e);
+        if (e->value > 0) shot_later(s, e, 0);
         break;
     case EV_SHOT: {
         const int turret = e->index != NONE32, gun = turret || e->id >= c->item_count || c->items[e->id].attack == ATTACK_GUN;      /* a turret tells its round */
@@ -592,43 +638,20 @@ static void on_event(sim *s, const sim_event *e) {
         const int mine = e->index == NONE32 && (e->who == g.me || e->who == NOBODY);
         if (mine) { sound(name, BUS_SFX, 1); kick = 1; } else sound_at(e->id < c->item_count ? name : "turret", e->pos, 1, 160);
         if (!mine && e->who < MAX_PLAYERS) other_shot[e->who] = 0.15f;
-        if (gun) {
-            const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
-            const fx_gun kind = turret ? GUN_RIFLE : gun_of(c, e->id);
-            float size = 1;
-            const vec3 out_of = turret ? e->pos : muzzle_of(e->who, e->pos, dir, &size);
-            const vec3 at = v3_add(out_of, v3(0, kind == GUN_RAIL ? -0.05f * size : 0, 0));     /* its scope sits high, see hands_tip */
-            fx_muzzle(kind, at, dir, size);
-            if (kind == GUN_PLASMA) { const float speed = c->items[e->id].stats.v[STAT_velocity]; bolt_fired(s, 0, at, e->pos, dir, speed > 0 ? speed : 300); }
-            const float range = turret || e->id >= c->item_count ? 60 : c->items[e->id].stats.v[STAT_range];
-            if (kind <= GUN_RAIL) tracers(s, kind, at, e->pos, dir, turret ? 2 : 1, person_of(s, e->who), clampf(range * 1.3f, 20, 160));
-        }
+        if (gun) shot_later(s, e, 0);
         break; }
     case EV_DRY_FIRE: if (e->index == NONE32 && (e->who == g.me || e->who == NOBODY)) sound("dry_fire", BUS_SFX, 1); break;
     case EV_RELOAD: sound("reload", BUS_SFX, 1); break;
     case EV_BEAM: {
         const int held = e->index == NONE32, shield = !held && e->id == NONE16;
-        const fx_gun kind = held ? gun_of(c, e->id) : GUN_LASER;
         if (shield) {                                          /* it takes the blow at its rim */
             fx_streak(e->pos, e->pos2, 0x60ffc080, 0.05f, 6, 0, 0.18f);
             fx_burst(BURST_ENERGY, e->pos2, back, 0.4f, 0xffffc080);
         } else {
-            const vec3 dir = v3_norm(v3_sub(e->pos2, e->pos));
-            float size = 1;
-            vec3 from = e->pos;
             /* An arc that jumps on to the next one starts there, not at the gun */
             const int jump = held && last_beam.tick == s->tick && v3_dist(last_beam.to, e->pos) < 0.05f;
-            if (held && !jump) {
-                from = muzzle_of(e->who, e->pos, dir, &size);
-                if (e->who == g.me || e->who == NOBODY) kick = maxf(kick, 0.3f);
-            }
-            if (!jump) fx_muzzle(kind, from, dir, size);
-            const vec3 end = to_water(s, e->pos, e->pos2, 0);
-            fx_shot(kind, from, end);
-            fx_burst(BURST_ENERGY, end, back, 0.5f, kind == GUN_TESLA ? 0xffffb090 : 0xff4058ff);
-            if (end.y != e->pos2.y) fx_burst(BURST_SMOKE, v3_add(end, v3(0, 0.1f, 0)), up, 0.2f, 0x50e8e8e8);      /* steam */
-            const float red[3] = { 16, 3, 2 }, blue[3] = { 6, 8, 20 };
-            fx_flash(end, 6, kind == GUN_TESLA ? blue : red, 0.1f);
+            if (held && !jump && (e->who == g.me || e->who == NOBODY)) kick = maxf(kick, 0.3f);
+            shot_later(s, e, jump);
             last_beam.from = e->pos; last_beam.to = e->pos2; last_beam.tick = s->tick;
         }
         if (e->index == NONE32) sound(shot_sound(c, e->id), BUS_SFX, 0.8f); else sound_at("laser", e->pos, 1, 120);
@@ -1654,13 +1677,14 @@ void scene_frame(sim *s, float alpha, float dt) {
         pieces_frame(s, dt);
         containers_frame(s);
         creatures_frame(s, alpha, dt);
-        loose_frame(s, alpha, dt);
         swim_frame(dt);
         devices_frame(s, dt);
         links_frame(s, g.freeze ? 0 : dt);
         self_frame(s, feet, alpha, dt);
         crowd_frame(s, dt);
         others_frame(s, alpha, dt);
+        late_shots(s);
+        loose_frame(s, alpha, dt);                             /* what flies leaves the hands as they are now */
         ghost_frame(s);
         roof_frame(s);
         cover_frame(s, dt);
