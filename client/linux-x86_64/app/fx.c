@@ -4,7 +4,7 @@
 #include <stdlib.h>
 
 enum { MAX_PARTICLES = 6000, MAX_STREAKS = 320, MAX_FLASHES = 32, STREAK_PARTS = 14 };
-typedef struct particle { vec3 pos, vel; float life, age, size, grow, gravity, drag, rot, spin, glow, stretch; u32 color; u8 kind, once, own; } particle;
+typedef struct particle { vec3 pos, vel; float life, age, size, grow, gravity, drag, rot, spin, glow, stretch; u32 color; u8 kind, once, own, trail; } particle;
 typedef struct streak { vec3 a, b; u32 color; float width, glow, speed, life, age; } streak;
 typedef struct flash { vec3 pos; float radius, rgb[3], life, age; } flash;
 
@@ -14,7 +14,7 @@ static flash flashes[MAX_FLASHES]; static int flash_count;
 static rng rnd = { 0x1234567 };
 static eng_sprite sprites[ENG_MAX_SPRITES];
 static eng_line lines[ENG_MAX_LINES]; static u32 line_count;
-enum { SMOKE, SPARK, CHIP, RING, FLAME };
+enum { SMOKE, SPARK, CHIP, RING, FLAME, DROP };            /* the engine's kinds: DROP is round and soft, CHIP angular */
 static vec3 eye_at;
 static float day = 1, open_sky = 1;                         /* 0..1. What is bright enough for noon blinds at night or in a dark room */
 
@@ -79,7 +79,7 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
     #define EACH(count) for (int i_ = number((count) * much); i_ > 0; i_--)
     switch (kind) {
     case BURST_CHIPS:
-        EACH(12) { particle *p = add(pos, v3_mad(v3_mul(sphere(), R(0.5f, 2)), n, R(1, 3)), R(0.4f, 0.9f), R(0.012f, 0.04f), CHIP, color); p->gravity = 9.8f; p->spin = R(-9, 9); }
+        EACH(12) { particle *p = add(pos, v3_mad(v3_mul(sphere(), R(0.5f, 2)), n, R(1, 3)), R(0.4f, 0.9f), maxf(R(0.006f, 0.018f), seen(pos) * 0.42f), CHIP, color); p->gravity = 9.8f; p->spin = R(-9, 9); }
         EACH(4) { particle *p = add(pos, v3_mad(v3_mul(sphere(), 0.3f), n, 0.6f), R(0.6f, 1.2f), 0.12f, SMOKE, (color & 0xffffff) | 0x38000000); p->grow = 0.4f; p->drag = 2; }
         break;
     case BURST_SPARKS:
@@ -95,6 +95,13 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
         EACH(10) { particle *p = add(pos, v3_add(v3_mul(sphere(), 1.1f), v3(0, 1.2f, 0)), R(0.3f, 0.8f), R(0.12f, 0.3f), FLAME, 0xff3070ff); p->glow = 9; p->drag = 1.5f; }
         break;
     case BURST_EXPLOSION: {
+        /* The last of a rocket's pale trail goes with the blast: who fired looks along it, and it stood as a pale spot
+           in the middle of the dark cloud */
+        for (int i = 0; i < part_count; i++) {
+            particle *p = &parts[i];
+            const float left = p->life - p->age, most = 0.12f + v3_dist(p->pos, pos) * 0.02f;
+            if (p->trail && left > most) { p->life *= most / left; p->age *= most / left; }
+        }
         EACH(26) { particle *p = add(pos, v3_mul(sphere(), R(2, 7)), R(0.25f, 0.7f), R(0.4f, 1.1f), FLAME, 0xff3080ff); p->glow = 22; p->drag = 4; p->grow = 1.5f; }
         EACH(20) { particle *p = add(pos, v3_add(v3_mul(sphere(), R(1, 4)), v3(0, 1.5f, 0)), R(2, 5), R(0.6f, 1.4f), SMOKE, 0xb0282828); p->grow = 0.9f; p->drag = 1.6f; }
         EACH(40) { particle *p = add(pos, v3_mul(v3_add(sphere(), v3(0, 0.6f, 0)), R(4, 13)), R(0.5f, 1.4f), R(0.012f, 0.03f), SPARK, 0xff50a0ff); p->gravity = 9.8f; p->glow = 18; p->stretch = 0.03f; }
@@ -103,12 +110,14 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
         fx_flash(v3_add(v3_mad(pos, n, 0.5f), v3(0, 0.8f, 0)), 26, c, 0.35f);
         break; }
     case BURST_SPLASH: {                                       /* a jet and drops out of the hole, a ring that runs away on the surface */
-        const float tall = sqrtf(much);
-        EACH(9) {
-            particle *p = add(pos, v3(R(-0.35f, 0.35f), R(1.2f, 4.2f) * tall, R(-0.35f, 0.35f)), R(0.25f, 0.6f), maxf(R(0.02f, 0.045f) * tall, seen(pos) * 0.6f), SMOKE, 0xc8f0ece4);
-            p->grow = 0.12f; p->gravity = 9.8f; p->stretch = 0.6f;
+        /* A bullet makes a thin jet. What a blast throws up is a wide low crown of spray, not a column as high as a house */
+        const float tall = sqrtf(much), crown = smoothf(1.5f, 3, much), high = lerpf(tall, 1.1f, crown);
+        EACH(9 / (1 + crown)) {
+            const float turn = R(0, 6.28f), out = R(0.35f, 1) * (0.35f + 2.6f * crown);
+            particle *p = add(pos, v3(cosf(turn) * out, R(1.2f, 4.2f) * high, sinf(turn) * out), R(0.25f, 0.6f), maxf(R(0.02f, 0.045f) * tall, seen(pos) * 0.6f), SMOKE, crown > 0.5f ? 0x90e8e6e0 : 0xc8f0ece4);
+            p->grow = 0.12f + 0.5f * crown; p->gravity = 9.8f; p->stretch = 0.6f * (1 - 0.7f * crown);
         }
-        EACH(16) { particle *p = add(pos, v3(R(-1.3f, 1.3f) * tall, R(1, 3.8f) * tall, R(-1.3f, 1.3f) * tall), R(0.35f, 0.85f), maxf(R(0.003f, 0.008f), seen(pos) * 0.35f), CHIP, 0xe0f4f0e8); p->gravity = 9.8f; p->stretch = 0.35f; }
+        EACH(16) { particle *p = add(pos, v3(R(-1.3f, 1.3f) * tall, R(1, 3.8f) * lerpf(tall, 1.3f, crown), R(-1.3f, 1.3f) * tall), R(0.35f, 0.85f), maxf(R(0.004f, 0.010f), seen(pos) * 0.45f), DROP, 0xe0f4f0e8); p->gravity = 9.8f; p->stretch = 0.35f; }
         EACH(3) { particle *p = add(v3_add(pos, v3(0, 0.1f, 0)), v3(R(-0.3f, 0.3f), R(0.3f, 0.8f), R(-0.3f, 0.3f)), R(0.5f, 1), 0.10f * tall, SMOKE, 0x58f0ece8); p->grow = 0.4f; p->drag = 2; }
         /* Lying flat: along a level way it is as wide to the side */
         for (int i = 0; i < 2; i++) {
@@ -120,7 +129,7 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
         EACH(18) { particle *p = add(pos, v3_mul(sphere(), R(1, 5)), R(0.12f, 0.35f), clampf(R(0.006f, 0.016f), seen(pos) * 0.8f, 0.008f + seen(pos) * 2), SPARK, color); p->glow = 24; p->drag = 3; p->stretch = 0.5f; }
         break;
     case BURST_LEAVES:
-        EACH(16) { particle *p = add(v3_add(pos, v3(R(-1.5f, 1.5f), R(1, 4), R(-1.5f, 1.5f))), v3(R(-0.6f, 0.6f), -0.4f, R(-0.6f, 0.6f)), R(1.5f, 3), R(0.03f, 0.07f), CHIP, color); p->gravity = 0.5f; p->drag = 1; p->spin = R(-4, 4); }
+        EACH(16) { particle *p = add(v3_add(pos, v3(R(-1.5f, 1.5f), R(1, 4), R(-1.5f, 1.5f))), v3(R(-0.6f, 0.6f), -0.4f, R(-0.6f, 0.6f)), R(1.5f, 3), R(0.02f, 0.05f), CHIP, color); p->gravity = 0.5f; p->drag = 1; p->spin = R(-4, 4); }
         break;
     }
 }
@@ -259,7 +268,13 @@ void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
     const float pale = lerpf(0.12f, 16, day);
     if (far > 160) return;
     particle *p;
+    const float side = day * (1 - smoothf(0.80f, 0.97f, end_on));
     if (wide > 0.005f) {
+        /* From the side by day the haze behind it is as pale as it is: a dark rim, just behind it, keeps it apart */
+        if (side > 0.05f) {
+            p = add(v3_mad(to, v3_sub(to, eye_at), 0.02f / maxf(far, 0.1f)), dir, 1, wide * 2.3f, CHIP, fade(0xff181c20, side * smoothf(0.005f, 0.012f, wide)));
+            p->once = 1; p->stretch = maxf(half * 1.15f / (wide * 2.3f) - 1, 0.01f);
+        }
         p = add(to, dir, 1, wide, CHIP, fade(0xffb8d0dc, smoothf(0.005f, 0.012f, wide)));
         p->once = 1; p->glow = pale; p->stretch = maxf(half / wide - 1, 0.01f);
     }
@@ -267,8 +282,7 @@ void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
         p = add(v3_mad(to, dir, -half * 0.7f), v3(0, 0, 0), 1, seen(to) * 2.2f, SPARK, fade(0xfff8f8f4, smoothf(0.93f, 0.995f, end_on) * smoothf(3, 7, far)));
         p->once = 1; p->glow = 0.12f * (1 - day);              /* at night it would sink into the dark: as if it caught the moon */
     }
-    /* From the side by day the haze behind it is as pale: there the trail is wider and denser */
-    const float side = day * (1 - smoothf(0.80f, 0.97f, end_on));
+    /* There the trail is wider and denser too */
     if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), fade(0xffffffff, lerpf(0.52f, 0.95f, side)), maxf(0.010f, seen(from) * lerpf(0.4f, 0.8f, side)), pale, 0, 0.35f);
 }
 
@@ -284,7 +298,7 @@ void fx_rocket(vec3 from, vec3 to, vec3 dir, float dt) {
         const vec3 at = v3_mad(v3_lerp(from, to, R(0, 1)), dir, -0.7f);
         const float clear = smoothf(3, 14, v3_dist(at, eye_at));                 /* who fired it looks along the whole trail and wants to see the hit */
         p = add(at, v3_mad(v3_mul(sphere(), 0.3f), dir, -R(0.5f, 2)), R(0.4f, 0.7f) + clear * R(0.3f, 1.2f), R(0.05f, 0.10f), SMOKE, fade(0x90989ca0, 0.25f + 0.75f * clear));
-        p->grow = 0.10f + 0.22f * clear; p->drag = 2.5f; p->gravity = -0.1f;
+        p->grow = 0.10f + 0.22f * clear; p->drag = 2.5f; p->gravity = -0.1f; p->trail = 1;
     }
     for (int i = number(40 * dt); i > 0; i--) {
         p = add(tail, v3_mad(v3_mul(sphere(), 1.4f), dir, -R(2, 7)), R(0.12f, 0.35f), 0.008f, SPARK, 0xff58a8ff);
@@ -350,8 +364,8 @@ void fx_impact(fx_stuff stuff, vec3 pos, vec3 n, float much, u32 color) {
         break;
     case STUFF_STONE:
         if (!color) {                                          /* a wall of concrete is as light as its dust: dark chips and a dark, dense cloud show on it */
-            bits(pos, n, 14 * k, 0.010f, 0.026f, 2.8f, 0.4f, 0xff40464a);
-            bits(pos, n, 8 * k, 0.008f, 0.020f, 3.2f, 0.4f, 0xffc4ccd0);
+            bits(pos, n, 14 * k, 0.006f, 0.016f, 2.8f, 0.4f, 0xff40464a);
+            bits(pos, n, 8 * k, 0.005f, 0.013f, 3.2f, 0.4f, 0xffc4ccd0);
             puffs(pos, n, 9 * k, 0.11f, 1.8f, 0xd05e5e5c);
         } else {
             bits(pos, n, 11 * k, 0.004f, 0.013f, 3.2f, 0.5f, shade(color, 0.85f));
@@ -376,14 +390,14 @@ void fx_impact(fx_stuff stuff, vec3 pos, vec3 n, float much, u32 color) {
 void fx_blood(vec3 pos, vec3 out, float much) {
     const float k = much * worth(pos);
     if (v3_dist(pos, eye_at) > 100) return;
-    for (int i = number(12 * k); i > 0; i--) {                 /* drops, longer the faster they fall */
+    for (int i = number(10 * k); i > 0; i--) {                 /* drops: small, dark and soon gone, longer the faster they fall */
         const vec3 vel = v3_add(v3_mul(v3_mad(v3_mul(sphere(), 0.55f), out, 0.9f), R(0.5f, 2.2f)), v3(0, R(0, 0.9f), 0));
-        particle *p = add(v3_mad(pos, sphere(), 0.02f), vel, R(0.35f, 0.7f), maxf(R(0.003f, 0.0075f), seen(pos) * 0.35f), CHIP, shade(0xff0a0a40, R(0.7f, 1.1f)));
-        p->gravity = 9.8f; p->stretch = 0.7f; p->drag = 0.3f;
+        particle *p = add(v3_mad(pos, sphere(), 0.02f), vel, R(0.22f, 0.45f), maxf(R(0.003f, 0.006f), seen(pos) * 0.4f), DROP, shade(0xff080836, R(0.7f, 1.1f)));
+        p->gravity = 9.8f; p->stretch = 0.5f; p->drag = 0.3f;
     }
-    for (int i = number(3.5f * k); i > 0; i--) {               /* a dark breath of it */
-        particle *p = add(v3_mad(pos, out, R(0.05f, 0.14f)), v3_mad(v3_mul(sphere(), 0.25f), out, R(0.3f, 0.9f)), R(0.25f, 0.45f), R(0.03f, 0.055f), SMOKE, 0xb80c0c2a);
-        p->grow = 0.16f; p->drag = 3; p->gravity = 1.6f;
+    for (int i = number(2 * k); i > 0; i--) {                  /* a dark breath of it, no wider than a hand */
+        particle *p = add(v3_mad(pos, out, R(0.03f, 0.08f)), v3_mad(v3_mul(sphere(), 0.12f), out, R(0.2f, 0.5f)), R(0.16f, 0.3f), R(0.015f, 0.028f), DROP, 0x80080824);
+        p->grow = 0.07f; p->drag = 4; p->gravity = 1.6f;
     }
 }
 
@@ -493,11 +507,9 @@ void fx_frame(vec3 eye, vec3 wind, float dt) {
     for (int i = 0; i < part_count; i++) {
         const particle *p = &parts[order[i].i];
         const float t = p->age / p->life;
-        const float a = p->kind == SMOKE ? smoothf(0, 0.15f, t) * (1 - t) : p->kind == CHIP ? 1 - smoothf(0.8f, 1, t) : 1 - t * t;
-        /* What the world lights is lit as under the open sky: too much for smoke in a dark room */
-        const float lit = p->glow < 1 && order[i].d < 100 ? lerpf(0.35f, 1, open_sky) : 1;
+        const float a = p->kind == SMOKE ? smoothf(0, 0.15f, t) * (1 - t) : p->kind == CHIP ? 1 - smoothf(0.8f, 1, t) : p->kind == DROP ? 1 - smoothf(0.5f, 1, t) : 1 - t * t;
         sprites[i] = (eng_sprite){ { p->pos.x, p->pos.y, p->pos.z }, p->size, { p->vel.x, p->vel.y, p->vel.z }, p->rot,
-            (shade(p->color, lit) & 0xffffff) | (u32)((float)(p->color >> 24) * a) << 24, p->glow * (1 - t), p->kind, p->stretch };
+            (p->color & 0xffffff) | (u32)((float)(p->color >> 24) * a) << 24, p->glow * (1 - t), p->kind, p->stretch };
     }
     eng_sprites_set(sprites, streaks_frame((u32)part_count, dt));
     for (int i = 0; i < flash_count;) { flashes[i].age = aged(flashes[i].age, dt); if (flashes[i].age >= flashes[i].life) flashes[i] = flashes[--flash_count]; else i++; }

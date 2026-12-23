@@ -200,7 +200,7 @@ typedef struct eng_gfx {             /* quality settings, may change at any time
 } eng_gfx;
 
 typedef struct eng_ground { uint32_t base, normal, mr; float tile; } eng_ground;
-typedef struct eng_sprite { float pos[3], size; float vel[3], rot; uint32_t color; float glow; uint32_t kind; float stretch; } eng_sprite; /* kind 0 smoke 1 spark 2 chip 3 ring 4 flame */
+typedef struct eng_sprite { float pos[3], size; float vel[3], rot; uint32_t color; float glow; uint32_t kind; float stretch; } eng_sprite; /* kind 0 smoke 1 spark 2 chip 3 ring 4 flame 5 drop: round and soft */
 typedef struct eng_line { float a[3]; uint32_t color; float b[3]; float width; } eng_line;
 typedef struct eng_quad {
     float x0, y0, x1, y1;            /* pixels */

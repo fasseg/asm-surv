@@ -1,11 +1,14 @@
 #version 460
 // param 0: sprites, 1: rain, snow and dust around the camera, 2: lines
 #include "fx.glsl"
+#include "fx_light.glsl"
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 color;
 layout(location = 2) out vec3 worldPos;
 layout(location = 3) flat out uint kind;
 layout(location = 4) flat out float glow;
+layout(location = 5) flat out vec3 ambient;   // light from all around at its middle: one lookup for each sprite, none for each pixel
+layout(location = 6) flat out float shape;    // 0..1, tells one chip from the next
 const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(-1, 1), vec2(1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));
 void main() {
     Globals g = pc.g;
@@ -16,12 +19,15 @@ void main() {
     const vec3 right = normalize(vec3(m[0].x, m[1].x, m[2].x)), down = normalize(vec3(m[0].y, m[1].y, m[2].y));
     uv = c;
     glow = 0.0;
-    vec3 p;
+    shape = 0.5;
+    vec3 p, middle = g.camPos;
     if (pc.param == 0) {
         const Sprite s = fx.sprites.v[i];
         kind = s.kind;
         color = unpackUnorm4x8(s.color);
         glow = s.glow;
+        middle = s.pos;
+        if (s.stretch <= 0.0) shape = fract(s.rot * 7.31 + float(i & 7u) * 0.37);
         vec3 x = right * cos(s.rot) + down * sin(s.rot), y = down * cos(s.rot) - right * sin(s.rot);
         if (s.stretch > 0.0) {
             const float speed = length(s.vel);
@@ -69,5 +75,11 @@ void main() {
         glow = 1.0;
     }
     worldPos = p;
+    if (pc.param == 1) middle = p;
+    // Under a roof the sky gives what the room has, and from all sides: lit as under the open sky, dust in a dark
+    // room was a pale blue cloud
+    const vec4 indoor = glow < 1.0 ? indoorAir(fx, middle) : vec4(0.0);
+    const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
+    ambient = mix(around, ambientCube(fx, vec3(0, 1, 0)), indoor.a) * (indoor.a * fx.env.ambient) + indoor.rgb;
     gl_Position = g.matrices[0] * vec4(p, 1.0);
 }
