@@ -56,6 +56,14 @@ void craft_sources(const content *c, const ingredient *q, char *out, size_t size
 }
 int craft_have(const sim *s, const ingredient *q) { return have(s, q); }
 
+const char *station_text(int station) {
+    static char text[32];
+    if (station == STATION_HAND) return "by hand";
+    snprintf(text, sizeof text, "%s", station_names[station]);
+    for (char *q = text; *q; q++) if (*q == '_') *q = ' ';
+    return text;
+}
+
 static const char *a_or_an(char c) { return strchr("aeiouAEIOU", c) ? "an" : "a"; }
 
 /* Where to get what is missing: ",  from: Fern", ",  made at a workbench", or nothing when nobody knows */
@@ -252,7 +260,7 @@ void craft_draw(sim *s, rect r) {
         size_t k = (size_t)snprintf(line, sizeof line, "%.0f s", (double)q->seconds);
         if (q->temperature > 0) k += (size_t)snprintf(line + k, sizeof line - k, ",  %.0f\u00b0C", (double)q->temperature);
         if (q->power > 0) k += (size_t)snprintf(line + k, sizeof line - k, ",  %.0f W", (double)q->power);
-        if (q->station_tier) k += (size_t)snprintf(line + k, sizeof line - k, ",  %s tier %u", station_names[q->station], q->station_tier);
+        if (q->station_tier) k += (size_t)snprintf(line + k, sizeof line - k, ",  %s tier %u", station_text(q->station), q->station_tier);
         snprintf(line + k, sizeof line - k, ",  %s %.0f", skill_names[q->skill], (double)me()->skill[q->skill]);
         ui_text(mx, r.y + 150, 15, C_DIM, LEFT, line);
         float iy = r.y + 180;

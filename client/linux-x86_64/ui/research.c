@@ -81,13 +81,19 @@ void research_draw(sim *s, rect r) {
         if (h && ui.pressed & 1) { chosen = i; grabbed = 0; ui_beep(1); }
     }
     ui_unclip();
+    const float wide = era_x[ERA_COUNT];                       /* the later eras lie to the right: a bar tells so */
+    if (wide > view.w) {
+        const float w = view.w / wide * view.w;
+        ui_box((rect){ view.x, view.y + view.h + 4, view.w, 5 }, RGBA(255, 255, 255, 20), 2);
+        ui_box((rect){ view.x + pan_x / (wide - view.w) * (view.w - w), view.y + view.h + 4, w, 5 }, C_DIM, 2);
+    }
 
     const float x = r.x + r.w - 390, w = 370;
     ui_textf(x, r.y + 16, 24, C_COLD, LEFT, "%u insight", me()->insight);
-    ui_wrap(x, r.y + 48, w, 14, C_DIM, "Dismantle finds you haven't studied yet to gain insight. Every era after the first needs its own research bench.");
+    const float told = ui_wrap(x, r.y + 48, w, 14, C_DIM, "Dismantle finds you haven't studied yet to gain insight. Every era after the first needs its own research bench. Wheel or drag shows the later ones.");
     if (chosen < 0 || chosen >= c->research_count) return;
     const research_def *d = &c->research[chosen];
-    float y = r.y + 104;
+    float y = r.y + 48 + told + 18;
     ui_head(x, y - 4, 32, 0.02f, C_TEXT, LEFT, d->name);
     y += 34;
     y += ui_wrap(x, y, w, 16, C_DIM, d->desc) + 10;
@@ -107,14 +113,14 @@ void research_draw(sim *s, rect r) {
         if (c->recipes[i].research != chosen) continue;
         ui_model_icon((rect){ x, y, 34, 34 }, c->items[c->recipes[i].outputs[0].item].model, 0xffffffff);
         ui_text(x + 44, y + 2, 15, C_TEXT, LEFT, c->recipes[i].name);
-        ui_text(x + 44, y + 20, 12, C_DIM, LEFT, station_names[c->recipes[i].station]);
+        ui_text(x + 44, y + 19, 13, C_DIM, LEFT, station_text(c->recipes[i].station));
         y += 38;
     }
     for (int i = 0; i < c->piece_count && y < r.y + r.h - 40; i++) {
         if (c->pieces[i].research != chosen || !c->pieces[i].cost_count) continue;
         ui_model_icon((rect){ x, y, 34, 34 }, c->pieces[i].model, 0xffffffff);
         ui_text(x + 44, y + 2, 15, C_TEXT, LEFT, c->pieces[i].name);
-        ui_text(x + 44, y + 20, 12, C_DIM, LEFT, "building");
+        ui_text(x + 44, y + 19, 13, C_DIM, LEFT, "building");
         y += 38;
     }
 }

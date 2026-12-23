@@ -40,7 +40,9 @@ void build_draw(sim *s, rect r) {
         ui_border(q, over && known ? C_ACCENT : C_LINE, 5, 1);
         ui_model_icon((rect){ q.x + 34, q.y + 6, 108, 108 }, d->model, known ? 0xffffffff : 0x60808080);
         ui_text(q.x + w * 0.5f, q.y + 116, 15, known ? C_TEXT : C_DIM, CENTER, d->name);
-        ui_text(q.x + w * 0.5f, q.y + 138, 13, !known ? C_ACCENT : rich || me()->cheats.build_free ? C_GOOD : C_DIM, CENTER, !known ? c->research[d->research].name : rich || me()->cheats.build_free ? "ready" : "short on materials");
+        char learn[64] = "";
+        if (!known) { snprintf(learn, sizeof learn, "Research: %s", c->research[d->research].name); if (ui_width(learn, 13) > w - 8) snprintf(learn, sizeof learn, "%s", c->research[d->research].name); }
+        ui_text(q.x + w * 0.5f, q.y + 138, 13, !known ? C_ACCENT : rich || me()->cheats.build_free ? C_GOOD : C_DIM, CENTER, !known ? learn : rich || me()->cheats.build_free ? "ready" : "short on materials");
         if (!over) continue;
         char b[700];
         size_t m = (size_t)snprintf(b, sizeof b, "%s\n", d->desc);

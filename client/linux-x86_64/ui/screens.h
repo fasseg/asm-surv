@@ -39,6 +39,7 @@ void craft_draw(sim *s, rect r);
 void craft_select(int recipe);
 void craft_closed(void);                                /* the window went: what was searched for goes too */
 void craft_sources(const content *c, const ingredient *q, char *out, size_t size);     /* "Fallen branches, Dead tree" */
+const char *station_text(int station);                   /* what the player calls it: "arc furnace", "by hand" */
 int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
 /* research.c */
 void research_draw(sim *s, rect r);

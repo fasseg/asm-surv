@@ -107,7 +107,7 @@ static void compass(const sim *s) {
         if (i == 0 || dist < 12 || (i >= 2 && dist > 700)) continue;
         const float x = compass_x(p, at, cx);
         if (fabsf(x - cx) > half) continue;
-        const color k = i < 0 ? C_GOOD : i == 1 ? C_COLD : C_ACCENT;
+        const color k = i < 0 ? C_GOOD : i == 1 ? C_FROST : C_ACCENT;
         ui_box((rect){ x - 4, y + 19, 8, 8 }, k, i < 0 ? 4 : 1);
         if (fabsf(x - cx) >= best) continue;                   /* one name, the one closest to the middle */
         best = fabsf(x - cx); label_x = x; label_c = k;
@@ -183,7 +183,7 @@ static void clock_box(const sim *s) {
     ui_textf(x, 24, 30, C_TEXT, RIGHT, "%02d:%02d", minutes / 60, minutes % 60);
     ui_textf(x, 60, 16, C_TEXT, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_names[s->weather.season]);
     ui_textf(x, 82, 16, C_TEXT, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)me()->life.air_temp);
-    ui_textf(x, 104, 16, C_COLD, RIGHT, "%u insight", me()->insight);
+    ui_textf(x, 104, 16, C_FROST, RIGHT, "%u insight", me()->insight);
 }
 
 static void hotbar(sim *s) {
@@ -380,7 +380,7 @@ static void crosshair(sim *s) {
     const int own = piece_lock_hint(s, lock, sizeof lock) != 0;
     if (name[0] || what) {                             /* readable on snow and on wood */
         const float w = maxf(maxf(name[0] ? ui_width(name, 20) : 0, what ? ui_width(what, 16) : 0), own ? ui_width(lock, 16) : 0) + 24, top = name[0] ? 30 : 56;
-        ui_box((rect){ cx - w * 0.5f, cy + top, w, (own ? 104 : what ? 82 : 60) - top }, RGBA(10, 12, 13, 120), 3);
+        ui_box((rect){ cx - w * 0.5f, cy + top, w, (own ? 104 : what ? 82 : 60) - top }, RGBA(10, 12, 13, 170), 3);
     }
     const color faint = RGBA(196, 193, 182, 255);
     if (name[0]) ui_text(cx, cy + 34, 20, C_TEXT, CENTER, name);

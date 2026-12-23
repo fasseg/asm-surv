@@ -21,7 +21,7 @@ void map_draw(sim *s, rect r) {
     for (int i = 1; i < s->layout->poi_count; i++) {
         const poi *p = &s->layout->pois[i];
         const float x = MX(p->pos.x), y = MY(p->pos.z);
-        const color k = i == 1 ? C_COLD : C_TEXT;
+        const color k = i == 1 ? C_FROST : C_TEXT;
         ui_box((rect){ x - 6, y - 6, 12, 12 }, RGBA(0, 0, 0, 190), 3);
         ui_box((rect){ x - 4, y - 4, 8, 8 }, k, 2);
         if (ui_hover((rect){ x - 12, y - 12, 24, 24 })) {
@@ -29,7 +29,7 @@ void map_draw(sim *s, rect r) {
             snprintf(t, sizeof t, "%s\n%.0f m away", biome_names[p->biome], (double)v3_dist(p->pos, me()->body.pos));
             ui_tooltip(poi_names[p->kind], k, t);
         }
-        if (i == 1) { const float lw = ui_width(poi_names[p->kind], 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 180), 3); ui_text(x, y + 9, 15, k, CENTER, poi_names[p->kind]); }
+        if (i == 1) { const float lw = ui_width(poi_names[p->kind], 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 225), 3); ui_text(x, y + 9, 15, k, CENTER, poi_names[p->kind]); }
     }
     online_map(x0, y0, size);
     const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);

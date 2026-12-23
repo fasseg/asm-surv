@@ -17,6 +17,7 @@ static inline color fade(color c, float a) { return (c & 0xffffffu) | (u32)((flo
 #define C_DIM     RGBA(154, 152, 143, 255)
 #define C_ACCENT  RGBA(226, 142, 58, 255)
 #define C_COLD    RGBA(96, 178, 196, 255)
+#define C_FROST   RGBA(150, 218, 232, 255)            /* the cold one, for small letters on a picture */
 #define C_GOOD    RGBA(132, 186, 96, 255)
 #define C_BAD     RGBA(212, 82, 62, 255)
 #define C_CREW    RGBA(142, 172, 240, 255)
