@@ -28,7 +28,7 @@ const SCANS: &[&str] = &[
     "trashbag", "utility_box_01", "vintage_radio_transceiver", "wooden_crate_01",
     "wooden_bucket_01", "wooden_military_crate", "exterior_aircon_unit",
     "rock_moss_set_02", "namaqualand_cliff_01", "namaqualand_cliff_02", "rock_face_01",
-    "namaqualand_boulder_03", "rock_face_02", "bark_debris_01", "tree_stump_02",
+    "namaqualand_boulder_03", "rock_face_02", "tree_stump_02",
     "root_cluster_01", "quiver_tree_02",
     "covered_car", "modular_fire_escape",
     "modular_metal_gutter", "modular_industrial_pipes_01", "rollershutter_door",

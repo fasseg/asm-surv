@@ -263,7 +263,8 @@ static sim *make_world(u64 seed) {
     world_layout *w = s->layout;
     memset(w, 0, sizeof *w);
     w->poi_count = 3;
-    w->pois[0] = (poi){ .kind = POI_START, .biome = BIOME_FOREST, .radius = 30, .pos = on_ground(s, 0, 0) };
+    /* Not a start: that is a camp where nobody comes to harm (test_camp), and this story has wolves and a death in it */
+    w->pois[0] = (poi){ .kind = POI_GAS_STATION, .biome = BIOME_FOREST, .radius = 30, .pos = on_ground(s, 0, 0) };
     w->pois[1] = (poi){ .kind = POI_CLIMATE_STATION, .biome = BIOME_FOREST, .radius = 30, .pos = on_ground(s, 78, 44) };
     w->pois[2] = (poi){ .kind = POI_CAMP, .biome = BIOME_FOREST, .radius = 20, .pos = on_ground(s, -70, 96) };
     /* Nature on a jittered grid, with clearings where things get built */

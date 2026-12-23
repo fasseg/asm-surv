@@ -19,7 +19,6 @@ enum { LINGER = 30 * SIM_HZ, FIGHT = 300 * SIM_HZ, INVITE = 120 * SIM_HZ, CREW_P
        CLAIM_PIECES = 6 };                       /* a base of fewer keeps strangers one square away, a real one two */
 #define DAY_TICKS (86400ull * SIM_HZ)
 #define FOUNDER_AWAY (14 * DAY_TICKS)            /* a founder gone that long can be replaced by any member */
-#define START_CLEAR 40.0f                        /* nothing is built this close to where newcomers stand */
 #define RUIN_ROUND 4096u                         /* ticks in which decay looks at every piece once */
 
 static void part(sim *s, u32 p, crew_news why);

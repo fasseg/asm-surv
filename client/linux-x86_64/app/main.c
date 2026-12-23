@@ -590,9 +590,13 @@ static void on_update(void *user, const eng_frame *f) {
     else if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
+        ui_rim(1);
         if (!g.win) unstuck_draw(g.s);
+        ui_rim(0);
         game_windows(g.s);
+        ui_rim(1);
         online_hud(g.s);
+        ui_rim(0);
         if (g.s && me()->life.dead) dead_draw(g.s);
         else if (g.s && g.won > 0) won_draw(g.s);
     }

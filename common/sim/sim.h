@@ -370,6 +370,23 @@ static inline int player_active(const sim *s, u32 who) { return who < MAX_PLAYER
 void sim_go_online(sim *s);                                /* from now on others may join; bases are told apart. No way back */
 void player_start(sim *s, u32 who);                        /* sim.c: that slot becomes a newcomer at the shore, clear of everybody else */
 vec3 player_shore(const sim *s, u32 who);                  /* a free spot there */
+/* The camp where everybody begins is safe, so that whoever is new can learn in peace: only prey and raids come within
+ * CAMP_SAFE of its middle, nothing else minds who is in there, and the ground is clean. The first supplies and the
+ * nearest trees lie inside. Weather spares newcomers in the camp, for NEWCOMER_TICKS in the world. */
+#define CAMP_SAFE 60.0f
+#define START_CLEAR 40.0f                                  /* online nothing is built this close to where newcomers stand */
+static_assert(CAMP_SAFE >= START_CLEAR + 15);              /* so that the first fire has a safe place too */
+enum { NEWCOMER_TICKS = 10 * 60 * 60 };
+static inline int at_camp(const sim *s, vec3 pos) {
+    if (!s->layout || !s->layout->poi_count || s->layout->pois[0].kind != POI_START) return 0;
+    const float x = pos.x - s->layout->pois[0].pos.x, z = pos.z - s->layout->pois[0].pos.z;
+    return x * x + z * z < CAMP_SAFE * CAMP_SAFE;
+}
+static inline int weather_spares(const sim *s, u32 who) {
+    const player *const p = &s->players[who];
+    const u64 before = s->rules.online && p->person < MAX_PEOPLE ? s->people[p->person].played : 0;
+    return before + (s->tick - p->since) < NEWCOMER_TICKS && at_camp(s, p->body.pos);
+}
 
 /* --- people.c: who is who, crews, and what belongs to whom --- */
 static inline u32 person_of(const sim *s, u32 who) { return who < MAX_PLAYERS && s->players[who].used ? s->players[who].person : NOBODY; }

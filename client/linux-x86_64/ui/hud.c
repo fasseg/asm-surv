@@ -139,7 +139,7 @@ static void vitals(void) {
         const float pulse = low ? 0.6f + 0.4f * sinf(g.time * 7) : 1;
         ui_bar((rect){ x, by, w, h }, bars[i].v / 100, fade(bars[i].c, pulse));
         ui_textf(x + w + 10, by - 4, i == 0 ? 20 : 15, low ? C_BAD : C_TEXT, LEFT, "%.0f", (double)bars[i].v);
-        if (i) ui_text(x + w + 42, by - 3, 14, C_DIM, LEFT, bars[i].name);
+        if (i) ui_text(x + w + 42, by - 3, 14, C_TEXT, LEFT, bars[i].name);
     }
     /* Afflictions stack upwards above the bars */
     float ty = y - 34;
@@ -162,8 +162,8 @@ static void clock_box(const sim *s) {
     const float f = day_fraction(s->time);
     const int minutes = (int)(f * 1440);
     ui_textf(x, 24, 30, C_TEXT, RIGHT, "%02d:%02d", minutes / 60, minutes % 60);
-    ui_textf(x, 60, 16, C_DIM, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_names[s->weather.season]);
-    ui_textf(x, 82, 16, C_DIM, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)me()->life.air_temp);
+    ui_textf(x, 60, 16, C_TEXT, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_names[s->weather.season]);
+    ui_textf(x, 82, 16, C_TEXT, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)me()->life.air_temp);
     ui_textf(x, 104, 16, C_COLD, RIGHT, "%u insight", me()->insight);
 }
 
@@ -186,8 +186,8 @@ static void hotbar(sim *s) {
         stack_stats(s->c, h, &st);
         const float ax = ui.w - 34, ay = ui.h - 86;
         ui_textf(ax, ay, 40, h->charge ? C_TEXT : C_BAD, RIGHT, "%u", h->charge);
-        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_DIM, RIGHT, "%s %d", s->c->items[d->ammo].name, slots_count(me()->bag, BAG_SLOTS, d->ammo));
-        else ui_text(ax, ay + 44, 18, C_DIM, RIGHT, "charge");
+        if (d->ammo != NONE16) ui_textf(ax, ay + 44, 18, C_TEXT, RIGHT, "%s %d", s->c->items[d->ammo].name, slots_count(me()->bag, BAG_SLOTS, d->ammo));
+        else ui_text(ax, ay + 44, 18, C_TEXT, RIGHT, "charge");
         if (me()->reload > 0) ui_arc(ui.w * 0.5f, ui.h * 0.5f, 24, 4, 0, 1 - me()->reload / maxf(st.v[STAT_reload], 0.1f), C_TEXT);
     }
 }
@@ -329,7 +329,7 @@ static void build_help(sim *s) {
         char whose[64];
         if (g.build_tool != BUILD_REPAIR && piece_refused(s, me()->target.index, whose, sizeof whose)) plated(cx, ui.h * 0.5f + 62, 16, C_BAD, whose);
         else if (g.build_tool == BUILD_UPGRADE) {
-            if (d->upgrade_to == NONE16) ui_text(cx, y + 20, 15, C_DIM, CENTER, "Nothing better to upgrade to");
+            if (d->upgrade_to == NONE16) ui_text(cx, y + 20, 15, C_TEXT, CENTER, "Nothing better to upgrade to");
             else cost_line(s, cx, y + 20, s->c->pieces[d->upgrade_to].cost, s->c->pieces[d->upgrade_to].cost_count, 15);
         }
         if (g.build_tool >= BUILD_LINK_POWER && g.build_tool <= BUILD_LINK_ITEM && p->device != NONE16) {
@@ -338,7 +338,7 @@ static void build_help(sim *s) {
             if (g.build_tool == BUILD_LINK_WATER) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, device_water_dirty(s, p->device) ? ", not drinkable" : "");
         }
     }
-    ui_text(cx, y + 46, 14, C_DIM, CENTER, g.build_tool == BUILD_PLACE ? "Left click place   Wheel turn   Q next tool   B pieces   Right click leave"
+    ui_text(cx, y + 46, 14, C_TEXT, CENTER, g.build_tool == BUILD_PLACE ? "Left click place   Wheel turn   Q next tool   B pieces   Right click leave"
         : g.build_tool <= BUILD_LINK_ITEM ? "Left click one device, then the other   R cut its links   Q next tool   Right click leave" : "Left click apply   Q next tool   B pieces   Right click leave");
 }
 
@@ -457,7 +457,13 @@ static void hints(sim *s) {
     else snprintf(wood, sizeof wood, "Walk up to a tree and hit it with the left mouse button until it falls. Logs: %d of 4.", mini(logs, 4));
     const int cf = content_find_piece(c, "campfire");
     if (!fire && cf >= 0) {
-        snprintf(burn, sizeof burn, "Press B, choose Campfire under Production, and place it with the left mouse button.");
+        /* Online not every place will do: say so before the ghost turns red */
+        const vec3 camp = s->layout->pois[0].pos;
+        const float out = hypotf(p->body.pos.x - camp.x, p->body.pos.z - camp.z);
+        const char *const why = claim_problem(s, g.me, p->body.pos, cf);
+        if (why && out < START_CLEAR + 3) snprintf(burn, sizeof burn, "Nothing is built where people arrive. Go %.0f m further away from the camp, there press B, choose Campfire under Production, and place it with the left mouse button.", (double)ceilf(START_CLEAR + 5 - out));
+        else if (why) snprintf(burn, sizeof burn, "Not here: %c%s. Go a bit further, there press B, choose Campfire under Production, and place it with the left mouse button.", *why | 32, why + 1);
+        else snprintf(burn, sizeof burn, "Press B, choose Campfire under Production, and place it with the left mouse button.");
         for (int i = 0; i < c->pieces[cf].cost_count; i++) {
             const amount *a = &c->pieces[cf].cost[i];
             const ingredient q = { .item = a->item, .count = (typeof(q.count))a->count };
@@ -485,7 +491,7 @@ static void hints(sim *s) {
     ui_wrap(x + 16, 184, w - 28, 16, C_TEXT, steps[hint_step].text);
 }
 
-void hud_draw(sim *s) {
+static void hud_all(sim *s) {
     hit_mark = maxf(0, hit_mark - ui.dt);
     kill_mark = maxf(0, kill_mark - ui.dt);
     if (g.hurt > 0) for (int i = 0; i < 4; i++) {
@@ -530,9 +536,12 @@ void hud_draw(sim *s) {
         const float a = minf(1, banner_t) * smoothf(5, 4.5f, banner_t);
         ui_text(ui.w * 0.5f, ui.h * 0.2f, 46, fade(C_TEXT, a), CENTER, banner);
         ui_box((rect){ ui.w * 0.5f - 90 * a, ui.h * 0.2f + 60, 180 * a, 2 }, fade(C_ACCENT, a), 1);
-        ui_text(ui.w * 0.5f, ui.h * 0.2f + 70, 20, fade(C_DIM, a), CENTER, banner_sub);
+        ui_text(ui.w * 0.5f, ui.h * 0.2f + 70, 20, fade(C_TEXT, a), CENTER, banner_sub);
     }
     const base_state *const raided = raid_at(s, me()->body.pos);
     if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, 92, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
     if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, 92, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
 }
+
+/* Most of it is written right on the picture, which may be a white sky or snow */
+void hud_draw(sim *s) { ui_rim(1); hud_all(s); ui_rim(0); }

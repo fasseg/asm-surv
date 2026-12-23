@@ -144,19 +144,29 @@ static float measure(const pak_font *f, const char *s, const char *end, float si
     return w * size;
 }
 
+static int rim;
+void ui_rim(int on) { rim = on; }
+
 static float draw(const pak_font *f, float x, float y, float size, color c, const char *s, const char *end) {
-    const float x0 = x, base = y + f->ascent * size;
-    while (*s && s < end) {
-        const pak_glyph *g = glyph(f, utf8(&s));
-        if (!g) continue;
-        if (g->x1 > g->x0 && c >> 24) {
-            eng_quad *q = push((rect){ x + g->x0 * size, base + g->y0 * size, (g->x1 - g->x0) * size, (g->y1 - g->y0) * size }, c, c, ENG_QUAD_GLYPH);
-            q->u0 = g->u0; q->v0 = g->v0; q->u1 = g->u1; q->v1 = g->v1;
-            q->texture = f->texture;
-            q->p0 = f->spread_px * size * ui.scale / f->atlas_px;
-            q->p1 = size * ui.scale < 20 ? 0.03f : 0.0f;    /* small text a touch bolder */
+    const float x0 = x, base = y + f->ascent * size, spread = f->spread_px * size * ui.scale / f->atlas_px;
+    const char *const from = s;
+    for (int edge = rim; edge >= 0; edge--) {        /* all the edges first, so that none lies on the letter before */
+        x = x0; s = from;
+        while (*s && s < end) {
+            const pak_glyph *g = glyph(f, utf8(&s));
+            if (!g) continue;
+            if (g->x1 > g->x0 && c >> 24) {
+                const color k = edge ? RGBA(8, 10, 11, (c >> 24) * 3 / 4) : c;
+                eng_quad *q = push((rect){ x + g->x0 * size, base + g->y0 * size, (g->x1 - g->x0) * size, (g->y1 - g->y0) * size }, k, k, ENG_QUAD_GLYPH);
+                q->u0 = g->u0; q->v0 = g->v0; q->u1 = g->u1; q->v1 = g->v1;
+                q->texture = f->texture;
+                q->p0 = spread;
+                q->p1 = size * ui.scale < 20 ? 0.03f : 0.0f;    /* small text a touch bolder */
+                if (rim) q->p1 += 0.03f;                         /* the edge eats into thin letters */
+                if (edge) q->p1 += minf(1.15f * ui.scale / (2 * maxf(spread, 1)), 0.36f);     /* that many pixels wider, as far as the distance field reaches */
+            }
+            x += g->advance * size;
         }
-        x += g->advance * size;
     }
     return x - x0;
 }

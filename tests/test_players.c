@@ -521,8 +521,18 @@ static void test_join_leave(void) {
     /* Number 5 goes. What is theirs stays as it was, they are no longer in the world */
     kit(s, 5, 8);
     skill_gain(s, 5, SKILL_CRAFTING, 12);
-    put_player(s, 5, start.x + 30, start.z + 4);
-    put_player(s, 6, start.x + 33, start.z + 4);
+    /* No wolf hunts at the camp, so a clearing outside it, the most level one: a floor is built there later */
+    vec3 wild = { 0 };
+    float rise = 1e9f;
+    for (int k = 0; k < 16; k++) {
+        const vec3 at = clearing(s, start.x + 95 * cosf((float)k * 0.3927f), start.z + 95 * sinf((float)k * 0.3927f), 6);
+        float most = 0;
+        for (int e = 0; e < 8; e++) most = maxf(most, fabsf(terrain_height(s->ground, at.x + 2.2f * cosf((float)e * 0.7854f), at.z + 2.2f * sinf((float)e * 0.7854f)) - at.y));
+        if (at.y > SEA_LEVEL + 1 && !at_camp(s, v3(at.x - 4, 0, at.z)) && !at_camp(s, at) && most < rise) { rise = most; wild = at; }
+    }
+    CHECK(rise < 0.3f, "level ground outside the camp: %.2f m", (double)rise);
+    put_player(s, 5, wild.x, wild.z);
+    put_player(s, 6, wild.x + 3, wild.z);
     tick(s, &d);
     static player kept;
     kept = s->players[5];

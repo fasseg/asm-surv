@@ -96,7 +96,8 @@ static void test_wounds(void) {
     l->food = 100;
     CHECK(!consume_item(s, 0, 3));
 
-    /* A mask keeps poison out until its filter is used up */
+    /* A mask keeps poison out until its filter is used up. Out in the marsh, not at the camp, where the air is clean */
+    s->layout->poi_count = 0;
     for (int i = 0; i < TERRAIN_N * TERRAIN_N; i++) s->ground->biome[i] = BIOME_MARSH;
     s->weather.acid = 1;
     l->toxicity = 0; l->health = 100;

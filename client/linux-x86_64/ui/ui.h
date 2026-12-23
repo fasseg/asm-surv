@@ -52,6 +52,7 @@ void ui_model_icon(rect r, int content_model, color c);
 void ui_bar(rect r, float value, color c);
 
 typedef enum align { LEFT, CENTER, RIGHT } align;
+void ui_rim(int on);                                                                         /* from now on letters get a dark edge: for text right on the picture, be it snow */
 float ui_text(float x, float y, float size, color c, align a, const char *s);                /* y is the top of the line. Returns the width */
 float ui_textf(float x, float y, float size, color c, align a, const char *fmt, ...) __attribute__((format(printf, 6, 7)));
 /* Condensed headline font, tracking is extra space between letters in em */

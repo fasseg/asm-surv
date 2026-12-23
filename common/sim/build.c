@@ -933,7 +933,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     piece *q = &s->pieces[i];
     const int top = s->piece_top;
     memset(q, 0, sizeof *q);
-    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = (u16)person_of(s, who); q->base = NONE16;
+    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = d->device == DEVICE_CLIMATE_CORE ? NOBODY : (u16)person_of(s, who); q->base = NONE16;     /* a core, built with a cheat, is nobody's: so says the save too */
     q->lock = d->device == DEVICE_BED ? LOCK_PRIVATE : LOCK_CREW;
     q->pos = cmd->pos; q->yaw = remainderf(cmd->yaw, 2 * PI_F);
     q->hp = d->hp; q->stability = stability; q->body = PHYS_NONE;

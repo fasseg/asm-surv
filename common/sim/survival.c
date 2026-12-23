@@ -226,7 +226,7 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     /* Warming up is much quicker than cooling down */
     const int away = fabsf(balance - 37) > fabsf(l->body_temp - 37);
     l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f : 70.0f)));
-    l->body_temp = clampf(l->body_temp, 25, 43);
+    l->body_temp = weather_spares(s, who) ? clampf(l->body_temp, 35.5f, 38.5f) : clampf(l->body_temp, 25, 43);
     if (l->body_temp < 35) drain(s, who, 0.06f * (35 - l->body_temp) * dt);
     if (l->body_temp > 39) drain(s, who, 0.12f * (l->body_temp - 39) * dt);
 }
@@ -235,8 +235,9 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
     player *const p = &s->players[who];
     survival *const l = &p->life;
     const vec3 pos = p->body.pos;
-    const biome b = terrain_biome(s->ground, pos.x, pos.z);
-    const float open = r && r->airtight ? 1 - clampf(r->clean, 0, 1) : 1;
+    const biome b = at_camp(s, pos) ? BIOME_FOREST : terrain_biome(s->ground, pos.x, pos.z);   /* nobody camps in marsh gas */
+    const int spared = weather_spares(s, who);
+    const float open = spared ? 0 : r && r->airtight ? 1 - clampf(r->clean, 0, 1) : 1;
     const float toxin = biome_toxicity(&s->weather, b, pos.y) * open;
     const float dust = l->sheltered ? 0 : s->weather.dust * 0.5f * open;
     const float exposure = toxin * (1 - g->toxin) + dust * (1 - g->dust);
@@ -251,7 +252,7 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
         const float load = (v->v[STAT_toxin] > 0 ? toxin : 0) + (v->v[STAT_dust] > 0 ? dust : 0);
         if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, who, mask, 1);
     }
-    if (!l->sheltered && s->weather.acid > 0) drain(s, who, 0.35f * s->weather.acid * (1 - g->water) * dt);
+    if (!l->sheltered && !spared && s->weather.acid > 0) drain(s, who, 0.35f * s->weather.acid * (1 - g->water) * dt);
 
     const float radiation = biome_radiation(b) * (1 - g->radiation) * (r && r->airtight ? 0.4f : 1);
     l->radiation = clampf(l->radiation + (radiation * 0.5f - 0.001f * l->radiation) * dt, 0, 100);

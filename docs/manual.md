@@ -8,6 +8,8 @@ One game day lasts 24 real minutes, so one game hour is one real minute. The sun
 
 You start at about 08:00. It gets dark roughly ten real minutes later. That is just enough for this list.
 
+The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the ground is clean, and for your first ten minutes the weather there does not hurt you either. Shoot at something from there and it runs away.
+
 1. **Search the camp.** Four containers stand around the tents. Open them with E.
 2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre. A small dot marks everything you can take (Settings, Display, Mark things to pick up). You need not aim exactly, and what lies at your feet can always be taken. Bare hands also break sticks off a dead tree with E, until half of it is gone. The start area holds enough for a hatchet, a pickaxe and a fire.
 3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands and a torch in place 1.
@@ -232,7 +234,7 @@ You can bring the first in the Stone era. The station is guarded by drones, so p
 - **Yours.** What you build is yours. Others cannot take it apart, upgrade or wire it, and find your doors, crates and machines locked. Anybody may repair.
 - **Crews.** Press O. Up to 16 people. A crew shares doors, crates, machines and the right to build and take apart; its turrets and traps spare its members. Beds stay private. The founder invites, removes and can hand the crew over.
 - **Locks.** Look at something of yours and press L. Each door, crate, machine and bed is *private* (you), *crew* (the usual) or *everybody*.
-- **Ground.** About 16 to 32 m around a base is its founder's ground: strangers cannot build there. Nothing is built where newcomers arrive or at the climate station. One person holds at most 8 bases and 3000 pieces.
+- **Ground.** About 16 to 32 m around a base is its founder's ground: strangers cannot build there. Nothing is built within 40 m of where newcomers arrive or at the climate station. One person holds at most 8 bases and 3000 pieces.
 - **Leaving a crew.** What you built in somebody else's base stays theirs, and your bed there is lost. For a minute you still get out through their doors. If you are ever stuck, ask to be freed (O, *Get me out of here*): stand still for 15 seconds and you are at the shore with all you carry (not during a fight, once in 30 minutes).
 - **Stations.** While your work is in a station, only you fetch it or add to it, until you close it empty, or for 5 minutes after it finished.
 - **Fighting** other players and damaging their bases are server settings, both off unless the host says otherwise.

@@ -38,6 +38,9 @@ static const creature_def *cdef(const sim *s, const creature *c) { return &s->c-
 static int alive(const creature *c) { return c->used && c->mode != CM_DEAD; }
 static int ranged(const creature_def *d) { return d->attack == ATTACK_BOW || d->attack == ATTACK_GUN || d->attack == ATTACK_BEAM || d->attack == ATTACK_THROW; }
 static int harmless(const creature_def *d) { return d->attack == ATTACK_NONE || d->damage <= 0; }
+/* What has no business at the camp where people begin, see at_camp */
+static int kept_out(const creature_def *d, int raid) { return !raid && d->mind != MIND_PREY; }
+
 /* The weaker drones look for prey, the strongest ones are what they call. */
 static int is_scout(const sim *s, const creature_def *d) {
     if (d->mind != MIND_DRONE) return 0;
@@ -296,7 +299,7 @@ static int spawn_group(sim *s, int def, vec3 center, int count, int raid, float 
     for (int k = 0; k < count * 3 && made < count; k++) {
         vec3 p = v3(center.x + rng_range(&s->rng, -spread, spread), 0, center.z + rng_range(&s->rng, -spread, spread));
         if (k == 0) { p.x = center.x; p.z = center.z; }
-        if (!place_ok(s, &p, d, water) || (!raid && in_view(s, t, p))) continue;
+        if (!place_ok(s, &p, d, water) || (!raid && in_view(s, t, p)) || (kept_out(d, raid) && at_camp(s, p))) continue;
         const int i = creature_spawn(s, def, p, raid);
         if (i < 0) break;
         if (first < 0) first = i;
@@ -340,7 +343,7 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from) {
         if (pick < 0) continue;
         vec3 p = place->pos;
         for (int attempt = 0; attempt < 6; attempt++) {
-            if (place_ok(s, &p, &s->c->creatures[pick], t->water) && !in_view(s, t, p)) {
+            if (place_ok(s, &p, &s->c->creatures[pick], t->water) && !in_view(s, t, p) && !at_camp(s, p)) {
                 spawn_group(s, pick, p, maxi(group_size(s, &s->c->creatures[pick]), place->kind == POI_CAMP ? 3 : 1), 0, 8, t);
                 return;
             }
@@ -433,6 +436,7 @@ static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     vec3 p = at;
     u32 near;
     if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, t, p)) return;
+    if (kept_out(&s->c->creatures[pick], 0) && at_camp(s, p)) return;
     if (anyone_within(t, p, SPAWN_MIN)) return;                                           /* not next to another of the group */
     if (phys_sphere(s->phys, p, 22, BODY_BIT(BODY_PIECE), &near, 1)) return;              /* not on anybody's doorstep */
     spawn_group(s, pick, p, group_size(s, &s->c->creatures[pick]), 0, 7, t);
@@ -446,11 +450,16 @@ static float light_on(const sim *s, const player *p, float light) {
     return light;
 }
 
+/* Nothing to be noticed: who is dead or a ghost, and for all but prey and raiders who is at the camp */
+static int beyond_notice(const sim *s, const creature *c, const player *p) {
+    return p->life.dead || p->cheats.noclip || (kept_out(cdef(s, c), c->raid) && at_camp(s, p->body.pos));
+}
+
 /* What the creature makes of one player. */
 static senses sense_one(const sim *s, const creature *c, u32 who, const tick_ctx *t) {
     const player *p = &s->players[who];
     senses out = { .dist = 1e9f, .player = p->body.pos, .who = who };
-    if (p->life.dead || p->cheats.noclip) return out;
+    if (beyond_notice(s, c, p)) return out;
     const creature_def *d = cdef(s, c);
     const vec3 eye = creature_eye(c, d), chest = chest_of(p), to = v3_sub(chest, eye);
     out.dist = v3_len(to);
@@ -482,14 +491,14 @@ static senses sense(const sim *s, const creature *c, const tick_ctx *t) {
         const float d = v3_dot(to, to);
         if (d < any_d) { any_d = d; any = k; }
         const player *p = &s->players[t->who[k]];
-        if (p->life.dead || p->cheats.noclip || (n == SENSE_NEAR && d >= nd[n - 1])) continue;
+        if (beyond_notice(s, c, p) || (n == SENSE_NEAR && d >= nd[n - 1])) continue;
         int j = n < SENSE_NEAR ? n++ : n - 1;
         for (; j > 0 && nd[j - 1] > d; j--) { nd[j] = nd[j - 1]; near[j] = near[j - 1]; }
         nd[j] = d; near[j] = k;
     }
     const player *after = prey(s, c);
     senses kept = { .dist = 1e9f, .player = after ? after->body.pos : c->body.pos, .who = after ? c->target : NOBODY };
-    if (after && !after->life.dead && !after->cheats.noclip) {
+    if (after && !beyond_notice(s, c, after)) {
         kept = sense_one(s, c, c->target, t);
         if (kept.sees || kept.hears) return kept;
     }
@@ -578,7 +587,8 @@ static void hurt(sim *s, u32 i, float dmg, damage_type type, vec3 from, u32 by, 
     c->body.vel = v3_mad(c->body.vel, v3(push.x, 0, push.z), minf(share * 8, 5));
 
     if (c->mode == CM_RAID) return;
-    if (d->mind == MIND_PREY || (d->mind == MIND_PREDATOR && c->hp < d->hp * 0.25f) || (harmless(d) && d->mind == MIND_DRONE)) {
+    const int sniped = by_player && kept_out(d, c->raid) && at_camp(s, s->players[by].body.pos);     /* it can't get at them there, so it does not stay to be shot */
+    if (sniped || d->mind == MIND_PREY || (d->mind == MIND_PREDATOR && c->hp < d->hp * 0.25f) || (harmless(d) && d->mind == MIND_DRONE)) {
         c->goal = v3_mad(c->body.pos, v3(push.x, 0, push.z), 45);
         const int was = c->mode;
         set_mode(c, CM_FLEE, 8);
@@ -981,8 +991,11 @@ static void think_territorial(sim *s, u32 i, const senses *w, tick_ctx *t) {
         return;
     case CM_CHASE:
         if (w->sees) c->timer = maxf(c->timer, 3);
-        if (strayed > 45 || c->timer <= 0 || w->dist > 60 || !navigate(s, c, w->player, t)) { c->goal = c->home; set_mode(c, CM_WANDER, 15); }
+        if (w->dist > 1e8f || strayed > 45 || c->timer <= 0 || w->dist > 60 || !navigate(s, c, w->player, t)) { c->goal = c->home; set_mode(c, CM_WANDER, 15); }
         return;
+    case CM_FLEE:
+        if (c->timer > 0) return;
+        break;
     default: break;
     }
     if (strayed < 40 && w->dist < 14 && (w->sees || w->hears)) {
@@ -1069,7 +1082,7 @@ static void scout_call(sim *s, u32 i, const senses *w, const tick_ctx *t) {
     const u32 count = 1 + rng_below(&s->rng, 2);
     for (u32 k = 0, sent = 0; k < 12 && sent < count; k++) {
         vec3 p = around(s, w->player, 70, 100);
-        if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, t, p)) continue;
+        if (!place_ok(s, &p, &s->c->creatures[pick], t->water) || in_view(s, t, p) || at_camp(s, p)) continue;
         const int made = creature_spawn(s, pick, p, 0);
         if (made < 0) return;
         sent++;
@@ -1398,6 +1411,11 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
         const float bob = 0.3f * sinf((float)(s->tick % 377) * 0.01667f + (float)c->group);
         c->body.vel.y = lerpf(c->body.vel.y, clampf((land + height + bob - c->body.pos.y) * 1.5f, -4, 5), minf(4 * dt, 1));
     } else c->body.vel.y = maxf(c->body.vel.y - GRAVITY * dt, -50);
+    if (kept_out(d, c->raid) && at_camp(s, c->body.pos)) {      /* the edge of the camp is as good as a wall to it, and nothing holds it inside */
+        const vec3 middle = s->layout->pois[0].pos, out = v3_norm(v3(c->body.pos.x - middle.x, 0, c->body.pos.z - middle.z));
+        const float in = v3_dot(c->body.vel, out);
+        if (in < 0) c->body.vel = v3_mad(c->body.vel, out, -in);
+    }
     phys_capsule_move(s->phys, &c->body, d->radius, d->height, d->flying ? 0 : STEP_HEIGHT, dt, BODY_SOLID, c->body_id);
     /* Never lost under the ground or over the edge */
     c->body.pos.x = clampf(c->body.pos.x, -WORLD_HALF + 2, WORLD_HALF - 2);
@@ -1435,6 +1453,12 @@ static void creature_tick(sim *s, u32 i, float dt, int far, tick_ctx *t) {
         case MIND_TERRITORIAL: think_territorial(s, i, &w, t); break;
         case MIND_HUMAN: think_human(s, i, &w, t); break;
         default: think_drone(s, i, &w, t); break;
+        }
+        if (kept_out(d, c->raid) && at_camp(s, at_camp(s, c->body.pos) ? c->body.pos : c->goal)) {   /* no way leads into the camp, and one that is there leaves */
+            const vec3 middle = s->layout->pois[0].pos, side = v3(c->body.pos.x - middle.x, 0, c->body.pos.z - middle.z);
+            const vec3 out = v3_len(side) > 0.1f ? v3_norm(side) : v3(1, 0, 0);
+            c->goal = ground_at(s, middle.x + out.x * (CAMP_SAFE + 6), middle.z + out.z * (CAMP_SAFE + 6));
+            if (at_camp(s, c->body.pos)) { c->home = c->goal; if (c->mode != CM_FLEE) set_mode(c, CM_WANDER, 20); }
         }
         const int angry = c->mode == CM_CHASE || c->mode == CM_ATTACK || (c->mode == CM_RAID && c->target_piece == NONE32);
         if (angry) attack_player(s, i, &w);
