@@ -5,7 +5,8 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Quat, Vec3, vec3};
 
-use crate::human::{Hand, Human};
+use crate::human::{FACE, FINGERS, Hand, Human};
+use crate::models::arms::curled;
 use crate::rig::{Clip, FPS, Key, Skeleton, swing, two_bone};
 
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +98,7 @@ pub struct Style {
 }
 
 pub struct Animator<'a> {
+    h: &'a Human,
     s: &'a Skeleton,
     bind: Vec<Vec3>,
     hands: [Hand; 2],
@@ -112,7 +114,7 @@ impl<'a> Animator<'a> {
         let at = |n: &str| bind[s.find(n)];
         let leg = at("upper_leg_r").distance(at("lower_leg_r")) + at("lower_leg_r").distance(at("foot_r"));
         let arm = at("upper_arm_r").distance(at("lower_arm_r")) + at("lower_arm_r").distance(at("hand_r"));
-        Self { s, hands: [h.hand(false), h.hand(true)], bind, style, leg, arm }
+        Self { h, s, hands: [h.hand(false), h.hand(true)], bind, style, leg, arm }
     }
 
     /// Turns a pose into local keys.
@@ -131,8 +133,14 @@ impl<'a> Animator<'a> {
             pos[i] = pos[parent] + rot[parent] * (self.bind[i] - self.bind[parent]);
             rot[i] = rot[parent] * q;
         };
-        for (name, q) in [("spine", p.spine), ("chest", p.chest), ("neck", p.neck), ("head", p.head)] {
+        // The bone between spine and chest takes part in the bends of both.
+        let share = |q: Quat, f: f32| Quat::IDENTITY.slerp(q, f);
+        let middle = share(p.spine, 0.45) * share(p.chest, 0.35);
+        for (name, q) in [("spine", share(p.spine, 0.55)), ("spine_b", middle), ("chest", share(p.chest, 0.65)), ("neck", p.neck), ("head", p.head)] {
             follow(&mut rot, &mut pos, find(name), q);
+        }
+        for name in &FACE[1..] {
+            follow(&mut rot, &mut pos, find(name), Quat::IDENTITY);
         }
         let chest = find("chest");
         for (i, side) in ["l", "r"].iter().enumerate() {
@@ -154,20 +162,20 @@ impl<'a> Animator<'a> {
             let limb = two_bone(bind, Vec3::Z, pos[ids[0]], wrist, elbow);
             rot[ids[0]] = limb.upper;
             pos[ids[1]] = limb.joint;
-            // Half of the wrist's twist belongs to the forearm.
+            // The wrist's turn about the forearm is spread from the elbow to the hand.
             let axis = (bind[2] - bind[1]).normalize();
             let relative = limb.lower.inverse() * hand_rot;
             let twist = 2.0 * relative.xyz().dot(axis).atan2(relative.w);
             let twist = (twist + PI).rem_euclid(TAU) - PI;
-            rot[ids[1]] = limb.lower * Quat::from_axis_angle(axis, twist * 0.55);
+            rot[ids[1]] = limb.lower * Quat::from_axis_angle(axis, twist * 0.2);
+            follow(&mut rot, &mut pos, bone("twist"), Quat::from_axis_angle(axis, twist * 0.45));
             pos[ids[2]] = limb.end;
             rot[ids[2]] = hand_rot;
-            let curl = hand.forward.cross(hand.palm).normalize();
-            let c = pose.curl;
-            follow(&mut rot, &mut pos, bone("fingers_a"), Quat::from_axis_angle(curl, (0.12 + c * 1.1).min(1.3)));
-            follow(&mut rot, &mut pos, bone("fingers_b"), Quat::from_axis_angle(curl, 0.2 + c * 1.55));
-            let oppose = Quat::from_axis_angle(curl, c * 0.45) * Quat::from_axis_angle(hand.up, if i == 1 { c * 0.25 } else { -c * 0.25 });
-            follow(&mut rot, &mut pos, bone("thumb"), oppose);
+            for (name, turns) in FINGERS.iter().zip(curled(self.h, i == 1, pose.curl)) {
+                for (k, q) in turns.into_iter().enumerate() {
+                    follow(&mut rot, &mut pos, bone(&format!("{name}{}", k + 1)), q);
+                }
+            }
             follow(&mut rot, &mut pos, bone("grip"), hand.grip);
         }
         for (i, side) in ["l", "r"].iter().enumerate() {

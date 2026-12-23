@@ -5,10 +5,14 @@ use std::sync::OnceLock;
 use crate::models::{self, Set, chars};
 use crate::{defs, pack};
 
-const BONES: &[&str] = &[
-    "hips", "spine", "chest", "neck", "head", "upper_arm_l", "upper_arm_r", "lower_arm_l", "lower_arm_r", "hand_l",
-    "hand_r", "upper_leg_l", "upper_leg_r", "lower_leg_l", "lower_leg_r", "foot_l", "foot_r",
+/// In this order, the game relies on it: hips first, the fingers between hand and grip.
+const TRUNK: &[&str] =
+    &["hips", "spine", "spine_b", "chest", "neck", "head", "jaw", "eye_l", "eye_r", "lid_l", "lid_r", "brow_l", "brow_r"];
+const ARM: &[&str] = &[
+    "shoulder", "upper_arm", "lower_arm", "twist", "hand", "thumb1", "thumb2", "thumb3", "index1", "index2", "index3",
+    "middle1", "middle2", "middle3", "ring1", "ring2", "ring3", "little1", "little2", "little3", "grip",
 ];
+const LEG: &[&str] = &["upper_leg", "lower_leg", "foot", "toe"];
 const CLIPS: &[&str] = &["idle", "walk", "run", "attack", "hit", "die"];
 
 fn set() -> &'static Set {
@@ -117,7 +121,12 @@ fn skeletons_and_clips_are_complete() {
 fn bipeds_share_one_layout() {
     let names = |i: usize| set().skeletons[i].bones.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
     let first = names(chars::BIPED);
-    assert!(BONES.iter().all(|b| first.iter().any(|n| n == b)), "{first:?}");
+    let mut want: Vec<String> = TRUNK.iter().map(|b| b.to_string()).collect();
+    for list in [ARM, LEG] {
+        want.extend(["_l", "_r"].iter().flat_map(|s| list.iter().map(move |b| format!("{b}{s}"))));
+    }
+    assert_eq!(want.len(), 63);
+    assert_eq!(first, want);
     // The first person arms have finger joints of their own.
     for i in (0..chars::COUNT).filter(|i| *i != chars::ARMS) {
         assert_eq!(first, names(i));

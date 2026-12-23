@@ -34,7 +34,8 @@ use std::time::Instant;
 pub use cooker::error::{Error, Result};
 
 const USAGE: &str = "usage: assets build <out.pak>
-       assets preview <model|prefix*|model@clip:seconds>... <out.pak> [--yaw DEGREES] [--real] [--origin]
+       assets preview <model|prefix*|model@clip:seconds/bone=pitch,yaw,roll>... <out.pak>
+               [--yaw DEGREES] [--tilt DEGREES] [--real] [--origin] [--close BONE[:RADIUS]]
        assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
        assets sounds <out dir> [name prefix...]
        assets stats";

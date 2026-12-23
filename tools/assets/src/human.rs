@@ -51,26 +51,39 @@ const TARGETS: &[&str] = &[
 const TRUNK: &[(&str, &str, &str)] = &[
     ("hips", "", "root____head"),
     ("spine", "hips", "spine04____head"),
-    ("chest", "spine", "spine02____head"),
+    ("spine_b", "spine", "spine03____head"),
+    ("chest", "spine_b", "spine02____head"),
     ("neck", "chest", "neck01____head"),
     ("head", "neck", "head____head"),
+    ("jaw", "head", "jaw____head"),
+    ("eye_l", "head", "eye.L____head"),
+    ("eye_r", "head", "eye.R____head"),
+    // Lids slide over the eyeball.
+    ("lid_l", "head", "eye.L____head"),
+    ("lid_r", "head", "eye.R____head"),
+    ("brow_l", "head", ""),
+    ("brow_r", "head", ""),
 ];
-const ARM: &[(&str, &str, &str)] = &[
-    ("shoulder", "chest", "clavicle.S____head"),
-    ("upper_arm", "shoulder", "upperarm01.S____head"),
-    ("lower_arm", "upper_arm", "lowerarm01.S____head"),
-    ("hand", "lower_arm", "wrist.S____head"),
-    ("fingers_a", "hand", ""),
-    ("fingers_b", "fingers_a", ""),
-    ("thumb", "hand", "finger1-2.S____head"),
-    ("grip", "hand", ""),
-];
+const SHOULDER: &[(&str, &str, &str)] = &[("shoulder", "chest", "clavicle"), ("upper_arm", "shoulder", "upperarm01")];
+/// The same for people and for the first person arms, the fingers come between hand and grip.
+const FOREARM: &[(&str, &str, &str)] = &[("lower_arm", "upper_arm", "lowerarm01"), ("twist", "lower_arm", "lowerarm02"), ("hand", "twist", "wrist")];
 const LEG: &[(&str, &str, &str)] = &[
-    ("upper_leg", "hips", "upperleg01.S____head"),
-    ("lower_leg", "upper_leg", "lowerleg01.S____head"),
-    ("foot", "lower_leg", "foot.S____head"),
+    ("upper_leg", "hips", "upperleg01"),
+    ("lower_leg", "upper_leg", "lowerleg01"),
+    ("foot", "lower_leg", "foot"),
     ("toe", "foot", ""),
 ];
+/// Everything on the skull
+pub const FACE: &[&str] = &["head", "jaw", "eye_l", "eye_r", "lid_l", "lid_r", "brow_l", "brow_r"];
+pub const FINGERS: [&str; 5] = ["thumb", "index", "middle", "ring", "little"];
+
+type Named = (String, String, String);
+
+/// Name of a finger bone for one of MakeHuman's.
+fn finger_bone(name: &str) -> Option<String> {
+    let mut n = name.strip_prefix("finger")?.split('-').filter_map(|v| v.parse::<usize>().ok());
+    Some(format!("{}{}", FINGERS[n.next()? - 1], n.next()?))
+}
 
 /// Our bone for one of MakeHuman's.
 fn target_bone(source: &str) -> String {
@@ -81,10 +94,14 @@ fn target_bone(source: &str) -> String {
     };
     let sided = |s: &str| format!("{s}{side}");
     let starts = |list: &[&str]| list.iter().any(|p| name.starts_with(p));
-    if starts(&["root", "pelvis"]) {
+    if let Some(finger) = finger_bone(name) {
+        sided(&finger)
+    } else if starts(&["root", "pelvis"]) {
         "hips".into()
-    } else if starts(&["spine05", "spine04", "spine03"]) {
+    } else if starts(&["spine05", "spine04"]) {
         "spine".into()
+    } else if starts(&["spine03"]) {
+        "spine_b".into()
     } else if starts(&["spine", "breast"]) {
         "chest".into()
     } else if starts(&["neck"]) {
@@ -93,14 +110,12 @@ fn target_bone(source: &str) -> String {
         sided("shoulder")
     } else if starts(&["upperarm"]) {
         sided("upper_arm")
-    } else if starts(&["lowerarm"]) {
+    } else if starts(&["lowerarm01"]) {
         sided("lower_arm")
-    } else if starts(&["wrist", "metacarpal", "finger1-1"]) {
+    } else if starts(&["lowerarm02"]) {
+        sided("twist")
+    } else if starts(&["wrist", "metacarpal"]) {
         sided("hand")
-    } else if starts(&["finger1"]) {
-        sided("thumb")
-    } else if starts(&["finger"]) {
-        sided(if name.ends_with("-1") { "fingers_a" } else { "fingers_b" })
     } else if starts(&["upperleg"]) {
         sided("upper_leg")
     } else if starts(&["lowerleg"]) {
@@ -109,69 +124,74 @@ fn target_bone(source: &str) -> String {
         sided("foot")
     } else if starts(&["toe"]) {
         sided("toe")
+    } else if starts(&["jaw", "tongue", "special04", "oris01", "oris02", "oris06", "oris07"]) && source != "oris06" {
+        "jaw".into()
+    } else if starts(&["eye"]) {
+        sided("eye")
+    } else if starts(&["orbicularis03"]) {
+        sided("lid")
+    } else if starts(&["oculi"]) {
+        sided("brow")
     } else {
         "head".into()
     }
 }
 
-fn bone_names() -> Vec<(String, String, String)> {
-    let mut out: Vec<(String, String, String)> =
-        TRUNK.iter().map(|b| (b.0.into(), b.1.into(), b.2.into())).collect();
-    for part in [ARM, LEG] {
-        for (s, mh) in [("_l", ".L"), ("_r", ".R")] {
-            for (name, parent, joint) in part {
-                let own = part.iter().any(|b| b.0 == *parent);
-                let parent = if own { format!("{parent}{s}") } else { (*parent).into() };
-                out.push((format!("{name}{s}"), parent, joint.replace(".S", mh)));
-            }
+/// Appends the bones of one side, `list` with joints without side.
+fn add_side(out: &mut Vec<Named>, list: &[(&str, &str, &str)], s: &str, sided: impl Fn(&str) -> bool) {
+    let mh = if s == "_l" { "L" } else { "R" };
+    for (name, parent, joint) in list {
+        let parent = if sided(parent) { format!("{parent}{s}") } else { (*parent).into() };
+        out.push((format!("{name}{s}"), parent, if joint.is_empty() { String::new() } else { format!("{joint}.{mh}____head") }));
+    }
+}
+
+fn add_hand(out: &mut Vec<Named>, s: &str) {
+    for (i, f) in FINGERS.iter().enumerate() {
+        for k in 1..=3 {
+            let parent = if k == 1 { "hand".into() } else { format!("{f}{}", k - 1) };
+            add_side(out, &[(&format!("{f}{k}"), &parent, &format!("finger{}-{k}", i + 1))], s, |_| true);
         }
+    }
+    add_side(out, &[("grip", "hand", "")], s, |_| true);
+}
+
+fn bone_names() -> Vec<Named> {
+    let mut out: Vec<Named> = TRUNK.iter().map(|b| (b.0.into(), b.1.into(), b.2.into())).collect();
+    for s in ["_l", "_r"] {
+        add_side(&mut out, SHOULDER, s, |p| p != "chest");
+        add_side(&mut out, FOREARM, s, |_| true);
+        add_hand(&mut out, s);
+    }
+    for s in ["_l", "_r"] {
+        add_side(&mut out, LEG, s, |p| p != "hips");
     }
     out
 }
 
-const FINGERS: [&str; 5] = ["thumb", "index", "middle", "ring", "little"];
-
-/// The first person arms have every finger joint. (name, parent, joint), parents first.
-fn arm_bones() -> Vec<(String, String, String)> {
+/// The first person arms, parents first.
+fn arm_bones() -> Vec<Named> {
     let mut out = vec![("root".to_string(), String::new(), String::new())];
-    for (s, mh) in [("_l", "L"), ("_r", "R")] {
-        let mut add = |name: &str, parent: &str, joint: &str| {
-            let parent = if parent == "root" { parent.into() } else { format!("{parent}{s}") };
-            out.push((format!("{name}{s}"), parent, if joint.is_empty() { String::new() } else { format!("{joint}.{mh}____head") }));
-        };
-        add("upper_arm", "root", "upperarm01");
-        add("lower_arm", "upper_arm", "lowerarm01");
-        add("twist", "lower_arm", "lowerarm02");
-        add("hand", "twist", "wrist");
-        for (i, f) in FINGERS.iter().enumerate() {
-            for k in 1..=3 {
-                let parent = if k == 1 { "hand".into() } else { format!("{f}{}", k - 1) };
-                add(&format!("{f}{k}"), &parent, &format!("finger{}-{k}", i + 1));
-            }
-        }
-        add("grip", "hand", "");
+    for s in ["_l", "_r"] {
+        add_side(&mut out, &[("upper_arm", "root", "upperarm01")], s, |_| false);
+        add_side(&mut out, FOREARM, s, |_| true);
+        add_hand(&mut out, s);
     }
     out
 }
 
 fn arm_target(source: &str) -> String {
-    let Some((name, side)) = source.rsplit_once('.') else { return "root".into() };
-    let s = if side == "L" { "_l" } else { "_r" };
-    if let Some(rest) = name.strip_prefix("finger") {
-        let mut n = rest.split('-').filter_map(|v| v.parse::<usize>().ok());
-        if let (Some(f), Some(k)) = (n.next(), n.next()) {
-            return format!("{}{k}{s}", FINGERS[f - 1]);
-        }
-    }
-    let bone = match name {
-        "upperarm01" | "upperarm02" => "upper_arm",
-        "lowerarm01" => "lower_arm",
-        "lowerarm02" => "twist",
-        "wrist" => "hand",
-        _ if name.starts_with("metacarpal") => "hand",
-        _ => return "root".into(),
-    };
-    format!("{bone}{s}")
+    let bone = target_bone(source);
+    let arm = ["upper_arm", "lower_arm", "twist", "hand"].iter().chain(&FINGERS).any(|n| bone.starts_with(n));
+    if arm { bone } else { "root".into() }
+}
+
+/// The hand and its fingers on both sides.
+pub fn hand_bones() -> Vec<String> {
+    ["_l", "_r"]
+        .iter()
+        .flat_map(|s| std::iter::once(format!("hand{s}")).chain(FINGERS.iter().flat_map(move |f| (1..=3).map(move |k| format!("{f}{k}{s}")))))
+        .collect()
 }
 
 fn read(path: &Path) -> Result<String> {
@@ -417,18 +437,18 @@ impl Human {
     }
 
     fn bones(&self) -> Vec<Bone> {
-        let mut world: Vec<(Vec3, Quat)> = Vec::new();
+        let mut world: Vec<Vec3> = Vec::new();
         let mut out: Vec<Bone> = Vec::new();
         for (name, parent, joint) in bone_names() {
-            let s = if name.ends_with("_l") { "L" } else { "R" };
-            let fingers = |k: u32| (2..=5).map(|f| format!("finger{f}-{k}.{s}____head")).collect::<Vec<_>>();
+            let right = name.ends_with("_r");
+            let s = if right { "R" } else { "L" };
             let mut rot = Quat::IDENTITY;
             let pos = match name.trim_end_matches(['l', 'r']) {
-                "fingers_a_" => self.mean(&fingers(1)),
-                "fingers_b_" => self.mean(&fingers(2)),
                 "toe_" => self.mean(&(1..=5).map(|t| format!("toe{t}-1.{s}____head")).collect::<Vec<_>>()),
+                // Far behind the brow, so that a nod of it slides the skin up the forehead.
+                "brow_" => self.joint(&format!("oculi01.{s}____head")).with_z(self.joint("head____head").z),
                 "grip_" => {
-                    let hand = self.hand(s == "R");
+                    let hand = self.hand(right);
                     rot = hand.grip;
                     hand.centre
                 }
@@ -436,9 +456,8 @@ impl Human {
             };
             let parent = out.iter().position(|b| b.name == parent);
             // Only grips are turned and they have no children.
-            let local = parent.map_or(pos, |p| pos - world[p].0);
-            world.push((pos, rot));
-            out.push(Bone { name, parent, pos: local, rot });
+            out.push(Bone { name, parent, pos: parent.map_or(pos, |p| pos - world[p]), rot });
+            world.push(pos);
         }
         out
     }
@@ -678,7 +697,15 @@ impl Human {
                 }
             }
         }
+        self.still(&mut m);
         m
+    }
+
+    /// Takes a mesh off the bones that play the face, for what only lies on it.
+    pub fn still(&self, m: &mut MeshData) {
+        let head = self.skeleton.find("head") as u8;
+        let still = |b: u8| ["eye_", "lid_", "brow_"].iter().any(|n| self.skeleton.bones[usize::from(b)].name.starts_with(n));
+        m.skin.iter_mut().flat_map(|s| &mut s.bones).filter(|b| still(**b)).for_each(|b| *b = head);
     }
 
     /// Copies the weights of the closest body vertices.
@@ -694,6 +721,7 @@ impl Human {
                 skin_from(&weights[near])
             })
             .collect();
+        self.still(m);
     }
 
     /// The outermost point of a base mesh group in a direction, among those `near` accepts.

@@ -274,10 +274,14 @@ static int rig_turns(const rig *r, int skeleton, quat *turns) {
     const rig_motion *m = &r->motion;
     if (m->walk <= 0 || r->clip == CLIP_DIE) return 0;
     for (u32 i = 0; i < g_assets.skeletons[skeleton].bone_count; i++) turns[i] = (quat){ 0, 0, 0, 1 };
-    const int hips = skeleton_bone(skeleton, "hips"), spine = skeleton_bone(skeleton, "spine"), chest = skeleton_bone(skeleton, "chest");
+    const int hips = skeleton_bone(skeleton, "hips"), spine = skeleton_bone(skeleton, "spine"), spine_b = skeleton_bone(skeleton, "spine_b"), chest = skeleton_bone(skeleton, "chest");
     const int neck = skeleton_bone(skeleton, "neck"), head = skeleton_bone(skeleton, "head"), gun = skeleton_bone(skeleton, "gun");
-    if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading); }
-    if (chest >= 0) turns[chest] = quat_euler(m->flinch.x + m->aim, m->bend + m->flinch.y, m->flinch.z);
+    /* People have two bones below the chest that share its turns */
+    const float low = spine_b >= 0 ? 0.55f : 1, high = spine_b >= 0 ? 0.6f : 1, mid = 1 - high;
+    const float pitch = m->flinch.x + m->aim, yaw = m->bend + m->flinch.y, roll = m->flinch.z;
+    if (hips == 0 && spine > 0) { turns[hips] = quat_yaw(m->heading); turns[spine] = quat_yaw(-m->heading * low); }
+    if (spine_b >= 0) turns[spine_b] = quat_mul(quat_euler(pitch * mid, yaw * mid, roll * mid), quat_yaw(-m->heading * (1 - low)));
+    if (chest >= 0) turns[chest] = quat_euler(pitch * high, yaw * high, roll * high);
     if (m->arms != 0) {
         const int left = skeleton_bone(skeleton, "upper_arm_l"), right = skeleton_bone(skeleton, "upper_arm_r");
         if (left >= 0) turns[left] = quat_euler(m->arms, 0, 0);

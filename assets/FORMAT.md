@@ -83,15 +83,22 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 
 | Skeleton | Used by | Bones | Clips |
 |---|---|---|---|
-| `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 29, one layout | idle walk run attack hit die jump swing aim shoot crouch, `biped` also grip_* |
+| `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 63, one layout | idle walk run attack hit die jump swing aim shoot crouch, `biped` also grip_* |
 | `coat` | `wear_coat` | those of `biped`, then skirt_fl skirt_fr skirt_bl skirt_br, each followed by its lower part `_low` | idle |
 | `arms` | all `arms_*` | root, upper_arm lower_arm twist hand grip, thumb1..3 index1..3 middle1..3 ring1..3 little1..3, each with `_l` or `_r` | grip_*, idle, aim |
 | `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum cam_u cam_l cable_a cable_b pouch | none |
 | `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |
 | `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 blur_0..3 | idle walk run attack hit die |
 
-- Biped bones: hips spine chest neck head, and with `_l` or `_r`: shoulder upper_arm lower_arm hand
-  fingers_a fingers_b thumb grip upper_leg lower_leg foot toe.
+- Biped bones, in this order: hips spine spine_b chest neck head, on the head jaw eye_l eye_r lid_l lid_r
+  brow_l brow_r; for `_l`, then `_r`: shoulder upper_arm lower_arm twist hand, thumb1..3 index1..3
+  middle1..3 ring1..3 little1..3, grip; for `_l`, then `_r`: upper_leg lower_leg foot toe. `hips` is bone 0 and
+  the fingers lie between `hand` and `grip`, the game relies on both.
+- `spine`, `spine_b` and `chest` share the bends of the trunk. `twist` starts halfway down the forearm and takes
+  about half of the hand's turn about it, `lower_arm` a fifth.
+- Face, all relative to a calm face with open eyes. Turns about x: `jaw` opens with negative angles, `lid_*` (upper
+  lids, around the eyeball) close with negative ones, `eye_*` look up and `brow_*` rise with positive ones. `eye_*`
+  look to the side about y. A brow turns about a point behind it in the skull, so x slides it up and z tilts it.
 - Beast bones: root hips spine chest neck head jaw tail tail_tip, and front_, back_ (crawler also
   mid_) upper, lower, foot with `_l` or `_r`. All but the crawler also have a toe per leg, ear_l and ear_r.
 - The `blur_` bones of a drone carry the streaks of its rotors and drop far below once the motors stand.
@@ -106,8 +113,8 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 same pose. Each `grip_*` clip is one way to hold something, both hands at once: haft, thick, pistol,
 fore (under a barrel), bow, string, wide, fist, open, palm. The key of `grip_r` or `grip_l` is where the
 item's origin lies in that hand and how it is turned. `client/linux-x86_64/app/hands.c` places the hands and bends the
-elbows, `client/linux-x86_64/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, whose
-fingers bend together. `client/linux-x86_64/app/held.c` knows how each thing is held and moves the bones of `held`; a part
+elbows, `client/linux-x86_64/app/human.c` does the same for people seen from outside with the `grip_*` clips of `biped`, which has
+the same finger bones. `client/linux-x86_64/app/held.c` knows how each thing is held and moves the bones of `held`; a part
 that is out of sight is scaled down. Models without moving parts have no skeleton.
 
 `item_*` models lie on the ground around the origin, y = 0 is the ground.

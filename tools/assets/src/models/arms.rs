@@ -77,36 +77,43 @@ pub fn skeleton() -> Skeleton {
     s
 }
 
-/// The same holds for bodies whose fingers move together, `arms` is `skeleton()`.
+/// The same holds for bodies, `arms` is `skeleton()`.
 pub fn body_clips(arms: &Skeleton, body: &Skeleton) -> Vec<Clip> {
-    let bind = arms.world(&arms.bind());
+    let hands: Vec<(usize, usize)> =
+        ["l", "r"].iter().flat_map(|s| (body.find(&format!("thumb1_{s}"))..=body.find(&format!("grip_{s}"))).map(|i| (i, arms.find(&body.bones[i].name)))).collect();
     HOLDS
         .iter()
         .map(|hold| {
             let from = &arms.clips.iter().find(|c| c.name == hold.name).expect("made from the same list").frames[0];
-            let world = arms.world(from);
             let mut pose = body.bind();
-            for side in ["l", "r"] {
-                let turn = |b: &str| Quat::from_mat3a(&world[arms.find(&format!("{b}_{side}"))].matrix3).normalize();
-                let mean = |k: u32| {
-                    ["index", "middle", "ring", "little"]
-                        .map(|f| turn(&format!("{f}{k}")))
-                        .into_iter()
-                        .reduce(|a, q| if a.dot(q) < 0.0 { a - q } else { a + q })
-                        .expect("four fingers")
-                        .normalize()
-                };
-                let (a, b) = (mean(1), mean(2).slerp(mean(3), 0.45));
-                pose[body.find(&format!("fingers_a_{side}"))].rot = a;
-                pose[body.find(&format!("fingers_b_{side}"))].rot = a.inverse() * b;
-                let hand = Vec3::from(bind[arms.find(&format!("hand_{side}"))].translation);
-                let thumb = Vec3::from(world[arms.find(&format!("thumb2_{side}"))].translation) - hand;
-                pose[body.find(&format!("thumb_{side}"))] = Key { pos: thumb, rot: turn("thumb2").slerp(turn("thumb3"), 0.4) };
-                pose[body.find(&format!("grip_{side}"))] = from[arms.find(&format!("grip_{side}"))];
-            }
+            hands.iter().for_each(|&(to, at)| pose[to] = from[at]);
             Clip { name: hold.name.into(), looped: true, frames: vec![pose; 2] }
         })
         .collect()
+}
+
+/// Turns of the finger joints of an empty hand, thumb first, each in the frame of the bone before.
+/// 0 is relaxed, 1 a fist.
+pub fn curled(h: &Human, right: bool, curl: f32) -> [[Quat; 3]; 5] {
+    let hand = h.hand(right);
+    std::array::from_fn(|f| {
+        let j = h.finger(right, f);
+        if f == 0 {
+            // The turns that `thumb` finds for a fist
+            let hinge = (j[2] - j[1]).normalize().cross((-hand.up + hand.palm * 0.35).normalize()).normalize();
+            let twist = (j[1] - j[0]).normalize();
+            let lift = hinge.cross(twist).normalize();
+            let (c, s) = (curl, if right { curl } else { -curl });
+            return [turned(lift, 18.0 * s) * turned(hinge, 6.0 + 18.0 * c) * turned(twist, -30.0 * s), turned(hinge, 6.0 + 32.0 * c), turned(hinge, 8.0 + 14.0 * c)];
+        }
+        let dir = (j[1] - j[0]).normalize();
+        let fan = turned(dir.cross(hand.up), dir.dot(hand.up).asin().to_degrees() * -0.75 * (0.35 + curl).min(1.0));
+        let hinge = (fan * dir).cross(hand.palm).normalize();
+        // At rest the little finger is bent the most.
+        let lazy = 1.0 + (f as f32 - 2.0) * 0.2 * (1.0 - curl);
+        let bend = [6.0 + 66.0 * curl, 10.0 + 86.0 * curl, 6.0 + 46.0 * curl].map(|a| turned(hinge, a * lazy));
+        [bend[0] * fan, bend[1], bend[2]]
+    })
 }
 
 /// Turns a vector around an axis by degrees.

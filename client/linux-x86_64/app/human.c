@@ -54,19 +54,21 @@ static void dress(human *h, const content *c, const human_state *st) {
 }
 
 /* --- arms --- */
-enum { UPPER, LOWER, HAND, GRIP, ARM_BONES };
-static struct { int skeleton, arm[2][ARM_BONES], leg[2], hips; vec3 rest[2][3]; } bones = { .skeleton = -1 };
+enum { UPPER, LOWER, TWIST, HAND, GRIP, ARM_BONES };
+static struct { int skeleton, arm[2][ARM_BONES], leg[2], hips; vec3 rest[2][ARM_BONES]; } bones = { .skeleton = -1 };
 
 static void find_bones(int skeleton) {
     if (bones.skeleton == skeleton) return;
-    static const char *const names[ARM_BONES] = { "upper_arm", "lower_arm", "hand", "grip" };
+    static const char *const names[ARM_BONES] = { "upper_arm", "lower_arm", "twist", "hand", "grip" };
     bone_pose rest[MAX_BONES_PER_RIG];
     bones.skeleton = skeleton;
     pose_sample(skeleton, 0, 0, rest);
     for (int right = 0; right < 2; right++) {
         char name[24];
-        for (int i = 0; i < ARM_BONES; i++) { snprintf(name, sizeof name, "%s_%c", names[i], right ? 'r' : 'l'); bones.arm[right][i] = maxi(skeleton_bone(skeleton, name), 0); }
-        for (int i = 0; i < 3; i++) bones.rest[right][i] = rest[bones.arm[right][i]].pos;
+        for (int i = 0; i < ARM_BONES; i++) { snprintf(name, sizeof name, "%s_%c", names[i], right ? 'r' : 'l'); bones.arm[right][i] = skeleton_bone(skeleton, name); }
+        for (int i = 0; i < ARM_BONES; i++) bones.rest[right][i] = bones.arm[right][i] < 0 ? v3(0, 0, 0) : rest[bones.arm[right][i]].pos;
+        for (int i = 0; i < ARM_BONES; i++) if (i != TWIST) bones.arm[right][i] = maxi(bones.arm[right][i], 0);   /* older assets have no twist */
+        bones.rest[right][HAND] = v3_add(bones.rest[right][TWIST], bones.rest[right][HAND]);   /* from the elbow */
         bones.leg[right] = maxi(skeleton_bone(skeleton, right ? "upper_leg_r" : "upper_leg_l"), 0);
     }
     bones.hips = maxi(skeleton_bone(skeleton, "hips"), 0);
@@ -85,9 +87,16 @@ static void reach(bone_pose *all, int right, xform hand, float share) {
     vec3 joint, end; quat q[2];
     limb_bend(bones.rest[right][LOWER], bones.rest[right][HAND], all[b[UPPER]].pos, goal.p, v3(0.8f * side, -0.9f, 0.3f), &joint, &end, q);
     const float twist = limb_twist(bones.rest[right][HAND], q[1], goal.q);
-    q[1] = quat_mul(q[1], quat_axis(v3_norm(bones.rest[right][HAND]), twist * 0.55f));
+    /* The hand's turn about the forearm is spread from the elbow to the wrist, like in the clips */
+    const vec3 axis = v3_norm(bones.rest[right][HAND]);
+    const quat wrist = quat_mul(q[1], quat_axis(axis, twist * 0.65f));
+    q[1] = quat_mul(q[1], quat_axis(axis, twist * 0.2f));
     all[b[UPPER]].rot = blend(all[b[UPPER]].rot, q[0], minf(1, share * 4));
     all[b[LOWER]].pos = joint; all[b[LOWER]].rot = blend(all[b[LOWER]].rot, q[1], minf(1, share * 4));
+    if (b[TWIST] >= 0) {
+        all[b[TWIST]].pos = v3_add(joint, quat_rotate(all[b[LOWER]].rot, bones.rest[right][TWIST]));
+        all[b[TWIST]].rot = blend(all[b[TWIST]].rot, wrist, minf(1, share * 4));
+    }
     all[b[HAND]].pos = end; all[b[HAND]].rot = goal.q;
 }
 

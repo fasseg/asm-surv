@@ -2,7 +2,7 @@
 
 pub mod animals;
 mod buildings;
-mod arms;
+pub mod arms;
 pub mod chars;
 mod devices;
 mod dress;

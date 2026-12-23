@@ -7,7 +7,7 @@ use glam::{Vec3, vec3};
 
 use crate::biped::{Animator, Style};
 use super::dress;
-use crate::human::{Human, Lump};
+use crate::human::{FINGERS, Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
 use crate::rig::Skeleton;
@@ -177,7 +177,7 @@ impl Outfit<'_> {
     /// Whether an arm moves this vertex most.
     fn arm(&self, s: &cooker::scene::Skin) -> bool {
         let name = &self.human.skeleton.bones[s.bones[0] as usize].name;
-        ["arm", "hand", "finger", "thumb"].iter().any(|n| name.contains(n))
+        ["upper_arm", "lower_arm", "twist", "hand"].iter().chain(&FINGERS).any(|n| name.starts_with(n))
     }
 
     fn brows(&mut self, b: &mut B, n: u32, tint: [f32; 3]) {
@@ -206,6 +206,7 @@ fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, tint: [f32; 3]) {
     // A little off the scalp, which the thinned out mesh would cut
     let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
     mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
+    o.human.still(&mut mesh);
     b.mat_id(mat);
     b.add_raw(simplify(&mesh, 2600));
 }

@@ -10,7 +10,7 @@ use glam::{Vec2, Vec3, vec2, vec3};
 use super::animals::{painted, scratch, smooth, taper};
 use super::chars::{CAST, on_bone};
 use crate::fur::{self, Tuft, strands};
-use crate::human::Human;
+use crate::human::{FACE, Human, hand_bones};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, spline, t};
 use crate::noise::{Rng, fbm, noise, worley};
@@ -539,12 +539,13 @@ fn cover(h: &Human, out: f32, soften: usize, keep: &dyn Fn(Vec3, usize) -> bool)
 fn knit_mask() -> Piece {
     let h = &CAST.raider;
     let e = eyes(h);
-    let (head, neck) = (h.skeleton.find("head"), h.skeleton.find("neck"));
-    let mesh = cover(h, 0.0065, 3, &|p, bone| {
+    let skull: Vec<usize> = FACE.iter().chain(&["neck"]).map(|n| h.skeleton.find(n)).collect();
+    let mut mesh = cover(h, 0.0065, 3, &|p, bone| {
         let q = p - e;
         let slit = (q.x / 0.062).powi(2) + ((q.y - 0.006) / 0.021).powi(2);
-        (bone == head || bone == neck) && q.y > -0.215 && !(slit < 1.0 && q.z < 0.03)
+        skull.contains(&bone) && q.y > -0.215 && !(slit < 1.0 && q.z < 0.03)
     });
+    h.still(&mut mesh);
     let painter = move |at: &Point| {
         let (c, height) = knit(at.pos, e + vec3(0.0, 0.0, 0.05), vec3(0.04, 0.041, 0.036), 0.8);
         // Damp where he breathes
@@ -556,10 +557,10 @@ fn knit_mask() -> Piece {
 
 fn gloves() -> Piece {
     let h = &CAST.raider;
-    let hand: Vec<usize> = ["hand", "fingers_a", "fingers_b", "thumb", "lower_arm"].iter().flat_map(|n| ["l", "r"].map(|s| h.skeleton.find(&format!("{n}_{s}")))).collect();
+    let hand: Vec<usize> = hand_bones().iter().map(String::as_str).chain(["lower_arm_l", "lower_arm_r", "twist_l", "twist_r"]).map(|n| h.skeleton.find(n)).collect();
     let wrist = joint(h, "hand_r");
     // The finger tips stay bare.
-    let reach = joint(h, "fingers_b_r");
+    let reach = ["index2_r", "middle2_r", "ring2_r", "little2_r"].map(|n| joint(h, n)).iter().sum::<Vec3>() / 4.0;
     let mesh = cover(h, 0.0028, 1, &|p, bone| hand.contains(&bone) && p.x.abs() > wrist.x - 0.05 && p.x.abs() < reach.x + 0.012);
     let painter = move |at: &Point| {
         let p = at.pos;
@@ -591,7 +592,8 @@ fn wraps() -> Piece {
         v.push(s(bone, a.into(), b.into(), ra + 0.004, rb + 0.004).k(0.006).pair());
     };
     let (elbow, wrist) = (joint(h, "lower_arm_r"), joint(h, "hand_r"));
-    wind("lower_arm_r", elbow.lerp(wrist, 0.3), elbow.lerp(wrist, 0.98), 0.05, 0.036, 6);
+    wind("lower_arm_r", elbow.lerp(wrist, 0.3), elbow.lerp(wrist, 0.64), 0.05, 0.043, 3);
+    wind("twist_r", elbow.lerp(wrist, 0.64), elbow.lerp(wrist, 0.98), 0.043, 0.036, 3);
     let (knee, ankle) = (joint(h, "lower_leg_r"), joint(h, "foot_r"));
     let back = vec3(0.0, 0.0, 0.012);
     wind("lower_leg_r", knee.lerp(ankle, 0.42) + back, knee.lerp(ankle, 0.93) + back * 0.5, 0.078, 0.062, 5);

@@ -14,6 +14,7 @@ const WALL: (f32, f32) = (28.0, 15.5);
 pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     let (mut yaw, mut tilt, mut real, mut words) = (35.0f32, 15.0f32, false, Vec::new());
     let mut origin = false;
+    let mut close: Option<(&str, f32)> = None;
     let mut it = args.iter();
     while let Some(&a) = it.next() {
         match a {
@@ -26,6 +27,12 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
                 tilt = v.ok_or_else(|| Error::new("--tilt needs degrees"))?;
             }
             "--real" => real = true,
+            // Only what is near a bone: `head` or `hand_r:0.12` with a radius in metres
+            "--close" => {
+                let v = it.next().ok_or_else(|| Error::new("--close needs a bone"))?;
+                let (bone, r) = v.split_once(':').unwrap_or((v, "0.15"));
+                close = Some((bone, r.parse().map_err(|_| Error::new("bad radius"))?));
+            }
             // Unmoved, to look at the inside of buildings
             "--origin" => origin = true,
             _ => words.push(a),
@@ -33,7 +40,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     }
     let out = words.pop().ok_or_else(|| Error::new("no output file"))?;
     let defs = defs::load()?;
-    let mut names: Vec<(&str, Option<(&str, f32)>)> = Vec::new();
+    let mut names: Vec<(&str, Option<Look>)> = Vec::new();
     // `model^40` turns this one by 40 degrees more.
     let mut turns: Vec<f32> = Vec::new();
     for w in &words {
@@ -43,10 +50,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         };
         turns.resize(names.len(), 0.0);
         let (pattern, pose) = match w.split_once('@') {
-            Some((name, clip)) => {
-                let (clip, time) = clip.split_once(':').unwrap_or((clip, "0"));
-                (name, Some((clip, time.parse().map_err(|_| Error::new("bad time"))?)))
-            }
+            Some((name, look)) => (name, Some(Look::parse(look)?)),
             None => (w, None),
         };
         if pattern.starts_with("scan:") || pattern.contains('+') {
@@ -61,7 +65,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
                 None => d.name == pattern,
             };
             if hit {
-                names.push((&d.name, pose));
+                names.push((&d.name, pose.clone()));
             }
         }
         turns.resize(before, 0.0);
@@ -73,8 +77,10 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     let mut set = models::build_all(&names.iter().flat_map(|n| n.0.split('+')).collect::<Vec<_>>());
     // `a+b` shows b worn by a or in its right hand.
     let mut rest = std::mem::take(&mut set.models).into_iter();
+    let mut wearers = Vec::new();
     for (name, _) in &names {
         let mut whole = rest.next().expect("one per name");
+        wearers.push(whole.skeleton);
         for _ in 1..name.split('+').count() {
             let mut other = rest.next().expect("one per name");
             if let (None, Some(s)) = (other.skeleton, whole.skeleton) {
@@ -85,25 +91,41 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
                     part.bone = Some(grip as u32);
                 }
             }
+            // The coat has bones after the body's.
+            let bones = |s: Option<usize>| s.map_or(0, |s| set.skeletons[s].bones.len());
+            if other.skeleton.is_some() && bones(other.skeleton) > bones(whole.skeleton) {
+                whole.skeleton = other.skeleton;
+            }
             whole.parts.extend(other.parts);
         }
         set.models.push(whole);
     }
-    for (model, (_, pose)) in set.models.iter_mut().zip(&names) {
-        if let (Some((clip, time)), Some(s)) = (pose, model.skeleton) {
-            let skeleton = &set.skeletons[s];
-            let clip = skeleton
-                .clips
-                .iter()
-                .find(|c| c.name == *clip)
-                .ok_or_else(|| Error::new(format!("no clip '{clip}'")))?;
-            let frame = (time * crate::rig::FPS) as usize % clip.frames.len();
+    let mut bounds = Vec::new();
+    for ((model, (_, look)), wearer) in set.models.iter_mut().zip(&names).zip(wearers) {
+        let skeleton = model.skeleton.map(|s| &set.skeletons[s]);
+        let mut pose = skeleton.map(crate::rig::Skeleton::bind).unwrap_or_default();
+        if let (Some(look), Some(skeleton)) = (look, skeleton) {
+            let own = look.pose(&set.skeletons[wearer.unwrap_or(0)])?;
+            pose[..own.len()].copy_from_slice(&own);
             for part in &mut model.parts {
-                skeleton.deform(&mut part.mesh, part.bone, &clip.frames[frame]);
+                skeleton.deform(&mut part.mesh, part.bone, &pose);
             }
         }
+        let Some((bone, r)) = close else {
+            bounds.push(model.bounds());
+            continue;
+        };
+        let skeleton = skeleton.ok_or_else(|| Error::new("--close needs a skeleton"))?;
+        let bone = skeleton.bones.iter().position(|b| b.name == bone).ok_or_else(|| Error::new(format!("no bone '{bone}'")))?;
+        let c = Vec3::from(skeleton.world(&pose)[bone].translation);
+        for part in &mut model.parts {
+            let pos = &part.mesh.pos;
+            let near = |t: &&[u32; 3]| t.iter().any(|&i| pos[i as usize].distance(c) < r * 1.15);
+            part.mesh.idx = part.mesh.idx.as_chunks::<3>().0.iter().filter(near).flatten().copied().collect();
+        }
+        model.parts.retain(|p| !p.mesh.idx.is_empty());
+        bounds.push((c - r * 0.6, c + r * 0.6));
     }
-    let bounds: Vec<_> = set.models.iter().map(crate::mb::Model::bounds).collect();
     let mut places = layout(&bounds, &turns, yaw, tilt, real);
     if origin {
         for (_, p) in &mut places {
@@ -111,6 +133,46 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         }
     }
     Ok((out.to_string(), crate::pack::placed(&set, &places)?))
+}
+
+/// How a model stands: `clip:seconds/bone=pitch,yaw,roll/...`, the clip may be missing.
+#[derive(Clone)]
+struct Look<'a> {
+    clip: &'a str,
+    time: f32,
+    turns: Vec<(&'a str, Quat)>,
+}
+
+impl<'a> Look<'a> {
+    fn parse(text: &'a str) -> Result<Self> {
+        let mut parts = text.split('/');
+        let clip = parts.next().unwrap_or("");
+        let (clip, time) = clip.split_once(':').unwrap_or((clip, "0"));
+        let turns = parts.map(|p| {
+            let (bone, angles) = p.split_once('=')?;
+            let mut a = angles.split(',').map(|v| v.parse::<f32>().ok());
+            let mut next = || a.next().unwrap_or(Some(0.0));
+            Some((bone, crate::biped::euler(next()?, next()?, next()?)))
+        });
+        Ok(Self {
+            clip,
+            time: time.parse().map_err(|_| Error::new("bad time"))?,
+            turns: turns.collect::<Option<_>>().ok_or_else(|| Error::new("a turn is bone=pitch,yaw,roll"))?,
+        })
+    }
+
+    fn pose(&self, s: &crate::rig::Skeleton) -> Result<Vec<crate::rig::Key>> {
+        let mut pose = s.bind();
+        if !self.clip.is_empty() {
+            let clip = s.clips.iter().find(|c| c.name == self.clip).ok_or_else(|| Error::new(format!("no clip '{}'", self.clip)))?;
+            pose = clip.frames[(self.time * crate::rig::FPS) as usize % clip.frames.len()].clone();
+        }
+        for (bone, q) in &self.turns {
+            let i = s.bones.iter().position(|b| b.name == *bone).ok_or_else(|| Error::new(format!("no bone '{bone}'")))?;
+            pose[i].rot *= *q;
+        }
+        Ok(pose)
+    }
 }
 
 fn layout(bounds: &[(Vec3, Vec3)], turns: &[f32], yaw: f32, tilt: f32, real: bool) -> Vec<(usize, Placement)> {

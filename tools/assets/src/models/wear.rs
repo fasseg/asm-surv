@@ -8,7 +8,7 @@ use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 use super::chars::{BIPED, CAST, on_bone};
 use crate::worn::{Paint, Touch};
 use crate::noise::{fbm, noise};
-use crate::human::Human;
+use crate::human::{FACE, Human, hand_bones};
 use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
@@ -173,7 +173,7 @@ fn joint(h: &Human, bone: &str) -> Vec3 {
 
 /// Centre and half size of the skull, without hair.
 fn head(h: &Human) -> (Vec3, Vec3) {
-    let (lo, hi) = h.bounds_of(&["head"]);
+    let (lo, hi) = h.bounds_of(FACE);
     let mut c = (lo + hi) * 0.5;
     // Ears and nose stick out of the skull.
     let half = (hi - lo) * 0.5 * vec3(0.88, 1.0, 0.94);
@@ -193,8 +193,8 @@ fn keep_in<'a>(h: &Human, bones: &'a [&'a str], more: impl Fn(Vec3) -> bool + 'a
     move |p, bone| ids.contains(&bone) && more(p)
 }
 
-const TORSO: &[&str] = &["chest", "spine", "shoulder_l", "shoulder_r", "hips"];
-const ARMS: &[&str] = &["upper_arm_l", "upper_arm_r", "lower_arm_l", "lower_arm_r"];
+const TORSO: &[&str] = &["chest", "spine_b", "spine", "shoulder_l", "shoulder_r", "hips"];
+const ARMS: &[&str] = &["upper_arm_l", "upper_arm_r", "lower_arm_l", "lower_arm_r", "twist_l", "twist_r"];
 const LEGS: &[&str] = &["hips", "upper_leg_l", "upper_leg_r", "lower_leg_l", "lower_leg_r"];
 
 fn all(lists: &[&[&'static str]]) -> Vec<&'static str> {
@@ -596,7 +596,7 @@ fn goggles(b: &mut B, h: &Human) {
 fn gasmask(b: &mut B, h: &Human) {
     let (c, half) = head(h);
     let top = h.eye(true).y + 0.045;
-    let face = keep_in(h, &["head"], |p| p.z < c.z - 0.012 && p.y < top && p.y > c.y - half.y * 0.98 && p.x.abs() < half.x * 1.02);
+    let face = keep_in(h, FACE, |p| p.z < c.z - 0.012 && p.y < top && p.y > c.y - half.y * 0.98 && p.x.abs() < half.x * 1.02);
     let m = h.shell("body", &face, &|_| 0.012, 14);
     b.mat("rubber").add(m);
     let mouth = vec3(0.0, c.y - half.y * 0.5, h.support(Vec3::NEG_Z, &|p| (p.y - (c.y - half.y * 0.5)).abs() < 0.02 && p.x.abs() < 0.02).z);
@@ -932,7 +932,7 @@ fn exosuit(b: &mut B, h: &Human) {
             let (p, q) = (j(bone), j(end));
             let d = q - p;
             let name = format!("{bone}_{s}");
-            let bones = [name.as_str()];
+            let bones = [name.as_str(), if bone != "lower_arm" { name.as_str() } else if s == "l" { "twist_l" } else { "twist_r" }];
             let front = bone.ends_with("leg");
             let keep = keep_in(h, &bones, move |v| {
                 let f = (v - p).dot(d) / d.length_squared();
@@ -944,13 +944,12 @@ fn exosuit(b: &mut B, h: &Human) {
     boots(b, h, "composite_dark", 0.2, 0.016);
 }
 
-const HANDS: &[&str] = &["hand_l", "hand_r", "fingers_a_l", "fingers_a_r", "fingers_b_l", "fingers_b_r", "thumb_l", "thumb_r"];
-
 fn gloves(b: &mut B, h: &Human, mat: &str, thick: f32) {
     let wrist = joint(h, "hand_r");
     let elbow = joint(h, "lower_arm_r");
     let arm = wrist - elbow;
-    let bones = all(&[HANDS, &["lower_arm_l", "lower_arm_r"]]);
+    let hands = hand_bones();
+    let bones: Vec<&str> = hands.iter().map(String::as_str).chain(["lower_arm_l", "lower_arm_r", "twist_l", "twist_r"]).collect();
     // Beyond the cuff, measured along the arm: the thumb hangs further in than the wrist.
     let keep = keep_in(h, &bones, |p| (p.with_x(p.x.abs()) - elbow).dot(arm) > 0.82 * arm.length_squared());
     let m = h.shell("body", &keep, &|_| thick, 1);
@@ -958,7 +957,7 @@ fn gloves(b: &mut B, h: &Human, mat: &str, thick: f32) {
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let p = joint(h, &format!("hand_{s}")).lerp(joint(h, &format!("lower_arm_{s}")), 0.14);
         let d = (joint(h, &format!("hand_{s}")) - joint(h, &format!("lower_arm_{s}"))).normalize();
-        on_bone(b, h, &format!("lower_arm_{s}"), |b| {
+        on_bone(b, h, &format!("twist_{s}"), |b| {
             b.mat(mat).pipe(p - d * 0.016, p + d * 0.014, 0.037 + thick, 0.004, 20);
             b.mat("steel_dark").cube(p + vec3(x * 0.036, 0.012, 0.0), Vec3::splat(0.007), 0.002);
         });
@@ -971,20 +970,20 @@ fn gauntlets(b: &mut B, h: &Human) {
         let (elbow, wrist) = (joint(h, &format!("lower_arm_{s}")), joint(h, &format!("hand_{s}")));
         let hand = h.hand(s == "r");
         let d = wrist - elbow;
-        let name = format!("lower_arm_{s}");
-        let bones = [name.as_str()];
+        let names = [format!("lower_arm_{s}"), format!("twist_{s}")];
+        let bones = [names[0].as_str(), names[1].as_str()];
         let keep = keep_in(h, &bones, move |v| {
             let f = (v - elbow).dot(d) / d.length_squared();
             f > 0.3 && f < 0.93
         });
         b.mat("rust_light").vary().add(h.shell("helper-tights", &keep, &|_| 0.017, 3));
-        on_bone(b, h, &name, |b| {
-            b.mat("iron_raw");
-            for i in 0..4 {
+        for i in 0..4 {
+            on_bone(b, h, &names[i / 2], |b| {
+                b.mat("iron_raw");
                 let p = elbow.lerp(wrist, 0.38 + 0.15 * i as f32) - hand.palm * (0.058 - 0.004 * i as f32);
                 b.bolt(p, -hand.palm, 0.007);
-            }
-        });
+            });
+        }
         // Plates over the back of the hand and the knuckles
         on_bone(b, h, &format!("hand_{s}"), |b| {
             let c = hand.wrist.lerp(hand.knuckles, 0.55) - hand.palm * 0.021;
@@ -1008,7 +1007,7 @@ fn gauntlets(b: &mut B, h: &Human) {
 fn trousers(b: &mut B, h: &Human) {
     let hips = joint(h, "hips").y;
     let ankle = joint(h, "foot_r").y;
-    let bones = all(&[LEGS, &["spine"]]);
+    let bones = all(&[LEGS, &["spine", "spine_b"]]);
     let keep = keep_in(h, &bones, |p| p.y < hips + 0.075 && p.y > ankle + 0.01);
     b.mat("canvas_olive").add(h.shell("helper-tights", &keep, &|p| {
         // Narrow at the bottom, boots go over it.
