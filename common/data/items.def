@@ -3152,7 +3152,7 @@ item dirty_water {
 item water_bag {
   name "Water bag"
   desc "Plant fibre, wound tight and swollen until it holds. Take it in your hand and fill it at any fresh water: 4 drinks."
-  model item_bag
+  model item_pot
   weight 0.3
   kind misc
   era stone
