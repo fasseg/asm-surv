@@ -535,14 +535,14 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     float legs = 1;
 
     if (st->dead && !h->was_dead) {
-        h->dead_for = h->fresh ? 30 : 0;                       /* whoever comes later finds him lying */
-        if (h->fresh) { h->slide = v3(0, 0, 0); h->falls = 0; } else carried_on(h, st);
+        h->dead_for = h->came ? 30 : 0;                        /* whoever comes later finds him lying */
+        if (h->came) { h->slide = v3(0, 0, 0); h->falls = 0; } else carried_on(h, st);
     }
     if (!st->dead) h->went = v3_lerp(h->went, v3(st->vel.x, 0, st->vel.z), 1 - expf(-dt * 12));
     h->was_dead = st->dead;
     h->dead_for += dt; h->hit_for += dt; h->landed += dt;
     if (st->hits != h->hits_seen) {
-        if (!h->fresh && !st->dead) { h->hit_for = 0; h->hit_way = st->hit_from & 3; }
+        if (!h->came && !st->dead) { h->hit_for = 0; h->hit_way = st->hit_from & 3; }
         h->hits_seen = st->hits;
     }
     if (flying) {
@@ -565,7 +565,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
         stand.p = v3_mad(stand.p, h->slide, 1 - expf(-h->dead_for / SLIDE));
     } else if (lying) {
         /* A bed is lain in straight and in its middle. The ground is lain on where he stands, with a knee up */
-        whole = chain(h, "lie_in", asleep, st->doing == DOING_LIE && !h->fresh ? st->doing_time : 99);
+        whole = chain(h, "lie_in", asleep, st->doing == DOING_LIE && !h->came ? st->doing_time : 99);
         if (bed && (c = named(h, asleep))) {                   /* the head where he looked, the middle of him in the middle */
             const lay *l = lay_of(h, c);
             const vec3 along = v3_sub(l->head, l->feet), middle = v3_lerp(l->head, l->feet, 0.5f);
@@ -578,7 +578,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
             const lay *l = lay_of(h, c);
             stand.p = v3_sub(st->pos, quat_rotate(stand.q, v3(l->hips.x, l->hips.y - 0.1f - SEAT, l->hips.z)));
         }
-    } else if (emote == EMOTE_SIT) whole = chain(h, "sit_ground_in", "sit_ground", h->fresh ? 99 : st->doing_time);
+    } else if (emote == EMOTE_SIT) whole = chain(h, "sit_ground_in", "sit_ground", h->came ? 99 : st->doing_time);
     else if (afloat) whole = (rig_part){ named(h, h->swimming ? "swim" : "tread"), g.time };
     else if (flying) {
         c = named(h, "jump_start");
@@ -593,7 +593,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     h->sought = bed && !h->was_bed ? h->sought + dt : 0;
     const int there = bed && !h->was_bed && bed_under(st) >= 0;
     if (on != h->was_resting || there) {
-        const int sudden = h->fresh || st->dead || jump > 4;
+        const int sudden = h->came || st->dead || jump > 4;
         /* Out of a bed the way he got in, if he got that far */
         const int lain = h->bed && h->moved > h->way + 0.5f;
         h->rise = !on && !sudden ? h->was_lying && h->bed && !lain ? 3 : 1 + h->was_lying : 0;
@@ -601,7 +601,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
         if (h->rise == 3) h->way = 0.3f;
         if (on || !lain || h->rise != 2) h->bed = 0;
         if (there) bedside(h, st, stand, named(h, asleep));
-    } else if (h->was_ground && !squats && !on && !st->dead && !h->fresh && !h->rise) { h->rise = 4; h->from = h->stood; h->moved = 0; }
+    } else if (h->was_ground && !squats && !on && !st->dead && !h->came && !h->rise) { h->rise = 4; h->from = h->stood; h->moved = 0; }
     if (!bed && on) h->bed = 0;                                /* the bed is gone from under him */
     /* A bed is walked up to at its side, a seat to where its clip begins */
     const xform goal = on && h->bed ? h->edge : stand;
@@ -690,7 +690,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
 
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose) {
     if (!h->shown) {
-        *h = (human){ .shown = 1, .fresh = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1, .landed = 10, .hit_for = 10, .hits_seen = st->hits, .moved = 1 };
+        *h = (human){ .shown = 1, .fresh = 1, .came = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1, .landed = 10, .hit_for = 10, .hits_seen = st->hits, .moved = 1 };
         h->held.slot = h->jeans.slot = h->hair.slot = h->body.slot = -1;
         for (int i = 0; i < WEAR_COUNT; i++) { h->worn[i].slot = -1; h->worn_item[i] = NONE16; }
         h->ease.hp = st->hp;
@@ -711,6 +711,7 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     m->arms = lerpf(m->arms, two_hands && !armed && k != HOLD_LONG ? -0.6f : 0, ease);   /* a rifle has a place of its own to rest, see place_of */
     m->aim = lerpf(m->aim, armed ? st->pitch : 0, ease);
     const xform stand = acts(h, st, armed, two_hands, dt);
+    h->came = 0;
     const vec3 pos = stand.p;
     const quat q = stand.q;
     m->look_pitch = lerpf(m->look_pitch, armed || rests ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);

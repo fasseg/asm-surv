@@ -24,6 +24,7 @@ typedef struct human {
     u16 held_item, worn_item[WEAR_COUNT];
     u32 look; int cover;                                    /* what body and clothes were made for; what is left of the hair, see dress */
     int shown, fresh;                                       /* all zero = nobody. fresh: something on him has no pose yet */
+    u8 came;                                                /* seen for the first time: what he does began before, and is shown as done */
     gait_ease ease;
     /* Eased: the drawn string, the hand at it, seconds at full draw, since the shot, until the next arrow is on the string */
     float waited;                                           /* since the last pose */
