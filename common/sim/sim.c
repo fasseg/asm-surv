@@ -6,8 +6,9 @@
 #include <sys/sysinfo.h>
 #include <time.h>
 
-const char *const emote_names[EMOTE_COUNT] = { "wave", "point", "cheer", "clap", "shrug", "sit" };
-const float emote_seconds[EMOTE_COUNT] = { [EMOTE_WAVE] = 2.4f, [EMOTE_POINT] = 2, [EMOTE_CHEER] = 2.8f, [EMOTE_CLAP] = 3, [EMOTE_SHRUG] = 1.8f, [EMOTE_SIT] = 0 };
+const char *const emote_names[EMOTE_COUNT] = { "wave", "point", "cheer", "clap", "shrug", "sit", "salute", "dance", "yes", "no", "talk" };
+const float emote_seconds[EMOTE_COUNT] = { [EMOTE_WAVE] = 2.4f, [EMOTE_POINT] = 2, [EMOTE_CHEER] = 2.8f, [EMOTE_CLAP] = 3, [EMOTE_SHRUG] = 1.8f, [EMOTE_SIT] = 0,
+                                           [EMOTE_SALUTE] = 2, [EMOTE_DANCE] = 0, [EMOTE_YES] = 1.6f, [EMOTE_NO] = 1.6f, [EMOTE_TALK] = 0 };
 const float doing_seconds[DOING_COUNT] = { [DOING_PICKUP] = 0.8f, [DOING_EAT] = 1.6f, [DOING_DRINK] = 1.4f };   /* a reload takes as long as it takes */
 
 /* --- events --- */

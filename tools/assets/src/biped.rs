@@ -43,6 +43,10 @@ pub struct Pose {
     pub feet: [FootPose; 2],
     /// Knees outwards
     pub knees: f32,
+    /// More of it per leg
+    pub knee: [f32; 2],
+    /// Shoulders pulled up, degrees
+    pub shrug: f32,
 }
 
 /// Rotation from pitch (positive looks up), yaw (positive turns left) and roll in degrees.
@@ -76,6 +80,8 @@ impl Pose {
             hands: [hand(0), hand(1)],
             feet: [foot(0), foot(1)],
             knees: self.knees + (o.knees - self.knees) * f,
+            knee: [0, 1].map(|i| self.knee[i] + (o.knee[i] - self.knee[i]) * f),
+            shrug: self.shrug + (o.shrug - self.shrug) * f,
         }
     }
 }
@@ -105,6 +111,10 @@ pub struct Animator<'a> {
     style: Style,
     leg: f32,
     arm: f32,
+    /// How the body stands when it does nothing, if a clip from elsewhere says so.
+    base: Option<Pose>,
+    /// The twist of each forearm in the pose solved last, so that the next one does not flip over.
+    twist: std::cell::Cell<[f32; 2]>,
 }
 
 impl<'a> Animator<'a> {
@@ -114,7 +124,7 @@ impl<'a> Animator<'a> {
         let at = |n: &str| bind[s.find(n)];
         let leg = at("upper_leg_r").distance(at("lower_leg_r")) + at("lower_leg_r").distance(at("foot_r"));
         let arm = at("upper_arm_r").distance(at("lower_arm_r")) + at("lower_arm_r").distance(at("hand_r"));
-        Self { h, s, hands: [h.hand(false), h.hand(true)], bind, style, leg, arm }
+        Self { h, s, hands: [h.hand(false), h.hand(true)], bind, style, leg, arm, base: None, twist: std::cell::Cell::new([0.0; 2]) }
     }
 
     /// Turns a pose into local keys.
@@ -155,7 +165,8 @@ impl<'a> Animator<'a> {
             follow(&mut rot, &mut pos, shoulder, Quat::IDENTITY);
             let rest = rot[chest] * (self.bind[ids[2]] - self.bind[shoulder]);
             let give = swing(rest, wrist - pos[shoulder]);
-            rot[shoulder] = Quat::IDENTITY.slerp(give, 0.16) * rot[shoulder];
+            let raise = Quat::from_rotation_z(p.shrug.to_radians() * if i == 0 { -1.0 } else { 1.0 });
+            rot[shoulder] = Quat::IDENTITY.slerp(give, 0.16) * rot[shoulder] * raise;
             follow(&mut rot, &mut pos, ids[0], Quat::IDENTITY);
             let elbow = rot[chest] * pose.elbow;
             let bind = ids.map(|b| self.bind[b]);
@@ -166,7 +177,11 @@ impl<'a> Animator<'a> {
             let axis = (bind[2] - bind[1]).normalize();
             let relative = limb.lower.inverse() * hand_rot;
             let twist = 2.0 * relative.xyz().dot(axis).atan2(relative.w);
-            let twist = (twist + PI).rem_euclid(TAU) - PI;
+            // The turn that is closest to the one before
+            let mut last = self.twist.get();
+            let twist = (last[i] + (twist - last[i] + PI).rem_euclid(TAU) - PI).clamp(-1.5 * PI, 1.5 * PI);
+            last[i] = twist;
+            self.twist.set(last);
             rot[ids[1]] = limb.lower * Quat::from_axis_angle(axis, twist * 0.2);
             follow(&mut rot, &mut pos, bone("twist"), Quat::from_axis_angle(axis, twist * 0.45));
             pos[ids[2]] = limb.end;
@@ -184,7 +199,7 @@ impl<'a> Animator<'a> {
             let foot = &p.feet[i];
             follow(&mut rot, &mut pos, ids[0], Quat::IDENTITY);
             let ankle = self.bind[ids[2]] + foot.at;
-            let out = if i == 0 { -p.knees } else { p.knees };
+            let out = if i == 0 { -p.knees - p.knee[0] } else { p.knees + p.knee[1] };
             let knee = rot[hips].slerp(foot.rot, 0.5) * vec3(out, 0.0, -1.0);
             let limb = two_bone(ids.map(|b| self.bind[b]), Vec3::NEG_Z, pos[ids[0]], ankle, knee);
             rot[ids[0]] = limb.upper;
@@ -207,6 +222,9 @@ impl<'a> Animator<'a> {
     }
 
     fn rest(&self) -> Pose {
+        if let Some(base) = self.base {
+            return base;
+        }
         let y = self.style;
         let foot = |s: f32| FootPose {
             at: vec3(s * y.stance, 0.0, s * 0.05),
@@ -223,6 +241,8 @@ impl<'a> Animator<'a> {
             hands: [self.hang(0, 0.0), self.hang(1, 0.0)],
             feet: [foot(-1.0), foot(1.0)],
             knees: 0.18,
+            knee: [0.0; 2],
+            shrug: 0.0,
         }
     }
 
@@ -273,6 +293,7 @@ impl<'a> Animator<'a> {
     }
 
     fn frames(&self, name: &str, looped: bool, count: usize, f: impl Fn(f32) -> Pose) -> Clip {
+        self.twist.set([0.0; 2]);
         let frames = (0..count)
             .map(|i| self.solve(&f(i as f32 / if looped { count } else { count - 1 } as f32)))
             .collect();
@@ -662,3 +683,715 @@ struct Gait {
     lean: f32,
     narrow: f32,
 }
+
+/// 0 before `a`, 1 after `b`, smooth between.
+fn ease(t: f32, a: f32, b: f32) -> f32 {
+    let f = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    f * f * (3.0 - 2.0 * f)
+}
+
+/// Up between `a` and `b`, down again between `c` and `d`.
+fn held(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+    ease(t, a, b) * (1.0 - ease(t, c, d))
+}
+
+/// What is left of a sudden stop at `at`: swings `rate` times a second and dies away.
+fn settle(t: f32, at: f32, rate: f32, decay: f32) -> f32 {
+    let u = t - at;
+    if u < 0.0 { 0.0 } else { (u * rate * TAU).sin() * (-u * decay).exp() }
+}
+
+fn between(a: &HandPose, b: &HandPose, f: f32) -> HandPose {
+    HandPose { at: a.at.lerp(b.at, f), aim: a.aim.slerp(b.aim, f), elbow: a.elbow.lerp(b.elbow, f), curl: a.curl + (b.curl - a.curl) * f }
+}
+
+/// Clips made on top of poses that come from the animation library (see moves.rs), so that both kinds
+/// start from the same way of standing.
+impl<'a> Animator<'a> {
+    /// Stands as these keys do from now on.
+    pub fn based(mut self, keys: &[Key]) -> Self {
+        self.base = Some(self.pose_of(keys));
+        self
+    }
+
+    /// The pose that `solve` turns into these keys, as far as a pose can say it.
+    pub fn pose_of(&self, keys: &[Key]) -> Pose {
+        let s = self.s;
+        let world = s.world(keys);
+        let at = |b: usize| Vec3::from(world[b].translation);
+        let rot = |b: usize| Quat::from_mat3a(&world[b].matrix3).normalize();
+        let find = |name: &str| s.find(name);
+        let (hips, chest) = (find("hips"), find("chest"));
+        let local = |name: &str| {
+            let b = find(name);
+            rot(s.bones[b].parent.expect("not the root")).inverse() * rot(b)
+        };
+        let angle = |q: Quat, axis: Vec3| {
+            let a = 2.0 * q.xyz().dot(axis).atan2(q.w);
+            (a + PI).rem_euclid(TAU) - PI
+        };
+        let to_chest = rot(chest).inverse();
+        let hand = |i: usize| {
+            let side = if i == 0 { "l" } else { "r" };
+            let bone = |b: &str| find(&format!("{b}_{side}"));
+            let h = &self.hands[i];
+            let (upper, lower, wrist) = (at(bone("upper_arm")), at(bone("lower_arm")), at(bone("hand")));
+            let turn = rot(bone("hand"));
+            let pole = lower - (upper + wrist) * 0.5;
+            let curl = h.forward.cross(h.palm).normalize();
+            HandPose {
+                at: to_chest * (wrist + turn * (h.centre - h.wrist) - at(chest)),
+                aim: to_chest * turn * h.grip,
+                elbow: if pole.length() > 0.01 { to_chest * pole.normalize() } else { vec3(if i == 0 { -0.25 } else { 0.25 }, 0.0, 1.0) },
+                curl: ((angle(local(&format!("fingers_a_{side}")), curl) - 0.12) / 1.1).clamp(0.0, 1.0),
+            }
+        };
+        let mut knee = [0.0; 2];
+        let foot = |i: usize, knee: &mut [f32; 2]| {
+            let side = if i == 0 { "l" } else { "r" };
+            let bone = |b: &str| find(&format!("{b}_{side}"));
+            let (upper, lower, foot) = (bone("upper_leg"), bone("lower_leg"), bone("foot"));
+            // Where the knee points, seen as `solve` sees it
+            let pole = rot(hips).slerp(rot(foot), 0.5).inverse() * (at(lower) - (at(upper) + at(foot)) * 0.5);
+            let out = if pole.z < -0.005 { (pole.x / -pole.z).clamp(-3.0, 3.0) } else { 0.0 };
+            knee[i] = if i == 0 { -out } else { out };
+            FootPose { at: at(foot) - self.bind[foot], rot: rot(foot), toe: angle(local(&format!("toe_{side}")), Vec3::X).to_degrees() }
+        };
+        let feet = [foot(0, &mut knee), foot(1, &mut knee)];
+        Pose {
+            hips: at(hips) - self.bind[hips],
+            hips_rot: rot(hips),
+            spine: local("spine"),
+            chest: local("chest"),
+            neck: local("neck"),
+            head: local("head"),
+            hands: [hand(0), hand(1)],
+            feet,
+            knees: 0.0,
+            knee,
+            shrug: 0.0,
+        }
+    }
+
+    /// A hand whose palm is at `at` from the chest joint, its fingers and its palm facing as told.
+    fn palm(&self, i: usize, at: Vec3, fingers: Vec3, palm: Vec3, elbow: Vec3, curl: f32) -> HandPose {
+        let h = &self.hands[i];
+        let frame = |f: Vec3, p: Vec3| {
+            let f = f.normalize();
+            let p = p.reject_from(f).normalize();
+            glam::Mat3::from_cols(f, p, f.cross(p))
+        };
+        let turn = Quat::from_mat3(&(frame(fingers, palm) * frame(h.forward, h.palm).transpose()));
+        HandPose { at, aim: (turn * h.grip).normalize(), elbow, curl }
+    }
+
+    fn shoulder(&self, i: usize) -> Vec3 {
+        self.bind[self.s.find(if i == 0 { "upper_arm_l" } else { "upper_arm_r" })] - self.bind[self.s.find("chest")]
+    }
+
+    /// Where the head's joint is from the chest's.
+    fn head(&self) -> Vec3 {
+        self.bind[self.s.find("head")] - self.bind[self.s.find("chest")]
+    }
+
+    /// A clip that goes on over another one, which keeps breathing underneath; time in seconds.
+    fn over(&self, name: &str, under: &Clip, looped: bool, seconds: f32, f: impl Fn(f32, Pose) -> Pose) -> Clip {
+        let n = under.frames.len();
+        // Loops last whole rounds of what is underneath, or they would not close.
+        let count = if looped { ((seconds * FPS / n as f32).round().max(1.0) as usize) * n } else { (seconds * FPS).round() as usize + 1 };
+        self.twist.set([0.0; 2]);
+        let frames = (0..count).map(|i| self.solve(&f(i as f32 / FPS, self.pose_of(&under.frames[i % n])))).collect();
+        Clip { name: name.into(), looped, frames }
+    }
+
+    /// The same clip with a long gun carried across the body.
+    pub fn carrying(&self, clip: &Clip, low: f32) -> Clip {
+        let ready = self.aiming(0.0, low);
+        let n = clip.frames.len() as f32;
+        self.twist.set([0.0; 2]);
+        let frames = (0..clip.frames.len())
+            .map(|i| {
+                let mut p = self.pose_of(&clip.frames[i]);
+                let phase = i as f32 / n * TAU;
+                p.hands = ready.hands;
+                for h in &mut p.hands {
+                    h.at += vec3(0.01 * phase.sin(), 0.01 * (phase * 2.0).sin(), 0.0);
+                }
+                p.chest = euler(0.0, -9.0, 0.0) * p.chest;
+                p.head = euler(0.0, 9.0, 0.0) * p.head;
+                self.solve(&p)
+            })
+            .collect();
+        Clip { name: clip.name.clone(), looped: clip.looped, frames }
+    }
+
+    fn wave(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        self.over("wave", idle, false, 2.5, |t, mut p| {
+            let up = held(t, 0.0, 0.5, 1.85, 2.4);
+            // The forearm swings, the hand follows a moment later.
+            let swing = |t: f32| (TAU * 2.3 * (t - 0.5)).sin() * held(t, 0.45, 0.7, 1.6, 1.95);
+            let (arm, wrist) = (swing(t), swing(t - 0.07));
+            let top = self.palm(
+                1,
+                self.shoulder(1) + vec3(a * (0.36 + 0.2 * arm), a * 0.52, -a * 0.26),
+                vec3(0.15 + 0.55 * wrist, 1.0, -0.1),
+                vec3(0.0, 0.0, -1.0),
+                vec3(1.0, -0.7, 0.3),
+                0.08,
+            );
+            let mut hand = between(&p.hands[1], &top, up);
+            // Out and around, not through the hip
+            hand.at += vec3(a * 0.2, 0.0, -a * 0.25) * (up * PI).sin();
+            p.hands[1] = hand;
+            p.hands[0].at += vec3(-0.015, 0.0, 0.02) * up;
+            p.hips += vec3(-0.014, -0.003, 0.0) * up;
+            p.spine = euler(0.0, 2.0 * up, -1.5 * up) * p.spine;
+            p.chest = euler(1.5 * up, 5.0 * up, -3.0 * up + 1.2 * arm) * p.chest;
+            p.head = euler(3.0 * up, -3.0 * up, 4.0 * up - 1.5 * wrist) * p.head;
+            p
+        })
+    }
+
+    fn point(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        self.over("point", idle, false, 1.9, |t, mut p| {
+            let out = held(t, 0.0, 0.36, 1.2, 1.75);
+            let jab = settle(t, 0.36, 3.2, 7.0);
+            let far = self.palm(
+                1,
+                self.shoulder(1) + vec3(-a * 0.08, a * (0.02 + 0.03 * jab), -(a + 0.07) * 0.985),
+                vec3(-0.06, 0.02, -1.0),
+                vec3(-0.75, -0.65, 0.0),
+                vec3(0.7, -1.0, 0.0),
+                // Less than none: the fingers of the body at rest are bent.
+                -0.35,
+            );
+            let mut hand = between(&p.hands[1], &far, out);
+            hand.at += vec3(a * 0.1, a * 0.1, 0.0) * (out * PI).sin();
+            p.hands[1] = hand;
+            p.hands[0].at += vec3(-0.02, 0.01, 0.05) * out;
+            p.hips += vec3(-0.01, -0.004, -0.015) * out;
+            p.spine = euler(-2.0 * out, 5.0 * out, 0.0) * p.spine;
+            p.chest = euler(-2.0 * out, 11.0 * out + 1.5 * jab, 1.5 * out) * p.chest;
+            p.neck = euler(0.0, -5.0 * out, 0.0) * p.neck;
+            p.head = euler(-2.0 * out, -9.0 * out, 0.0) * p.head;
+            p
+        })
+    }
+
+    fn cheer(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        self.over("cheer", idle, false, 2.3, |t, mut p| {
+            let dip = held(t, 0.0, 0.2, 0.22, 0.45);
+            let up = held(t, 0.2, 0.48, 1.55, 2.1);
+            let pump = |t: f32| (0.5 - 0.5 * (TAU * 2.1 * (t - 0.48)).cos()) * held(t, 0.48, 0.6, 1.4, 1.6);
+            let fist = |i: usize, s: f32, t: f32, high: f32, wide: f32| {
+                self.palm(
+                    i,
+                    self.shoulder(i) + vec3(s * a * wide, a * (high + 0.14 * pump(t)), -a * 0.12),
+                    vec3(s * 0.1, 1.0, -0.15),
+                    vec3(-s, 0.0, -0.3),
+                    vec3(s, -0.2, 0.5),
+                    0.95,
+                )
+            };
+            // The right one goes first and higher.
+            let (right, left) = (fist(1, 1.0, t, 1.02, 0.22), fist(0, -1.0, t - 0.09, 0.88, 0.3));
+            let rise = |i: usize, to: &HandPose, f: f32, s: f32| {
+                let mut h = between(&p.hands[i], to, f);
+                h.at += vec3(s * a * 0.3, 0.0, -a * 0.3) * (f * PI).sin();
+                h
+            };
+            p.hands = [rise(0, &left, held(t, 0.26, 0.56, 1.6, 2.15), -1.0), rise(1, &right, up, 1.0)];
+            p.hips += vec3(0.0, -0.07 * dip + 0.012 * up * pump(t), -0.02 * up);
+            p.spine = euler(-6.0 * dip + 3.0 * up, 0.0, 0.0) * p.spine;
+            p.chest = euler(-5.0 * dip + 5.0 * up, -3.0 * up, 0.0) * p.chest;
+            p.head = euler(-4.0 * dip + 12.0 * up, 4.0 * up, 0.0) * p.head;
+            p
+        })
+    }
+
+    fn clap(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        self.over("clap", idle, false, 2.5, |t, mut p| {
+            let front = held(t, 0.0, 0.38, 2.0, 2.45);
+            let beat = 0.5 - 0.5 * (TAU * 3.3 * (t - 0.42)).cos();
+            // Apart between the beats, together on them
+            let gap = a * 0.2 * (1.0 - beat).powf(0.7) * held(t, 0.3, 0.45, 1.9, 2.05) + a * 0.012;
+            let hand = |i: usize, s: f32, share: f32, drop: f32| {
+                self.palm(
+                    i,
+                    vec3(s * gap * share + 0.01, a * (0.2 - drop), -a * 0.78),
+                    vec3(-s * 0.22, 0.5, -0.84),
+                    vec3(-s, 0.0, 0.1),
+                    vec3(s * 0.8, -1.0, 0.3),
+                    -0.25,
+                )
+            };
+            // The right hand does most of the way.
+            p.hands = [between(&p.hands[0], &hand(0, -1.0, 0.7, 0.02), front), between(&p.hands[1], &hand(1, 1.0, 1.3, 0.0), front)];
+            p.hips.y -= 0.004 * beat * front;
+            p.chest = euler(-2.0 * front + 0.8 * beat * front, 0.0, 0.0) * p.chest;
+            p.head = euler(-3.0 * front + 1.6 * beat * front, 0.0, 2.0 * front) * p.head;
+            p
+        })
+    }
+
+    fn shrug(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        self.over("shrug", idle, false, 1.8, |t, mut p| {
+            let up = held(t, 0.0, 0.3, 0.95, 1.5);
+            let late = held(t, 0.06, 0.38, 1.0, 1.6);
+            let open = |i: usize, s: f32, drop: f32| {
+                self.palm(
+                    i,
+                    self.shoulder(i) + vec3(s * a * 0.36, -a * (0.4 + drop), -a * 0.56),
+                    vec3(s * 0.55, 0.12, -0.8),
+                    vec3(-s * 0.15, 1.0, 0.1),
+                    vec3(s * 0.25, -1.0, 0.45),
+                    0.12,
+                )
+            };
+            p.hands = [between(&p.hands[0], &open(0, -1.0, 0.05), late), between(&p.hands[1], &open(1, 1.0, 0.0), up)];
+            p.shrug = 15.0 * up;
+            p.chest = euler(2.0 * up, 0.0, 0.0) * p.chest;
+            p.neck = euler(-3.0 * up, 0.0, 0.0) * p.neck;
+            p.head = euler(-2.0 * up, 4.0 * up, 8.0 * late) * p.head;
+            p
+        })
+    }
+
+    fn salute(&self, idle: &Clip) -> Clip {
+        self.over("salute", idle, false, 2.0, |t, mut p| {
+            let up = held(t, 0.0, 0.26, 1.3, 1.52);
+            let snap = settle(t, 0.26, 4.0, 9.0);
+            let brow = self.palm(
+                1,
+                self.head() + vec3(0.155, 0.085 + 0.01 * snap, -0.075),
+                vec3(-0.86, 0.3, -0.2),
+                vec3(0.1, -0.9, -0.4),
+                vec3(1.0, -0.15, -0.1),
+                -0.3,
+            );
+            let mut hand = between(&p.hands[1], &brow, up);
+            hand.at += vec3(0.12, 0.0, -0.14) * (up * PI).sin();
+            p.hands[1] = hand;
+            // Stands straight for it.
+            p.spine = euler(2.0 * up, 0.0, 0.0) * p.spine;
+            p.chest = euler(2.5 * up, 0.0, 0.0) * p.chest;
+            p.head = euler(2.0 * up, 0.0, 0.0) * p.head;
+            p.hands[0].at += vec3(0.02, -0.01, 0.02) * up;
+            p
+        })
+    }
+
+    fn drink(&self, idle: &Clip) -> Clip {
+        self.over("drink", idle, false, 3.0, |t, mut p| {
+            let up = held(t, 0.0, 0.6, 2.25, 2.9);
+            let tip = held(t, 0.55, 0.95, 1.9, 2.25);
+            let gulp = (TAU * 2.2 * (t - 0.95)).sin().max(0.0) * held(t, 0.95, 1.0, 1.8, 1.9);
+            let mouth = HandPose {
+                at: self.head() + vec3(0.035, -0.1 + 0.05 * tip, -0.165 + 0.015 * tip),
+                aim: euler(8.0 + 62.0 * tip, 0.0, 0.0) * euler(0.0, 75.0, 0.0),
+                elbow: vec3(0.6, -1.0 + 0.45 * tip, -0.2),
+                curl: 0.8,
+            };
+            let mut hand = between(&p.hands[1], &mouth, up);
+            hand.at += vec3(0.05, 0.0, -0.12) * (up * PI).sin();
+            p.hands[1] = hand;
+            p.chest = euler(3.0 * tip, 0.0, 0.0) * p.chest;
+            p.neck = euler(5.0 * tip, 0.0, 0.0) * p.neck;
+            p.head = euler(13.0 * tip + 1.5 * gulp, -2.0 * up, 0.0) * p.head;
+            p
+        })
+    }
+
+    /// A nod: one clear one, a smaller one after it.
+    fn nod(&self, idle: &Clip) -> Clip {
+        self.over("yes", idle, false, 1.5, |t, mut p| {
+            let down = held(t, 0.1, 0.32, 0.36, 0.62) + 0.55 * held(t, 0.68, 0.86, 0.9, 1.15);
+            let back = 0.2 * held(t, 0.0, 0.12, 0.14, 0.3);
+            p.chest = euler(-1.5 * down, 0.0, 0.0) * p.chest;
+            p.neck = euler(-6.0 * (down - back), 0.0, 0.0) * p.neck;
+            p.head = euler(-11.0 * (down - back), 0.0, 0.0) * p.head;
+            p
+        })
+    }
+
+    /// The head is shaken, each turn a little smaller than the one before.
+    fn shake(&self, idle: &Clip) -> Clip {
+        self.over("no", idle, false, 1.9, |t, mut p| {
+            let on = held(t, 0.1, 0.3, 1.3, 1.75);
+            let turn = (TAU * 1.45 * (t - 0.1)).sin() * on * (1.0 - 0.3 * ease(t, 0.4, 1.6));
+            p.chest = euler(0.0, 2.0 * turn, 0.0) * p.chest;
+            p.neck = euler(-2.0 * on, 9.0 * turn, 0.0) * p.neck;
+            p.head = euler(-2.0 * on, 15.0 * turn, -2.0 * turn) * p.head;
+            p
+        })
+    }
+
+    /// Two bites of something in the right hand, chewed with the hand waiting before the chest.
+    fn eat(&self, idle: &Clip) -> Clip {
+        self.over("eat", idle, false, 3.4, |t, mut p| {
+            let up = held(t, 0.0, 0.5, 2.75, 3.4);
+            let bite = held(t, 0.2, 0.58, 0.82, 1.2) + held(t, 1.55, 1.9, 2.1, 2.5);
+            let chew = (TAU * 2.4 * t).sin().max(0.0) * (held(t, 0.85, 0.95, 1.5, 1.6) + held(t, 2.12, 2.2, 3.0, 3.2));
+            let wait = HandPose { at: self.head() + vec3(0.09, -0.34, -0.23), aim: euler(-12.0, 0.0, 0.0) * euler(0.0, 62.0, 0.0), elbow: vec3(0.6, -1.0, -0.1), curl: 0.75 };
+            let mouth = HandPose { at: self.head() + vec3(0.025, -0.105, -0.16), aim: euler(24.0, 0.0, 0.0) * euler(0.0, 78.0, 0.0), elbow: vec3(0.7, -0.75, -0.2), curl: 0.75 };
+            let mut hand = between(&p.hands[1], &between(&wait, &mouth, bite), up);
+            hand.at += vec3(0.05, 0.0, -0.1) * (up * PI).sin();
+            p.hands[1] = hand;
+            p.neck = euler(-3.0 * bite, 0.0, 0.0) * p.neck;
+            p.head = euler(-6.0 * bite + 1.6 * chew, -3.0 * up, 0.0) * p.head;
+            p
+        })
+    }
+
+    /// Hands busy on a bench in front.
+    fn work(&self, idle: &Clip) -> Clip {
+        let a = self.arm;
+        let length = idle.frames.len() as f32 / FPS;
+        self.over("work", idle, true, length, |t, mut p| {
+            let u = t / length;
+            // Three taps, then a look at it
+            let tap = |at: f32| held(u, at - 0.09, at - 0.03, at - 0.025, at);
+            let lift = tap(0.14) + 0.8 * tap(0.3) + 1.1 * tap(0.5);
+            let reach = held(u, 0.58, 0.72, 0.8, 0.95);
+            let right = self.palm(
+                1,
+                vec3(a * (0.2 + 0.3 * reach), a * (-0.06 + 0.22 * lift), -a * (0.88 - 0.12 * reach)),
+                vec3(-0.25, -0.25 + 0.5 * lift, -1.0),
+                vec3(-1.0, 0.0, 0.1),
+                vec3(1.0, -0.6, 0.3),
+                0.9,
+            );
+            let left = self.palm(
+                0,
+                vec3(-a * 0.24 + 0.008 * (u * TAU).sin(), -a * 0.16, -a * 0.86),
+                vec3(0.35, -0.1, -0.95),
+                vec3(0.1, -1.0, 0.0),
+                vec3(-1.0, -0.8, 0.3),
+                0.45,
+            );
+            p.hands = [left, right];
+            p.hips += vec3(0.008 * (u * TAU).sin(), -0.01, 0.03);
+            p.spine = euler(-5.0, 2.0 * reach, 0.0) * p.spine;
+            p.chest = euler(-4.0 - 1.5 * lift, -3.0 * reach, 0.0) * p.chest;
+            p.neck = euler(-7.0, 0.0, 0.0) * p.neck;
+            p.head = euler(-11.0 + 2.0 * lift, -10.0 * reach, 0.0) * p.head;
+            p
+        })
+    }
+
+    /// Steps on the spot while the game turns the body, `sign` 1 to the left. A round of it is
+    /// made for a quarter turn.
+    fn turn(&self, name: &str, sign: f32) -> Clip {
+        let base = self.rest();
+        let count = (TURN_SECONDS * FPS).round() as usize;
+        self.frames(name, true, count, |phase| {
+            let mut p = base;
+            for i in 0..2 {
+                let side = if i == 0 { -1.0 } else { 1.0 };
+                // The foot on the inside of the turn goes first.
+                let at = (phase + if (side < 0.0) == (sign > 0.0) { 0.0 } else { 0.5 }).fract();
+                let planted = 0.6;
+                let (angle, lift) = if at < planted {
+                    (0.5 - at / planted, 0.0)
+                } else {
+                    let u = (at - planted) / (1.0 - planted);
+                    (ease(u, 0.0, 1.0) - 0.5, (u * PI).sin().powi(2))
+                };
+                // The ground turns away under a planted foot.
+                let turn = Quat::from_rotation_y(sign * angle * planted * TURN_DEGREES.to_radians());
+                let rest = self.bind[self.s.find(if i == 0 { "foot_l" } else { "foot_r" })];
+                let ankle = rest + base.feet[i].at;
+                p.feet[i].at = turn * vec3(ankle.x, 0.0, ankle.z) + vec3(0.0, ankle.y + 0.045 * lift, 0.0) - rest;
+                p.feet[i].rot = turn * euler(-9.0 * lift, 0.0, 0.0) * base.feet[i].rot;
+                p.hips += vec3(-side * 0.014 * lift, -0.006 * lift, 0.0);
+            }
+            let lead = (phase * TAU * 2.0).sin();
+            p.hips_rot = euler(0.0, sign * 1.5 * lead, 0.0) * p.hips_rot;
+            p.chest = euler(0.0, sign * (4.0 + 1.5 * lead), 0.0) * p.chest;
+            p.head = euler(0.0, sign * 7.0, 0.0) * p.head;
+            p
+        })
+    }
+
+    /// Thrust with the right hand.
+    fn stab(&self) -> Clip {
+        let (start, a) = (self.rest(), self.arm);
+        let mut back = start;
+        back.hands[1] = self.palm(1, self.shoulder(1) + vec3(0.07, -a * 0.6, a * 0.2), vec3(0.0, 0.0, -1.0), vec3(-1.0, 0.0, 0.0), vec3(0.5, 0.0, 1.0), 1.0);
+        back.hands[0] = self.palm(0, self.shoulder(0) + vec3(0.02, -a * 0.35, -a * 0.6), vec3(0.3, 0.3, -1.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, -0.8, 0.0), 0.4);
+        back.hips += vec3(0.0, -0.03, 0.03);
+        back.spine = euler(0.0, -8.0, 0.0) * back.spine;
+        back.chest = euler(2.0, -16.0, 0.0) * back.chest;
+        back.head = euler(0.0, 18.0, 0.0) * back.head;
+        let mut out = start;
+        out.hands[1] = self.palm(1, self.shoulder(1) + vec3(-a * 0.25, a * 0.02, -(a + 0.05)), vec3(-0.1, 0.05, -1.0), vec3(-1.0, 0.0, 0.0), vec3(0.6, -1.0, 0.0), 1.0);
+        out.hands[0] = start.hands[0];
+        out.hands[0].at += vec3(-0.05, 0.05, 0.12);
+        out.hips += vec3(0.0, -0.06, -0.09);
+        out.spine = euler(-5.0, 9.0, 0.0) * out.spine;
+        out.chest = euler(-3.0, 20.0, 0.0) * out.chest;
+        out.head = euler(9.0, -22.0, 0.0) * out.head;
+        for (p, step) in [(&mut back, 0.4), (&mut out, 1.0)] {
+            p.feet[0].at += vec3(0.0, 0.0, -0.2 * step);
+            p.feet[1].at += vec3(0.01, 0.0, 0.1 * step);
+        }
+        let mut over = out;
+        over.hands[1].at.z -= 0.03;
+        over.hips.z -= 0.015;
+        self.keyed("stab", &[(0.0, start), (0.12, back), (0.22, over), (0.3, out), (0.36, out), (0.62, start)])
+    }
+
+    /// Forearms up in front of the head, and a blow taken on them.
+    fn guard(&self) -> Clip {
+        let (start, head) = (self.rest(), self.head());
+        let mut up = start;
+        up.hands[1] = self.palm(1, head + vec3(0.09, -0.03, -0.25), vec3(0.0, 1.0, -0.15), vec3(-0.3, 0.0, 1.0), vec3(0.5, -1.0, 0.1), 1.0);
+        up.hands[0] = self.palm(0, head + vec3(-0.1, -0.12, -0.2), vec3(0.0, 1.0, -0.15), vec3(0.3, 0.0, 1.0), vec3(-0.5, -1.0, 0.1), 1.0);
+        up.hips += vec3(0.0, -0.07, 0.04);
+        up.spine = euler(-7.0, 4.0, 0.0) * up.spine;
+        up.chest = euler(-8.0, 6.0, 0.0) * up.chest;
+        up.head = euler(6.0, -8.0, 0.0) * up.head;
+        up.feet[0].at += vec3(-0.02, 0.0, -0.15);
+        up.feet[1].at += vec3(0.03, 0.0, 0.11);
+        let mut struck = up;
+        struck.hips += vec3(0.0, -0.03, 0.05);
+        struck.chest = euler(4.0, 0.0, 0.0) * struck.chest;
+        for h in &mut struck.hands {
+            h.at += vec3(0.0, -0.02, 0.06);
+        }
+        self.keyed("block", &[(0.0, start), (0.17, up), (0.42, up), (0.48, struck), (0.66, up), (0.85, up), (1.2, start)])
+    }
+
+    /// Both hands on a haft that points along `tool` from the fists: the right one at `at`, the left
+    /// one `along` from it, the palms facing each other and turned up by `roll`.
+    fn both(&self, at: Vec3, tool: Vec3, along: Vec3, roll: f32, elbow: Vec3) -> [HandPose; 2] {
+        let (left, right) = (vec3(1.0, roll, 0.0), vec3(-1.0, -roll, 0.0));
+        [
+            self.palm(0, at + along, tool.cross(left), left, elbow * vec3(-1.0, 1.0, 1.0), 1.0),
+            self.palm(1, at, right.cross(tool), right, elbow, 1.0),
+        ]
+    }
+
+    /// Both hands swing something across from the right shoulder to the left hip.
+    fn sweep(&self) -> Clip {
+        let (start, a) = (self.rest(), self.arm);
+        let mut wound = start;
+        wound.hands = self.both(self.shoulder(1) + vec3(0.07, 0.05, -a * 0.42), vec3(0.3, 0.75, 0.55), vec3(-0.06, -0.1, -0.02), 0.0, vec3(1.0, -0.5, 0.3));
+        wound.hips += vec3(0.02, -0.03, 0.03);
+        wound.hips_rot = euler(0.0, -9.0, 0.0) * wound.hips_rot;
+        wound.spine = euler(2.0, -12.0, 0.0) * wound.spine;
+        wound.chest = euler(3.0, -20.0, 0.0) * wound.chest;
+        wound.head = euler(0.0, 26.0, 0.0) * wound.head;
+        let mut swept = start;
+        swept.hands = self.both(vec3(-a * 0.3, -a * 0.25, -a * 0.9), vec3(-0.6, 0.1, -0.8), vec3(0.03, -0.09, 0.06), 0.5, vec3(1.0, -0.5, 0.3));
+        swept.hips += vec3(-0.02, -0.08, -0.05);
+        swept.hips_rot = euler(-4.0, 10.0, 0.0) * swept.hips_rot;
+        swept.spine = euler(-8.0, 12.0, 0.0) * swept.spine;
+        swept.chest = euler(-6.0, 22.0, 0.0) * swept.chest;
+        swept.head = euler(6.0, -26.0, 0.0) * swept.head;
+        for p in [&mut wound, &mut swept] {
+            p.feet[0].at += vec3(-0.03, 0.0, -0.16);
+            p.feet[1].at += vec3(0.03, 0.0, 0.1);
+        }
+        let mut through = swept;
+        through.hands = self.both(vec3(-a * 0.6, -a * 0.2, -a * 0.7), vec3(-0.9, 0.2, -0.3), vec3(0.05, -0.09, 0.04), 0.7, vec3(1.0, -0.5, 0.3));
+        through.chest = euler(-5.0, 30.0, 0.0) * start.chest;
+        self.keyed("swing_2h_1", &[(0.0, start), (0.22, wound), (0.28, wound), (0.4, swept), (0.48, through), (0.58, through), (0.98, start)])
+    }
+
+    /// Both hands bring something down from over the head.
+    fn smash(&self) -> Clip {
+        let (start, a, head) = (self.rest(), self.arm, self.head());
+        let mut high = start;
+        high.hands = self.both(head + vec3(0.04, 0.26, 0.02), vec3(0.0, 0.5, 0.85), vec3(-0.04, -0.07, -0.02), 0.0, vec3(0.75, 0.15, -0.65));
+        high.hips += vec3(0.0, 0.0, -0.03);
+        high.spine = euler(6.0, 0.0, 0.0) * high.spine;
+        high.chest = euler(9.0, -4.0, 0.0) * high.chest;
+        high.head = euler(-6.0, 0.0, 0.0) * high.head;
+        let mut down = start;
+        down.hands = self.both(vec3(0.03, -a * 0.5, -a * 0.9), vec3(0.0, -0.45, -0.9), vec3(-0.04, -0.03, 0.09), 0.0, vec3(1.0, 0.1, 0.4));
+        down.hips += vec3(0.0, -0.13, 0.03);
+        down.hips_rot = euler(-8.0, 0.0, 0.0) * down.hips_rot;
+        down.spine = euler(-16.0, 2.0, 0.0) * down.spine;
+        down.chest = euler(-12.0, 4.0, 0.0) * down.chest;
+        down.head = euler(14.0, 0.0, 0.0) * down.head;
+        for p in [&mut high, &mut down] {
+            p.feet[0].at += vec3(-0.03, 0.0, -0.14);
+            p.feet[1].at += vec3(0.03, 0.0, 0.1);
+        }
+        let mut deep = down;
+        deep.hips.y -= 0.03;
+        for h in &mut deep.hands {
+            h.at.y -= 0.04;
+        }
+        let seconds = 1.0;
+        self.frames("swing_2h_2", false, (seconds * FPS).round() as usize + 1, |f| {
+            let t = f * seconds;
+            if t < 0.3 {
+                // Up in front of the body, not through the shoulders.
+                let up = ease(t, 0.0, 0.27);
+                let mut p = start.mix(&high, up);
+                for h in &mut p.hands {
+                    h.at += vec3(0.0, 0.0, -0.3) * (up * PI).sin();
+                }
+                p
+            } else if t < 0.6 {
+                let fall = ease(t, 0.3, 0.43);
+                let mut p = high.mix(&deep, fall * fall).mix(&down, ease(t, 0.43, 0.52));
+                p.hips.y += 0.012 * settle(t, 0.43, 5.0, 9.0);
+                p
+            } else {
+                down.mix(&start, ease(t, 0.6, 1.0))
+            }
+        })
+    }
+
+    /// A blow that throws the body along `push` (x to the right, z backwards).
+    fn struck(&self, name: &str, push: Vec3) -> Clip {
+        let start = self.rest();
+        let jolt = |f: f32, head: f32| {
+            let mut p = start;
+            p.hips += vec3(0.06 * push.x * f, -0.04 * f.abs(), 0.07 * push.z * f);
+            p.hips_rot = euler(3.0 * push.z * f, -5.0 * push.x * f, -4.0 * push.x * f) * p.hips_rot;
+            p.spine = euler(9.0 * push.z * f, 6.0 * push.x * f, -8.0 * push.x * f) * p.spine;
+            p.chest = euler(11.0 * push.z * f, 8.0 * push.x * f, -9.0 * push.x * f) * p.chest;
+            // The head stays behind at first.
+            p.neck = euler(-7.0 * push.z * head, 0.0, 6.0 * push.x * head) * p.neck;
+            p.head = euler(-15.0 * push.z * head, 0.0, 13.0 * push.x * head) * p.head;
+            for (i, s) in [(0, -1.0f32), (1, 1.0)] {
+                p.hands[i].at += vec3(s * 0.06 - 0.05 * push.x, 0.11, -0.1 - 0.05 * push.z) * f.max(0.0);
+                p.hands[i].curl = p.hands[i].curl.max(0.5);
+            }
+            // The foot on the far side catches it.
+            let far = usize::from(push.x > 0.0 || (push.x == 0.0 && push.z < 0.0));
+            p.feet[far].at += vec3(0.07 * push.x, 0.0, 0.08 * push.z) * f.max(0.0);
+            p
+        };
+        self.keyed(name, &[(0.0, start), (0.07, jolt(1.0, 1.0)), (0.2, jolt(0.55, -0.35)), (0.34, jolt(-0.1, 0.1)), (0.52, start)])
+    }
+
+    /// Looks around and shifts the weight, twice as long as the plain standing it lies over.
+    fn look_around(&self, idle: &Clip) -> Clip {
+        let length = 2.0 * idle.frames.len() as f32 / FPS;
+        self.over("idle_2", idle, true, length, |t, mut p| {
+            let u = t / length;
+            let (left, right) = (held(u, 0.1, 0.2, 0.34, 0.44), held(u, 0.5, 0.58, 0.7, 0.82));
+            let look = 24.0 * left - 17.0 * right;
+            let lean = held(u, 0.38, 0.52, 0.86, 0.98);
+            p.hips += vec3(-0.03 * lean, -0.008 * lean, 0.0);
+            p.hips_rot = euler(0.0, 0.0, 2.5 * lean) * p.hips_rot;
+            p.spine = euler(0.0, look * 0.1, -2.5 * lean) * p.spine;
+            p.chest = euler(0.0, look * 0.16, -1.0 * lean) * p.chest;
+            p.neck = euler(-2.0 * right, look * 0.3, 0.0) * p.neck;
+            p.head = euler(2.0 * left - 3.0 * right, look * 0.44, 1.5 * lean) * p.head;
+            p.feet[1].toe += 4.0 * lean;
+            p
+        })
+    }
+
+    /// Rubs the neck and rolls the shoulders.
+    fn rub_neck(&self, idle: &Clip) -> Clip {
+        let length = 2.0 * idle.frames.len() as f32 / FPS;
+        self.over("idle_3", idle, true, length, |t, mut p| {
+            let u = t / length;
+            let up = held(u, 0.08, 0.22, 0.56, 0.72);
+            let rub = (TAU * 1.4 * t).sin() * held(u, 0.22, 0.28, 0.5, 0.56);
+            // From the side with the elbow in front: the forearm need not twist for it.
+            let neck = self.palm(
+                1,
+                self.head() + vec3(0.09, -0.07 + 0.016 * rub, 0.04 + 0.012 * rub),
+                vec3(-0.25, 0.45, 0.85),
+                vec3(-1.0, 0.0, 0.15),
+                vec3(0.8, -0.7, -0.5),
+                0.3,
+            );
+            let mut hand = between(&p.hands[1], &neck, up);
+            // The elbow comes up last, or the forearm dangles from it on the way.
+            hand.elbow = p.hands[1].elbow.lerp(neck.elbow, up * up * up);
+            hand.at += vec3(0.12, 0.0, -0.14) * (up * PI).sin();
+            p.hands[1] = hand;
+            let roll = held(u, 0.74, 0.8, 0.86, 0.94);
+            p.shrug = 7.0 * roll;
+            p.hips += vec3(0.02 * up, -0.004 * up, 0.0);
+            p.chest = euler(-2.0 * up + 2.0 * roll, -3.0 * up, 1.5 * up) * p.chest;
+            p.neck = euler(-6.0 * up, 0.0, 0.0) * p.neck;
+            p.head = euler(-9.0 * up + 4.0 * roll, 5.0 * up, -6.0 * up + 3.0 * rub * up) * p.head;
+            p
+        })
+    }
+
+    /// Rounds pushed into a long gun one by one.
+    fn reload_rounds(&self) -> Clip {
+        let ready = self.aiming(0.0, 0.7);
+        let count = (2.4 * FPS) as usize + 1;
+        self.frames("reload_rounds", false, count, |f| {
+            let t = f * 2.4;
+            let mut p = ready;
+            let turned = held(t, 0.0, 0.25, 2.05, 2.35);
+            // Three trips from the belt to the gun
+            let trip = |at: f32| held(t, at, at + 0.2, at + 0.26, at + 0.5);
+            let belt = (trip(0.25) + trip(0.85) + trip(1.45)).min(1.0);
+            let gun = ready.hands[1];
+            p.hands[1].aim = gun.aim * euler(0.0, 0.0, -32.0 * turned);
+            p.hands[1].at += vec3(0.0, 0.03 * turned, 0.02 * turned);
+            let port = HandPose { at: gun.at + gun.aim * vec3(-0.04, -0.01, -0.1), aim: gun.aim * euler(10.0, -40.0, 60.0), elbow: vec3(-0.6, -1.0, 0.1), curl: 0.6 };
+            let pouch = HandPose { at: vec3(-0.2, -0.36, -0.06), aim: euler(-60.0, 20.0, 0.0), elbow: vec3(-1.0, 0.0, 0.8), curl: 0.7 };
+            p.hands[0] = between(&ready.hands[0], &between(&port, &pouch, belt), turned);
+            p.head = euler(-9.0 * turned, -6.0 * turned, 0.0) * p.head;
+            p.chest = euler(-3.0 * turned, 0.0, 0.0) * p.chest;
+            p
+        })
+    }
+
+    /// A gun broken open, emptied, fed and snapped shut.
+    fn reload_breech(&self) -> Clip {
+        let ready = self.aiming(0.0, 0.7);
+        let count = (2.1 * FPS) as usize + 1;
+        self.frames("reload_breech", false, count, |f| {
+            let t = f * 2.1;
+            let mut p = ready;
+            let open = held(t, 0.0, 0.22, 1.55, 1.72);
+            let snap = settle(t, 1.72, 3.5, 8.0);
+            let belt = held(t, 0.5, 0.75, 0.85, 1.15);
+            let feed = held(t, 0.3, 0.5, 1.4, 1.6);
+            let gun = ready.hands[1];
+            p.hands[1].aim = gun.aim * euler(-30.0 * open + 5.0 * snap, 0.0, -10.0 * open);
+            p.hands[1].at += vec3(0.0, -0.03 * open + 0.012 * snap, 0.03 * open);
+            let breech = HandPose { at: p.hands[1].at + gun.aim * vec3(-0.03, 0.05, -0.05), aim: gun.aim * euler(-20.0, -50.0, 70.0), elbow: vec3(-0.6, -1.0, 0.1), curl: 0.6 };
+            let pouch = HandPose { at: vec3(-0.2, -0.36, -0.06), aim: euler(-60.0, 20.0, 0.0), elbow: vec3(-1.0, 0.0, 0.8), curl: 0.7 };
+            let mut fore = ready.hands[0];
+            fore.at += vec3(0.0, -0.07 * open, 0.02 * open);
+            p.hands[0] = between(&fore, &between(&breech, &pouch, belt), feed);
+            p.head = euler(-10.0 * open, -5.0 * open, 0.0) * p.head;
+            p.chest = euler(-3.0 * open + 1.0 * snap, 0.0, 0.0) * p.chest;
+            p
+        })
+    }
+
+    /// What the library has nothing for, on top of its way of standing.
+    pub fn extras(&self, idle: &Clip) -> Vec<Clip> {
+        let named = |mut c: Clip, name: &str| {
+            c.name = name.into();
+            c
+        };
+        vec![
+            self.look_around(idle), self.rub_neck(idle),
+            self.wave(idle), self.point(idle), self.cheer(idle), self.clap(idle), self.shrug(idle), self.salute(idle),
+            self.drink(idle), self.eat(idle), self.work(idle), self.nod(idle), self.shake(idle),
+            self.turn("turn_left", 1.0), self.turn("turn_right", -1.0),
+            self.stab(), self.sweep(), self.smash(), self.guard(),
+            self.struck("hit_back", vec3(0.0, 0.0, -1.0)), self.struck("hit_left", vec3(1.0, 0.0, 0.0)), self.struck("hit_right", vec3(-1.0, 0.0, 0.0)),
+            named(self.die(), "die_2"),
+            self.reload_rounds(), self.reload_breech(),
+        ]
+    }
+}
+
+/// A round of `turn_left` and `turn_right` and the turn it is made for.
+pub const TURN_SECONDS: f32 = 0.8;
+pub const TURN_DEGREES: f32 = 90.0;

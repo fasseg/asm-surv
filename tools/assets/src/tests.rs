@@ -211,3 +211,99 @@ fn second_hands_agree_with_the_game() {
         assert_eq!(found.next().unwrap_or(vec![0.0; 3]), other.2.to_vec(), "{name}: how turned");
     }
 }
+
+/// What the game may ask a person for by name; the first eleven are the ones it plays today.
+const MOVES: &[&str] = &[
+    "idle", "walk", "run", "attack", "hit", "die", "jump", "swing", "aim", "shoot", "crouch",
+    "idle_2", "idle_3", "walk_back", "walk_left", "walk_right", "run_back", "sprint", "turn_left", "turn_right",
+    "crouch_idle", "crouch_walk", "crouch_back", "jump_start", "fall", "land", "land_hard", "swim", "tread", "roll",
+    "swing_1h_1", "swing_1h_2", "swing_1h_3", "swing_2h_1", "swing_2h_2", "stab", "punch_1", "punch_2", "punch_3", "block", "throw",
+    "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
+    "pickup", "pickup_table", "eat", "drink", "interact", "open", "work", "kneel_in", "work_kneel", "kneel_out", "chop", "plant", "water", "push", "carry", "drive",
+    "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "lie_in", "sleep", "lie_out",
+    "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
+];
+
+fn people() -> [&'static crate::rig::Skeleton; 3] {
+    let all = &set().skeletons;
+    [&all[chars::BIPED], &all[1], &all[2]]
+}
+
+fn joints(s: &crate::rig::Skeleton, frame: &[crate::rig::Key], names: &[&str]) -> Vec<glam::Vec3> {
+    let world = s.world(frame);
+    names.iter().map(|n| world[s.find(n)].translation.into()).collect()
+}
+
+#[test]
+fn people_have_their_moves() {
+    let [person, heavy, mutant] = people();
+    let lacks = |s: &crate::rig::Skeleton, names: &[&str]| names.iter().filter(|n| !s.clips.iter().any(|c| c.name == **n)).map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(lacks(person, MOVES), Vec::<String>::new());
+    assert_eq!(lacks(heavy, &["walk_back", "walk_left", "walk_right", "run_back", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
+    assert_eq!(lacks(mutant, &["scratch", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
+    for s in people() {
+        assert_eq!(s.bones[0].name, "hips", "{}", s.name);
+        for c in &s.clips {
+            assert!(c.name.len() <= 23, "{} is too long a name for the pak", c.name);
+            assert_eq!(s.clips.iter().filter(|o| o.name == c.name).count(), 1, "{} {} twice", s.name, c.name);
+        }
+    }
+    // The game counts on this order.
+    let first: Vec<&str> = person.clips.iter().take(11).map(|c| &*c.name).collect();
+    assert_eq!(first, &MOVES[..11]);
+}
+
+#[test]
+fn loops_close() {
+    // How far a pose is from another: the widest turn of a bone in degrees, a metre of the hips counting as 100.
+    let apart = |a: &[crate::rig::Key], b: &[crate::rig::Key]| {
+        let turn = a.iter().zip(b).map(|(a, b)| a.rot.angle_between(b.rot).to_degrees()).fold(0.0, f32::max);
+        turn.max(a[0].pos.distance(b[0].pos) * 100.0)
+    };
+    for s in people() {
+        for c in s.clips.iter().filter(|c| c.looped) {
+            let n = c.frames.len();
+            let steps: Vec<f32> = (0..n - 1).map(|i| apart(&c.frames[i], &c.frames[i + 1])).collect();
+            let widest = steps.iter().copied().fold(0.0, f32::max);
+            // The step from the end back to the start is a step like the others.
+            let wrap = apart(&c.frames[n - 1], &c.frames[0]);
+            assert!(wrap <= widest * 1.6 + 1.0, "{} {}: {wrap:.1} from the end to the start, {widest:.1} at most within", s.name, c.name);
+        }
+    }
+}
+
+#[test]
+fn feet_hold_the_ground() {
+    let feet = ["foot_l", "foot_r", "toe_l", "toe_r"];
+    for s in people() {
+        let rest = joints(s, &s.bind(), &feet);
+        for c in s.clips.iter().filter(|c| c.looped && (c.name.starts_with("walk") || c.name.starts_with("run") || c.name == "sprint")) {
+            // No joint of a foot is lower than where it is when the foot stands flat.
+            for f in &c.frames {
+                for (at, rest) in joints(s, f, &feet).iter().zip(&rest) {
+                    assert!(at.y > rest.y - 0.01, "{} {}: a foot {:.3} m under the ground", s.name, c.name, rest.y - at.y);
+                }
+            }
+            // Planted feet go back as fast as the body goes ahead.
+            let speed = crate::retarget::ground_speed(s, c);
+            assert!(speed.length() > 0.5, "{} {} goes nowhere", s.name, c.name);
+            for (frame, toes) in crate::retarget::planted(s, c) {
+                let slide = ((toes - speed) * glam::vec3(1.0, 0.0, 1.0)).length();
+                assert!(slide < 0.15 * speed.length() + 0.25, "{} {} frame {frame}: a planted foot slides at {slide:.2} m/s", s.name, c.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn steps_match_the_speeds_of_the_game() {
+    let [person, heavy, mutant] = people();
+    // creatures.def and human.c: what the body is moved at while these play
+    for (s, walk, run) in [(person, 1.6, 5.0), (heavy, 1.3, 3.9), (mutant, 1.5, 5.8)] {
+        for (name, want) in [("walk", walk), ("run", run)] {
+            let c = s.clips.iter().find(|c| c.name == name).unwrap();
+            let made = crate::moves::speed(s, c);
+            assert!((made / want - 1.0f32).abs() < 0.1, "{} {name} is made for {made:.2} m/s, the game moves it at {want}", s.name);
+        }
+    }
+}

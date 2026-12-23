@@ -40,7 +40,9 @@ struct surv_skeleton {            // 56 bytes
 struct surv_clip {                // 40 bytes
     char name[24];
     float duration;               // seconds
-    uint32_t frame_count, first_key, loop;
+    uint32_t frame_count, first_key;
+    uint16_t loop;                // 1 = loops
+    uint16_t speed;               // loops only: 1/1000 m/s over the ground it is made for, rad/s for turn_*; 0 = on the spot
 };
 struct surv_bone {                // 116 bytes, parents come before children
     char name[32];

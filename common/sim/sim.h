@@ -53,7 +53,8 @@ typedef struct player_cheats { u8 god, noclip, build_free, craft_free; } player_
 /* What a body is seen doing beside moving and fighting. For show only: no rule depends on it. */
 typedef enum doing_kind { DOING_NONE, DOING_EMOTE /* arg: emote_kind */, DOING_PICKUP, DOING_EAT, DOING_DRINK, DOING_RELOAD, DOING_WORK /* at a bench */,
                           DOING_SIT, DOING_LIE, DOING_COUNT } doing_kind;
-typedef enum emote_kind { EMOTE_WAVE, EMOTE_POINT, EMOTE_CHEER, EMOTE_CLAP, EMOTE_SHRUG, EMOTE_SIT, EMOTE_COUNT } emote_kind;
+typedef enum emote_kind { EMOTE_WAVE, EMOTE_POINT, EMOTE_CHEER, EMOTE_CLAP, EMOTE_SHRUG, EMOTE_SIT,
+                          EMOTE_SALUTE, EMOTE_DANCE, EMOTE_YES, EMOTE_NO, EMOTE_TALK, EMOTE_COUNT } emote_kind;
 extern const char *const emote_names[EMOTE_COUNT];   /* lower case, as the console and the wheel show them */
 extern const float emote_seconds[EMOTE_COUNT];       /* how long each is shown. 0: until something ends it */
 extern const float doing_seconds[DOING_COUNT];       /* the same for what is over by itself */

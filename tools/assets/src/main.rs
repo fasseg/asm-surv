@@ -12,10 +12,12 @@ mod icon;
 mod mats;
 mod mb;
 mod models;
+mod moves;
 mod noise;
 mod pack;
 mod preview;
 mod quad;
+mod retarget;
 mod rig;
 mod scan;
 mod sculpt;
@@ -38,6 +40,7 @@ const USAGE: &str = "usage: assets build <out.pak>
                [--yaw DEGREES] [--tilt DEGREES] [--real] [--origin] [--close BONE[:RADIUS]]
        assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
        assets sounds <out dir> [name prefix...]
+       assets clips [<file.glb> [clip]]
        assets stats";
 
 fn main() -> ExitCode {
@@ -70,6 +73,20 @@ fn run() -> Result<()> {
             Ok(())
         }
         ["sounds", out, only @ ..] => sounds::build(Path::new(out), only),
+        // The rig and the clips of a foreign animation file
+        ["clips"] => {
+            init()?;
+            print!("{}", moves::describe());
+            Ok(())
+        }
+        ["clips", file] => {
+            print!("{}", retarget::Source::load(Path::new(file))?.describe());
+            Ok(())
+        }
+        ["clips", file, clip] => {
+            print!("{}", retarget::Source::load(Path::new(file))?.trace(clip)?);
+            Ok(())
+        }
         ["preview", rest @ .., _] if !rest.is_empty() => {
             init()?;
             let (out, bytes) = preview::build(&args[1..])?;

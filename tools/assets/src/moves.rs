@@ -1,0 +1,258 @@
+//! Which of our clips comes from where: Quaternius' animation library fitted to our bodies
+//! (retarget.rs), or our own hand (biped.rs) where the library has nothing or nothing that fits.
+
+use std::f32::consts::TAU;
+
+use glam::Quat;
+
+use crate::biped::{Animator, Style, TURN_DEGREES, TURN_SECONDS};
+use crate::human::Human;
+use crate::retarget::{self, Fit, Take, take};
+use crate::rig::{Clip, FPS, Key, Skeleton};
+
+const LOOP: bool = true;
+const ONCE: bool = false;
+
+/// Who gets which clips.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cast {
+    /// Players, raiders and scavengers: everything
+    Person,
+    /// Carries a long gun across the body and only fights
+    Heavy,
+    Mutant,
+}
+
+const WALK: &str = "Walk_Loop";
+const RUN: &str = "Jog_Fwd_Loop";
+const SHAMBLE: &str = "Zombie_Walk_Fwd_Loop";
+const SPRINT: &str = "Sprint_Loop";
+const SNEAK: &str = "Crouch_Fwd_Loop";
+
+/// Back and sideways from a clip that goes ahead: backwards is the same steps played back and
+/// leaning less, sideways the feet travel across in shorter steps while the body keeps facing ahead.
+/// Runs are not made to go sideways this way, their legs fold to the back (see the step 2 notes).
+const fn ways(from: &'static str, names: [&'static str; 4], lean: f32) -> [Take; 4] {
+    let ahead = take(names[0], from, LOOP);
+    [ahead, ahead.named(names[1]).reverse().lean(-lean), ahead.named(names[2]).travel(90.0, 0.8).stride(0.6), ahead.named(names[3]).travel(-90.0, 0.8).stride(0.6)]
+}
+
+const WALKS: [Take; 4] = ways(WALK, ["walk", "walk_back", "walk_left", "walk_right"], 2.0);
+const RUNS: [Take; 4] = ways(RUN, ["run", "run_back", "", ""], 9.0);
+/// The library crouches on one knee, lower than the 1.2 m the game gives a crouched body: this much of it.
+const LOW: f32 = 0.62;
+const CROUCHED: [Take; 2] = {
+    let w = ways(SNEAK, ["crouch_walk", "crouch_back", "", ""], 0.0);
+    [w[0].sink(LOW), w[1].sink(LOW)]
+};
+
+/// What every person has from the library, besides the ways to go.
+const PERSON: &[Take] = &[
+    take("idle", "Idle_Loop", LOOP).face().tuck(6.0).stance(0.55, 0.0),
+    take("sprint", SPRINT, LOOP),
+    take("crouch_idle", "Crouch_Idle_Loop", LOOP).sink(LOW),
+    // The game is in the air at once, so the wind-up goes.
+    take("jump", "Jump_Start", ONCE).cut(0.06, 0.0),
+    take("jump_start", "Jump_Start", ONCE),
+    take("fall", "Jump_Loop", LOOP),
+    take("land", "Jump_Land", ONCE).sink(0.4).rate(1.3),
+    take("land_hard", "Jump_Land", ONCE),
+    take("swim", "Swim_Fwd_Loop", LOOP),
+    take("tread", "Swim_Idle_Loop", LOOP),
+    take("roll", "Roll", ONCE),
+    take("hit", "Hit_Chest", ONCE),
+    take("hit_head", "Hit_Head", ONCE),
+    take("knockback", "Hit_Knockback", ONCE),
+    take("die", "Death01", ONCE),
+    take("die_3", "Death01", ONCE).mirror().rate(1.15),
+    take("swing_1h_1", "Sword_Attack", ONCE).grip(1.0),
+    // A chop with one hand, though its name sounds like two
+    take("swing_1h_2", "TreeChopping_Loop", ONCE).grip(1.0),
+    take("swing_1h_3", "Sword_Regular_A", ONCE).grip(1.0),
+    take("punch_1", "Punch_Jab", ONCE).grip(1.0),
+    take("punch_2", "Punch_Cross", ONCE).grip(1.0),
+    take("punch_3", "Melee_Hook", ONCE).grip(1.0),
+    take("throw", "OverhandThrow", ONCE).grip(1.0),
+    take("reload_mag", "Pistol_Reload", ONCE).hands(1.0).grip(1.0),
+    take("pickup", "Farm_Harvest", ONCE),
+    take("pickup_table", "PickUp_Table", ONCE),
+    take("interact", "Interact", ONCE),
+    take("open", "Chest_Open", ONCE),
+    // Theirs goes down, works and gets up again in one clip.
+    take("kneel_in", "Fixing_Kneeling", ONCE).cut(0.0, 1.1),
+    take("work_kneel", "Fixing_Kneeling", LOOP).cut(1.1, 4.1),
+    take("kneel_out", "Fixing_Kneeling", ONCE).cut(4.1, 0.0),
+    take("chop", "TreeChopping_Loop", LOOP).grip(1.0),
+    take("plant", "Farm_PlantSeed", ONCE),
+    take("water", "Farm_Watering", ONCE),
+    take("push", "Push_Loop", LOOP).grip(1.0),
+    take("carry", "Walk_Carry_Loop", LOOP).grip(1.0),
+    take("drive", "Driving_Loop", LOOP).grip(1.0),
+    take("sit_in", "Sitting_Enter", ONCE),
+    take("sit", "Sitting_Idle_Loop", LOOP),
+    take("sit_talk", "Sitting_Talking_Loop", LOOP),
+    take("sit_out", "Sitting_Exit", ONCE),
+    take("lie_in", "LayToIdle", ONCE).reverse(),
+    take("lie_out", "LayToIdle", ONCE),
+    take("dance", "Dance_Loop", LOOP),
+    take("talk", "Idle_Talking_Loop", LOOP),
+    take("fold_arms", "Idle_FoldArms_Loop", LOOP),
+];
+
+const HEAVY: &[Take] = &[
+    take("idle", "Idle_Loop", LOOP).face().tuck(6.0).stance(0.55, 0.0),
+    take("hit", "Hit_Chest", ONCE),
+    take("knockback", "Hit_Knockback", ONCE),
+    take("die", "Death01", ONCE),
+    take("die_3", "Death01", ONCE).mirror().rate(1.15),
+];
+
+const MUTANT: &[Take] = &[
+    take("idle", "Zombie_Idle_Loop", LOOP).face(),
+    take("walk", SHAMBLE, LOOP),
+    take("run", RUN, LOOP).lean(16.0),
+    take("hit", "Hit_Chest", ONCE).lean(14.0),
+    take("knockback", "Hit_Knockback", ONCE),
+    take("die", "Death01", ONCE),
+    take("die_3", "Death01", ONCE).mirror().rate(1.15),
+    take("scratch", "Zombie_Scratch", ONCE),
+];
+
+/// Our own clips that stay as they are: the game times its blows and shots by them, and the
+/// hands have to sit on a gun.
+const OWN: &[&str] = &["attack", "swing", "aim", "shoot", "crouch"];
+
+fn takes(cast: Cast) -> Vec<Take> {
+    match cast {
+        Cast::Person => [&WALKS[..], &RUNS[..2], &CROUCHED[..], PERSON].concat(),
+        Cast::Heavy => [&WALKS[..], &RUNS[..2], HEAVY].concat(),
+        Cast::Mutant => MUTANT.to_vec(),
+    }
+}
+
+/// The library's clip behind one of ours, if it has one.
+pub fn source(cast: Cast, name: &str) -> Option<&'static str> {
+    takes(cast).iter().find(|t| t.name == name).map(|t| t.from)
+}
+
+/// A pose that is held, breathing.
+fn resting(s: &Skeleton, name: &str, keys: &[Key], seconds: f32) -> Clip {
+    let count = (seconds * FPS) as usize;
+    let frames = (0..count)
+        .map(|i| {
+            let breath = (i as f32 / count as f32 * TAU).sin();
+            let mut k = keys.to_vec();
+            for (bone, degrees) in [("spine", -0.5f32), ("chest", 1.3), ("neck", -0.4)] {
+                if let Some(b) = s.bones.iter().position(|b| b.name == bone) {
+                    k[b].rot = (k[b].rot * Quat::from_rotation_x((degrees * breath).to_radians())).normalize();
+                }
+            }
+            k
+        })
+        .collect();
+    Clip { name: name.into(), looped: true, frames }
+}
+
+/// All clips of a two-legged body.
+pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
+    let library = retarget::library();
+    let fits = [0, 1].map(|i| Fit::new(&library[i], h).unwrap_or_else(|e| panic!("{e}")));
+    let s = &h.skeleton;
+    // Steps are hurried and stretched until the ground passes as fast as the game moves the body.
+    let pace = |from: &'static str, want: f32, rate: f32, quickest: f32, longest: f32| {
+        let made = |t: &Take| retarget::ground_speed(s, &retarget::fitted(&fits, &t.sink(if from == SNEAK { LOW } else { 1.0 }))).length();
+        let speed = made(&take("", from, LOOP));
+        if speed < 0.1 {
+            return (1.0, 1.0);
+        }
+        let rate = if rate > 0.0 { rate } else { (want / speed).min(quickest) };
+        let mut stride = (want / (speed * rate)).clamp(0.45, longest);
+        // Legs do not stretch as told when they are at their end, so the result is measured.
+        for _ in 0..3 {
+            stride = (stride * want / made(&take("", from, LOOP).rate(rate).stride(stride))).clamp(0.45, longest);
+        }
+        (rate, stride)
+    };
+    let paces = [
+        (WALK, pace(WALK, style.walk, 0.0, 1.35, 1.2)),
+        // A shuffle of half a metre a second, far too slow for what hunts the player
+        (SHAMBLE, pace(SHAMBLE, style.walk, 0.0, 1.9, 1.6)),
+        // Their run is long leaps; ours has the steps of a person in a hurry.
+        (RUN, pace(RUN, style.run, 1.25 / style.slow, 0.0, 1.2)),
+        (SPRINT, pace(SPRINT, style.run * 1.3, 1.0, 0.0, 1.2)),
+        (SNEAK, pace(SNEAK, style.walk * 0.6, 0.0, 1.5, 1.2)),
+    ];
+    let mut all: Vec<Clip> = takes(cast)
+        .iter()
+        .map(|t| {
+            let (rate, stride) = paces.iter().find(|p| p.0 == t.from).map_or((1.0, 1.0), |p| p.1);
+            retarget::fitted(&fits, &t.rate(t.rate * rate).stride(t.stride * stride))
+        })
+        .collect();
+    // The library ends these blows in the lunge and has the way back as a clip of its own.
+    for (name, back) in [("swing_1h_3", "Sword_Regular_A_Rec"), ("punch_3", "Melee_Hook_Rec")] {
+        if let Some(t) = takes(cast).iter().find(|t| t.name == name) {
+            let rest = retarget::fitted(&fits, &Take { from: back, ..*t });
+            let clip = all.iter_mut().find(|c| c.name == name).expect("was fitted above");
+            clip.frames.extend(rest.frames.into_iter().skip(1));
+        }
+    }
+    let idle = all.iter().find(|c| c.name == "idle").expect("in every list").clone();
+    let own = Animator::new(h, style).based(&idle.frames[0]);
+    if style.armed {
+        for c in &mut all {
+            if matches!(source(cast, &c.name), Some("Idle_Loop" | WALK | RUN)) {
+                *c = own.carrying(c, if c.name == "idle" { 0.95 } else { 0.85 });
+            }
+        }
+    }
+    let ours = own.clips();
+    all.extend(ours.into_iter().filter(|c| OWN.contains(&&*c.name) && (cast == Cast::Person || c.name == "attack")));
+    let extras = own.extras(&idle);
+    match cast {
+        Cast::Person => {
+            all.extend(extras);
+            let lay = retarget::fitted(&fits, &take("", "LayToIdle", ONCE));
+            all.push(resting(s, "sleep", &lay.frames[0], 4.0));
+            all.push(resting(s, "sit_ground", &lay.frames[18], 3.0));
+        }
+        _ => all.extend(extras.into_iter().filter(|c| c.name.starts_with("hit_") || c.name == "die_2" || c.name == "idle_2")),
+    }
+    // The order the game counts on comes first.
+    let first = ["idle", "walk", "run", "attack", "hit", "die", "jump", "swing", "aim", "shoot", "crouch"];
+    all.sort_by_key(|c| first.iter().position(|n| *n == c.name).unwrap_or(first.len()));
+    all
+}
+
+/// What a looped clip is made for: metres per second over the ground for those that go
+/// somewhere, radians per second for the two that turn on the spot, 0 for the rest.
+pub fn speed(s: &Skeleton, clip: &Clip) -> f32 {
+    let n = &*clip.name;
+    let goes = ["walk", "run", "sprint", "carry", "push"].iter().any(|p| n.starts_with(p)) || (n.starts_with("crouch_") && n != "crouch_idle");
+    match () {
+        () if n.starts_with("turn_") => TURN_DEGREES.to_radians() / TURN_SECONDS,
+        () if goes => retarget::ground_speed(s, clip).length(),
+        () => 0.0,
+    }
+}
+
+/// Every clip of the two-legged skeletons: where it is from, how long, and what it is made for.
+pub fn describe() -> String {
+    use std::fmt::Write;
+    let cast = &*crate::models::chars::CAST;
+    let mut out = String::new();
+    for (h, who) in [(&cast.survivor, Cast::Person), (&cast.heavy, Cast::Heavy), (&cast.mutant, Cast::Mutant)] {
+        let s = &h.skeleton;
+        let keys: usize = s.clips.iter().map(|c| c.frames.len() * s.bones.len()).sum();
+        let _ = writeln!(out, "{}: {} bones, {} clips, {:.1} s, {:.2} MB of keys", s.name, s.bones.len(), s.clips.len(), keys as f32 / s.bones.len() as f32 / FPS, keys as f32 * 32.0 / 1e6);
+        for c in &s.clips {
+            let made = match speed(s, c) {
+                v if c.name.starts_with("turn_") => format!("{:.0} deg/s", v.to_degrees()),
+                v if v > 0.05 => format!("{v:.2} m/s"),
+                _ => String::new(),
+            };
+            let _ = writeln!(out, "  {:16} {:22} {:5.2} s {} {made}", c.name, source(who, &c.name).unwrap_or("own"), c.duration(), if c.looped { "loop" } else { "once" });
+        }
+    }
+    out
+}

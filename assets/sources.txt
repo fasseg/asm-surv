@@ -1528,3 +1528,5 @@ f57dfe6570931c051edb39b9cdff5411e8eaadbda8dfd5c8b958762b2324cdd4  polyhaven/tex/
 b9cbdf1d535fa6d96ae91281095e55222169891e130a6250c49a216c29edc9ec  polyhaven/tex/peeling_painted_wall_nor_4k.jpg  https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/peeling_painted_wall/peeling_painted_wall_nor_gl_4k.jpg
 a5c601595f42dba60fbb8eabf4ab3adab7b08d8857f2e39c32207af15f194ebd  polyhaven/tex/clay_roof_tiles_02_diff_4k.jpg  https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/clay_roof_tiles_02/clay_roof_tiles_02_diff_4k.jpg
 42e449f2dc8263d24ee4969ccd98d44a7e250d51d8a047986b1695ac3a0296ec  polyhaven/tex/clay_roof_tiles_02_nor_4k.jpg  https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/clay_roof_tiles_02/clay_roof_tiles_02_nor_gl_4k.jpg
+18ff1a7215f4852b320203e8aaf02a1578b5c8eef9027fbaedfcedc7b85a3ac2  quaternius/ual1.zip  https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip
+ec0e40d6d78fe9aaad59e322f40865a8675c22f0745e291622e54520391a9217  quaternius/ual2.zip  https://opengameart.org/sites/default/files/universal_animation_library_2standard.zip

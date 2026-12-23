@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 
 use glam::{Vec3, vec3};
 
-use crate::biped::{Animator, Style};
+use crate::biped::Style;
+use crate::moves;
 use super::dress;
 use crate::human::{Human, Lump};
 use crate::mats::{Mat, MatId};
@@ -122,11 +123,11 @@ pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
     };
     let lumps = deformity(&c.mutant);
     c.mutant.grow(lumps);
-    c.survivor.skeleton.clips = Animator::new(&c.survivor, CALM).clips();
-    c.women[0].skeleton.clips = Animator::new(&c.women[0], CALM).clips();
-    c.heavy.skeleton.clips = Animator::new(&c.heavy, Style { hunch: 6.0, stance: 0.06, armed: true, slow: 1.12, walk: 1.3, run: 3.9, ..CALM }).clips();
+    c.survivor.skeleton.clips = moves::clips(&c.survivor, CALM, moves::Cast::Person);
+    c.women[0].skeleton.clips = moves::clips(&c.women[0], CALM, moves::Cast::Person);
+    c.heavy.skeleton.clips = moves::clips(&c.heavy, Style { hunch: 6.0, stance: 0.06, armed: true, slow: 1.12, walk: 1.3, run: 3.9, ..CALM }, moves::Cast::Heavy);
     c.mutant.skeleton.clips =
-        Animator::new(&c.mutant, Style { hunch: 34.0, crouch: 0.1, stance: 0.07, claws: true, armed: false, slow: 1.0, walk: 1.5, run: 5.8 }).clips();
+        moves::clips(&c.mutant, Style { hunch: 34.0, crouch: 0.1, stance: 0.07, claws: true, armed: false, slow: 1.0, walk: 1.5, run: 5.8 }, moves::Cast::Mutant);
     c
 });
 
