@@ -2,6 +2,7 @@
 // param: 0..5 shrink into level n, 8..12 widen level n - 7 into n - 8, 16 exposure.
 #define FX_WRITE
 #include "fx.glsl"
+#include "fx_light.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 void main() {
     Fx fx = fxParams();
@@ -19,7 +20,19 @@ void main() {
         }
         const float average = exp2(sum / total);
         // Night stays darker than day
-        const float key = mix(0.042, 0.34, smoothstep(-6.0, -0.5, log2(average)));
+        #define KEY(avg) mix(0.042, 0.34, smoothstep(-6.0, -0.5, log2(avg)))
+        float key = KEY(average);
+        // Under a roof the eye stays tuned to the light outside and opens only part of the way for the room. Opened
+        // all the way, every room came out alike: sealed or with a door open, at noon or at midnight.
+        // outside: what the open land averages under this sky and sun. The room is measured half against that and
+        // half against the sky's light alone, which is what it gets: weather that hides the sun must not brighten it
+        Globals g = pc.g;
+        const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+        const float open = indoorAir(fx, g.camPos).a;
+        const float sky = 0.25 * dot(vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]), luma) * fx.env.ambient;
+        const float outside = sky + 0.025 * dot(fx.env.sunColor, luma) * max(g.sunDir.y, 0.0);
+        if (average < outside) key = mix(KEY(outside) * min(2.2 * pow(average / sqrt(outside * sky * 2.7), 0.65), 1.0), key, smoothstep(0.5, 0.9, open));
+        fx.state.v[ST_OPEN] = open;
         const float wanted = clamp(key / average, 0.04, 22.0);
         const float old = fx.state.v[ST_EXPOSURE];
         const float speed = wanted < old ? 2.6 : 1.1;

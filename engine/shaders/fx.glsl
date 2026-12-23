@@ -97,6 +97,7 @@ layout(set = 1, binding = 10) uniform writeonly image3D fogImg[2];
 #endif
 
 const uint ST_EXPOSURE = 0, ST_AMBIENT = 4;    // ambient cube: +x -x +y -y +z -z, 3 floats each
+const uint ST_OPEN = 1;                        // how much of the sky's light the camera's place has: 1 outdoors
 const uint ST_SKY_CUBE = 96;                   // the same of the bare sky, behind the draw commands
 const uint ST_CLOUDS = 24;                     // time and camera xz of each cloud map slot
 const uint ST_CLOUD_SHADE = 33;                // corner and cloud cover of the map of the clouds' shade

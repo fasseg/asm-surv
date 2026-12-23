@@ -12,13 +12,14 @@ layout(set = 1, binding = 13, rgba16f) uniform image3D giLight;
 layout(set = 1, binding = 14, r32ui) uniform uimage3D giCells;
 layout(set = 1, binding = 15, r8) uniform image3D giSun;
 
-// Walls give back REFLECT of the light, more than real ones: rooms would be caves by day otherwise.
+// Walls give back REFLECT of the light, far more than real ones: rooms would be caves by day otherwise, and
+// what a door or a window lets in would stay at the opening instead of filling the room.
 // The gains turn a lamp's intensity and the sun on a cell's side into sources that fill a room as the
 // bounces off walls of albedo a = 0.6 would: 16 a (1 - REFLECT) / (1 - a) and a / pi (1 - REFLECT) / (1 - a).
-const float REFLECT = 0.9, RELAX = 1.7, LAMP_GAIN = 2.4, SUN_GAIN = 0.0477;
+const float REFLECT = 0.98, RELAX = 1.7, LAMP_GAIN = 0.48, SUN_GAIN = 0.00955;
 // No wall is tight: every closed side lets LEAK of the sky's light through, as cracks and seams do. A room
 // without any opening ends at LEAK / (1 - REFLECT) of the sky's light: dim by day, dark by night.
-const float LEAK = 0.008;
+const float LEAK = 0.0016;
 
 bool inWindow(Fx fx, ivec3 cell) { return all(greaterThanEqual(cell, fx.giOrigin)) && all(lessThan(cell, fx.giOrigin + GI_SIZE)); }
 
