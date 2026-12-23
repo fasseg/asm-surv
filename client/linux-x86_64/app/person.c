@@ -12,7 +12,7 @@ static const char *const part_names[BONE_PARTS] = { "hips", "spine", "spine_b", 
                                                     "upper_arm_l", "upper_arm_r", "upper_leg_l", "lower_leg_l", "foot_l", "toe_l", "upper_leg_r", "lower_leg_r", "foot_r", "toe_r" };
 
 /* What a skeleton has of all this. upper: how much of each bone goes with what the arms do */
-typedef struct kind { int known; const pak_clip *go[GO_COUNT]; int part[BONE_PARTS]; float upper[MAX_BONES_PER_RIG]; } kind;
+typedef struct kind { int known; const pak_clip *go[GO_COUNT]; int part[BONE_PARTS]; float upper[MAX_BONES_PER_RIG]; u8 arm[MAX_BONES_PER_RIG]; /* 1 in the left arm, 2 in the right */ } kind;
 static kind kinds[MAX_SKELETONS];
 
 static kind *kind_of(int skeleton) {
@@ -31,6 +31,7 @@ static kind *kind_of(int skeleton) {
         for (u32 i = 0; i < s->bone_count; i++) {
             const int parent = g_assets.bones[s->first_bone + i].parent;
             k->upper[i] = (int)i == b[SPINE] ? 0.35f : (int)i == b[SPINE_B] ? 0.7f : parent >= 0 && k->upper[parent] > 0.5f ? 1 : 0;
+            k->arm[i] = (int)i == b[ARM_L] ? 1 : (int)i == b[ARM_R] ? 2 : parent >= 0 ? k->arm[parent] : 0;
         }
         k->known = 1;
     }
@@ -149,7 +150,7 @@ static void going(const rig *r, const kind *k, int skeleton, pace v, bone_pose *
 
 /* --- on top of going --- */
 static void ask(rig_part part[2], float *fade, rig_part now, float dt, float seconds_, int begun) {
-    if (now.clip != part[0].clip) { part[1] = part[0]; *fade = begun ? 0 : 1; }
+    if (now.clip != part[0].clip || now.keep != part[0].keep) { part[1] = part[0]; *fade = begun ? 0 : 1; }
     part[0] = now;
     part[1].time += dt;
     *fade = minf(1, *fade + dt / seconds_);
@@ -251,11 +252,11 @@ int person_step(rig *r, int skeleton, int clip, float time, float dt, int pose) 
     /* Now and then somebody who stands around does something else, the same one on every screen */
     rig_part whole = p->whole;
     if (!whole.clip && !p->upper.clip && v.speed < 0.05f && m->crouch < 0.01f && g.s && !p->far) {
-        const float clock = (float)(g.s->tick % 1048576) * SIM_DT + (float)(p->who % 16), span = floorf(clock / 16);
+        const float clock = (float)(g.s->tick % 1048576) * SIM_DT + (float)(p->who % 16), span = floorf(clock / 12);
         const pak_clip *c = k->go[GO_IDLE_2 + (hash_u32((u32)span + p->who * 7) & 1)];
-        if (c && hash_u32((u32)span * 3 + p->who) % 3 == 0 && clock - span * 16 < seconds(c)) whole = (rig_part){ c, clock - span * 16 };
+        if (c && hash_u32((u32)span * 3 + p->who) % 2 == 0 && clock - span * 12 < seconds(c)) whole = (rig_part){ c, clock - span * 12 };
     }
-    if (p->upper.clip != p->uppers[0].clip) { p->legs_of[1] = p->legs_of[0]; }
+    if (p->upper.clip != p->uppers[0].clip || p->upper.keep != p->uppers[0].keep) { p->legs_of[1] = p->legs_of[0]; }
     ask(p->wholes, &p->whole_fade, whole, dt, 0.24f, p->begun);
     ask(p->uppers, &p->upper_fade, p->upper, dt, 0.16f, p->begun);
     p->legs_of[0] = p->legs;
@@ -279,7 +280,7 @@ int person_step(rig *r, int skeleton, int clip, float time, float dt, int pose) 
         if (!p->uppers[i].clip || w < 0.001f) continue;
         pose_sample(skeleton, p->uppers[i].clip, p->uppers[i].time, other);
         for (int b = 0; b < bones; b++) {
-            const float share = w * lerpf(k->upper[b], 1, below);
+            const float share = p->uppers[i].keep & k->arm[b] ? 0 : w * lerpf(k->upper[b], 1, below);
             if (share > 0.001f) pose_blend(&local[b], &other[b], 1, share);
         }
     }

@@ -33,6 +33,12 @@ typedef struct human {
     float aloft, afloat, air, fell, landed, dead_for, hit_for, talk, gaze_yaw, gaze_pitch;
     u8 was_air, was_dead, hits_seen, hit_way;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
+    place spot;                                             /* that place, eased */
+    u8 loose;                                               /* a clip has the arms: what is held only goes with its hand */
+    u8 chain;                                               /* blows without a pause, which every screen counts alike */
+    /* Seats and beds, where the game puts him at once. The body walks there, and back: where it was shown last and where it sets
+       out from, seconds since, seconds the way takes, what it gets up from (3: it only catches up), how it goes meanwhile */
+    xform stood, from; float moved, way; u8 was_resting, was_lying, rise, walks; vec3 goes; float faces;
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
     vec3 tip; int tip_shown;                                /* the business end of what he holds, in the world: flame, muzzle */
 } human;
