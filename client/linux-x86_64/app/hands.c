@@ -13,7 +13,7 @@ static void pull(spring *s, float to, float stiff, float damp, float dt) {
     for (int i = 0; i < 4; i++) { s->v += ((to - s->x) * stiff - s->v * damp) * dt * 0.25f; s->x += s->v * dt * 0.25f; }
 }
 static struct {
-    rig arms, sleeve, glove, held;
+    rig arms, sleeve, glove, held; vis round;
     int sleeve_model, glove_model;
     int item, want;                                         /* what is shown and what should be */
     thing thing; xform inside; float size;                  /* inside: the model within the grip */
@@ -33,7 +33,7 @@ static struct {
 } h;
 
 void hands_hide(void) {
-    rig_free(&h.arms); rig_free(&h.sleeve); rig_free(&h.glove); rig_free(&h.held);
+    rig_free(&h.arms); rig_free(&h.sleeve); rig_free(&h.glove); rig_free(&h.held); vis_free(&h.round);
     h.item = NONE16; h.up = 0; h.sleeve_model = h.glove_model = -1; h.tip_shown = 0; h.settled = 0;
     h.swing = h.fired = 10;
 }
@@ -71,7 +71,7 @@ int hands_tip(vec3 *out) { *out = h.tip; return h.tip_shown; }
 
 /* --- what is in the hand --- */
 static void take(const sim *s, int item) {
-    rig_free(&h.held);
+    rig_free(&h.held); vis_free(&h.round);
     h.item = item;
     h.thing = (thing){ .style = HOLD_NOTHING };
     h.inside = at(0, 0, 0); h.size = 1;
@@ -81,6 +81,8 @@ static void take(const sim *s, int item) {
     if (model == NONE16) return;
     rig_create(&h.held, model, TINT_INDOOR);
     h.thing = held_find(model, &h.inside, &h.size);
+    /* A crossbow's next bolt comes in the second hand. Other rounds have no model of a single one */
+    if (h.thing.tip.x > 0 && d->ammo != NONE16) h.round = vis_create_content(s->c->items[d->ammo].model, v3(0, -1000, 0), 0, 1, TINT_INDOOR);
 }
 
 static void dress(const player *p, const content *c) {
@@ -262,6 +264,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     float away = 0, bolt = 0, cocked = stack->charge > 0;                                /* the hand's trip; the bolt's way */
     vec3 mag = { 0, 0, 0 };
     int at_port = 0;
+    xform round = at(0, -1000, 0);
     if (r < 1) {
         now = add_place(now, (place){ { -0.05f, 0.045f, 0.03f }, { 13, 14, k->reload == RELOAD_ROUNDS ? 32.0f : -24.0f } }, tipped);
         if (k->reload == RELOAD_MAGAZINE) {
@@ -326,13 +329,15 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
             left.p.y -= 0.4f * k->low * ease(clampf(h.aim, 0, 1));
         }
         if (r < 1) {                                           /* to the port and back */
-            hold_clip(crossbow && r < 0.46f ? "grip_string" : k->reload == RELOAD_ROUNDS ? "grip_carry_10" : "grip_wide", b);
-            const float to = smoothf(0.03f, 0.13f, r) * smoothf(k->reload == RELOAD_ROUNDS ? 0.95f : 0.78f, k->reload == RELOAD_ROUNDS ? 0.85f : 0.68f, r);
-            xform port = { v3_add(k->port, mag), degrees(-60, 0, 0) };
+            const int slowly = k->reload == RELOAD_ROUNDS || crossbow;
+            hold_clip(crossbow && r < 0.46f ? "grip_string" : slowly ? "grip_carry_10" : "grip_wide", b);
+            const float to = smoothf(0.03f, 0.13f, r) * smoothf(slowly ? 0.95f : 0.78f, slowly ? 0.85f : 0.68f, r);
+            xform port = { v3_add(k->port, mag), crossbow ? degrees(0, 0, 80) : degrees(-60, 0, 0) };
             if (crossbow) port = mix((xform){ v3(0, k->nock.y + 0.012f, lerpf(k->tip.z - 0.03f, k->nock.z, cocked)), degrees(0, 0, 90) }, port, smoothf(0.42f, 0.55f, r));
             const xform hold = hand_on(mul(it, port), b, 0);
             left = mix(left, hold, to);
             fingers(pose, b, 0, to);
+            if (crossbow && r > 0.6f && r < 0.8f) round = (xform){ mul(it, port).p, it.q };
         }
         if (k->style == HOLD_NOTHING && h.swing < h.period) fingers(pose, a, 0, 1);
     }
@@ -354,6 +359,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     rig_apply(&h.arms, pose, from, view, NEAR);
     rig_follow(&h.sleeve, &h.arms, from, view, NEAR, 1);
     rig_follow(&h.glove, &h.arms, from, view, NEAR, 1);
+    vis_move(&h.round, round.p.y < -100 ? round.p : v3_add(g.eye, v3_mul(quat_rotate(view, round.p), NEAR)), quat_mul(view, round.q), NEAR);
     h.tip_shown = 0;
     if (!h.held.v.count) return;
     if (left_it) { rig_update(&h.held, CLIP_IDLE, 0, 0, v3(0, -1000, 0), view, 1, 1); return; }
@@ -365,7 +371,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
         const u16 ammo = s->c->items[h.item].ammo;                               /* what is still shown, the slot may be empty by now */
         held_state st = { .draw = h.draw, .fired = h.fired, .arrow = 1, .cocked = cocked, .mag = mag, .no_mag = at_port && away > 0.93f, .bolt = bolt, .whirl = h.whirl };
         if (bow) st.arrow = h.fetch < 0.3f && ammo != NONE16 && slots_count(p->bag, BAG_SLOTS, ammo);
-        else if (crossbow || sling) st.arrow = stack->charge > 0 || (r < 1 && r > 0.74f);
+        else if (crossbow || sling) st.arrow = stack->charge > 0 || (r < 1 && r > 0.8f);
         st.drum = (h.shots + ease(clampf(h.fired / 0.12f, 0, 1)) + (r < 1 ? 6 * r : 0)) * PI_F / 3;      /* one chamber a shot */
         st.down = quat_rotate(inverse(q), v3(0, -1, 0));
         bone_pose local[MAX_BONES_PER_RIG];
