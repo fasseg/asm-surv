@@ -13,7 +13,7 @@
 enum { WITNESSES = 24, DECOYS = 4, SLOTS = 600, OPS = 48, ROUNDS = 6, SETTLE = 6, REFS = 4, VIEWS = 4, SLACK = 3, MAX_OFF = 200,
        NOISE = 64, SHOT = 40,   /* the shading's noise repeats every so many frames: lit pictures are taken at the same point of it */
        PERIOD = 2 * NOISE, ROUND = NOISE + SHOT - SETTLE,
-       IN_FLIGHT = 2 /* FRAMES_IN_FLIGHT in src/inc/gfx.inc */, MAX_COPIES = 4096, MAX_IDS = 2 * MAX_COPIES,
+       IN_FLIGHT = 2 /* FRAMES_IN_FLIGHT in src/inc/gfx.inc */, MAX_COPIES = 4096, MAX_IDS = 2 * MAX_COPIES, ROOM = 5 << 20 /* DYN_VERTICES there */,
        BIG = 5000, SMALL = 4 /* demo.pak: so many vertices from mesh 0 on, and its cube */ };
 extern const uint8_t *g_mesh_table;                           /* the engine's own copy, 96 bytes a mesh */
 extern const struct skin_job { uint32_t src, dst, count, skin_first, first_bone, pad[3]; } g_skin_jobs[];
@@ -87,7 +87,7 @@ static int make(copy *c, uint32_t mesh, uint32_t count) {
     memcpy(&n.first, g_mesh_table + (size_t)id * 96 + 16, 4);
     memcpy(&n.bin, g_mesh_table + (size_t)id * 96 + 28, 4);
     CHECK(id >= statics && id < statics + MAX_IDS && id < s->mesh_count);
-    CHECK(n.first >= pak_vertices && n.first + count <= pak_vertices + (4u << 20));
+    CHECK(n.first >= pak_vertices && n.first + count <= pak_vertices + ROOM);
     if (id >= statics && id < statics + MAX_IDS && !waiting) CHECK(frame - destroyed_at[id - statics] >= IN_FLIGHT);
     for (int i = 0; i < WITNESSES + DECOYS + SLOTS; i++) {
         const copy *o = each_copy(i);
@@ -116,7 +116,7 @@ static void usage_matches(void) {
     eng_skin_usage_get(&u);
     CHECK(u.copies == (uint32_t)live_copies && u.vertices == (uint32_t)live_vertices && u.cutouts == (uint32_t)live_cutouts);
     CHECK(u.free_ranges <= u.copies + 1 && u.largest_free <= u.vertex_limit - u.vertices);
-    CHECK(u.copy_limit == MAX_COPIES && u.vertex_limit == 4u << 20);
+    CHECK(u.copy_limit == MAX_COPIES && u.vertex_limit == ROOM);
     if (frame < limits_at) CHECK(u.waits == 0);                 /* ids were never short */
 }
 

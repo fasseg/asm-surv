@@ -20,7 +20,7 @@
 %define DYN_MESHES       4096             ; ENG_FX: skinned copies
 %define DYN_MASKED       512              ; of those, with cut-out materials
 %define DYN_IDS          (DYN_MESHES * 2) ; their ids. A destroyed copy's rests, see skin.asm: all can be replaced in one frame
-%define DYN_VERTICES     4194304
+%define DYN_VERTICES     (5 << 20)        ; their vertices, 160 MiB. Churn wants about a tenth of them free
 %define COPY_FREE        0                ; g_dyn_state, a byte per skinned copy
 %define COPY_NEW         1                ; not posed yet: draws nothing
 %define COPY_POSED       2
