@@ -7,7 +7,7 @@ highland stands a climate station that can still be repaired.
 
 - **One region, new for every seed:** 4 x 4 km of drowned coast, dust desert, dead forest, frozen highland and toxic marsh
 - **A body that needs care:** hunger, thirst, body heat, wetness, toxins, radiation, bleeding, fractures, infection
-- **Crafting where the material counts:** 268 items and 255 recipes. Hardness, flexibility and conductivity decide what
+- **Crafting where the material counts:** 269 items and 256 recipes. Hardness, flexibility and conductivity decide what
   you get, and weapons are built from parts
 - **105 researches in five eras,** from the stone hatchet to the plasma rifle
 - **98 building pieces** with stability, power, water and item networks, airtight rooms and turrets
@@ -50,7 +50,7 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 | System | Linux on x86-64 with Wayland and PipeWire |
 | Processor | with AVX2 (x86-64-v3) |
 | Graphics | Vulkan 1.3, **8 GB of video memory** |
-| Disk | about 3.5 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
+| Disk | about 4 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
 
 Measured on an Intel Arc 140T at 2560 x 1440: Low 138, Medium 90, High 65, Ultra 42 frames per second.
 
