@@ -783,6 +783,7 @@ model item_bandage {}
 model item_water {}
 model item_berries {}
 model item_splint {}
+model item_water_bag {}
 model item_water_dirty {}
 model item_meat_cooked {}
 model item_jerky {}

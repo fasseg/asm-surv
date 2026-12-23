@@ -17,6 +17,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("plastic_blue").lathe(&[(0.0195, 0.214), (0.0195, 0.238), (0.018, 0.24), (0.0, 0.24)], 22, TAU);
             around(b, 0.0404, 0.085, 0.13, 170.0, "water");
         }
+        "water_bag" => water_bag(b),
         "water_dirty" => {
             // Murky, with a rag for a stopper
             b.mat("water_dirty").lathe(&[(0.0, 0.0), (0.036, 0.0), (0.041, 0.006), (0.041, 0.12)], 28, TAU);
@@ -336,6 +337,35 @@ fn injectors(b: &mut B, liquid: &str, cap: &str) {
 }
 
 /// Rolled down at the rim, so that one sees what is in it.
+/// Plant fibre woven tight, swollen with what is in it, tied off at the neck, hung from a loop.
+fn water_bag(b: &mut B) {
+    let shape = |f: f32| (f * PI).sin().max(0.0).powf(0.62) * (1.0 - 0.42 * f) * 0.112;
+    // Strands that go over and under each other
+    let rows = 34;
+    let weave: Vec<Vec<Vec3>> = (0..=rows).map(|i| {
+        let f = 0.015 + 0.9 * i as f32 / rows as f32;
+        (0..48).rev().map(|k| {
+            let a = k as f32 / 48.0 * TAU;
+            let strand = if i % 2 == 0 { 0.0 } else { 0.0022 + 0.0016 * (a * 12.0 + PI * (i / 2) as f32).sin() };
+            let r = (shape(f) + strand).max(0.027) * (1.0 + 0.035 * (a * 2.0 + 0.6).sin() * (1.0 - f));
+            vec3(a.cos() * r, 0.205 * f, a.sin() * r)
+        }).collect()
+    }).collect();
+    b.mat("woven_fiber").vary().loft(&weave, true, true, 45.0);
+    // Gathered above the tie
+    let rings: Vec<Vec<Vec3>> = [(0.034f32, 0.183f32), (0.024, 0.194), (0.026, 0.204), (0.036, 0.219), (0.043, 0.232)].iter().map(|&(r, y)| {
+        (0..28).rev().map(|i| {
+            let a = i as f32 / 28.0 * TAU;
+            let r = r * (1.0 + 0.16 * (a * 7.0).sin());
+            vec3(a.cos() * r, y + 0.004 * (a * 3.0).sin(), a.sin() * r)
+        }).collect()
+    }).collect();
+    b.vary().loft(&rings, true, true, 60.0);
+    b.mat("rope").wrap(vec3(0.0, 0.188, 0.0), vec3(0.0, 0.203, 0.0), 0.0265, 0.0042, 4);
+    b.cable(&[vec3(-0.026, 0.196, 0.0), vec3(-0.066, 0.226, 0.004), vec3(-0.058, 0.292, 0.006), vec3(0.0, 0.325, 0.006), vec3(0.058, 0.292, 0.004), vec3(0.066, 0.226, 0.0), vec3(0.026, 0.196, 0.0)], 0.0046, 8);
+    b.cable(&[vec3(0.018, 0.194, 0.02), vec3(0.034, 0.18, 0.05), vec3(0.03, 0.15, 0.083)], 0.0036, 6);
+}
+
 fn open_sack(b: &mut B, cloth: &str, heap: &str, lumps: Option<&str>) {
     let ring = |r: f32, y: f32| -> Vec<Vec3> {
         (0..26).rev().map(|i| i as f32 / 26.0 * TAU).map(|a| {

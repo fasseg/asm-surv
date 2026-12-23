@@ -261,6 +261,7 @@ fn library() -> Vec<Mat> {
         // cloth, leather, plastics
         ph("denim", "caban", "#d100#m.05,.075,.12", 0.35, w, 1.0),
         ph("burlap", "rough_linen", "#d100#m.42,.37,.28", 0.45, [0.72, 0.62, 0.48], 1.0),
+        ph("woven_fiber", "rough_linen", "#d100#m.36,.31,.18", 0.35, [0.62, 0.55, 0.4], 1.0),
         ph("linen", "rough_linen", "#d100#m.42,.37,.28", 0.3, w, 1.0),
         ph("linen_red", "rough_linen", "#d100#m.3,.04,.03", 0.3, w, 1.0),
         ph("cotton_worn", "rough_linen", "#d100#m.082,.088,.096", 0.22, w, 1.0),
