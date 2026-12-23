@@ -144,6 +144,7 @@ static void play(bot *b, int i, int tick) {
     }
     if (roll(b) < 1.0f / 400) ORDER(.kind = CMD_INTERACT);
     if (!armed(b) && roll(b) < 1.0f / 900) ORDER(.kind = CMD_SORT_BAG);
+    if (roll(b) < 1.0f / 1200) ORDER(.kind = CMD_EMOTE, .a = (u32)(roll(b) * EMOTE_COUNT));     /* a wave now and then, as people do */
     if (tick % 600 == i) ORDER(.kind = CMD_RESPAWN);              /* does nothing to the living */
     if (b->kind == BAD_ORDERS && tick % 120 == 0) ORDER(.kind = CMD_USE_ITEM, .a = 5000);
     if (b->kind == FLOOD_OF_ORDERS) for (int k = 0; k < 20; k++) ORDER(.kind = CMD_SELECT_HOTBAR, .a = (u32)k % HOTBAR);
