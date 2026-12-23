@@ -231,11 +231,13 @@ void main() {
     s.emissive = vec3(0.0);
     s.translucent = 0.0;
     s.ao = 1.0;
-    // Wet band along the shore, puddles in the rain
+    // Wet band along the shore, puddles in the rain. Under water nothing shines: the low sun lay on the bed of a
+    // pond as on wet ground, a second sun below the one on the water
     const float shore = 1.0 - smoothstep(0.1, 0.9, worldPos.y - fx.env.waterLevel);
+    const float sunk = smoothstep(0.0, -0.15, worldPos.y - fx.env.waterLevel);
     s.albedo *= 1.0 - 0.45 * shore;
-    s.roughness = mix(s.roughness, 0.3, shore * 0.8);
-    const float puddle = smoothstep(0.62, 0.7, fbm(worldPos.xz * 0.22, 3) + fx.env.wetness * 0.12 - 0.06) * fx.env.wetness * smoothstep(0.96, 0.995, n0.y);
+    s.roughness = mix(mix(s.roughness, 0.6, shore * 0.8), 1.0, sunk);
+    const float puddle = smoothstep(0.62, 0.7, fbm(worldPos.xz * 0.22, 3) + fx.env.wetness * 0.12 - 0.06) * fx.env.wetness * smoothstep(0.96, 0.995, n0.y) * (1.0 - sunk);
     weatherSurface(fx, s, 1.0, 1.0);
     s.n = normalize(mix(s.n, vec3(0, 1, 0), puddle * 0.95));
     s.roughness = mix(s.roughness, 0.05, puddle);

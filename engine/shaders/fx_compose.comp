@@ -179,14 +179,28 @@ void main() {
             sharp = mix(1.0, 5.0, close);
         }
         const float glint = pow(max(nh, 0.0), mix(900.0, 120.0, smoothstep(10.0, 500.0, toWater)) * sharp) * 9.0;
-        color = mix(refracted, mirror, fresnel) + (under ? 0.0 : glint * shadow * fresnel * 3.0) * e.sunColor;
-        // Foam where it gets shallow and on wave crests in a storm
-        if (!under) {
-            const float vertical = path * abs(dir.y);
-            const float shore = smoothstep(0.55, 0.0, vertical) * smoothstep(0.35, 0.6, fbm(w.xz * 1.8 + n.xz * 2.0 - g.time * 0.12, 3) + 0.25 * sin(g.time * 0.9 + vertical * 9.0) * 0.4);
-            const float crest = smoothstep(1.1, 2.2, e.waveHeight) * smoothstep(0.6, 0.78, fbm(w.xz * 0.35 + g.time * 0.1, 4));
-            const vec3 foam = vec3(0.7) * (ambientCube(fx, vec3(0, 1, 0)) * e.ambient + e.sunColor * max(g.sunDir.y, 0.0) * shadow / PI);
-            color = mix(color, foam, clamp(shore * 0.75 + crest * 0.5, 0.0, 0.85) * smoothstep(400.0, 100.0, toWater));
+        // The water's edge is soft: it thins out towards the ground it meets
+        const float edge = under ? 1.0 : smoothstep(0.0, 0.12, depthBelow);
+        color = mix(refracted, mirror, fresnel * edge) + (under ? 0.0 : glint * shadow * fresnel * edge * 3.0) * e.sunColor;
+        // Foam: a broken line that laps where the water meets the ground, and wave crests in a storm. It goes by
+        // the ground under the water, not by what is seen through it, or it lies white on whatever stands in it
+        const float far = smoothstep(400.0, 100.0, toWater);
+        if (!under && far > 0.0) {
+            float amount = 0.0;
+            if (e.waveHeight > 1.1) amount = smoothstep(1.1, 2.2, e.waveHeight) * smoothstep(0.6, 0.78, fbm(w.xz * 0.35 + g.time * 0.1, 4)) * 0.5;
+            const float deep = e.waterLevel - terrainHeight(fx, w.xz);
+            if (deep < 0.35) {
+                const vec2 slope = vec2(terrainHeight(fx, w.xz + vec2(0.4, 0.0)), terrainHeight(fx, w.xz + vec2(0.0, 0.4))) - (e.waterLevel - deep);
+                const float lap = 0.5 + 0.5 * sin(g.time * 0.9 + vnoise(w.xz * 0.4) * 9.0);
+                const float out_ = max(deep, 0.0) / max(length(slope) / 0.4, 0.1) / (0.35 + 0.35 * lap);   // way from the ground, in widths of the line
+                const float line = clamp(1.0 - out_, 0.0, 1.0);
+                if (line > 0.0) amount += line * smoothstep(0.7, 0.3, vnoise(w.xz * 7.0 + n.xz * 1.5 - g.time * 0.15) + vnoise(w.xz * 2.3 + 17.0) * 0.5 - line * 0.45)
+                                              * smoothstep(0.3, 0.6, vnoise(w.xz * 0.8 + 5.0)) * 0.55;   // and long gaps
+            }
+            if (amount > 0.0) {
+                const vec3 foam = vec3(0.7) * (ambientCube(fx, vec3(0, 1, 0)) * e.ambient + e.sunColor * max(g.sunDir.y, 0.0) * shadow / PI);
+                color = mix(color, foam, min(amount, 0.85) * far * edge);
+            }
         }
         viewZ = viewW;
         dist = toWater;
