@@ -1,6 +1,7 @@
 /* State shared by the main loop, the world view and the UI screens. */
 #pragma once
 #include "app/visual.h"
+#include "app/fx.h"
 #include "app/settings.h"
 #include "audio/audio.h"
 
@@ -52,15 +53,3 @@ int scene_person(u32 who, vec3 *head);                     /* another player's h
 float online_talks(u32 who);                               /* ui/online.c: seconds a chat line of theirs still shows */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count, u32 seed);                     /* up to 128 dressed people ahead of the player, to measure with. 0 removes them. The seed picks their looks and gear */
-
-/* fx.c: particles */
-typedef enum burst { BURST_CHIPS, BURST_SPARKS, BURST_DUST, BURST_BLOOD, BURST_SMOKE, BURST_FIRE, BURST_EXPLOSION, BURST_SPLASH, BURST_ENERGY, BURST_LEAVES } burst;
-void fx_burst(burst kind, vec3 pos, vec3 normal, float amount, u32 color);
-void fx_fire(vec3 pos, float size, float dt);
-void fx_torch(vec3 pos, vec3 vel, float size, float dt);   /* flame of a torch in the hand */
-void fx_smoke(vec3 pos, float size, float dt, u32 color);
-void fx_flash(vec3 pos, float radius, const float rgb[3], float seconds);
-void fx_beam(vec3 a, vec3 b, u32 color, float width, float seconds);
-void fx_frame(vec3 eye, vec3 wind, float dt);
-int fx_lights(eng_light *out, int max);
-void fx_reset(void);
