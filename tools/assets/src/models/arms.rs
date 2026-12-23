@@ -82,7 +82,8 @@ const CARRIED: [(&str, f32); 7] = [
 ];
 
 /// Something flat taken by its edge, half its thickness in millimetres. The grip is `EDGE` inside the edge and the
-/// hand points `ASIDE` from there, degrees from left to forward, so that the wrist stays straight.
+/// thing goes `ASIDE` from there, degrees from left to forward. The hand itself points down from it: the game holds the
+/// thing upright, then the wrist is straight.
 const FLAT: [(&str, f32); 5] = [("grip_flat_03", 3.0), ("grip_flat_08", 8.0), ("grip_flat_14", 14.0), ("grip_flat_20", 20.0), ("grip_flat_26", 26.0)];
 const EDGE: f32 = 0.028;
 const ASIDE: f32 = -55.0;

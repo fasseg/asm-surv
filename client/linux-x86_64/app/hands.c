@@ -126,8 +126,8 @@ static void fingers(bone_pose *local, const bone_pose *clip, int right, float t)
     for (int i = first; i < last; i++) local[i].rot = blend(local[i].rot, clip[i].rot, t);
 }
 
-/* Bends an arm so that its hand gets to `hand`, given in camera space */
-static void reach(bone_pose *local, int right, xform hand) {
+/* Bends an arm so that its hand gets to `hand`, given in camera space. The elbow goes towards `out`, its x away from the body */
+static void reach(bone_pose *local, int right, xform hand, vec3 out) {
     const int *b = right ? h.bone_r : h.bone_l;
     const vec3 to_elbow = h.bind[b[1]].pos, to_twist = h.bind[b[2]].pos, to_wrist = v3_add(to_twist, h.bind[b[3]].pos);
     const float side = right ? 1.0f : -1.0f, most = (v3_len(to_elbow) + v3_len(to_wrist)) * 0.985f;
@@ -136,7 +136,7 @@ static void reach(bone_pose *local, int right, xform hand) {
     const vec3 way = v3_sub(hand.p, shoulder);
     if (v3_len(way) > most) shoulder = v3_mad(hand.p, v3_norm(way), -most);
     quat q[2];
-    limb_bend(to_elbow, to_wrist, shoulder, hand.p, v3(0.55f * side, -1, 0.25f), &elbow, &end, q);
+    limb_bend(to_elbow, to_wrist, shoulder, hand.p, v3(out.x * side, out.y, out.z), &elbow, &end, q);
     /* The forearm takes most of the hand's turn about its axis */
     const vec3 axis = v3_norm(to_wrist);
     const float angle = limb_twist(to_wrist, q[1], hand.q);
@@ -218,7 +218,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     /* The item's place, piece by piece */
     place now = add_place(styles[k->style].rest, k->rest, 1);
     now = add_place(now, styles[k->style].run, ease(h.run));
-    place aimed = { { 0, k->sight > 0 ? -k->sight : -0.15f, k->style == HOLD_PISTOL ? -0.46f : -0.29f }, { 0, 0, 0 } };
+    place aimed = { { 0, k->sight > 0 ? -k->sight : -0.15f, k->out > 0 ? -k->out : k->style == HOLD_PISTOL ? -0.46f : -0.29f }, { 0, 0, 0 } };
     if (bow) aimed = (place){ { 0.045f, -0.105f, -0.60f }, { 5, 8, 12 } };     /* the hand at the string goes past the cheek */
     if (sling) aimed = (place){ { 0.25f, 0.0f, -0.44f }, { 18, 4, -8 } };
     now = mix_place(now, aimed, ease(clampf(h.aim, 0, 1)));
@@ -280,7 +280,8 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
         if (t > 0 && t < 1) { bolt = sinf(t * PI_F); if (slow) now = add_place(now, (place){ { 0, -0.01f, 0.02f }, { 3, 2, -7 } }, bolt); }
     }
 
-    const xform it = place_frame(now);
+    xform it = place_frame(now);
+    it.q = quat_mul(it.q, degrees(0, k->turn, 0));
     bone_pose pose[MAX_BONES_PER_RIG], a[MAX_BONES_PER_RIG], b[MAX_BONES_PER_RIG];
     memcpy(pose, h.bind, sizeof pose);
 
@@ -326,8 +327,10 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     /* A second hand that comes or goes does so quickly but not at once */
     if (h.settled) { const float t = minf(1, dt * 26); if (v3_dist(left.p, h.left.p) > 0.10f) left = mix(h.left, left, t); }
     h.left = left; h.right = right; h.settled = 1;
-    reach(pose, 0, left);
-    reach(pose, 1, right);
+    const vec3 elbow = { 0.55f, -1, 0.25f };
+    reach(pose, 0, left, elbow);
+    /* A stock lies below the eye: the elbow behind it goes down, out of the picture */
+    reach(pose, 1, right, k->out > 0 ? v3_lerp(elbow, v3(0.1f, -1, 0.1f), h.aim) : elbow);
 
     /* Into the world */
     const quat view = quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch));

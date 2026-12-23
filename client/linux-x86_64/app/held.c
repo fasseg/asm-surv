@@ -33,7 +33,7 @@ static const thing things[] = {
     { "tool_drill", HOLD_POWER }, { "tool_chainsaw", HOLD_POWER, "grip_thick", { -0.094f, 0.03f, -0.2f }, { 90, 0, 0 }, .rest = { { 0.05f, -0.04f, -0.02f }, { 10, 5, 0 } } },
     { "wpn_club", HOLD_HAFT }, { "wpn_mace", HOLD_HAFT }, { "wpn_sword", HOLD_BLADE }, { "wpn_machete", HOLD_BLADE }, { "wpn_arc_blade", HOLD_BLADE },
     { "wpn_spear_stone", HOLD_SPEAR, HAFT, { 0, 0, -0.26f }, { 0, 0, 100 } }, { "wpn_spear_metal", HOLD_SPEAR, HAFT, { 0, 0, -0.26f }, { 0, 0, 100 } },
-    { "wpn_sling", HOLD_THROW, .right = HAFT }, { "wpn_grenade", HOLD_THROW, .right = HAFT }, { "wpn_molotov", HOLD_THROW }, { "wpn_mine", HOLD_THROW },
+    { "wpn_sling", HOLD_THROW, .right = HAFT }, { "wpn_grenade", HOLD_THROW, .right = HAFT }, { "wpn_molotov", HOLD_THROW }, { "wpn_mine", HOLD_THROW, .rest = { { 0, 0.02f, 0 }, { 45, 0, 0 } }, .turn = 40 },
     { "wpn_bow", HOLD_BOW, "grip_string", { 0, 0.03f, 0.176f }, .tip = { 0, 0.7f, 0.17212f }, .nock = { 0, 0, 0.17212f }, .bend = 0.3f },
     { "wpn_bow_compound", HOLD_BOW, "grip_string", { 0, 0.03f, 0.165f }, .tip = { 0, 0.5f, 0.16f }, .nock = { 0, 0, 0.16f }, .bend = 0.14f },
     { "wpn_crossbow", HOLD_LONG, FORE, { 0, 0.024f, -0.26f }, { 0, 0, 72 }, .sight = 0.0895f, .kick = 0.6f, .reload = RELOAD_BREECH, .port = { 0, 0.09f, -0.14f }, .tip = { 0.312f, 0.026f, -0.236f }, .nock = { 0, 0.0462f, -0.06f } },
@@ -43,9 +43,9 @@ static const thing things[] = {
     { "wpn_laser_pistol", HOLD_PISTOL, .sight = 0.0945f, .kick = 0.25f },
     { "wpn_smg", HOLD_LONG, FORE, { 0, 0.045f, -0.2f }, { 0, 0, 72 }, .sight = 0.0790f, .kick = 0.45f, .port = { 0, -0.03f, -0.1f }, .travel = 0.03f },
     { "wpn_rifle_auto", HOLD_LONG, "grip_haft", { 0, -0.002f, -0.33f }, { 90, 0, 0 }, .sight = 0.1265f, .kick = 0.6f, .port = { 0, -0.03f, -0.1f }, .travel = 0.05f },
-    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.07f, -0.33f }, { 0, 0, 72 }, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.07f, -0.1f }, .travel = 0.07f },
-    { "wpn_sniper", HOLD_LONG, FORE, { 0, 0.065f, -0.33f }, { 0, 0, 72 }, .sight = 0.1130f, .kick = 1.9f, .port = { 0, 0, -0.1f }, .travel = 0.07f },
-    { "wpn_shotgun", HOLD_LONG, FORE, { 0, 0.02f, -0.36f }, { 0, 0, 72 }, .sight = 0.0735f, .kick = 2.0f, .reload = RELOAD_ROUNDS, .port = { 0, 0, -0.13f }, .travel = 0.08f },
+    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.07f, -0.33f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.07f, -0.1f }, .travel = 0.07f },
+    { "wpn_sniper", HOLD_LONG, FORE, { 0, 0.065f, -0.33f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.1130f, .kick = 1.9f, .port = { 0, 0, -0.1f }, .travel = 0.07f },
+    { "wpn_shotgun", HOLD_LONG, FORE, { 0, 0.02f, -0.36f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.0735f, .kick = 2.0f, .reload = RELOAD_ROUNDS, .port = { 0, 0, -0.13f }, .travel = 0.08f },
     { "wpn_flamethrower", HOLD_HIP, FORE, { 0, 0.028f, -0.3f }, { 0, 0, 72 }, .kick = 0.08f, .port = { 0, -0.05f, -0.1f } },
     { "wpn_launcher", HOLD_HIP, "grip_haft", { 0, -0.018f, -0.225f }, { 90, 0, 0 }, .sight = 0.16f, .kick = 2.4f, .reload = RELOAD_BREECH, .port = { 0, 0.05f, -0.3f } },
     { "wpn_coilgun", HOLD_LONG, FORE, { 0, 0.055f, -0.32f }, { 0, 0, 72 }, .sight = 0.14f, .kick = 0.9f },
@@ -98,10 +98,13 @@ thing held_find(int model, xform *inside, float *size) {
         *inside = (xform){ v3_mul(quat_rotate(q, mid), -*size), q };
         inside->p.z -= 0.1f * minf(1, longest * *size / 0.3f);
     } else if (y < minf(x, z) * 0.62f && has_clip(flat[0])) {
-        /* Flat things by the narrow end, thumb on top. EDGE and ASIDE in arms.rs */
+        /* Flat things by the narrow end, held up with the thumb on the near side. EDGE and ASIDE in arms.rs */
         *size = minf(minf(0.12f / longest, 0.026f / maxf(y, 0.001f)), 1);
         k.right = clip_for(flat, COUNT(flat), y * *size, &r);
-        const quat aside = quat_axis(v3(0, 1, 0), -55 * PI_F / 180), q = z > x ? quat_mul(aside, quat_axis(v3(0, 1, 0), PI_F * 0.5f)) : aside;
+        const quat aside = quat_axis(v3(0, 1, 0), -55 * PI_F / 180);
+        /* The rope's loose end goes to the far side */
+        const quat q = quat_mul(aside, quat_axis(v3(0, 1, 0), (z > x ? PI_F * 0.5f : 0) + (strcmp(m->name, "item_rope") ? 0 : PI_F)));
+        k.rest = (place){ { 0, 0.02f, 0 }, { 60, 0, 0 } }; k.turn = 40;
         inside->q = q;
         inside->p = v3_add(v3_mul(quat_rotate(q, mid), -*size), quat_rotate(aside, v3(0.028f - maxf(x, z) * *size, 0, 0)));
     } else {

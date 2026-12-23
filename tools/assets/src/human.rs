@@ -430,7 +430,8 @@ impl Human {
     /// Carries things made for this body over to another one: moves them as the skin nearby moves.
     /// `soft` is how far away skin still counts, `snug` how much closer loose things sit, metres.
     pub fn refit(&self, to: &Self, m: &mut MeshData, soft: f32, snug: f32) {
-        let neck = self.skeleton.world(&self.skeleton.bind())[self.skeleton.find("neck")].translation.y;
+        let joint = |name: &str| self.skeleton.world(&self.skeleton.bind())[self.skeleton.find(name)].translation;
+        let (neck, shoulder) = (joint("neck").y, joint("upper_arm_r").x);
         let moved = |p: Vec3| {
             let near = (0..13380).map(|v| self.pos[v].distance_squared(p)).fold(f32::INFINITY, f32::min).sqrt();
             let h = soft.max(near * 0.3);
@@ -448,7 +449,10 @@ impl Human {
             // Below the head it sits closer: her clothes underneath are thinner than his
             let off = q - skin / weight.max(1e-9);
             let far = off.length();
-            q - off.normalize_or_zero() * (snug * fade(0.01, 0.05, far) * fade(neck, neck - 0.04, p.y))
+            // Bare arms leave the most room, but some of it stays
+            let arm = fade(shoulder + 0.02, shoulder + 0.1, p.x.abs());
+            let much = snug * fade(0.01, 0.05, far) * (1.0 + 1.6 * arm);
+            q - off.normalize_or_zero() * (much.min(0.55 * far) * fade(neck, neck - 0.04, p.y))
         };
         let done: Vec<(Vec3, Vec3)> = m
             .pos

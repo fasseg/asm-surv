@@ -16,11 +16,13 @@ typedef struct thing {
     const char *model; style style;
     const char *left; vec3 left_at, left_turn;              /* where and how the second hand holds it */
     float sight;                                            /* height of the line of sight above the grip, 0 = as it is */
+    float out;                                              /* aiming: how far the grip is before the eye, 0 = as usual */
     float kick;                                             /* recoil, 1 = a rifle */
     reload_kind reload; vec3 port;                          /* where the second hand puts the ammunition */
     float travel;                                           /* of the bolt or slide, metres */
     const char *right;                                      /* instead of the style's */
     place rest;                                             /* added to the style's */
+    float turn;                                             /* then turned about its own upright axis, first person only */
     vec3 tip, nock; float bend;                             /* the string's end and middle, how far the limbs go (radians) */
 } thing;
 
