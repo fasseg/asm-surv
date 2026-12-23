@@ -1,6 +1,10 @@
 #include "net/proto.h"
 #include <stddef.h>
 
+/* What a doing_arg may be on the wire: every emote has to fit */
+enum { DOING_ARG_MAX = 15 };
+static_assert(EMOTE_COUNT - 1 <= DOING_ARG_MAX, "an emote would not cross the wire");
+
 #define F(field) bits_float(b, &(field))
 #define Q(field, lo, hi, n) bits_quant(b, &(field), lo, hi, n)
 
@@ -182,7 +186,7 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
             BITS_UINT(b, a->hits, 0, 255); BITS_UINT(b, a->hit_from, 0, 3);
             u32 busy = a->doing != DOING_NONE;
             bits_flag(b, &busy);
-            if (busy) { BITS_UINT(b, a->doing, 1, DOING_COUNT - 1); BITS_UINT(b, a->doing_arg, 0, 15); BITS_UINT(b, a->doing_since, 0, 0xffff); }
+            if (busy) { BITS_UINT(b, a->doing, 1, DOING_COUNT - 1); BITS_UINT(b, a->doing_arg, 0, DOING_ARG_MAX); BITS_UINT(b, a->doing_since, 0, 0xffff); }
             else if (!b->writing) a->doing = a->doing_arg = 0, a->doing_since = 0;
         } else { BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15); }
     }
@@ -340,7 +344,7 @@ void proto_own_show_x(bitio *b, own_show *m) {
     bits_uint(b, &m->look, 0, LOOK_MAX); BITS_UINT(b, m->hits, 0, 255); BITS_UINT(b, m->hit_from, 0, 3);
     BITS_UINT(b, m->doing, 0, DOING_COUNT - 1);
     if (!m->doing) return;
-    BITS_UINT(b, m->doing_arg, 0, 15); tick_x(b, &m->since); tick_x(b, &m->until);
+    BITS_UINT(b, m->doing_arg, 0, DOING_ARG_MAX); tick_x(b, &m->since); tick_x(b, &m->until);
     F(m->yaw); vec_x(b, &m->stood);
 }
 void proto_own_box_x(bitio *b, own_box *m, const content *c) {
