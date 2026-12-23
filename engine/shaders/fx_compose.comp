@@ -164,7 +164,21 @@ void main() {
         }
         const float shadow = toWater < 200.0 ? sunShadow(g, w, vec3(0, 1, 0), noise, 2) : 1.0;
         const vec3 h = normalize(g.sunDir - dir);
-        const float glint = pow(max(dot(n, h), 0.0), mix(900.0, 120.0, smoothstep(10.0, 500.0, toWater))) * 9.0;
+        float nh = dot(n, h), sharp = 1.0;
+        if (nh > 0.9 && toWater < 40.0) {
+            // Close by the sun's image is small, and ripples too fine for the waves scatter it into glitter:
+            // on a calm pond it was one white blob
+            const float close = smoothstep(40.0, 8.0, toWater), e = 0.2;
+            vec2 ripple = vec2(0.0);
+            for (int i = 0; i < 2; i++) {
+                const vec2 q = w.xz * (i == 0 ? 31.0 : 73.0) + g.time * (i == 0 ? vec2(1.7, 1.1) : vec2(-2.3, 2.9));
+                const float r = vnoise(q);
+                ripple += vec2(vnoise(q + vec2(e, 0)) - r, vnoise(q + vec2(0, e)) - r) / e;
+            }
+            nh = dot(normalize(n + vec3(ripple.x, 0.0, ripple.y) * 0.03 * close), h);
+            sharp = mix(1.0, 5.0, close);
+        }
+        const float glint = pow(max(nh, 0.0), mix(900.0, 120.0, smoothstep(10.0, 500.0, toWater)) * sharp) * 9.0;
         color = mix(refracted, mirror, fresnel) + (under ? 0.0 : glint * shadow * fresnel * 3.0) * e.sunColor;
         // Foam where it gets shallow and on wave crests in a storm
         if (!under) {
