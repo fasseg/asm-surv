@@ -133,7 +133,7 @@ Upgrading costs the full price of the better piece and makes it whole again. Rep
 
 ## Power, water and item networks
 
-Choose the line tool with Q, click one device, then the other. A link is at most 25 m long.
+Choose the line tool with Q, click one device, then the other. A link is at most 25 m long. Every link is there to see: a power line is a cable, a water line a blue pipe, and goods ride from box to box on rollers and the conveyor. In building mode coloured lines mark them: yellow for power, blue for water, green for items.
 
 **Power.** The network uses sun and wind first, then generators, then batteries. If there is too little, everybody gets the same smaller share. A Fuel generator gives 1500 W and burns only what is needed. A Wind turbine gives up to 600 W, a Solar panel up to 250 W and nothing at night. A Battery stores 1000 Wh. Power units are quick: 100 Wh run a 100 W device for one real minute.
 
