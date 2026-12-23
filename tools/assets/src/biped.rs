@@ -1095,7 +1095,8 @@ impl<'a> Animator<'a> {
         }
         for (i, on) in on.iter().enumerate() {
             let Some(start) = (0..n).find(|f| !on[*f] && on[(f + 1) % n]) else { continue };
-            let at: Vec<Vec3> = poses.iter().map(|p| p.feet[i].at).collect();
+            // The toes are what stays where it is; the ankle goes over them
+            let at: Vec<Vec3> = world.iter().map(|w| w[sides[i].1]).collect();
             let mut shift = vec![Vec3::ZERO; n];
             // Stays on the ground, each with where it ends
             let mut runs: Vec<(usize, usize)> = Vec::new();

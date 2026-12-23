@@ -221,7 +221,7 @@ const MOVES: &[&str] = &[
     "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
     "pickup", "pickup_table", "eat", "drink", "interact", "open", "work", "kneel_in", "work_kneel", "kneel_out", "chop", "plant", "water", "push", "carry", "drive",
     "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "lie_in", "sleep", "sleep_ground", "lie_out",
-    "wave_l", "point_l", "salute_l", "drink_l", "pickup_l",
+    "wave_l", "point_l", "salute_l", "drink_l", "eat_l", "pickup_l",
     "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
 ];
 
@@ -292,7 +292,8 @@ fn feet_hold_the_ground() {
             for (frame, toes) in crate::retarget::planted(s, c) {
                 let slide = ((toes - speed) * glam::vec3(1.0, 0.0, 1.0)).length();
                 // Who shambles after the player is looked at for long: their walk holds best of all.
-                let most = if s.name == "mutant" && c.name == "walk" { 0.15 } else { 0.15 * speed.length() + 0.25 };
+                // The crouched steps are locked to the ground (lock_feet).
+                let most = if s.name == "mutant" && c.name == "walk" { 0.15 } else if c.name.starts_with("crouch") { 0.05 } else { 0.15 * speed.length() + 0.25 };
                 assert!(slide < most, "{} {} frame {frame}: a planted foot slides at {slide:.2} m/s", s.name, c.name);
             }
         }
@@ -303,7 +304,7 @@ fn feet_hold_the_ground() {
 fn left_handed_clips_mirror_the_right_handed() {
     let [person, _, _, woman] = people();
     for s in [person, woman] {
-        for name in ["wave", "point", "salute", "drink", "pickup"] {
+        for name in ["wave", "point", "salute", "drink", "eat", "pickup"] {
             let clip = |n: &str| s.clips.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("{} has no {n}", s.name));
             let (right, left) = (clip(name), clip(&format!("{name}_l")));
             assert_eq!(right.frames.len(), left.frames.len());

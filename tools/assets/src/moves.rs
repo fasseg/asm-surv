@@ -280,7 +280,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
             all.push(own.sleep_ground(&lay.frames[0]));
             all.push(own.sit_ground());
             // Who holds something in the right hand does these with the left.
-            for name in ["wave", "point", "salute", "drink", "pickup"] {
+            for name in ["wave", "point", "salute", "drink", "eat", "pickup"] {
                 let clip = all.iter().find(|c| c.name == name).expect("made above");
                 all.push(mirrored(s, clip, &format!("{name}_l")));
             }
