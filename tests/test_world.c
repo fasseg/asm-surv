@@ -134,12 +134,34 @@ static u32 check_world(u64 seed, int pictures) {
 
     /* Everything together in the physics: loot lies free and on a floor, nodes grow outside of buildings. */
     phys *p = phys_create(t);
+    int lying = 0, leaning = 0;
     for (int i = 0; i < l->prop_count; i++) {
         const prop *q = l->props + i; const model_def *m = con.models + q->model;
         CHECK(q->model < con.model_count && fabsf(q->pos.x) < WORLD_HALF && fabsf(q->pos.z) < WORLD_HALF && q->scale > 0, "prop %d", i);
-        CHECK(phys_add(p, BODY_PROP, (u32)i, q->pos, q->yaw, q->scale, con.boxes + m->box_first, m->box_count) != PHYS_NONE, "physics full");
+        /* What lies on a slope lies on it with all four corners, and its physics follows in steps */
+        static box steps[16384]; static int step_count;
+        const int cut = prop_boxes(q, con.boxes + m->box_first, m->box_count, steps + step_count, (int)COUNT(steps) - step_count);
+        CHECK(phys_add(p, BODY_PROP, (u32)i, q->pos, q->yaw, q->scale, cut ? steps + step_count : con.boxes + m->box_first, cut ? cut : m->box_count) != PHYS_NONE, "physics full");
+        step_count += cut;
+        CHECK(fabsf(v3_len(q->up) - 1) < 1e-3f && q->up.y > 0.9f && (m->lies || q->up.y == 1), "%s leans by %f %f %f", m->id, q->up.x, q->up.y, q->up.z);
+        if (m->lies) {
+            float hx = 0, hz = 0, top = 0; lying++;
+            for (int k = 0; k < m->box_count; k++) { const box *o = con.boxes + m->box_first + k; hx = maxf(hx, fabsf(o->center.x) + o->half.x); hz = maxf(hz, fabsf(o->center.z) + o->half.z); top = maxf(top, o->center.y + o->half.y); }
+            for (int k = 0; k < 4; k++) {
+                const vec3 c = v3_add(q->pos, quat_rotate(prop_turn(q), v3(k & 1 ? hx * 0.9f : -hx * 0.9f, 0, k & 2 ? hz * 0.9f : -hz * 0.9f)));
+                CHECK(c.y - terrain_height(t, c.x, c.z) < 0.15f, "a corner of %s at %.0f %.0f hangs %.2f m in the air", m->id, q->pos.x, q->pos.z, c.y - terrain_height(t, c.x, c.z));
+            }
+            if (m->box_count == 1 && cut) for (int k = -1; k <= 1; k += 2) {       /* the roof at both ends is where it is seen */
+                const vec3 roof = v3_add(q->pos, quat_rotate(prop_turn(q), hx > hz ? v3((float)k * hx * 0.8f, top, 0) : v3(0, top, (float)k * hz * 0.8f)));
+                ray_hit h; leaning++;
+                CHECK(phys_raycast(p, v3_add(roof, v3(0, 3, 0)), v3(0, -1, 0), 8, BODY_BIT(BODY_PROP), PHYS_NONE, &h) && h.owner == (u32)i && fabsf(h.pos.y - roof.y) < 0.3f,
+                      "the roof of %s at %.0f %.0f is not where it shows", m->id, q->pos.x, q->pos.z);
+            }
+        }
         CHECK(fabsf(q->pos.y - terrain_height(t, q->pos.x, q->pos.z)) < 3, "%s floats by %f", m->id, q->pos.y - terrain_height(t, q->pos.x, q->pos.z));
     }
+    printf("  %d things lie on the ground, the roofs of %d leaning ones were looked for\n", lying, leaning / 2);
+    CHECK(lying > 300 && leaning > 100, "nothing lies on a slope");
     for (int i = 0; i < l->loot_count; i++) {
         const loot_spawn *s = l->loot + i; const model_def *m = con.models + con.loot[s->table].model; u32 hit;
         CHECK(s->table < con.loot_count, "loot %d", i);

@@ -377,6 +377,7 @@ model spike_trap {
   box 0 0.35 0 1.4 0.35 0.4
 }
 model sandbags {
+  lies
   box 0 0.45 0 1.2 0.45 0.35
 }
 model table {
@@ -457,6 +458,7 @@ model scrap_heap {
   box 0 0.5 0 1.1 0.5 1
 }
 model car_wreck {
+  lies
   box 0 0.7 0 1 0.7 2.2
 }
 model clay_mound {
@@ -503,18 +505,23 @@ model ruin_floor {
   box 0 0.15 0 3 0.15 3
 }
 model rubble_pile {
+  lies
   box 0 0.5 0 1.8 0.5 1.6
 }
 model concrete_barrier {
+  lies
   box 0 0.45 0 1 0.45 0.25
 }
 model shipping_container {
+  lies
   box 0 1.3 0 1.22 1.3 3.05
 }
 model bus_wreck {
+  lies
   box 0 1.4 0 1.25 1.4 5
 }
 model truck_wreck {
+  lies
   box 0 1.3 0 1.2 1.3 3.5
 }
 model fuel_pump {
@@ -527,6 +534,7 @@ model billboard {
   box 0 3 0 3 3 0.2
 }
 model pipe_large {
+  lies
   box 0 0.8 0 0.8 0.8 3
 }
 model storage_tank {
@@ -548,6 +556,7 @@ model antenna_dish {
   box 0 1.6 0 1.5 1.6 1.5
 }
 model helicopter_wreck {
+  lies
   box 0 1.3 0 1.4 1.3 4.5
 }
 model tent {

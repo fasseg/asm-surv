@@ -5,6 +5,8 @@
 
 /* A mask over the region, one cell per 2 m sample square. */
 enum { MASK_ROAD = 1, MASK_BUILT = 2, MASK_THING = 4, MAX_SOLIDS = 512 };
+#define LIE_STEEPEST 0.927f             /* the least `up.y` of what lies on a slope: 22 degrees */
+#define LEAN_STEP 0.3f                  /* height of the steps a leaning prop's physics boxes are cut into */
 
 typedef struct solid { float x, z, hx, hz, s, c; } solid;       /* footprint in the world */
 typedef struct builder {
@@ -21,7 +23,7 @@ static float ground_at(const builder *b, float x, float z) { return terrain_heig
 static void prop_at(builder *b, const char *id, place at, float scale) {
     const int m = content_find_model(b->c, id);
     if (m < 0 || b->out->prop_count == MAX_PROPS) return;
-    b->out->props[b->out->prop_count++] = (prop){ (u16)m, b->site ? (u16)b->site_index : NO_POI, at.pos, at.yaw, scale };
+    b->out->props[b->out->prop_count++] = (prop){ (u16)m, b->site ? (u16)b->site_index : NO_POI, at.pos, at.yaw, scale, { 0, 1, 0 } };
 }
 static float reach_of(const model_def *m, const content *c, float *hx, float *hz) {
     *hx = *hz = 0.3f;
@@ -68,10 +70,40 @@ static int put(builder *b, const char *id, place at, float gap, int road_ok) {
     prop_at(b, id, at, 1);
     return 1;
 }
-/* Scenery on uneven or flat ground, sunk a little. */
+/* The plane through the ground under the four corners of a footprint: its height in the middle and its normal.
+ * Returns how far the corners are off it, which is the ground's twist. */
+static float ground_plane(const builder *b, place at, float hx, float hz, float *height, vec3 *up) {
+    float h[4];
+    for (int i = 0; i < 4; i++) { const vec3 c = yaw_rotate(v3(i & 1 ? hx : -hx, 0, i & 2 ? hz : -hz), at.yaw); h[i] = ground_at(b, at.pos.x + c.x, at.pos.z + c.z); }
+    const float along_x = (h[1] + h[3] - h[0] - h[2]) / (4 * hx), along_z = (h[2] + h[3] - h[0] - h[1]) / (4 * hz);
+    *height = (h[0] + h[1] + h[2] + h[3]) / 4;
+    *up = yaw_rotate(v3_norm(v3(-along_x, 1, -along_z)), at.yaw);
+    return fabsf(h[0] - h[1] - h[2] + h[3]) / 4;
+}
+/* Scenery on uneven or flat ground, sunk a little. What lies on the ground takes its slope: a wreck that stood level on a
+ * hill would be buried at one end and float at the other. Where and whether it stands is decided as before the slope was
+ * looked at, so that the rest of a world stays as it was. */
 static int stand(builder *b, const char *id, place f, float x, float z, float yaw, int road_ok) {
     place at = in(f, x, 0, z, yaw); at.pos.y = ground_at(b, at.pos.x, at.pos.z) - 0.04f;
-    return put(b, id, at, 0.3f, road_ok);
+    const int m = content_find_model(b->c, id);
+    if (m < 0 || !b->c->models[m].lies) return put(b, id, at, 0.3f, road_ok);
+    float hx, hz, height; vec3 up; reach_of(b->c->models + m, b->c, &hx, &hz);
+    /* A twisted ground carries it on two corners: down it goes until those are in */
+    float sink = 0.05f + ground_plane(b, at, hx * 0.85f, hz * 0.85f, &height, &up);
+    if (up.y < LIE_STEEPEST) {              /* steeper than anything lies: as steep as it goes, dug in uphill */
+        const float flat = sqrtf(1 - up.y * up.y), most = sqrtf(1 - LIE_STEEPEST * LIE_STEEPEST);
+        const vec3 down = yaw_rotate(v3(up.x / flat, 0, up.z / flat), -at.yaw);
+        sink += (flat / up.y - most / LIE_STEEPEST) * (fabsf(down.x) * hx + fabsf(down.z) * hz) * 0.85f;
+        up = v3(up.x * most / flat, LIE_STEEPEST, up.z * most / flat);
+    }
+    /* Flat tyres and soft ground: nothing stands quite as the slope has it. Not from the dice, which the rest of the world shares */
+    const u32 h = hash_u32((u32)(int)(at.pos.x * 16) * 73856093u ^ (u32)(int)(at.pos.z * 16) * 19349663u);
+    up = v3_norm(v3_add(up, yaw_rotate(v3(((float)(h & 255) / 255 - 0.5f) * 0.05f, 0, ((float)(h >> 8 & 255) / 255 - 0.5f) * 0.02f), at.yaw)));
+    at.pos.y = height - sink;
+    const int before = b->out->prop_count;
+    if (!put(b, id, at, 0.3f, road_ok)) return 0;
+    if (b->out->prop_count > before) b->out->props[before].up = up;
+    return 1;
 }
 
 /* ---- loot ---- */
@@ -620,4 +652,23 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     outcrops(b);
     leftovers(b);
     free(mask); free(b); free(plan);
+}
+
+int prop_boxes(const prop *p, const box *model, int count, box *out, int max) {
+    if (p->up.y > 0.9998f) return 0;
+    const vec3 up = yaw_rotate(p->up, -p->yaw), axis = v3(up.z, 0, -up.x);              /* the lean in the prop's own frame */
+    const quat lean = quat_axis(v3_norm(axis), atan2f(v3_len(axis), up.y));
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+        const box *q = model + i;
+        const int nx = clampi((int)ceilf(2 * q->half.x * p->scale * fabsf(up.x / up.y) / LEAN_STEP), 1, 6);
+        const int nz = clampi((int)ceilf(2 * q->half.z * p->scale * fabsf(up.z / up.y) / LEAN_STEP), 1, 12);
+        for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++, n++) {
+            if (!out) continue;
+            if (n == max) return n;
+            const vec3 c = v3(q->center.x + q->half.x * ((float)(2 * x + 1) / (float)nx - 1), q->center.y, q->center.z + q->half.z * ((float)(2 * z + 1) / (float)nz - 1));
+            out[n] = (box){ quat_rotate(lean, c), v3(q->half.x / (float)nx, q->half.y, q->half.z / (float)nz) };
+        }
+    }
+    return n;
 }

@@ -256,6 +256,7 @@ typedef struct sim {
     terrain *ground;
     world_layout *layout;
     phys *phys;
+    box *lean_boxes;                       /* of the props that lie on slopes, see prop_boxes. Made with the physics */
     sim_event events[MAX_EVENTS]; int event_count;
     sim_refusal refusals[MAX_REFUSALS]; int refusal_count;   /* of this tick, like events */
     u32 refusals_lost;                     /* beyond REFUSALS_EACH for one player in one tick: counted here, never reset */

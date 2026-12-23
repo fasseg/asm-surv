@@ -36,7 +36,17 @@ extern const char *const poi_names[POI_KIND_COUNT];
 typedef struct poi { u8 kind, biome; float radius; vec3 pos; float yaw; } poi;
 
 /* Static props: ruins, wrecks, rocks that can't be harvested. */
-typedef struct prop { u16 model; u16 poi; vec3 pos; float yaw, scale; } prop;             /* model = index into content.models */
+typedef struct prop { u16 model; u16 poi; vec3 pos; float yaw, scale; vec3 up; } prop;    /* model = index into content.models. up: (0,1,0) unless it lies on a slope */
+/* Its turn in the world: about the upright axis first, then leant the short way until its own up is `up` */
+static inline quat prop_turn(const prop *p) {
+    const vec3 axis = v3(p->up.z, 0, -p->up.x);
+    const float l = v3_len(axis);
+    return l < 1e-5f ? quat_yaw(p->yaw) : quat_mul(quat_axis(v3_mul(axis, 1 / l), atan2f(l, p->up.y)), quat_yaw(p->yaw));
+}
+struct box;
+/* Physics boxes only turn about the upright axis, so a leaning prop gets its model's boxes cut into upright steps that follow
+ * the lean. Returns how many that makes, 0 if it stands upright and the model's own boxes do. out 0 only counts. */
+int prop_boxes(const prop *p, const struct box *model, int count, struct box *out, int max);
 typedef struct loot_spawn { u16 table; u16 poi; vec3 pos; float yaw; } loot_spawn;        /* table = index into content.loot */
 typedef struct node_spawn { u16 type; vec3 pos; float yaw, scale; } node_spawn;           /* type = index into content.nodes */
 

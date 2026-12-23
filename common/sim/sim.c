@@ -126,7 +126,17 @@ static void add_model(sim *s, body_kind kind, u32 owner, int model, vec3 pos, fl
 static void add_bodies(sim *s) {
     const world_layout *const w = s->layout;
     static const box corpse_box = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } };
-    for (int i = 0; i < w->prop_count; i++) add_model(s, BODY_PROP, (u32)i, w->props[i].model, w->props[i].pos, w->props[i].yaw, w->props[i].scale);
+    int leaning = 0, next = 0;
+    for (int i = 0; i < w->prop_count; i++) { const model_def *m = &s->c->models[w->props[i].model]; leaning += prop_boxes(&w->props[i], &s->c->boxes[m->box_first], m->box_count, 0, 0); }
+    free(s->lean_boxes);
+    s->lean_boxes = leaning ? malloc((size_t)leaning * sizeof(box)) : 0;
+    if (leaning && !s->lean_boxes) die("out of memory");
+    for (int i = 0; i < w->prop_count; i++) {
+        const prop *p = &w->props[i]; const model_def *m = &s->c->models[p->model];
+        const int n = prop_boxes(p, &s->c->boxes[m->box_first], m->box_count, s->lean_boxes + next, leaning - next);
+        if (n) { phys_add(s->phys, BODY_PROP, (u32)i, p->pos, p->yaw, p->scale, s->lean_boxes + next, n); next += n; }
+        else add_model(s, BODY_PROP, (u32)i, p->model, p->pos, p->yaw, p->scale);
+    }
     for (int i = 0; i < w->loot_count; i++)
         if (w->loot[i].table < s->c->loot_count) add_model(s, BODY_LOOT, (u32)i, s->c->loot[w->loot[i].table].model, w->loot[i].pos, w->loot[i].yaw, 1);
     for (int i = 0; i < w->node_count; i++) node_add_body(s, (u32)i);
@@ -289,6 +299,7 @@ sim *sim_create(const content *c, u64 seed) {
 void sim_destroy(sim *s) {
     if (!s) return;
     phys_destroy(s->phys);
+    free(s->lean_boxes);
     free(s->base_cells);
     build_forget(s);
     rooms_forget(s);
@@ -413,7 +424,7 @@ void sim_copy_state(const sim *s, sim *into) {
     /* ... and the records of everybody who was ever here are the last thing in it. Nothing is asked of `into`: what
      * lies above people_top there is read by nobody either */
     memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)s->people_top - after_containers);
-    into->phys = 0; into->ground = 0; into->base_cells = 0;
+    into->phys = 0; into->ground = 0; into->base_cells = 0; into->lean_boxes = 0;
     into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stamps = 0;
 }
 

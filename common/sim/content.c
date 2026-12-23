@@ -384,6 +384,7 @@ static int model_key(loader *l, void *object) {
     const def_key *const k = l->key;
     content *const c = l->c;
     float v[6];
+    if (!strcmp(k->name, "lies")) { m->lies = 1; return 1; }
     if (strcmp(k->name, "box")) return 0;
     if (k->count != 6) return fail(l, "box needs a centre and a half size, six numbers");
     if (c->box_count == MAX_MODEL_BOXES) return fail(l, "more than %d boxes in total", MAX_MODEL_BOXES);

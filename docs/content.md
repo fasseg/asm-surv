@@ -8,7 +8,7 @@ A key may appear once unless marked *repeats*. Name lists (stats, slots, station
 `name`, `class` CLASS... (none: matches no class ingredient, used for raw ore and hide), `hardness flexibility conductivity heat_resist density insulation` 0..10, `color` r g b (linear).
 
 ## model
-`box` cx cy cz hx hy hz, *repeats*.
+`box` cx cy cz hx hy hz, *repeats*. `lies` (no value): scenery of this model lies on the ground as it slopes, like wrecks and barriers, instead of standing upright.
 
 ## item
 - `name`, `desc`, `kind`, `era`, `model`, `weight` (kg)

@@ -469,7 +469,10 @@ static void cell_set(int ring, int cell, int on) {
     for (u32 i = f[cell]; i < f[cell + 1]; i++) {
         const u32 n = cell_items[STATIC_PROP][ring][i];
         const prop *p = &world->layout->props[n];
-        if (on) prop_vis[n] = vis_create_content(prop_look(p, n), p->pos, p->yaw, p->scale, TINT_DEFAULT); else vis_free(&prop_vis[n]);
+        const int look = prop_look(p, n);
+        if (!on) vis_free(&prop_vis[n]);
+        else if (look >= 0 && look < MAX_MODELS && g_assets.model_of[look] != NONE16) prop_vis[n] = vis_create(g_assets.model_of[look], p->pos, prop_turn(p), p->scale, TINT_DEFAULT);
+        else prop_vis[n] = (vis){ 0 };
     }
 }
 

@@ -11,7 +11,7 @@ typedef enum era { ERA_STONE, ERA_SCRAP, ERA_INDUSTRIAL, ERA_ELECTRONIC, ERA_FUS
 extern const char *const era_names[ERA_COUNT];
 
 /* model NAME { box cx cy cz hx hy hz ... } in common/data/models.def. Every mesh in the game pak has a line there. */
-typedef struct model_def { char id[40]; u16 box_first, box_count; float radius, height; } model_def;
+typedef struct model_def { char id[40]; u16 box_first, box_count; float radius, height; u8 lies; /* on the ground as it slopes: wrecks, barriers */ } model_def;
 
 /* --- materials: what things are made of --- */
 #define MATERIAL_CLASSES(X) X(wood) X(stone) X(metal) X(fiber) X(leather) X(polymer) X(ceramic) X(composite) X(bone) X(glass) X(circuit) X(fuel) X(organic) X(chemical)
