@@ -77,9 +77,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
                   (0.019, 0.085), (0.019, 0.089), (0.0205, 0.091), (0.0205, 0.097), (0.0175, 0.101), (0.0065, 0.101), (0.0055, 0.08), (0.0, 0.08)],
                 30, TAU);
         }).drop(),
-        "water" => {
-            b.scan("plastic_bottle_gallon", &[], 5000, t(0.0, 0.0, 0.0));
-        }
         "oilcan" => {
             b.scan("small_oil_can_01", &[], 4500, t(0.0, 0.0, 0.0));
         }
@@ -124,7 +121,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             });
         }
         "injector" => {
-            for (i, m) in ["glow_green", "glow_cyan"].into_iter().enumerate() {
+            for (i, m) in ["glow_green", "glow_green"].into_iter().enumerate() {
                 b.at(t(0.0, 0.011, 0.022 - 0.044 * i as f32) * ry(12.0 - 30.0 * i as f32) * rz(90.0), |b| {
                     b.mat("composite_white").lathe(&[(0.0, -0.062), (0.0085, -0.062), (0.0105, -0.06), (0.0105, -0.03), (0.0092, -0.027)], 24, TAU);
                     b.mat(m).cyl_y([0.0, -0.03, 0.0], 0.0068, 0.046, 18);
@@ -388,12 +385,12 @@ impl B {
 }
 
 /// Runs `f` with y turned into a horizontal direction, `turn` degrees from -z.
-fn lying(b: &mut B, at: Vec3, turn: f32, f: impl FnOnce(&mut B)) {
+pub fn lying(b: &mut B, at: Vec3, turn: f32, f: impl FnOnce(&mut B)) {
     b.at(t(at.x, at.y, at.z) * ry(-turn) * rx(-90.0), f);
 }
 
 /// Label bent around an upright cylinder, facing the viewer.
-fn around(b: &mut B, r: f32, y0: f32, y1: f32, degrees: f32, name: &str) {
+pub fn around(b: &mut B, r: f32, y0: f32, y1: f32, degrees: f32, name: &str) {
     let n = 14;
     let q = label(name);
     b.mat("label").at(ry(20.0), |b| {
@@ -482,7 +479,7 @@ fn hide(b: &mut B) {
 }
 
 /// Uneven lump; `rough` is the share of the radius by which it varies.
-fn lump(b: &mut B, mat: &str, p: Vec3, r: f32, rough: f32, crease: f32) {
+pub fn lump(b: &mut B, mat: &str, p: Vec3, r: f32, rough: f32, crease: f32) {
     let seed = b.rng.range(0.0, 90.0);
     let rings: Vec<Vec<Vec3>> = (0..=9)
         .map(|i| {
@@ -512,7 +509,7 @@ fn ore(b: &mut B, stone: &str, metal: &str) {
     }
 }
 
-fn ingots(b: &mut B, mat: &str) {
+pub fn ingots(b: &mut B, mat: &str) {
     for (p, turn) in [(vec3(-0.037, 0.0, 0.0), 2.0f32), (vec3(0.037, 0.0, 0.004), -3.0), (vec3(0.002, 0.0435, 0.0), 4.0)] {
         b.mat(mat).vary().at(t(p.x, p.y, p.z) * ry(turn), |b| {
             let ring = |z: f32, k: f32| -> Vec<Vec3> {

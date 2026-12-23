@@ -10,7 +10,6 @@ use crate::texgen::label;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
-        "item_bag" => sack(b, 0.13, 0.24),
         "item_plate" => {
             for i in 0..3 {
                 let turn = b.rng.range(-9.0, 9.0);
@@ -63,22 +62,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "item_can" => {
             b.scan_in("can_rusted", &[], 1800, ry(-60.0), vec3(0.0, 0.06, 0.0), Vec3::splat(0.06));
-        }
-        "item_bottle" => {
-            b.mat("glass_green").lathe(
-                &[(0.0, 0.0), (0.034, 0.0), (0.037, 0.006), (0.037, 0.14), (0.031, 0.165), (0.0145, 0.2), (0.0135, 0.245)], 24, TAU);
-            b.mat("plastic_blue").lathe(&[(0.0165, 0.238), (0.0165, 0.262), (0.0, 0.264)], 18, TAU);
-            b.mat("label").at(ry(30.0), |b| {
-                let n = 8;
-                for i in 0..n {
-                    let a = |i: i32| -1.0 + 2.0 * i as f32 / n as f32;
-                    let p = |a: f32, y: f32| vec3(a.sin() * 0.0375, y, a.cos() * 0.0375);
-                    let r = label("water");
-                    let u = |i: i32| r[0] + r[2] * i as f32 / n as f32;
-                    b.card([p(a(i), 0.05), p(a(i + 1), 0.05), p(a(i + 1), 0.09), p(a(i), 0.09)],
-                        [vec2(u(i), r[1] + r[3]), vec2(u(i + 1), r[1] + r[3]), vec2(u(i + 1), r[1]), vec2(u(i), r[1])], None);
-                }
-            });
         }
         "item_meat" => {
             let mut rings = Vec::new();
@@ -202,21 +185,6 @@ fn folded(b: &mut B, w: f32, h: f32, d: f32) {
         let y = h * (-0.5 + 0.5 * i as f32);
         b.cube(vec3(0.0, y, d - 0.002), vec3(w * 0.98, h * 0.16, 0.007), 0.002);
     }
-}
-
-fn sack(b: &mut B, r: f32, h: f32) {
-    let mut rings = Vec::new();
-    let profile = [(0.35, 0.0), (0.8, 0.01), (1.0, 0.12), (1.04, 0.35), (0.95, 0.6), (0.62, 0.82), (0.3, 0.92), (0.42, 1.02), (0.55, 1.1)];
-    for (k, y) in profile {
-        rings.push((0..18).rev().map(|i| {
-            let a = i as f32 / 18.0 * TAU;
-            let fold = 1.0 + 0.07 * (a * 5.0 + y * 3.0).sin() * (0.4 + y) + b.rng.range(-0.02, 0.02);
-            vec3(a.cos() * r * k * fold, y * h, a.sin() * r * k * fold * 0.85)
-        }).collect::<Vec<_>>());
-    }
-    b.mat("burlap").loft(&rings, true, true, 80.0);
-    b.mat("rope").wrap(vec3(0.0, h * 0.89, 0.0), vec3(0.0, h * 0.95, 0.0), r * 0.34, 0.005, 3);
-    b.cable(&[vec3(r * 0.3, h * 0.92, 0.02), vec3(r * 0.6, h * 0.8, 0.05), vec3(r * 0.75, h * 0.6, 0.09)], 0.005, 6);
 }
 
 fn medkit(b: &mut B, w: f32, h: f32, d: f32) {

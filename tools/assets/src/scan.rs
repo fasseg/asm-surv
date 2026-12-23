@@ -42,7 +42,7 @@ const SCANS: &[&str] = &[
     "plastic_monobloc_chair_01", "metal_stool_01", "hand_truck",
     "medical_box", "vintage_microwave", "classic_laptop", "retro_multimeter",
     "Lantern_01",
-    "plastic_bottle_gallon", "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin",
+    "sweet_potato", "food_pomegranate_01", "small_oil_can_01", "oil_tin",
     "plastic_jerrycan", "cleaner_tin_01",
 ];
 

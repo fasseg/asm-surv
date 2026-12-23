@@ -412,8 +412,26 @@ model tree_palm {
 model tree_mangrove {
   box 0 2 0 0.4 2 0.4
 }
-model stump {
-  box 0 0.25 0 0.3 0.25 0.3
+model stump_dead_a {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_dead_b {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_burnt {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_pine_a {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_pine_b {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_palm {
+  box 0 0.18 0 0.15 0.18 0.15
+}
+model stump_mangrove {
+  box 0 0.18 0 0.15 0.18 0.15
 }
 model log_fallen {
   box 0 0.25 0 1.6 0.25 0.25
@@ -727,7 +745,6 @@ model ammo_arrow {}
 model ammo_bolt {}
 
 # small items lying around
-model item_bag {}
 model item_ingot {}
 model item_plate {}
 model item_log {}
@@ -735,7 +752,6 @@ model item_plank {}
 model item_rock {}
 model item_cloth {}
 model item_can {}
-model item_bottle {}
 model item_meat {}
 model item_circuit {}
 model item_cell {}
@@ -765,6 +781,39 @@ model item_rod {}
 model item_rocket {}
 model item_bandage {}
 model item_water {}
+model item_berries {}
+model item_splint {}
+model item_water_dirty {}
+model item_meat_cooked {}
+model item_jerky {}
+model item_fat {}
+model item_egg_fried {}
+model item_stew {}
+model item_tea {}
+model item_resin {}
+model item_acid {}
+model item_iodine {}
+model item_charcoal_pills {}
+model item_antiseptic {}
+model item_stimulant {}
+model item_chelator {}
+model item_nanites {}
+model item_bandage_sterile {}
+model item_poultice {}
+model item_sulfur {}
+model item_salt {}
+model item_saltpeter {}
+model item_sand {}
+model item_crushed_iron {}
+model item_crushed_copper {}
+model item_rubber {}
+model item_pick_head {}
+model item_hammer_head {}
+model item_mace_head {}
+model item_leather {}
+model item_scrap {}
+model item_silicon {}
+model item_ingot_aluminium {}
 model item_oilcan {}
 model item_spring {}
 model item_bearing {}

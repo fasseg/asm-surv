@@ -205,7 +205,7 @@ node tree_dead_a {
   min_power 1
   hp 16
   respawn_hours 96
-  stump_model stump
+  stump_model stump_dead_a
   max_slope 38
   density 1.4 0.6 3 0.96 1.5
   yield log 1
@@ -219,7 +219,7 @@ node tree_dead_b {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_dead_b
   max_slope 38
   density 0.7 0.3 2.4 0.64 1.2
   hp 20
@@ -233,7 +233,7 @@ node tree_pine_a {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_pine_a
   max_slope 38
   grounds dust grass forest rock mud snow
   density 0.8 0 10.8 2.56 0.45
@@ -248,7 +248,7 @@ node tree_pine_b {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_pine_b
   max_slope 38
   grounds dust grass forest rock mud snow
   density 0.2 0 6 1.92 0
@@ -263,7 +263,7 @@ node tree_burnt {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_burnt
   max_slope 38
   grounds dust grass forest rock mud snow
   density 0.2 0.6 1.5 0.48 0.3
@@ -277,7 +277,7 @@ node tree_palm {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_palm
   max_slope 38
   density 1.4 0.3 0 0 0
   hp 14
@@ -292,7 +292,7 @@ node tree_mangrove {
   tool chop
   min_power 1
   respawn_hours 96
-  stump_model stump
+  stump_model stump_mangrove
   max_slope 38
   density 0.2 0 0 0 3.6
   hp 22

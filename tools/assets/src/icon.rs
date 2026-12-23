@@ -34,7 +34,7 @@ fn view(name: &str) -> Mat3 {
     } else if ["lamp_wall", "switch_box", "alarm"].contains(&name) {
         // Wall-mounted, these front to -z.
         look(180.0 + 32.0, 16.0, 0.0)
-    } else if ["item_blade", "item_feather", "item_glass", "item_plastic", "item_paper", "item_book", "item_tool_head", "item_receiver", "item_grip", "item_haft", "item_nails"].contains(&name) {
+    } else if ["item_blade", "item_feather", "item_glass", "item_plastic", "item_paper", "item_book", "item_tool_head", "item_splint", "item_egg_fried", "item_stew", "item_tea", "item_silicon", "item_scrap", "item_berries", "item_jerky", "item_charcoal_pills", "item_receiver", "item_grip", "item_haft", "item_nails"].contains(&name) {
         // Flat things are seen from further above.
         look(28.0, 56.0, 0.0)
     } else {

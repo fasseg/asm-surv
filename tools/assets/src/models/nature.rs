@@ -1,10 +1,12 @@
 //! Trees, plants, rocks, ores and other things to gather.
 
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
-use crate::mb::{B, Model, rx, ry, rz, spline, t};
+use crate::mats::Mat;
+use crate::mb::{B, MeshData, Model, rx, ry, rz, spline, t};
 use crate::noise::fbm;
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -28,6 +30,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "deco_quiver" => {
             b.scan("quiver_tree_02", &[], 3500, Affine3A::from_scale(Vec3::splat(2.0)));
         }
+        "stump_dead_a" | "stump_dead_b" | "stump_burnt" | "stump_pine_a" | "stump_pine_b" | "stump_palm" | "stump_mangrove" => stump(b, &name.replace("stump", "tree")),
         "deco_shrub" => {
             b.scan_in("shrub_02", &["_a"], 1800, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.6, 0.55, 0.6));
         }
@@ -52,9 +55,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "outcrop_c" => {
             b.scan("rock_face_01", &[], 4200, t(-0.35, 0.0, 1.55));
-        }
-        "stump" => {
-            b.scan_fit("tree_stump_01", &[], 2600, ry(0.0), vec3(0.0, 0.21, 0.0), vec3(0.62, 0.29, 0.66));
         }
         "log_fallen" => {
             b.scan_fit("dead_tree_trunk_02", &[], 4500, long_to_x("dead_tree_trunk_02"), vec3(0.0, 0.27, 0.0), vec3(1.7, 0.29, 0.38));
@@ -479,6 +479,103 @@ fn burnt_tree(b: &mut B) {
     }
     b.mat("soil");
     mound(b, 0.7, 0.66, 0.06, 0.04, 4);
+}
+
+/// What is left of a tree: its own foot up to the cut, with pale wood on top.
+fn stump(b: &mut B, tree: &str) {
+    // A pine has a thin stem and twigs down to the ground.
+    let pine = tree.contains("pine");
+    let height = if pine { 0.2 } else { 0.34 };
+    let over = |p: Vec3| p.y - height - 0.13 * p.x - 0.05 * p.z;
+    let key = |p: Vec3| (p * 2000.0).round().as_ivec3();
+    let mut rim: Vec<(Vec3, Vec3)> = Vec::new();
+    for part in super::raw(tree).parts.iter().filter(|p| Mat::get(p.mat).cutoff == 0.0) {
+        let from = &part.mesh;
+        let mut mesh = MeshData::default();
+        // Twigs hanging down from above and roots that stand apart went with the tree.
+        let mut piece: Vec<usize> = (0..from.pos.len()).collect();
+        let find = |piece: &mut Vec<usize>, mut i: usize| {
+            while piece[i] != i {
+                piece[i] = piece[piece[i]];
+                i = piece[i];
+            }
+            i
+        };
+        let mut first = HashMap::new();
+        for (i, p) in from.pos.iter().enumerate() {
+            let (a, c) = (find(&mut piece, i), find(&mut piece, *first.entry(key(*p)).or_insert(i)));
+            piece[a] = c;
+        }
+        for t in from.idx.as_chunks::<3>().0 {
+            for k in 1..3 {
+                let (a, c) = (find(&mut piece, t[0] as usize), find(&mut piece, t[k] as usize));
+                piece[a] = c;
+            }
+        }
+        // Lowest point, highest one, nearest to the axis
+        let mut spans: HashMap<usize, (f32, f32, f32)> = HashMap::new();
+        for (i, p) in from.pos.iter().enumerate() {
+            let s = spans.entry(find(&mut piece, i)).or_insert((f32::MAX, f32::MIN, f32::MAX));
+            *s = (s.0.min(over(*p)), s.1.max(over(*p)), if over(*p) < 0.0 { s.2.min(vec2(p.x, p.z).length()) } else { s.2 });
+        }
+        for t in from.idx.as_chunks::<3>().0 {
+            let (low, high, near) = spans[&find(&mut piece, t[0] as usize)];
+            if low > -0.15 || near > if pine { 0.15 } else { 0.35 } || pine && high < 0.0 {
+                continue;
+            }
+            let mut kept: Vec<u32> = Vec::new();
+            let mut cut = Vec::new();
+            for k in 0..3 {
+                let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                let (a, c) = (over(from.pos[i]), over(from.pos[j]));
+                if a <= 0.0 {
+                    kept.push(mesh.push(from.pos[i], from.nrm[i], from.uv[i]));
+                }
+                if (a <= 0.0) != (c <= 0.0) {
+                    let f = a / (a - c);
+                    let p = from.pos[i].lerp(from.pos[j], f);
+                    kept.push(mesh.push(p, from.nrm[i].lerp(from.nrm[j], f).normalize_or(Vec3::Y), from.uv[i].lerp(from.uv[j], f)));
+                    cut.push(p);
+                }
+            }
+            for k in 2..kept.len() {
+                mesh.idx.extend([kept[0], kept[k - 1], kept[k]]);
+            }
+            if let [p, q] = cut[..] {
+                rim.push((p, q));
+            }
+        }
+        if !mesh.idx.is_empty() {
+            b.mat_id(part.mat).add_raw(mesh);
+        }
+    }
+    // The edges of the cut make one ring for every stem.
+    while let Some((start, mut at)) = rim.pop() {
+        let mut ring = vec![start];
+        while key(at) != key(start) {
+            let Some(i) = rim.iter().position(|(p, q)| key(*p) == key(at) || key(*q) == key(at)) else { break };
+            let (p, q) = rim.swap_remove(i);
+            ring.push(at);
+            at = if key(p) == key(at) { q } else { p };
+        }
+        if ring.len() < 5 {
+            continue;
+        }
+        let middle = ring.iter().sum::<Vec3>() / ring.len() as f32;
+        let up = vec3(-0.13, 1.0, -0.05).normalize();
+        let mut lid = MeshData::default();
+        lid.push(middle, up, vec2(middle.x, middle.z));
+        for p in &ring {
+            lid.push(*p, up, vec2(p.x, p.z));
+        }
+        let n = ring.len() as u32;
+        for i in 0..n {
+            let (p, q) = (ring[i as usize] - middle, ring[((i + 1) % n) as usize] - middle);
+            let (one, two) = (1 + i, 1 + (i + 1) % n);
+            lid.idx.extend(if p.cross(q).y > 0.0 { [0, one, two] } else { [0, two, one] });
+        }
+        b.mat("wood_fresh").add(lid);
+    }
 }
 
 fn palm(b: &mut B) {

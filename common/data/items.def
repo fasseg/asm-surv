@@ -82,7 +82,7 @@ item hide {
 item leather {
   name "Leather"
   desc "Tanned hide that keeps out wind and teeth."
-  model item_hide
+  model item_leather
   weight 0.5
   kind material
   era stone
@@ -101,7 +101,7 @@ item clay {
 item sand {
   name "Quartz sand"
   desc "Melts to glass in a kiln."
-  model item_bag
+  model item_sand
   weight 0.5
   kind material
   era stone
@@ -111,7 +111,7 @@ item sand {
 item salt {
   name "Salt"
   desc "Preserves meat and tans hides."
-  model item_bag
+  model item_salt
   weight 0.2
   kind material
   era stone
@@ -121,7 +121,7 @@ item salt {
 item fat {
   name "Animal fat"
   desc "Burns slowly, greases well."
-  model item_meat
+  model item_fat
   weight 0.3
   kind material
   era stone
@@ -132,7 +132,7 @@ item fat {
 item resin {
   name "Tree resin"
   desc "Sticky sap for glue and torches."
-  model item_bottle
+  model item_resin
   weight 0.1
   kind material
   era stone
@@ -163,7 +163,7 @@ item charcoal {
 item scrap_metal {
   name "Scrap metal"
   desc "Rusted plate and bent bar from the old world."
-  model item_plate
+  model item_scrap
   weight 0.6
   kind material
   era scrap
@@ -212,7 +212,7 @@ item coal {
 item crushed_copper {
   name "Crushed copper ore"
   desc "Milled ore gives more metal per load."
-  model item_bag
+  model item_crushed_copper
   weight 0.5
   kind material
   era scrap
@@ -222,7 +222,7 @@ item crushed_copper {
 item crushed_iron {
   name "Crushed iron ore"
   desc "Milled and washed, ready for the forge."
-  model item_bag
+  model item_crushed_iron
   weight 0.6
   kind material
   era scrap
@@ -287,7 +287,7 @@ item glass {
 item rubber {
   name "Rubber"
   desc "Stripped from tyres or cooked from oil."
-  model item_bag
+  model item_rubber
   weight 0.4
   kind material
   era scrap
@@ -297,7 +297,7 @@ item rubber {
 item sulfur {
   name "Sulfur"
   desc "Yellow powder with a bad smell and worse uses."
-  model item_bag
+  model item_sulfur
   weight 0.2
   kind material
   era scrap
@@ -307,7 +307,7 @@ item sulfur {
 item saltpeter {
   name "Saltpetre"
   desc "White crystals from old nests."
-  model item_bag
+  model item_saltpeter
   weight 0.2
   kind material
   era scrap
@@ -336,7 +336,7 @@ item steel_ingot {
 item aluminium_ingot {
   name "Aluminium ingot"
   desc "Light metal reclaimed from wrecks."
-  model item_ingot
+  model item_ingot_aluminium
   weight 0.35
   kind material
   era industrial
@@ -374,7 +374,7 @@ item concrete_mix {
 item acid {
   name "Acid"
   desc "Etches metal and lungs."
-  model item_bottle
+  model item_acid
   weight 0.4
   kind material
   era industrial
@@ -394,7 +394,7 @@ item quartz {
 item silicon {
   name "Silicon wafer"
   desc "A thin mirror that can be taught to think."
-  model item_circuit
+  model item_silicon
   weight 0.1
   kind material
   era electronic
@@ -850,7 +850,7 @@ item axe_head {
 item pick_head {
   name "Pick head"
   desc "Narrow point for rock."
-  model item_tool_head
+  model item_pick_head
   weight 0.8
   kind part
   era scrap
@@ -860,7 +860,7 @@ item pick_head {
 item hammer_head {
   name "Hammer head"
   desc "A flat face and a claw."
-  model item_tool_head
+  model item_hammer_head
   weight 0.8
   kind part
   era scrap
@@ -890,7 +890,7 @@ item spear_head {
 item mace_head {
   name "Mace head"
   desc "Flanged weight for armoured targets."
-  model item_tool_head
+  model item_mace_head
   weight 1.4
   kind part
   era scrap
@@ -2964,7 +2964,7 @@ item pack_frame {
 item berries {
   name "Berries"
   desc "Sour, but nothing died of them."
-  model mushroom_cluster
+  model item_berries
   weight 0.05
   kind consumable
   era stone
@@ -3087,7 +3087,7 @@ item raw_meat {
 item cooked_meat {
   name "Cooked meat"
   desc "Smoke, salt and silence."
-  model item_meat
+  model item_meat_cooked
   weight 0.3
   kind consumable
   era stone
@@ -3100,7 +3100,7 @@ item cooked_meat {
 item cooked_egg {
   name "Fried egg"
   desc "Breakfast survived the collapse."
-  model item_egg
+  model item_egg_fried
   weight 0.06
   kind consumable
   era stone
@@ -3112,7 +3112,7 @@ item cooked_egg {
 item jerky {
   name "Jerky"
   desc "Lasts longer than its maker."
-  model item_meat
+  model item_jerky
   weight 0.15
   kind consumable
   era stone
@@ -3125,7 +3125,7 @@ item jerky {
 item stew {
   name "Hunter's stew"
   desc "Everything you found, one pot."
-  model item_pot
+  model item_stew
   weight 0.6
   kind consumable
   era stone
@@ -3140,7 +3140,7 @@ item stew {
 item dirty_water {
   name "Dirty water"
   desc "Wet. That is all it promises."
-  model item_water
+  model item_water_dirty
   weight 0.4
   kind consumable
   era stone
@@ -3162,7 +3162,7 @@ item clean_water {
 item herbal_tea {
   name "Herbal tea"
   desc "Hot, red and good for you."
-  model item_bottle
+  model item_tea
   weight 0.4
   kind consumable
   era stone
@@ -3220,7 +3220,7 @@ item bandage {
 item splint {
   name "Splint"
   desc "Two sticks and a promise."
-  model stick_pile
+  model item_splint
   weight 0.4
   kind consumable
   era stone
@@ -3229,7 +3229,7 @@ item splint {
 item poultice {
   name "Herbal poultice"
   desc "Draws out rot and heat."
-  model item_bandage
+  model item_poultice
   weight 0.1
   kind consumable
   era stone
@@ -3240,7 +3240,7 @@ item poultice {
 item charcoal_tablet {
   name "Charcoal tablets"
   desc "Binds what you should not have eaten."
-  model item_pills
+  model item_charcoal_pills
   weight 0.05
   kind consumable
   era stone
@@ -3249,7 +3249,7 @@ item charcoal_tablet {
 item bandage_sterile {
   name "Sterile bandage"
   desc "Boiled cloth and antiseptic."
-  model item_bandage
+  model item_bandage_sterile
   weight 0.05
   kind consumable
   era scrap
@@ -3260,7 +3260,7 @@ item bandage_sterile {
 item antiseptic {
   name "Antiseptic"
   desc "Stings, so it works."
-  model item_pills
+  model item_antiseptic
   weight 0.2
   kind consumable
   era scrap
@@ -3279,7 +3279,7 @@ item antitoxin {
 item iodine {
   name "Iodine tablets"
   desc "Kelp ash against the invisible."
-  model item_pills
+  model item_iodine
   weight 0.05
   kind consumable
   era scrap
@@ -3310,7 +3310,7 @@ item medkit {
 item stimulant {
   name "Stimulant"
   desc "Borrowed strength, due tomorrow."
-  model item_injector
+  model item_stimulant
   weight 0.05
   kind consumable
   era electronic
@@ -3321,7 +3321,7 @@ item stimulant {
 item chelator {
   name "Chelation injector"
   desc "Pulls heavy metal out of the blood."
-  model item_injector
+  model item_chelator
   weight 0.1
   kind consumable
   era electronic
@@ -3331,7 +3331,7 @@ item chelator {
 item nanite_injector {
   name "Nanite injector"
   desc "Millions of tiny surgeons."
-  model item_injector
+  model item_nanites
   weight 0.1
   kind consumable
   era fusion
