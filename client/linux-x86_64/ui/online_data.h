@@ -50,6 +50,13 @@ typedef struct chat_line { char name[PLAYER_NAME], text[CHAT_TEXT]; u8 kind, min
 typedef struct chat_log { chat_line lines[CHAT_LINES]; u32 total; } chat_log;
 int chat_add(chat_log *l, talk_kind kind, const char *name, const char *text, int mine, float now);  /* cleans both. 0 when nothing was left */
 const chat_line *chat_back(const chat_log *l, u32 back);            /* 0 the newest. 0 beyond the oldest */
+/* Who is speaking, for the faces: a line lasts as long as it takes to say it */
+typedef struct talkers { float until[128]; } talkers;               /* by player slot, seconds on the clock of `now` */
+void talk_said(talkers *t, u32 who, const char *text, float now);
+float talk_left(const talkers *t, u32 who, float now);              /* seconds, 0 silent */
+/* A line that came in: to the log and to the speaker's face, unless he is muted. id and name: who the server says he is.
+ * 0 when it is not to be shown */
+int chat_hear(chat_log *l, talkers *t, const social_book *b, talk_kind kind, u32 who, u64 id, const char *name, const char *text, int mine, float now);
 /* So many lines at once, then one every so often. The server has the last word; this saves the player from hearing it */
 typedef struct chat_rate { float tokens, last; } chat_rate;
 enum { CHAT_BURST = 5 };

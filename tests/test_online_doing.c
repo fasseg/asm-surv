@@ -2,6 +2,7 @@
  * clients. Bob's copy has to show Ada as the server knows her, a tenth of a second late, and the fields must cost nothing
  * while nothing happens. */
 #include "online_fixture.h"
+#include "ui/online_data.h"
 
 static online O;
 static sim *S, *wa, *wb;
@@ -39,6 +40,51 @@ static void same(const char *when) {
     if (player_rests(p)) CHECK(fabsf(remainderf(seen->yaw - p->seat_yaw, 2 * PI_F)) < 0.01f && fabsf(remainderf(own->seat_yaw - p->seat_yaw, 2 * PI_F)) < 0.01f, "%s: faces %.2f, seen %.2f", when, (double)p->seat_yaw, (double)seen->yaw);
 }
 
+/* A line of chat from Ada, as Bob's screen takes it: her mouth moves for as long as the line takes, on his copy and on hers.
+ * Once he has muted her it stays shut. This is app/online.c's loop without the drawing. */
+static chat_log logs[2]; static talkers faces[2]; static social_book books[2];
+static float clock_now(void) { return (float)O.ticks / SIM_HZ; }
+static void listen(int c) {
+    for (proto_chat m; client_chat_next(O.cl[c], &m);) {
+        const proto_roster *const r = m.kind == CHAT_SERVER ? 0 : client_player(O.cl[c], m.from);
+        if (m.kind == CHAT_SERVER || r) chat_hear(&logs[c], &faces[c], &books[c], m.kind == CHAT_CREW ? TALK_CREW : m.kind == CHAT_SERVER ? TALK_NEWS : TALK_ALL, r ? m.from : NOBODY, r ? r->id : 0, r ? r->name : "", m.text, m.from == client_me(O.cl[c]), clock_now());
+    }
+}
+/* How long her mouth moves on each screen after she said it */
+static void said(const char *text, float *hers, float *his) {
+    int n[2] = { 0 };
+    CHECK(!client_say(O.cl[A], CHAT_ALL, text));
+    for (int i = 0; i < 10 * SIM_HZ; i++) {
+        online_step(&O);
+        listen(A); listen(B);
+        n[0] += talk_left(&faces[A], pa, clock_now()) > 0; n[1] += talk_left(&faces[B], pa, clock_now()) > 0;
+        CHECK(!talk_left(&faces[A], pb, clock_now()) && !talk_left(&faces[B], pb, clock_now()), "Bob said nothing");
+    }
+    *hers = (float)n[0] / SIM_HZ; *his = (float)n[1] / SIM_HZ;
+}
+static void talking(void) {
+    static const struct { const char *text; float seconds; } lines[] = { { "Hi", 1.5f }, { "Who has seen my hatchet? It was in the crate.", 45 * 0.06f },
+        { "I went to the drowned town yesterday, found two batteries and a radio, and then the tide came in, so I spent the night on a roof.", 6 } };
+    memset(logs, 0, sizeof logs); memset(faces, 0, sizeof faces);
+    for (int c = 0; c < 2; c++) book_reset(&books[c], PROTO_PORT);
+    listen(A); listen(B);
+    float hers, his;
+    for (size_t i = 0; i < COUNT(lines); i++) {
+        said(lines[i].text, &hers, &his);
+        CHECK(fabsf(hers - lines[i].seconds) < 0.05f && fabsf(his - lines[i].seconds) < 0.05f, "\"%s\": %.2f s on her screen, %.2f on his, not %.2f", lines[i].text, (double)hers, (double)his, (double)lines[i].seconds);
+    }
+    const proto_roster *const ada = client_player(O.cl[B], pa);
+    CHECK(ada != 0);
+    if (!ada) return;
+    const u32 before = logs[B].total;
+    book_mute(&books[B], ada->id, ada->name, 1);
+    said("Can you hear me now?", &hers, &his);
+    CHECK(hers > 1.4f && his == 0 && logs[B].total == before, "muted: %.2f s on her screen, %.2f on his", (double)hers, (double)his);
+    book_mute(&books[B], ada->id, ada->name, 0);
+    said("And now?", &hers, &his);
+    CHECK(his > 1.4f, "no longer muted");
+}
+
 static void play(float delay, float loss) {
     const net_link wire = { .delay_ms = delay, .jitter_ms = loss > 0 ? 10 : 0, .loss = loss };
     sec_identity key; const u8 seed[32] = { 0, 0, 77 };
@@ -58,6 +104,7 @@ static void play(float delay, float loss) {
     online_run(&O, 2 * SIM_HZ);
     CHECK(ada->look == sim_look_of(O.cid[A].pk) && S->players[pb].look == sim_look_of(O.cid[B].pk), "the look comes from the key alone, on any server");
     same("standing");
+    talking();
 
     send(A, CMD_EMOTE, EMOTE_CHEER); same("cheering");
     CHECK(ada->doing == DOING_EMOTE && ada->doing_arg == EMOTE_CHEER);

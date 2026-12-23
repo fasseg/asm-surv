@@ -72,6 +72,8 @@ UI_PLAIN := $(addprefix $(CLIENT)/ui/,textedit.c online_data.c)
 $(BUILD)/tests/test_online_ui: $(BUILD)/san/tests/test_online_ui.o $(call SAN_OBJ,$(UI_PLAIN) common/core/base.c)
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ -lm
+# This one hears chat as the screens do
+$(BUILD)/tests/test_online_doing: $(call SAN_OBJ,$(UI_PLAIN))
 # tests/test_online_X.c link the simulation and the whole network code
 # (naming the objects makes them files that ought to exist: without it, a source file that is new and not built yet
 # lets make fall back on the rule for test_% above, which links without the network)

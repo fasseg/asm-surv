@@ -340,6 +340,15 @@ int chat_add(chat_log *l, talk_kind kind, const char *name, const char *text, in
 }
 const chat_line *chat_back(const chat_log *l, u32 back) { return back < l->total && back < CHAT_LINES ? &l->lines[(l->total - 1 - back) % CHAT_LINES] : 0; }
 
+void talk_said(talkers *t, u32 who, const char *text, float now) { if (who < COUNT(t->until)) t->until[who] = now + clampf(0.06f * (float)strlen(text), 1.5f, 6); }
+float talk_left(const talkers *t, u32 who, float now) { return who < COUNT(t->until) ? maxf(t->until[who] - now, 0) : 0; }
+int chat_hear(chat_log *l, talkers *t, const social_book *b, talk_kind kind, u32 who, u64 id, const char *name, const char *text, int mine, float now) {
+    if (kind != TALK_NEWS && book_muted(b, id, name)) return 0;
+    if (!chat_add(l, kind, name, text, mine, now)) return 0;
+    if (kind != TALK_NEWS) talk_said(t, who, text, now);
+    return 1;
+}
+
 void chat_rate_reset(chat_rate *r, float now) { *r = (chat_rate){ CHAT_BURST, now }; }
 float chat_rate_wait(chat_rate *r, float now) {
     r->tokens = minf(r->tokens + maxf(now - r->last, 0) / CHAT_EVERY, CHAT_BURST);
