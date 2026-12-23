@@ -432,7 +432,7 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
 
 /* --- snapping --- */
 
-typedef struct socket { vec3 pos; float yaw, score; } socket;
+typedef struct socket { vec3 pos; float yaw, score; int far; } socket;
 enum { SPIN_ANY, SPIN_FLIP, SPIN_FIXED };
 typedef struct snapper { const piece_def *d; vec3 origin, dir, aim; float reach_t, yaw; int on_piece; socket best[12]; int count; } snapper;
 
@@ -454,10 +454,13 @@ static void socket_add(snapper *q, const part *base, vec3 local, float turn, int
         /* The side they look at, over whatever they stand next to: where the view meets the height of the plate */
         const float t = q->dir.y < -0.05f ? (k.pos.y - q->origin.y) / q->dir.y : -1;
         const vec3 at = t > 0 && t < q->reach_t ? v3_mad(q->origin, q->dir, t) : q->aim;
-        k.score = hypotf(at.x - k.pos.x, at.z - k.pos.z);
-        if (q->on_piece) most = MODULE + 0.3f;
+        const vec3 out = v3_mul(v3_sub(k.pos, base->pos), 1 / MODULE);
+        k.score = 1 + hypotf(at.x - k.pos.x, at.z - k.pos.z) - (out.x * q->dir.x + out.z * q->dir.z);     /* from the middle of a plate: onwards */
+        most = q->on_piece ? 1 + MODULE + 0.3f : 1 + 1.9f;
     }
-    if (k.score > most || minf(v3_dist(q->origin, k.pos), v3_dist(q->origin, middle)) > REACH) return;
+    const float off = minf(v3_dist(q->origin, k.pos), v3_dist(q->origin, middle));
+    k.far = off > BUILD_REACH - 0.1f;
+    if (k.score > most || (q->d->shape != SHAPE_FOUNDATION && off > REACH)) return;
     if (spin != SPIN_FIXED) {
         const float step = spin == SPIN_ANY ? PI_F * 0.5f : PI_F;
         k.yaw += roundf((q->yaw - k.yaw) / step) * step;
@@ -629,10 +632,11 @@ void build_snap(const sim *s, u32 who, int piece_def_index, vec3 origin, vec3 di
         if (a.d->shape != SHAPE_PROP) sockets_of(s, &q, &a, stands_on_ground(s, a.d, a.pos));
     }
     for (int i = 0; i < q.count; i++) {
-        placement p = { .pos = q.best[i].pos, .yaw = q.best[i].yaw };
-        finish(s, who, d, &p);
+        placement p = { .pos = q.best[i].pos, .yaw = q.best[i].yaw, .why = "Too far away" };
+        if (!q.best[i].far) finish(s, who, d, &p);
         if (!i || p.ok) *out = p;
-        if (p.ok) return;
+        /* A foundation stays at the side they look at, whatever is wrong with it: another one would only puzzle them */
+        if (p.ok || (d->shape == SHAPE_FOUNDATION && strcmp(p.why, "Already built here") != 0)) { *out = p; return; }
     }
     if (q.count && d->shape == SHAPE_FOUNDATION && strcmp(out->why, "Already built here") != 0) return;
     const int free_standing = d->shape == SHAPE_FOUNDATION || (d->shape != SHAPE_DOOR && d->shape != SHAPE_FLOOR && d->shape != SHAPE_ROOF && !d->needs_support);

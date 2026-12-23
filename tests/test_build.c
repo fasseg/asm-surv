@@ -194,17 +194,26 @@ static void test_furniture_slides(void) {
 /* The next foundation goes to the side they look at, not to the one they stand on */
 static void test_far_side(void) {
     static const float way[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
-    for (int from = 0; from < 4; from++) for (int to = 0; to < 4; to++) for (int far = 0; far < 3; far++) {
-        if (from == to) continue;
+    for (int from = 0; from < 4; from++) for (int to = 0; to < 4; to++) for (int far = -1; far < 3; far++) {
+        if (from == to || (far < 0 && (from + 2) % 4 != to)) continue;     /* -1: at the middle of the plate, over to the far side */
         sim *s = make_sim(flat);
         CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) >= 0);
-        const float back = 2.3f, out = (float[]){ 1.0f, 1.45f, 2.2f }[far];
+        const float back = 2.3f, out = (float[]){ 0, 1.0f, 1.45f, 2.2f }[far + 1];
         stand(s, way[from][0] * back, 10, way[from][1] * back);
         const vec3 eye = v3(way[from][0] * back, 11.65f, way[from][1] * back);
         const placement p = aim(s, "foundation_wood", eye, v3(way[to][0] * out, far < 2 ? Y : 10, way[to][1] * out), 0);
         CHECK(p.ok && v3_dist(p.pos, v3(way[to][0] * 3, Y, way[to][1] * 3)) < 0.05f, "from side %d to side %d, %.1f m out: %s at %.1f %.1f", from, to, (double)out, p.why, (double)p.pos.x, (double)p.pos.z);
         free_sim(s);
     }
+    /* Out of reach or no room there: it says so and does not jump to another side */
+    sim *s = make_sim(flat);
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) >= 0);
+    placement p = aim(s, "foundation_wood", v3(0, 11.65f, 4.0f), v3(0, Y, -0.9f), 0);
+    CHECK(!p.ok && !strcmp(p.why, "Too far away") && p.pos.z < -2, "%s at %.1f %.1f", p.why, (double)p.pos.x, (double)p.pos.z);
+    stand(s, 0, 10, -2.3f);
+    p = aim(s, "foundation_wood", v3(0, 11.65f, 2.3f), v3(0, Y, -0.9f), 0);
+    CHECK(!p.ok && !strcmp(p.why, "You are in the way") && p.pos.z < -2, "%s at %.1f %.1f", p.why, (double)p.pos.x, (double)p.pos.z);
+    free_sim(s);
 }
 
 /* What the building help says rests on a piece is what falls when it goes, and that takes a second click */
