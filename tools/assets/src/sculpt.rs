@@ -103,6 +103,25 @@ pub struct Sculpture {
     pub crease: f32,
     /// Added to the distance, for folds
     pub ripple: fn(Vec3) -> f32,
+    pub lips: Option<Lips>,
+}
+
+/// The line of a mouth: in front of its corner the skin above it is the head's and what lies below is the jaw's.
+pub struct Lips {
+    pub head: usize,
+    pub jaw: usize,
+    /// Its front and its back end, and the width there
+    pub line: (Vec3, Vec3),
+    pub width: f32,
+    /// How far back it is open
+    pub corner: f32,
+}
+
+impl Lips {
+    pub fn height(&self, z: f32) -> f32 {
+        let (a, b) = self.line;
+        a.y + (b.y - a.y) * ((z - a.z) / (b.z - a.z)).clamp(0.0, 1.0)
+    }
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -139,7 +158,7 @@ impl Sculpture {
             }
         }
         let groups = solids.iter().map(|s| s.group).max().unwrap_or(0) + 1;
-        Self { solids, groups, soft: vec![soft; bones], crease: 0.012, ripple: |_| 0.0 }
+        Self { solids, groups, soft: vec![soft; bones], crease: 0.012, ripple: |_| 0.0, lips: None }
     }
 
     pub fn field(&self, p: Vec3) -> f32 {
@@ -183,10 +202,26 @@ impl Sculpture {
             *e = e.min(s.distance(p));
         }
         let (first, best) = near.iter().fold((0, f32::INFINITY), |b, (i, d)| if *d < b.1 { (*i, *d) } else { b });
-        near.into_iter()
+        let mut found: Vec<(usize, f32)> = near
+            .into_iter()
             .map(|(b, d)| (b, (1.0 - (d - best) / self.soft[b].min(self.soft[first])).max(0.0).powi(2)))
             .filter(|w| w.1 > 0.01)
-            .collect()
+            .collect();
+        if let Some(l) = &self.lips {
+            let split = ((l.line.1.z + l.width * 0.3 - p.z) / (l.width * 0.8)).clamp(0.0, 1.0);
+            let (mine, other) = if p.y > l.height(p.z) { (l.head, l.jaw) } else { (l.jaw, l.head) };
+            let mut moved = 0.0;
+            for w in found.iter_mut().filter(|w| w.0 == other) {
+                moved += w.1 * split;
+                w.1 *= 1.0 - split;
+            }
+            match found.iter_mut().find(|w| w.0 == mine) {
+                Some(w) => w.1 += moved,
+                None if moved > 0.0 => found.push((mine, moved)),
+                None => {}
+            }
+        }
+        found
     }
 
     /// Direction of the hair at a surface point.
