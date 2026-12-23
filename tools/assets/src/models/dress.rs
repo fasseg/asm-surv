@@ -1085,7 +1085,12 @@ fn beard_cards() -> &'static Beard {
 }
 
 pub fn beard_atlas(name: &str) -> Option<Image> {
-    (name == "beard").then(|| fur::card_atlas(&beard_cards().palette, 9))
+    match name {
+        "beard" => Some(fur::card_atlas(&beard_cards().palette, 9)),
+        // Grey from dark to light, the material gives the colour
+        "hair" => Some(fur::card_atlas(&std::array::from_fn::<_, 16, _>(|i| Vec3::splat(0.35 * (0.95 + 0.04 * i as f32))), 27)),
+        _ => None,
+    }
 }
 
 pub fn beard(b: &mut B) {

@@ -82,6 +82,42 @@ fn from_height(size: u32, strength: f32, h: impl Fn(Vec2) -> f32 + Sync) -> Imag
 }
 
 /// r: soft fractal noise, g: cellular foam, b: fine noise, a: 1. All tile.
+/// Relief and shine of a texture that comes without, read from its light and dark.
+pub fn relief(key: &str) -> Result<Image> {
+    let bad = || Error::new(format!("bad relief '{key}'"));
+    let (kind, rest) = key.split_once(':').ok_or_else(bad)?;
+    let (path, map) = rest.rsplit_once(':').ok_or_else(bad)?;
+    let image = crate::tex::shrink(&crate::tex::read_image(&crate::tex::download(path))?, 1024);
+    let (w, h) = (image.width as i32, image.height as i32);
+    let texels = image.pixels.as_chunks::<4>().0;
+    let luma = |p: &[u8; 4]| (f32::from(p[0]) * 0.3 + f32::from(p[1]) * 0.59 + f32::from(p[2]) * 0.11) / 255.0;
+    let (sum, weight) = texels.iter().fold((0.0f32, 1e-3f32), |(s, w), p| (s + luma(p) * f32::from(p[3]) / 255.0, w + f32::from(p[3]) / 255.0));
+    let mean = sum / weight;
+    // Deviation from the mean, flat where nothing is drawn
+    let at = |x: i32, y: i32| {
+        let p = &texels[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
+        (luma(p) / mean.max(0.02) - 1.0).clamp(-1.0, 1.5) * (f32::from(p[3]) / 128.0).min(1.0)
+    };
+    let (steep, shine): (f32, fn(f32) -> f32) = match kind {
+        // Dark gaps between the strands don't shine
+        "hair" => (0.28, |v| 0.62 - 0.2 * v),
+        // Scuffs are light and dull, wax is dark and smooth
+        "leather" => (0.3, |v| 0.5 + 0.22 * v),
+        // The iris lies under the cornea, the white is only moist
+        "eye" => (0.0, |v| if v < -0.35 { 0.05 } else { 0.05 + 0.13 * ((v + 0.35) * 4.0).min(1.0) }),
+        _ => return Err(bad()),
+    };
+    Ok(fill(image.width, image.height, |uv| {
+        let (x, y) = ((uv.x * w as f32) as i32, (uv.y * h as f32) as i32);
+        if map == "nor" {
+            let n = vec3((at(x - 1, y) - at(x + 1, y)) * steep, (at(x, y + 1) - at(x, y - 1)) * steep, 1.0).normalize() * 0.5 + 0.5;
+            [n.x, n.y, n.z, 1.0]
+        } else {
+            [1.0, shine(at(x, y)).clamp(0.04, 0.95), 0.0, 1.0]
+        }
+    }))
+}
+
 fn noise_image() -> Image {
     fill(512, 512, |p| {
         let q = p.extend(0.0);

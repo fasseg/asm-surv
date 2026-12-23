@@ -1,8 +1,10 @@
 //! Textures by key, with a cache of compressed results.
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
-//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`. Ops on colour: `#d50` removes 50 % of the
-//! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size.
+//! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`,
+//! `relief:<hair|leather|eye>:<path under download/>:<nor|mr>`, read from the colours. Ops on colour: `#d50` removes 50 % of the
+//! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size,
+//! `#i2` makes what is colourful twice as bright (an iris, not the white around it), `#h.3,.3,.3` paints hair in this mean colour and keeps its light and dark strands.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -185,6 +187,8 @@ pub fn load(key: &str) -> Result<Image> {
         if let Some(map) = rest.strip_prefix("tuft:") { tuft::image(map)? } else { flora::image(rest)? }
     } else if let Some(rest) = plain.strip_prefix("worn:") {
         worn::image(rest)?
+    } else if let Some(rest) = plain.strip_prefix("relief:") {
+        texgen::relief(rest)?
     } else if let Some(rest) = plain.strip_prefix("gen:") {
         texgen::generate(rest)?
     } else if let Some(rest) = plain.strip_prefix("body:") {
@@ -283,6 +287,31 @@ fn apply(image: &mut Image, op: &str) -> Option<()> {
                     stained * (1.0 - m) + rust[k] * m
                 })
             });
+        }
+        "i" => {
+            let gain = value.parse::<f32>().ok()? - 1.0;
+            map_linear(image, |c| {
+                let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+                let colourful = (((hi - lo) / (hi + 0.002) - 0.4) * 4.0).clamp(0.0, 1.0);
+                c.map(|v| v * (1.0 + gain * colourful))
+            });
+        }
+        "h" => {
+            let want: Vec<f32> = value.split(',').map(|v| v.parse().ok()).collect::<Option<_>>()?;
+            let want: [f32; 3] = want.try_into().ok()?;
+            let luma = |p: &[u8; 4]| [0.2126, 0.7152, 0.0722].iter().zip(p).map(|(k, v)| k * srgb_to_linear(f32::from(*v) / 255.0)).sum::<f32>();
+            let texels = image.pixels.as_chunks_mut::<4>().0;
+            let (sum, weight) = texels.iter().fold((0.0f64, 1e-6f64), |(s, w), p| {
+                let a = f64::from(p[3]) / 255.0;
+                (s + f64::from(luma(p)) * a, w + a)
+            });
+            let mean = (sum / weight) as f32;
+            for p in texels {
+                // What can't be seen gets the mean, so mips don't darken the edges
+                let a = (f32::from(p[3]) / 64.0).min(1.0);
+                let l = 1.0 + ((luma(p) / mean.max(1e-4)).clamp(0.3, 2.4) - 1.0) * a;
+                (0..3).for_each(|i| p[i] = (linear_to_srgb(want[i] * l) * 255.0 + 0.5) as u8);
+            }
         }
         "s" => *image = shrink(image, value.parse().ok()?),
         _ => return None,

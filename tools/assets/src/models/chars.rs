@@ -6,10 +6,12 @@ use std::sync::LazyLock;
 use glam::{Vec3, vec3};
 
 use crate::biped::{Animator, Style};
+use crate::fur::{self, Tuft};
 use super::dress;
 use crate::human::{FINGERS, Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
+use crate::noise::Rng;
 use crate::rig::Skeleton;
 use crate::scan::{simplify, simplify_by};
 
@@ -99,18 +101,31 @@ pub fn skeletons() -> Vec<Skeleton> {
 const SYSTEM: &str = "makehuman_system";
 
 /// A cloth, skin or hair texture of the MakeHuman pack.
-fn file_mat(name: &str, base: &str, ops: &str, normal: Option<&str>, tint: [f32; 3], rough: f32, cutoff: f32) -> MatId {
-    Mat::register(Mat {
+fn file_mat(name: &str, base: &str, ops: &str, tint: [f32; 3], rough: f32, cutoff: f32) -> Mat {
+    Mat {
         name: name.into(),
         base: Some(format!("file:{SYSTEM}/{base}#s1024{ops}")),
-        normal: normal.map(|n| format!("file:{SYSTEM}/{n}#s1024")),
         tint,
         metallic: 0.0,
         rough,
         cutoff,
         double: cutoff > 0.0,
         ..Mat::default()
-    })
+    }
+}
+
+/// The same with relief and shine read from the colours, see `texgen::relief`.
+fn live_mat(kind: &str, name: &str, base: &str, ops: &str, tint: [f32; 3], cutoff: f32) -> Mat {
+    let map = |m: &str| Some(format!("relief:{kind}:{SYSTEM}/{base}:{m}"));
+    Mat { normal: map("nor").filter(|_| kind != "eye"), mr: map("mr"), ..file_mat(name, base, ops, tint, 1.0, cutoff) }
+}
+
+/// Mean of the painted hair, its tint makes the colour.
+const HAIR_GREY: f32 = 0.35;
+const HAIR_OPS: &str = "#h.35,.35,.35";
+
+fn hair_tint(color: [f32; 3]) -> [f32; 3] {
+    color.map(|c| c / HAIR_GREY)
 }
 
 fn plain_mat(name: &str, tint: [f32; 3], rough: f32) -> MatId {
@@ -185,11 +200,13 @@ impl Outfit<'_> {
         ["upper_arm", "lower_arm", "twist", "hand"].iter().chain(&FINGERS).any(|n| name.starts_with(n))
     }
 
-    fn brows(&mut self, b: &mut B, n: u32, tint: [f32; 3]) {
-        let mat = file_mat(&format!("brow_{n}"), &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}.png"), "#s256", None, tint, 0.8, 0.25);
-        self.add(b, &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}"), mat, 400);
-        let mat = file_mat("lashes", "eyelashes/eyelashes01/eyelashes01.png", "#s256", None, [0.1; 3], 0.8, 0.25);
-        self.add(b, "eyelashes/eyelashes01/eyelashes01", mat, 400);
+    fn brows(&mut self, b: &mut B, n: u32, color: [f32; 3]) {
+        let [r, g, _] = color.map(|c| (c * 1000.0) as u32);
+        let base = format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}.png");
+        let mat = live_mat("hair", &format!("brow_{n}_{r}_{g}"), &base, HAIR_OPS, hair_tint(color), 0.34);
+        self.add(b, &format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}"), Mat::register(mat), 400);
+        let mat = live_mat("hair", "lashes", "eyelashes/eyelashes01/eyelashes01.png", HAIR_OPS, hair_tint([0.012, 0.009, 0.007]), 0.4);
+        self.add(b, "eyelashes/eyelashes01/eyelashes01", Mat::register(mat), 400);
     }
 
     /// Face and hands lose the fewest triangles.
@@ -221,32 +238,55 @@ impl Outfit<'_> {
             b.mat_id(mat);
             b.add_raw(simplify(&m, triangles));
         };
-        let mat = file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", None, [0.62, 0.56, 0.48], 0.3, 0.0);
+        let mat = Mat::register(file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", [0.62, 0.56, 0.48], 0.3, 0.0));
         piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.97), 1400);
-        let mat = file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", None, [0.3, 0.17, 0.16], 0.65, 0.0);
+        let mat = Mat::register(file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", [0.3, 0.17, 0.16], 0.65, 0.0));
         piece("tongue/tongue01/tongue01", mat, vec3(0.78, 0.55, 0.8), 300);
     }
 }
 
 fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
-    let mat = file_mat(&format!("shoes_{n}"), &format!("clothes/shoes0{n}/shoes0{n}_diffuse.png"), ops, None, tint, 0.75, 0.0);
-    o.add(b, &format!("clothes/shoes0{n}/shoes0{n}"), mat, 1400);
+    let mat = Mat {
+        normal: Some(format!("file:{SYSTEM}/clothes/shoes0{n}/shoes0{n}_normal.png#s1024")),
+        ..live_mat("leather", &format!("shoes_{n}"), &format!("clothes/shoes0{n}/shoes0{n}_diffuse.png"), ops, tint, 0.0)
+    };
+    o.add(b, &format!("clothes/shoes0{n}/shoes0{n}"), Mat::register(mat), 1400);
 }
 
-fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, tint: [f32; 3]) {
-    let mat = file_mat(&format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), "", None, tint, 0.7, 0.35);
+fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, color: [f32; 3]) {
+    let mat = live_mat("hair", &format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), HAIR_OPS, hair_tint(color), 0.35);
     let (mut mesh, hidden) = o.human.wear(&format!("{SYSTEM}/hair/short0{n}/short0{n}.mhclo")).unwrap_or_else(|e| panic!("hair {n}: {e}"));
     o.hidden.extend(hidden);
     // A little off the scalp, which the thinned out mesh would cut
     let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
     mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
     o.human.still(&mut mesh);
-    b.mat_id(mat);
-    b.add_raw(simplify(&mesh, 2600));
+    b.mat_id(Mat::register(mat));
+    b.add_raw(simplify(&mesh, 2200));
+    // Loose locks break up the outline. They grow away from the crown and only where hair is drawn.
+    let picture = crate::tex::read_image(&crate::tex::download(&format!("{SYSTEM}/hair/short0{n}/short0{n}_diffuse.png"))).unwrap_or_else(|e| panic!("hair {n}: {e}"));
+    let drawn = |i: u32| {
+        let at = |v: f32, size: u32| ((v.rem_euclid(1.0) * size as f32) as u32).min(size - 1);
+        let uv = mesh.uv[i as usize];
+        picture.pixels[((at(uv.y, picture.height) * picture.width + at(uv.x, picture.width)) * 4 + 3) as usize] > 170
+    };
+    let idx = mesh.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().filter(|&&i| drawn(i)).count() > 1).flatten().copied().collect();
+    let scalp = MeshData { idx, ..mesh.clone() };
+    let crown = centre + vec3(0.012, 0.11, 0.055);
+    let flow = |p: Vec3, n: Vec3| (p - crown).reject_from(n).normalize_or(Vec3::NEG_Y);
+    let lock = |p: Vec3, _: Vec3| {
+        let tone = 1.25 + 0.4 * crate::noise::noise(p * 70.0, 0, 61);
+        let length = if p.z < o.human.eye(true).z + 0.03 { 0.023 } else { 0.032 };
+        (p.y < crown.y - 0.025).then(|| Tuft { length, width: 0.013, lift: 17.0, density: 9000.0, color: Vec3::splat(HAIR_GREY * tone) })
+    };
+    let (locks, _) = fur::cards(&scalp, &flow, &mut Rng::from_name("hair"), 700, &lock);
+    let base = Some("body:cards_hair:base".into());
+    b.mat_id(Mat::register(Mat { name: format!("hair_locks_{n}"), base, tint: hair_tint(color), metallic: 0.0, rough: 0.52, cutoff: 0.4, ..Mat::default() }));
+    b.add_raw(locks);
 }
 
 fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
-    let mat = file_mat(&format!("eyes_{color}"), &format!("eyes/materials/{color}_eye.png"), "", None, [0.85; 3], 0.12, 0.5);
+    let mat = live_mat("eye", &format!("eyes_{color}"), &format!("eyes/materials/{color}_eye.png"), if color == "brown" { "#i2.6#d40" } else { "" }, [0.95; 3], 0.0);
     let (mut m, _) = o.human.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
     // The clear shell in front can't be drawn, its curve lives on in the normals of the iris
     let clear = |i: u32| m.uv[i as usize].x > 0.87 && m.uv[i as usize].y > 0.87;
@@ -258,7 +298,7 @@ fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
         let bulge = vec3(flat.x, flat.y, -(1.0 - flat.length_squared()).max(0.05).sqrt());
         *n = n.lerp(bulge, ((0.0068 - d.truncate().length()) / 0.0012).clamp(0.0, 1.0)).normalize_or(*n);
     }
-    b.mat_id(mat);
+    b.mat_id(Mat::register(mat));
     b.add_raw(simplify(&m, triangles));
 }
 
@@ -279,9 +319,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let mut o = outfit(&CAST.survivor, BIPED);
             o.suit(b, false);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
-            hair(&mut o, b, 2, [0.4, 0.33, 0.28]);
+            hair(&mut o, b, 2, [0.06, 0.038, 0.023]);
             eyes(&mut o, b, "brown", 1100);
-            o.brows(b, 1, [0.5; 3]);
+            o.brows(b, 1, [0.06, 0.038, 0.023]);
             o.teeth(b);
             o.skin(b, dress::material("skin_survivor"), 14000);
         }
@@ -293,7 +333,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_casualsuit05", "suit_jacket", 4600);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "grey", 500);
-            o.brows(b, 1, [0.35, 0.28, 0.24]);
+            o.brows(b, 1, [0.04, 0.028, 0.019]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "hood", 4200);
             dress::put(b, "gloves", 1200);
@@ -308,7 +348,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_casualsuit02", "suit_wool", 4000);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             eyes(&mut o, b, "brown", 500);
-            o.brows(b, 1, [0.35, 0.28, 0.24]);
+            o.brows(b, 1, [0.04, 0.028, 0.019]);
             o.skin(b, dress::material("skin_raider"), 5200);
             dress::put(b, "beanie", 2400);
             dress::put(b, "rig", 3000);
@@ -323,7 +363,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.dress(b, "male_worksuit01", "suit_overall", 5000);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
             eyes(&mut o, b, "ice", 500);
-            o.brows(b, 1, [0.35, 0.28, 0.24]);
+            o.brows(b, 1, [0.04, 0.028, 0.019]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "knit_mask", 2600);
             dress::put(b, "wraps", 3600);
@@ -341,7 +381,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.skin(b, dress::material("skin_heavy"), 5500);
             dress::put(b, "armor_heavy", 6200);
             if name.ends_with("_b") {
-                o.brows(b, 1, [0.3; 3]);
+                o.brows(b, 1, [0.02, 0.015, 0.012]);
                 dress::respirator(b, h);
             } else {
                 dress::put(b, "helmet_heavy", 4200);

@@ -369,7 +369,7 @@ fn hood(b: &mut B, h: &Human, mat: &str) {
         (-0.6, 1.4, -0.12), (-0.95, 1.42, -0.16), (-1.15, 1.58, -0.22), (-1.36, 1.86, -0.18), (-1.55, 2.15, -0.12),
     ];
     let open = |y: f32| {
-        let a = if y > 0.95 { PI * 0.99 } else if y > -0.75 { PI * (0.82 - 0.05 * (0.6 - y).abs()) } else { PI * 0.99 };
+        let a = if y > -0.75 && y <= 0.95 { PI * (0.82 - 0.05 * (0.6 - y).abs()) } else { PI };
         (-a, a)
     };
     let mut rings = dome(c, half, &rows, open, 34);
@@ -552,9 +552,13 @@ fn bandana(b: &mut B, h: &Human, mat: &str) {
     m.append(&two_sided(&flip_to(loft_mesh(&point, false, false, 60.0), Vec3::NEG_Z), 0.003));
     let nrm = m.nrm.clone();
     m.pos.iter_mut().zip(&nrm).for_each(|(p, n)| *p += *n * folds(*p * 2.0, 0.006));
+    // Room for the tip of the nose
+    let tip = h.support(Vec3::NEG_Z, &|p| p.y > mouth);
+    m.pos.iter_mut().for_each(|p| p.z -= 0.012 * (1.0 - p.distance(tip) / 0.045).clamp(0.0, 1.0));
     fitted(b, h, mat, m);
     on_bone(b, h, "head", |b| {
-        let k = vec3(c.x, (nose + mouth) * 0.5, c.z + half.z + 0.012);
+        let y = (nose + mouth) * 0.5;
+        let k = vec3(c.x, y, h.support(Vec3::Z, &|p| (p.y - y).abs() < 0.012 && p.x.abs() < 0.04).z + 0.016);
         b.mat(mat).sphere(k, vec3(0.018, 0.014, 0.012), 10);
         for s in [1.0f32, -1.0] {
             b.cable(&[k, k + vec3(s * 0.018, -0.03, 0.01), k + vec3(s * 0.026, -0.08, 0.006)], 0.008, 6);
