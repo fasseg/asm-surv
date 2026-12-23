@@ -446,8 +446,8 @@ static void test_fuzz(int rounds) {
         if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
         if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
         if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PEOPLE))); }
-        if (kind == K_SHOW) CHECK(back.show.doing < DOING_COUNT && back.show.doing_arg < 8 && back.show.hit_from < 4 && isfinite(back.show.yaw));
-        if (kind == K_PLAYER) CHECK(back.actor.doing < DOING_COUNT && back.actor.doing_arg < 8 && back.actor.hit_from < 4 && back.actor.flags < 512);
+        if (kind == K_SHOW) CHECK(back.show.doing < DOING_COUNT && back.show.doing_arg < 16 && back.show.hit_from < 4 && isfinite(back.show.yaw));
+        if (kind == K_PLAYER) CHECK(back.actor.doing < DOING_COUNT && back.actor.doing_arg < 16 && back.actor.hit_from < 4 && back.actor.flags < 512);
         if (kind == K_PERSON) CHECK((back.person.person == NONE16 || back.person.person < MAX_PEOPLE) && back.person.crew <= MAX_CREWS && back.person.invite <= MAX_CREWS && back.person.grace_crew <= MAX_CREWS && back.person.grace_person <= MAX_PEOPLE);
         if (kind == K_MATES) { CHECK(back.mates.count <= CREW_SIZE); for (u32 i = 0; i < back.mates.count; i++) CHECK(back.mates.slot[i] < MAX_PLAYERS && fabsf(back.mates.pos[i].x) <= WORLD_HALF && fabsf(back.mates.pos[i].z) <= WORLD_HALF); }
         if (kind == K_FOLK) CHECK(back.folk.kind < FK_COUNT && back.folk.count <= PROTO_FOLK);

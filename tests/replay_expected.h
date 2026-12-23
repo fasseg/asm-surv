@@ -58,7 +58,7 @@ static const struct { unsigned tick; unsigned long long digest; } replay_digest[
 };
 /* sim_hash follows the layout of the state: these change whenever a field is added. The digests above must not. */
 static const unsigned long long replay_hash[] = {
-    0x38f0a7ae488f8e77ull,
+    0x3be11cdba5cb7b72ull,
     0x6d1f7916ee02fde8ull,
     0xb3f46cb1c10e0037ull,
     0x53108c00c2edb44dull,
@@ -67,14 +67,14 @@ static const unsigned long long replay_hash[] = {
     0x6414d36a53e89f03ull,
     0xef53688e51be7cf0ull,
     0x55b809966a462c4dull,
-    0x3c32d7a57d7c96e0ull,
+    0x5ae966c499df7d05ull,
     0x84c0d7c36d21fb2bull,
     0xe24f83ede6afb289ull,
     0xd73bffe6d7df7612ull,
     0xaf746883822e5ceeull,
     0xa13ff0ac6499afc7ull,
     0x413d1631cf0811b6ull,
-    0xb791eaa94ad358ccull,
+    0x984054abbb21207aull,
     0x4d7809eeef39ce02ull,
     0x9758e9801e5b960eull,
     0x1fd8b78f17cbbe34ull,

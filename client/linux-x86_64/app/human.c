@@ -1,9 +1,9 @@
 #include "app/human.h"
+#include "app/app.h"
 #include <stdio.h>
 
-/* The speeds of the survivor's clips, see chars.rs */
-#define WALK_SPEED 1.6f
-#define RUN_SPEED 5.0f
+#define HIT 0.22f                    /* seconds into a blow at which the game lets it land */
+#define SEAT 0.46f                   /* a chair's seat above its feet */
 
 vec3 worn_middle(const vis *v, float up) {
     if (!v->count) return v3(0, 0, 0);
@@ -185,7 +185,7 @@ static void fingers(bone_pose *all, const bone_pose *was, int right, const bone_
 static int place_of(const human *h, const human_state *st, int armed, place *out) {
     const thing *k = &h->thing;
     const style_places *s = &styles[k->style];
-    const int swinging = h->swing < 0.5f;
+    const int swinging = h->blow;                              /* then the clip has the arm */
     *out = add_place(s->rest, k->rest, 1);
     switch (k->style) {
     case HOLD_TORCH: case HOLD_LAMP: if (swinging) return 0; out->p.y -= 0.08f; out->p.z += 0.1f; return 1;
@@ -193,13 +193,8 @@ static int place_of(const human *h, const human_state *st, int armed, place *out
     case HOLD_HEAVY: if (swinging) return 0; *out = (place){ { 0.2f, -0.62f, -0.2f }, { 38, 52, 0 } }; return 1;
     case HOLD_SPEAR:
         if (st->draw > 0 || h->draw > 0.05f) { *out = (place){ { 0.24f, 0.02f, lerpf(-0.1f, 0.12f, h->draw) }, { 6, 0, 0 } }; return 1; }
-        if (swinging) { *out = add_place(*out, held_blow(k->style, h->swing, 0.2f, 0.5f, 0), 1); return 1; }
+        if (swinging) return 0;
         *out = (place){ { 0.2f, -0.55f, -0.16f }, { 24, 26, 0 } };
-        return 1;
-    case HOLD_KNIFE: case HOLD_BLADE: case HOLD_NOTHING:
-        if (!swinging) return 0;
-        if (k->style == HOLD_NOTHING) out->p.y += 0.1f;
-        *out = add_place(*out, held_blow(k->style, h->swing, 0.2f, 0.5f, 0), 1);
         return 1;
     case HOLD_BOW: {
         if (!armed) return 0;
@@ -225,10 +220,10 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
     memcpy(was, all, sizeof was);
     place spot = { { 0 }, { 0 } };
     const int placed = !st->dead && place_of(h, st, armed, &spot);
-    const int hanging = st->dead || !(gun ? armed || two_hands : h->swing < 0.5f && k->style != HOLD_NOTHING);
+    const int hanging = st->dead || !(gun ? armed || two_hands : h->blow && k->style != HOLD_NOTHING);
     h->placed += ((placed ? 1.0f : 0.0f) - h->placed) * ease;
     h->natural += ((hanging ? 1.0f : 0.0f) - h->natural) * ease;
-    const int second = bow ? armed : k->left && !st->dead && (gun ? two_hands || armed : placed || h->swing < 0.5f) && !(k->style == HOLD_SPEAR && (st->draw > 0 || h->draw > 0.05f));
+    const int second = bow ? armed : k->left && !st->dead && (gun ? (two_hands || armed) && st->doing != DOING_RELOAD : placed || h->blow) && !(k->style == HOLD_SPEAR && (st->draw > 0 || h->draw > 0.05f));
     h->second += ((second ? 1.0f : 0.0f) - h->second) * ease;
 
     /* The held thing: as the hand hangs, as the clip wants it or at a place of its own */
@@ -241,7 +236,7 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
     const int free_hand = k->style == HOLD_NOTHING;
     const float held = free_hand ? h->placed : maxf(1 - h->natural, h->placed);
     reach(all, main, mul(it, inv(grip)), held > 0.999f ? 1 : held);
-    fingers(all, was, main, free_hand && h->swing > 0.5f ? 0 : clip, 1);
+    fingers(all, was, main, free_hand && !h->blow ? 0 : clip, 1);
     it = mul(of_bone(&all[bones.arm[main][HAND]]), grip);      /* also when it was out of reach */
 
     if (k->left && h->second > 0.001f) {
@@ -325,19 +320,164 @@ static void coat_follow(human *h, rig *coat, const human_state *st, vec3 pos, qu
     rig_follow_turned(coat, &h->body, turns, pos, q, 1);
 }
 
-static int clip_of(const human *h, const human_state *st, int armed, int two_hands) {
+/* --- what he does --- */
+static const pak_clip *named(const human *h, const char *name) { return rig_clip(&h->body, name); }
+static float length(const pak_clip *c) { return c ? (float)(c->frame_count - 1) / 30 : 0; }
+
+/* The way into something, then staying in it */
+static rig_part chain(const human *h, const char *in, const char *stay, float t) {
+    const pak_clip *a = named(h, in), *b = named(h, stay);
+    if (a && (t < length(a) || !b)) return (rig_part){ a, t };
+    return (rig_part){ b, t - length(a) };
+}
+
+/* Which blow, by what is held. Those with a choice take them in turn by where he stands, which every screen knows */
+static const pak_clip *blow_of(const human *h, const human_state *st) {
+    static const char *const blows[HOLD_COUNT][3] = {
+        [HOLD_NOTHING] = { "punch_1", "punch_2", "punch_3" }, [HOLD_KNIFE] = { "stab", "swing_1h_1", "stab" }, [HOLD_BLADE] = { "swing_1h_1", "swing_1h_3", "swing_1h_1" },
+        [HOLD_STICK] = { "swing_1h_1", "swing_1h_2", "swing_1h_1" }, [HOLD_HAFT] = { "swing_1h_2", "swing_1h_1", "swing_1h_2" },
+        [HOLD_HEAVY] = { "swing_2h_2", "swing_2h_1", "swing_2h_2" }, [HOLD_SPEAR] = { "stab", "stab", "stab" },
+    };
+    const u32 pick = hash_u32((u32)(i32)floorf(st->pos.x * 2) * 31 + (u32)(i32)floorf(st->pos.z * 2) + st->hits) % 3;
+    const char *name = blows[h->thing.style][pick];
+    const pak_clip *c = name ? named(h, name) : 0;
+    return c ? c : named(h, "swing");
+}
+
+/* Where a clip has the hips, the head and the middle of the feet at its start, in the body's space */
+typedef struct lay { const pak_clip *clip; vec3 hips, head, feet; } lay;
+static const lay *lay_of(const human *h, const pak_clip *clip) {
+    static lay known[8];
+    static int next;
+    for (int i = 0; i < 8; i++) if (known[i].clip == clip) return &known[i];
+    const int skeleton = g_assets.models[h->body.v.model].skeleton;
+    bone_pose local[MAX_BONES_PER_RIG], all[MAX_BONES_PER_RIG];
+    pose_sample(skeleton, clip, 0, local);
+    pose_global(skeleton, local, 0, all);
+    lay *l = &known[next++ % 8];
+    const int head = skeleton_bone(skeleton, "head"), left = skeleton_bone(skeleton, "foot_l"), right = skeleton_bone(skeleton, "foot_r");
+    *l = (lay){ clip, all[0].pos, all[maxi(head, 0)].pos, v3_lerp(all[maxi(left, 0)].pos, all[maxi(right, 0)].pos, 0.5f) };
+    return l;
+}
+
+/* His eyes go to whoever is near and in front of him */
+static void gaze(human *h, const human_state *st, float dt) {
+    float yaw = 0, pitch = clampf(st->pitch, -0.6f, 0.6f) * 0.3f, best = 6 * 6;
+    if (g.s && !st->dead && !st->asleep) for (u32 i = 0; i < MAX_PLAYERS; i++) {
+        const player *o = &g.s->players[i];
+        if (!o->used || o->life.dead) continue;
+        const vec3 to = v3_sub(o->body.pos, st->pos);
+        const float d = to.x * to.x + to.z * to.z;
+        if (d < 0.2f || d > best || fabsf(to.y) > 3) continue;  /* not himself */
+        const float away = remainderf(atan2f(-to.x, -to.z) - st->yaw, 2 * PI_F);
+        if (fabsf(away) > 1.3f) continue;
+        best = d; yaw = away; pitch = clampf(atan2f(to.y, sqrtf(d)), -0.4f, 0.4f);
+    }
+    const float ease = 1 - expf(-dt * 5);
+    h->gaze_yaw = lerpf(h->gaze_yaw, yaw, ease);
+    h->gaze_pitch = lerpf(h->gaze_pitch, pitch, ease);
+}
+
+/* Says what the body does besides going, and returns where it is put: on a seat and in a bed it is not where it stands */
+static xform acts(human *h, const human_state *st, int armed, int two_hands, float dt) {
+    rig_person *p = &h->body.person;
     const style k = h->thing.style;
-    const int gun = k >= HOLD_PISTOL && k <= HOLD_HIP;
-    if (st->dead) return CLIP_DIE;
-    if (st->airborne) return CLIP_JUMP;
-    if (st->swinging && !gun) return CLIP_SWING;
-    if (gun) return st->shooting ? CLIP_SHOOT : armed || two_hands ? CLIP_AIM : CLIP_IDLE;
-    return k == HOLD_BOW && armed ? CLIP_AIM : CLIP_IDLE;
+    const int bow = k == HOLD_BOW, gun = k >= HOLD_PISTOL && k <= HOLD_HIP;
+    const int emote = st->doing == DOING_EMOTE ? st->doing_arg : -1;
+    const int lying = !st->dead && (st->asleep || st->doing == DOING_LIE), sitting = !st->dead && (st->doing == DOING_SIT || emote == EMOTE_SIT);
+    /* At the top of a jump nothing moves up or down for a moment: still in the air */
+    h->aloft = st->airborne ? 0.2f : h->aloft - dt;
+    const int flying = h->aloft > 0 && (st->airborne || fabsf(st->vel.y) > 0.05f) && !st->dead && !st->in_water && !lying && !sitting;
+    xform stand = { st->pos, quat_yaw(st->yaw) };
+    rig_part whole = { 0 }, upper = { 0 };
+    const pak_clip *c;
+    float legs = 1;
+
+    if (st->dead && !h->was_dead) h->dead_for = h->fresh ? 30 : 0;   /* whoever comes later finds him lying */
+    h->was_dead = st->dead;
+    h->dead_for += dt; h->hit_for += dt; h->landed += dt;
+    if (st->hits != h->hits_seen) {
+        if (!h->fresh && !st->dead) { h->hit_for = 0; h->hit_way = st->hit_from & 3; }
+        h->hits_seen = st->hits;
+    }
+    if (flying) {
+        if (!h->was_air) h->air = h->fell = 0;
+        h->air += dt;
+        h->fell = maxf(h->fell, -st->vel.y);
+    } else if (h->was_air) h->landed = 0;
+    h->was_air = (u8)flying;
+    const float speed = sqrtf(st->vel.x * st->vel.x + st->vel.z * st->vel.z);
+    h->swimming = st->in_water && (speed > 0.9f || (h->swimming && speed > 0.4f));
+
+    if (st->dead) {
+        static const char *const deaths[] = { "die", "die_2", "die_3", "knockback" };
+        if (!(c = named(h, deaths[st->hits & 3]))) c = named(h, "die");
+        whole = (rig_part){ c, h->dead_for };
+    } else if (lying) {
+        whole = chain(h, "lie_in", "sleep", st->doing == DOING_LIE ? st->doing_time : 99);
+        if ((c = named(h, "sleep"))) {                         /* the head where he looked, the middle of him in the middle */
+            const lay *l = lay_of(h, c);
+            const vec3 along = v3_sub(l->head, l->feet), middle = v3_lerp(l->head, l->feet, 0.5f);
+            stand.q = quat_yaw(st->yaw - atan2f(-along.x, -along.z));
+            stand.p = v3_sub(st->pos, quat_rotate(stand.q, v3(middle.x, st->doing == DOING_LIE && st->doing_arg ? -0.05f : 0, middle.z)));
+        }
+    } else if (st->doing == DOING_SIT) {
+        whole = chain(h, "sit_in", "sit", st->doing_time);
+        if ((c = named(h, "sit"))) {
+            const lay *l = lay_of(h, c);
+            stand.p = v3_sub(st->pos, quat_rotate(stand.q, v3(l->hips.x, l->hips.y - 0.1f - SEAT, l->hips.z)));
+        }
+    } else if (emote == EMOTE_SIT) whole = (rig_part){ named(h, "sit_ground"), st->doing_time };
+    else if (st->in_water) whole = (rig_part){ named(h, h->swimming ? "swim" : "tread"), g.time };
+    else if (flying) {
+        c = named(h, "jump_start");
+        /* The clip bends the knees first, which is over when the feet have left the ground */
+        whole = c && st->vel.y > 0 && h->air + 0.4f < length(c) ? (rig_part){ c, h->air + 0.4f } : (rig_part){ named(h, "fall"), h->air };
+    }
+
+    /* A blow lands when the game says so, whatever its clip takes to get there */
+    if (st->swinging && h->swing == 0) h->blow_clip = gun || bow || k == HOLD_THROW ? 0 : blow_of(h, st);
+    float blow = h->swing;
+    if (h->blow_clip && h->blow_clip->speed) {
+        const float mark = (float)h->blow_clip->speed * 0.001f;
+        blow = h->swing < HIT ? h->swing * mark / HIT : mark + h->swing - HIT;
+    }
+    h->blow = h->blow_clip && !st->dead && !lying && blow < length(h->blow_clip);
+    if (!h->blow) h->blow_clip = 0;
+
+    static const char *const hits[4] = { "hit", "hit_right", "hit_back", "hit_left" };
+    static const char *const reloads[] = { [RELOAD_MAGAZINE] = "reload_mag", [RELOAD_ROUNDS] = "reload_rounds", [RELOAD_BREECH] = "reload_breech" };
+    if (st->dead || lying) { }
+    else if ((c = named(h, !h->hit_way && (st->hits & 1) ? "hit_head" : hits[h->hit_way])) && h->hit_for < length(c)) { upper = (rig_part){ c, h->hit_for }; legs = 0.6f; }
+    else if (h->blow) upper = (rig_part){ h->blow_clip, blow };
+    else if (emote >= 0 && emote != EMOTE_SIT) upper = (rig_part){ named(h, emote_names[emote]), st->doing_time };
+    else if (st->doing == DOING_PICKUP || st->doing == DOING_EAT || st->doing == DOING_DRINK) {   /* in the time the game gives them */
+        c = named(h, st->doing == DOING_PICKUP ? "pickup" : st->doing == DOING_EAT ? "eat" : "drink");
+        upper = (rig_part){ c, st->doing_time * length(c) / doing_seconds[st->doing] };
+    }
+    else if (st->doing == DOING_RELOAD) { upper = (rig_part){ named(h, reloads[h->thing.reload <= RELOAD_BREECH ? h->thing.reload : 0]), st->doing_time }; legs = 0; }
+    else if (st->doing == DOING_WORK) upper = st->doing_arg ? (rig_part){ named(h, "work"), st->doing_time } : chain(h, "kneel_in", "work_kneel", st->doing_time);
+    else if (gun && st->shooting) upper = (rig_part){ named(h, "shoot"), h->fired };
+    else if (gun ? armed || two_hands : bow && armed) upper = (rig_part){ named(h, "aim"), g.time };
+    else if ((c = named(h, h->fell > 9 ? "land_hard" : "land")) && h->landed < length(c)) upper = (rig_part){ c, h->landed };
+    p->whole = whole; p->upper = upper; p->legs = legs;
+
+    const float dist = v3_dist(st->pos, g.eye), ease = 1 - expf(-dt * 10);
+    p->far = dist > 45;
+    p->feet = dist < 25 && !st->dead && !lying && !sitting && !st->in_water && !flying;
+    p->who = hash_u32(st->look);
+    gaze(h, st, dt);
+    h->talk = lerpf(h->talk, !st->dead && (st->talk > 0 || st->doing == DOING_EAT), ease);
+    p->talk = h->talk;
+    p->shut = lerpf(p->shut, st->dead || st->asleep, ease);
+    p->brows = st->dead ? 0 : 8 * smoothf(0.6f, 0.1f, h->hit_for);
+    p->eye_yaw = h->gaze_yaw * 0.6f; p->eye_pitch = h->gaze_pitch;
+    return stand;
 }
 
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose) {
     if (!h->shown) {
-        *h = (human){ .shown = 1, .fresh = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1 };
+        *h = (human){ .shown = 1, .fresh = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1, .landed = 10, .hit_for = 10, .hits_seen = st->hits };
         h->held.slot = h->jeans.slot = h->hair.slot = h->body.slot = -1;
         for (int i = 0; i < WEAR_COUNT; i++) { h->worn[i].slot = -1; h->worn_item[i] = NONE16; }
         h->ease.hp = st->hp;
@@ -348,30 +488,33 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     const int bow = k == HOLD_BOW, gun = k >= HOLD_PISTOL && k <= HOLD_HIP;
     const int armed = !st->dead && (st->aiming || st->shooting || (bow && h->fired < 0.45f)), two_hands = gun && k != HOLD_PISTOL && !st->dead;
     rig_motion *m = &h->body.motion;
-    m->walk = WALK_SPEED;
-    m->run = RUN_SPEED;
-    gait_follow(m, &h->ease, st->dead ? v3(0, 0, 0) : st->vel, st->yaw, st->dead ? 0 : st->hp, dt);
+    const int rests = st->dead || st->asleep || st->doing == DOING_LIE || st->doing == DOING_SIT || (st->doing == DOING_EMOTE && st->doing_arg == EMOTE_SIT);
+    m->walk = 1.6f; m->run = 4;                                /* only says that he goes by his clips' own speeds */
+    gait_follow(m, &h->ease, rests ? v3(0, 0, 0) : st->vel, st->yaw, st->dead ? 0 : st->hp, dt);
     const float ease = 1 - expf(-dt * 12);
     m->crouch = lerpf(m->crouch, st->crouching && !st->dead, ease);
     m->arms = lerpf(m->arms, two_hands && !armed ? -0.6f : 0, ease);
     m->aim = lerpf(m->aim, armed ? st->pitch : 0, ease);
-    m->look_pitch = lerpf(m->look_pitch, armed ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);
-    const quat q = quat_yaw(st->yaw);
+    const xform stand = acts(h, st, armed, two_hands, dt);
+    const vec3 pos = stand.p;
+    const quat q = stand.q;
+    m->look_pitch = lerpf(m->look_pitch, armed || rests ? 0 : clampf(st->pitch, -0.7f, 0.6f), ease);
+    m->look_yaw = lerpf(m->look_yaw, armed || st->dead ? 0 : h->gaze_yaw * 0.45f, ease);
     h->waited += dt;
-    const int posed = rig_step(&h->body, clip_of(h, st, armed, two_hands), -1, dt, pose || h->body.fade == 0 || h->fresh);
-    if (posed) { find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, h->waited); }
+    const int posed = rig_step(&h->body, -1, -1, dt, pose || h->fresh);
+    if (posed) { rig_ground(&h->body, pos, q, 1, h->waited); find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, h->waited); }
     if (posed) h->fresh = 0;
-    rig_show(&h->body, st->pos, q, 1, posed);
-    rig_follow(&h->hair, &h->body, st->pos, q, 1, posed);
-    rig_follow(&h->jeans, &h->body, st->pos, q, 1, posed);
+    rig_show(&h->body, pos, q, 1, posed);
+    rig_follow(&h->hair, &h->body, pos, q, 1, posed);
+    rig_follow(&h->jeans, &h->body, pos, q, 1, posed);
     for (int i = 0; i < WEAR_COUNT; i++) {
-        if (posed && i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, st->pos, q, h->waited);
-        else rig_follow(&h->worn[i], &h->body, st->pos, q, 1, posed);
+        if (posed && i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, pos, q, h->waited);
+        else rig_follow(&h->worn[i], &h->body, pos, q, 1, posed);
     }
     if (posed) h->waited = 0;
     h->tip_shown = 0;
     if (!h->held.v.count) return;
-    const xform it = mul((xform){ st->pos, q }, h->held_at);
+    const xform it = mul((xform){ pos, q }, h->held_at);
     const xform at_it = mul(it, h->inside);
     const int model = h->held.v.model;
     h->tip = v3_add(at_it.p, v3_mul(quat_rotate(at_it.q, v3(0, gun && h->thing.sight > 0 ? h->thing.sight * 0.6f : 0, g_assets.models[model].bounds_min[2])), h->size));

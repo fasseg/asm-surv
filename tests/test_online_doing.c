@@ -110,6 +110,10 @@ static void play(float delay, float loss) {
     CHECK(ada->doing == DOING_EMOTE && ada->doing_arg == EMOTE_CHEER);
     online_run(&O, 4 * SIM_HZ); same("done cheering");
     CHECK(!ada->doing);
+    for (u32 e = EMOTE_SALUTE; e < EMOTE_COUNT; e++) {         /* the later ones cross the wire like the first */
+        send(A, CMD_EMOTE, e); online_run(&O, SIM_HZ); same(emote_names[e]);
+        CHECK(ada->doing == DOING_EMOTE && ada->doing_arg == e, "%s", emote_names[e]);
+    }
     send(A, CMD_EMOTE, EMOTE_SIT); online_run(&O, 5 * SIM_HZ); same("on the ground");
     CHECK(player_rests(ada));
     /* Two minutes and more: sixteen bits of a tick are 18 minutes, the server never has to say it again */

@@ -28,6 +28,10 @@ typedef struct human {
     float waited;                                           /* since the last pose */
     float draw, pulled, full, fired, fetch, cocked, whirl, spin;
     float swing; int was_swinging, was_shooting;
+    /* What he is seen doing: the blow that plays, seconds in the air, since landing, since dying, since the last hit */
+    const pak_clip *blow_clip; int blow, swimming;
+    float aloft, air, fell, landed, dead_for, hit_for, talk, gaze_yaw, gaze_pitch;
+    u8 was_air, was_dead, hits_seen, hit_way;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
     vec3 tip; int tip_shown;                                /* the business end of what he holds, in the world: flame, muzzle */

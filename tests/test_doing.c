@@ -82,13 +82,20 @@ static void test_emotes(void) {
     player *const p = &S->players[0];
     ask(0, CMD_EMOTE, EMOTE_COUNT);
     CHECK(!p->doing && refused_as(S, 0, REFUSE_INDEX));
-    for (u32 e = 0; e < EMOTE_SIT; e++) {
+    for (u32 e = 0; e < EMOTE_COUNT; e++) {
+        if (emote_seconds[e] <= 0) continue;                   /* sitting, dancing and talking go on, see below */
         ask(0, CMD_EMOTE, e);
         const u64 since = p->doing_since;
         CHECK(p->doing == DOING_EMOTE && p->doing_arg == e && !player_rests(p));
         int n = 0;
         while (p->doing && n < 1000) { run(1); n++; }
         CHECK(p->doing == DOING_NONE && fabsf((float)(S->tick - since) / SIM_HZ - emote_seconds[e]) < 0.05f, "%s took %.2f s", emote_names[e], (double)(S->tick - since) / SIM_HZ);
+    }
+    for (u32 e = EMOTE_DANCE; e <= EMOTE_TALK; e += EMOTE_TALK - EMOTE_DANCE) {
+        ask(0, CMD_EMOTE, e); run(20 * SIM_HZ);
+        CHECK(p->doing == DOING_EMOTE && p->doing_arg == e && !player_rests(p), "%s goes on", emote_names[e]);
+        D.in[0].move_z = 1; run(3); D.in[0] = (sim_input){ 0 }; run(60);
+        CHECK(!p->doing, "%s ends with a step", emote_names[e]);
     }
     /* What ends one */
     #define ENDS(what) do { ask(0, CMD_EMOTE, EMOTE_CLAP); CHECK(p->doing == DOING_EMOTE); what; CHECK(p->doing != DOING_EMOTE, "%s", #what); D.in[0] = (sim_input){ 0 }; run(60); } while (0)

@@ -30,6 +30,7 @@ typedef struct rig_motion {
     float crouch;                                           /* 0..1, only for bodies with that clip */
     vec3 flinch;                                            /* jolt of the chest: pitch, yaw, roll */
     int flying;
+    float fwd, right, spin;                                 /* from gait_follow: m/s ahead and to the right of where the body faces, rad/s of its turning */
 } rig_motion;
 
 /* Remembers what gait_follow eases */
@@ -37,12 +38,30 @@ typedef struct gait_ease { float speed, spin, yaw, hp, shock; int known; } gait_
 /* Derives speed, heading, bend and flinch from how a body moves. walk and run must be set. A falling hp makes it flinch. */
 void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, float dt);
 
+/* People (person.c): bodies with the bones and clips of a person go by their velocity, with steps to the side and
+   backwards, and do things on top of that. All of it is asked for anew every frame. */
+typedef struct rig_part { const pak_clip *clip; float time; } rig_part;   /* clip 0 = nothing */
+typedef struct rig_person {
+    rig_part whole;                                         /* instead of going: lying, sitting, falling, dying */
+    rig_part upper; float legs;                             /* on top, from the chest up; legs: how much of it the legs do too while standing */
+    float talk, shut, brows;                                /* the face: 0..1 the jaw goes, 0..1 lids closed, degrees the brows are up */
+    float eye_yaw, eye_pitch;                               /* radians from straight ahead */
+    u8 feet, far;                                           /* feet follow the ground; far: the cheap way, no face, fewer clips */
+    u32 who;                                                /* picks variants, the same on every screen */
+    /* kept between frames */
+    rig_part wholes[2], uppers[2]; float whole_fade, upper_fade, legs_of[2];   /* now and what fades out */
+    float fwd, right, back, side, heading, idle_time, blink;
+    float ground[2], tip[2];                                /* under each foot: metres against where the body stands, slope */
+    u32 blinks; u8 backing, begun, grounded;
+} rig_person;
+
 typedef struct rig {
     vis v;
     int slot;                                               /* pool entry, -1 = rigid */
     int clip, last_clip; float time, last_time, fade;
     rig_motion motion; float phase;                         /* of the gait, shared by walk and run */
     bone_pose global[MAX_BONES_PER_RIG];                    /* model space, for held things */
+    rig_person person;
 } rig;
 int rig_create(rig *r, int pak_model, u32 tint);            /* 0 ok */
 void rig_free(rig *r);
@@ -58,6 +77,13 @@ void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale);
 void rig_follow(rig *r, const rig *leader, vec3 pos, quat rot, float scale, int pose);
 /* Bones the leader lacks keep to their parent, turned by `turns` in its space (one per own bone, 0 = none) */
 void rig_follow_turned(rig *r, const rig *leader, const quat *turns, vec3 pos, quat rot, float scale);
+/* People. rig_step with clip -1 poses what `person` asks for; with a clip of the list a creature's doings are
+   turned into that. rig_ground puts the feet of a fresh pose on what is under them (rig_update does it itself). */
+int rig_is_person(const rig *r);
+const pak_clip *rig_clip(const rig *r, const char *name);   /* 0 when the body has none */
+int person_step(rig *r, int skeleton, int clip, float time, float dt, int pose);
+void person_near(rig *r, int clip, vec3 pos);
+void rig_ground(rig *r, vec3 pos, quat rot, float scale, float dt);
 int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, vec3 *out_pos, quat *out_rot); /* world space */
 
 /* Props, nature and loot around the camera */

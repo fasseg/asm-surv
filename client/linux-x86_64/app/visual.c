@@ -196,6 +196,7 @@ void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, flo
     if (!m->flying && fabsf(side) > 1.9f) { side = remainderf(side + PI_F, 2 * PI_F); way = -1; }
     e->spin = lerpf(e->spin, clampf(remainderf(yaw - e->yaw, 2 * PI_F) / dt, -7, 7), ease);
     e->yaw = yaw;
+    m->fwd = forward; m->right = right; m->spin = e->spin;
     /* Turning on the spot takes steps too */
     e->speed = lerpf(e->speed, way * (m->flying ? clampf(forward, 0, pace) : maxf(pace, fabsf(e->spin) * 0.3f)), ease);
     m->speed = e->speed;
@@ -304,6 +305,8 @@ int rig_step(rig *r, int clip, float time, float dt, int pose) {
     if (!r->v.count) return 0;
     const int skeleton = g_assets.models[r->v.model].skeleton;
     if (skeleton < 0) return 0;
+    if ((clip < 0 || r->motion.walk > 0) && rig_is_person(r)) return person_step(r, skeleton, clip, time, dt, pose);
+    if (clip < 0) clip = CLIP_IDLE;
     if (r->motion.walk > 0) {
         if (clip <= CLIP_RUN) { clip = CLIP_IDLE; time = -1; }
         gait_advance(r, skeleton, dt);
@@ -333,7 +336,11 @@ void rig_show(rig *r, vec3 pos, quat rot, float scale, int posed) {
 }
 
 void rig_update(rig *r, int clip, float time, float dt, vec3 pos, quat rot, float scale, int pose) {
-    rig_show(r, pos, rot, scale, rig_step(r, clip, time, dt, pose));
+    const int folk = r->v.count && r->motion.walk > 0 && rig_is_person(r);
+    if (folk) person_near(r, clip, pos);
+    const int posed = rig_step(r, clip, time, dt, pose);
+    if (folk && posed) rig_ground(r, pos, rot, scale, 0.033f);
+    rig_show(r, pos, rot, scale, posed);
 }
 
 void rig_apply(rig *r, const bone_pose *local, vec3 pos, quat rot, float scale) {

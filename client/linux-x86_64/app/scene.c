@@ -536,6 +536,7 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
             v->slope = v3(0, 0, 0);
             v->body.time = (float)(i % 7) * 0.9f;               /* a herd does not breathe as one */
             v->body.phase = (float)(i % 5) * 0.2f;
+            v->body.person.who = (u32)i;                        /* which death, which blow: the same on every screen */
         }
         static const u8 clips[] = { CLIP_IDLE, CLIP_WALK, CLIP_RUN, CLIP_ATTACK, CLIP_HIT, CLIP_DIE };
         const float yaw = turn(v->prev_yaw, k->yaw, alpha), scale = d->scale > 0 ? d->scale : 1;
