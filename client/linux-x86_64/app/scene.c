@@ -695,12 +695,12 @@ static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
         hands_hide();
         human_show(&self, s->c, &st, dt, 1);
-        steps_own(s, &self.body, feet, st.yaw, dt);
+        steps_own(s, &self.body, self.walks ? self.stood.p : feet, self.walks ? self.faces : st.yaw, self.walks, dt);
         if (item != NONE16 && !strcmp(s->c->models[d->model].id, "tool_torch") && self.tip_shown && !p->life.dead) fx_torch(self.tip, p->body.vel, 0.6f, dt);
         return;
     }
     if (self.shown) human_free(&self);
-    steps_own(s, 0, feet, g.yaw, dt);
+    steps_own(s, 0, feet, g.yaw, 0, dt);
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f) * 0.7f, .zoom = zoom, .dip = land_dip, .building = g.building,
         .hidden = g.scope > 0.5f || (!set.hud && item == NONE16) };      /* a clean picture */
@@ -813,7 +813,8 @@ static void others_frame(const sim *s, float alpha, float dt) {
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));
-        steps_player(s, i, &(step_body){ .r = &h->body, .feet = feet, .yaw = st.yaw, .who = p->look, .grounded = p->body.grounded, .crouching = p->crouching, .still = st.dead || st.asleep || player_rests(p) }, dt);
+        steps_player(s, i, &(step_body){ .r = &h->body, .feet = h->walks ? h->stood.p : feet, .yaw = h->walks ? h->faces : st.yaw, .who = p->look, .grounded = h->walks || p->body.grounded, .crouching = p->crouching,
+                                        .still = st.dead || (!h->walks && (st.asleep || player_rests(p))) }, dt);
         person_at(i, h, &st);
         carried_frame(s, h, p, feet, dist, dt);
     }

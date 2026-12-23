@@ -195,7 +195,7 @@ void steps_reset(void) {
     memset(creatures, 0, sizeof creatures);
 }
 
-void steps_own(const sim *s, const rig *shown, vec3 feet, float yaw, float dt) {
+void steps_own(const sim *s, const rig *shown, vec3 feet, float yaw, int walks, float dt) {
     const player *p = &s->players[g.me];
     rig *r = &own.r;
     if (own.skeleton < 0 || own.look != p->look) {
@@ -213,7 +213,8 @@ void steps_own(const sim *s, const rig *shown, vec3 feet, float yaw, float dt) {
         m->crouch = lerpf(m->crouch, p->crouching, 1 - expf(-dt * 8));
         person_step(r, own.skeleton, -1, -1, dt, 0);
     }
-    const step_body b = { .r = r, .feet = feet, .yaw = yaw, .who = p->look, .grounded = p->body.grounded, .crouching = p->crouching, .still = p->life.dead || p->life.sleeping || player_rests(p) };
+    const step_body b = { .r = r, .feet = feet, .yaw = yaw, .who = p->look, .grounded = walks || p->body.grounded, .crouching = p->crouching,
+                          .still = p->life.dead || (!walks && (p->life.sleeping || player_rests(p))) };
     walk(&players[g.me], s, &b, 1, dt);
 }
 
