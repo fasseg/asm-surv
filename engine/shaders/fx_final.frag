@@ -55,7 +55,7 @@ void main() {
     c *= fx.state.v[ST_EXPOSURE] * exp2(e.exposure) * fx.gfx.brightness;
     const vec2 q = uv - 0.5;
     c *= 1.0 - e.vignette * smoothstep(0.25, 0.95, dot(q, q) * 2.6);
-    c = mix(c, c * e.tint, e.tintStrength);
+    c = mix(c, c * e.tint, e.tintStrength * smoothstep(0.1, 0.8, fx.state.v[ST_OPEN]));   // the weather's colour stays outside
     c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, e.saturation);
     c = agx(max(c, vec3(0.0)));
     c += (hashf(uint(gl_FragCoord.x) * 1973u + uint(gl_FragCoord.y) * 9277u + fx.frame * 26699u) - 0.5) * (e.grain * 0.05 * sqrt(max(c, vec3(0.0))) + 0.0025);   // grain sits in the light, not in the blacks

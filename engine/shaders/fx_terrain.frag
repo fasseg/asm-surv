@@ -237,8 +237,9 @@ void main() {
     const float sunk = smoothstep(0.0, -0.15, worldPos.y - fx.env.waterLevel);
     s.albedo *= 1.0 - 0.45 * shore;
     s.roughness = mix(mix(s.roughness, 0.6, shore * 0.8), 1.0, sunk);
-    const float puddle = smoothstep(0.62, 0.7, fbm(worldPos.xz * 0.22, 3) + fx.env.wetness * 0.12 - 0.06) * fx.env.wetness * smoothstep(0.96, 0.995, n0.y) * (1.0 - sunk);
-    weatherSurface(fx, s, 1.0, 1.0);
+    const float roofless = underSky(fx, worldPos, n0);   // the ground of a room
+    const float puddle = smoothstep(0.62, 0.7, fbm(worldPos.xz * 0.22, 3) + fx.env.wetness * 0.12 - 0.06) * fx.env.wetness * smoothstep(0.96, 0.995, n0.y) * (1.0 - sunk) * roofless;
+    weatherSurface(fx, s, roofless, 1.0);
     s.n = normalize(mix(s.n, vec3(0, 1, 0), puddle * 0.95));
     s.roughness = mix(s.roughness, 0.05, puddle);
     s.albedo *= 1.0 - 0.4 * puddle;

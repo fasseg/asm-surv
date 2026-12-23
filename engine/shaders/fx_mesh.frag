@@ -93,7 +93,8 @@ void main() {
         s.albedo *= 0.55 + 0.45 * shade;
         s.translucent = shade;
     }
-    const float exposed = float(tint >> 31);
+    float exposed = float(tint >> 31);
+    if (exposed > 0.0) exposed *= underSky(fx, s.pos, s.geoN);
     if (exposed > 0.0) {
         // Far pictures are upright quads: snow lies on them by the normal in the picture
         const vec3 face = s.geoN;

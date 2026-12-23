@@ -79,7 +79,6 @@ void main() {
     // Under a roof the sky gives what the room has, and from all sides: lit as under the open sky, dust in a dark
     // room was a pale blue cloud
     const vec4 indoor = glow < 1.0 ? indoorAir(fx, middle) : vec4(0.0);
-    const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
-    ambient = mix(around, ambientCube(fx, vec3(0, 1, 0)), indoor.a) * (indoor.a * fx.env.ambient) + indoor.rgb;
+    ambient = mix(roomSky(fx, indoor.a), ambientCube(fx, vec3(0, 1, 0)), indoor.a) * (indoor.a * fx.env.ambient) + indoor.rgb;
     gl_Position = g.matrices[0] * vec4(p, 1.0);
 }

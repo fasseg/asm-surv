@@ -86,6 +86,19 @@ vec4 indoorAir(Fx fx, vec3 pos) {
     return mix(vec4(0.0, 0.0, 0.0, 1.0), textureLod(sampler3D(giTex, samplers[1]), p / vec3(GI_SIZE), 0.0), min(inside, 1.0));
 }
 
+// The sky's light from all sides as a room has it. What gets in through cracks and off the walls loses the
+// colour of the weather outside: a dust storm does not turn a closed room orange
+vec3 roomSky(Fx fx, float open) {
+    const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
+    return mix(vec3(dot(around, vec3(0.2126, 0.7152, 0.0722))), around, 0.15 + 0.85 * open);
+}
+
+// How much of the weather settles at a place: nothing under a roof. Dust and snow lay on the floor of a closed room
+float underSky(Fx fx, vec3 pos, vec3 n) {
+    if (fx.env.dust + fx.env.snowCover + fx.env.wetness <= 0.0) return 1.0;
+    return smoothstep(0.35, 0.8, indoorAir(fx, pos + n * 0.3).a);
+}
+
 vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const float nv = max(dot(s.n, s.v), 1e-3);
     const vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
@@ -97,13 +110,14 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const vec2 ab = vec2(-1.04, 1.04) * a004 + r.zw;
     // Indoors the sky's light comes through openings, from no side in particular
     const vec4 indoor = indoorLight(fx, s.pos, s.geoN);
-    const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
     const float sky = indoor.a * fx.env.ambient;
+    const vec3 around = roomSky(fx, indoor.a);
     const vec3 up = mix(around, ambientCube(fx, s.n), indoor.a) * sky + indoor.rgb;
     if (fx.gfx.debugView == 8) return vec3(indoor.a) * 0.5 + indoor.rgb;
     const vec3 rd = reflect(-s.v, s.n);
     // Reflections see the sky, the clouds and the lit ground, blurred as the surface is rough
-    const vec3 mirror = (envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0)) * sky + indoor.rgb;
+    const vec3 seen = envMap(rd, s.roughness);
+    const vec3 mirror = (mix(around * (dot(seen, vec3(0.2126, 0.7152, 0.0722)) / max(dot(around, vec3(0.2126, 0.7152, 0.0722)), 1e-4)), seen, indoor.a) + fx.env.flash * vec3(0.6, 0.7, 1.0)) * sky + indoor.rgb;
     const float specAo = clamp(pow(nv + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     // Baked occlusion is from the sky: light that is already inside loses less to it
     const float ao = max(s.ao, 0.3 - 0.3 * indoor.a);

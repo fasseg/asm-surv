@@ -92,10 +92,13 @@ vec3 applyFog(Globals g, Fx fx, vec3 color, vec2 uv, vec3 dir, float viewZ, floa
         }
         return color + f.rgb * near_;
     }
-    const float amount = 1.0 - exp(-heightFog(e, g.camPos, dir, min(dist, 9000.0)));
     // The air of a room is lit as little as the room is: a dark one would be full of bright haze. What is far
-    // is seen through the air out there
-    const float here = indoorAir(fx, g.camPos).a, there = indoorAir(fx, g.camPos + dir * dist).a;
+    // is seen through the air out there. Dust, snow and mist stay outside a closed room. There: a step before
+    // the surface, at a wall the cells blend with the open land behind it, and along a ceiling half way as well
+    const float here = indoorAir(fx, g.camPos).a;
+    float there = indoorAir(fx, g.camPos + dir * max(dist - 0.8, dist * 0.5)).a;
+    if (here < 0.7) there = min(there, indoorAir(fx, g.camPos + dir * dist * 0.5).a);
+    const float amount = 1.0 - exp(-heightFog(e, g.camPos, dir, min(dist, 9000.0)) * mix(0.15, 1.0, smoothstep(0.1, 0.7, max(here, there))));
     const vec3 fog = hazeColor(g, e, fx, dir) * mix(0.5 * (here + there), there, min(dist / 24.0, 1.0));
     return mix(color, fog, amount);
 }

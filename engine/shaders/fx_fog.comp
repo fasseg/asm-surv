@@ -36,6 +36,7 @@ void main() {
     const float shadow = sunShadow(g, p, vec3(0, 1, 0), jitter, 1);
     vec3 light = e.sunColor * shadow * mix(phaseMie(mu, 0.65), 1.0 / (4.0 * PI), 0.35);
     const vec4 indoor = indoorAir(fx, p);
+    density *= mix(0.15, 1.0, smoothstep(0.1, 0.7, indoor.a));   // dust, snow and mist stay outside a closed room
     light += (ambientCube(fx, vec3(0, 1, 0)) * indoor.a * mix(0.35, 1.0, shadow) + indoor.rgb) * 0.55 * e.ambient;
     const uint cluster = clusterAt(uv, z), count = min(g.clusters.v[cluster], 24u);
     for (uint i = 1; i <= count; i++) {
