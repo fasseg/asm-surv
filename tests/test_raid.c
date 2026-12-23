@@ -35,8 +35,9 @@ static vec3 hut(sim *s, driver *d) {
 static int standing(const sim *s, int walls) {
     int n = 0;
     for (int i = 0; i < s->piece_top; i++) {
+        if (!s->pieces[i].used) continue;
         const int shape = C.pieces[s->pieces[i].def].shape;
-        n += s->pieces[i].used && (!walls || shape == SHAPE_WALL || shape == SHAPE_DOORWAY || shape == SHAPE_DOOR);
+        n += (!walls || shape == SHAPE_WALL || shape == SHAPE_DOORWAY || shape == SHAPE_DOOR);
     }
     return n;
 }
