@@ -601,7 +601,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_EXPLOSION:
         if (plasma_burst(s, e->pos)) fx_burst(BURST_ENERGY, e->pos, up, 2.5f, 0xffffb050);
         else fx_burst(BURST_EXPLOSION, e->pos, up, clampf(e->value / 5, 0.4f, 2), 0);
-         sound_at("explosion", e->pos, 1, 300);
+        sound_at("explosion", e->pos, 1, 300);
         shake = maxf(shake, clampf(1.4f - near / (e->value * 5 + 1), 0, 1)); break;
     case EV_PLAYER_HURT: g.hurt = minf(1, g.hurt + 0.25f + e->value * 0.02f); if (e->value >= 2) { sound("hurt", BUS_SFX, 0.9f); shake = maxf(shake, 0.25f); } break;
     case EV_PLAYER_DIED: sound("death", BUS_SFX, 1); break;

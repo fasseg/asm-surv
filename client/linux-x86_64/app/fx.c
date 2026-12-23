@@ -212,7 +212,7 @@ void fx_bolt(fx_gun gun, vec3 from, vec3 to) {
     p = add(to, v3(0, 0, 0), 1, maxf(0.06f, seen(to)), SPARK, 0xffe8e8ff);
     p->glow = glare(60); p->once = 1;
     fx_streak(v3_mad(to, dir, -1.3f), to, color, 0.05f, 30, 0, 0);
-    fx_streak(from, to, fade(color, 0.6f), 0.030f, 14, 0, 0.22f);
+    fx_streak(from, v3_mad(to, v3_sub(to, from), 0.35f), fade(color, 0.6f), 0.030f, 14, 0, 0.22f);       /* a little further, so that the next one joins it */
 }
 
 void fx_jet(vec3 pos, vec3 vel, float far, float dt) {
@@ -268,7 +268,7 @@ void fx_impact(fx_stuff stuff, vec3 pos, vec3 n, float much, u32 color) {
         if (!color) color = 0xff6c9cc0;
         bits(pos, n, 9 * k, 0.003f, 0.0055f, 2.8f, 5, color);    /* splinters */
         bits(pos, n, 8 * k, 0.006f, 0.014f, 2.2f, 0.7f, shade(color, 0.85f));
-        puffs(pos, n, 3.5f * k, 0.06f, 1.2f, fade(color, 0.5f));
+        puffs(pos, n, 3.5f * k, 0.05f, 0.5f, fade(color, 0.5f));
         break;
     case STUFF_STONE:
         if (!color) color = 0xff80909a;
