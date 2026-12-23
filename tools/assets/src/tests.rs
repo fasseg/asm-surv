@@ -175,8 +175,8 @@ fn blob_matches_the_format() {
 
 #[test]
 fn bad_definitions_are_refused() {
-    assert_eq!(defs::parse("model a {\n box 0 1 0 1 1 1 # x\n}\nmodel b {}").unwrap().len(), 2);
-    for bad in ["box 0 0 0 1 1 1", "model a {}\nmodel a {}", "model a { }\nbox 1 2 3", "model a {}\nbox 1 2 3 4 5 x", "mesh a"] {
+    assert_eq!(defs::parse("model a {\n lies\n box 0 1 0 1 1 1 # x\n}\nmodel b {}").unwrap().len(), 2);
+    for bad in ["box 0 0 0 1 1 1", "lies", "model a {}\nmodel a {}", "model a { }\nbox 1 2 3", "model a {}\nbox 1 2 3 4 5 x", "mesh a"] {
         assert!(defs::parse(bad).is_err(), "{bad}");
     }
 }

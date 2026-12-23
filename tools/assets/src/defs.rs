@@ -40,7 +40,9 @@ pub fn parse(text: &str) -> Result<Vec<Def>> {
                 let def = defs.last_mut().ok_or_else(|| bad("box outside a model"))?;
                 def.boxes.push((Vec3::from_slice(&v), Vec3::from_slice(&v[3..])));
             }
-            _ => return Err(bad("expected 'model NAME' or 'box' with six numbers")),
+            // Lies on the ground as it slopes: the world's business, not the model's
+            ["lies"] if !defs.is_empty() => {}
+            _ => return Err(bad("expected 'model NAME', 'lies' or 'box' with six numbers")),
         }
     }
     Ok(defs)
