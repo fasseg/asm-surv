@@ -4,7 +4,8 @@
 //! `scan:<atlas>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`,
 //! `relief:<hair|leather|eye>:<path under download/>:<nor|mr>`, read from the colours. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size,
-//! `#i2` makes what is colourful twice as bright (an iris, not the white around it), `#h.3,.3,.3` paints hair in this mean colour and keeps its light and dark strands.
+//! `#i2` makes what is colourful twice as bright (an iris, not the white around it), `#h.3,.3,.3` paints hair in this mean colour and keeps its light and dark strands,
+//! `#e` leaves the lowest eighth to strands that thin out downwards, `#e.5,.5,1` to one colour.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,8 @@ use cooker::scene::{Image, Role};
 
 use glam::Vec3;
 
-use crate::noise::{fbm, hash_bytes};
+use crate::models::hairline;
+use crate::noise::{fbm, hash_bytes, noise};
 use crate::{Error, Result, worn, flora, scan, texgen, tuft};
 
 /// Bump when cooking or decoding changes.
@@ -77,7 +79,9 @@ pub fn cook(key: &str) -> Result<Cooked> {
     let (image, stamp) = match &source {
         Some(path) => {
             let meta = fs::metadata(path).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-            (None, hash_bytes(format!("{key}:{}", meta.len()).as_bytes()))
+            // The strands of `#e` are painted here, so this file is part of their key
+            let painter = if key.contains("#e") { hash_bytes(include_bytes!("tex.rs")) } else { 0 };
+            (None, hash_bytes(format!("{key}:{}", meta.len()).as_bytes()) ^ painter)
         }
         None if key.starts_with("body:") => (None, painted_stamp(key)),
         None => {
@@ -311,6 +315,38 @@ fn apply(image: &mut Image, op: &str) -> Option<()> {
                 let a = (f32::from(p[3]) / 64.0).min(1.0);
                 let l = 1.0 + ((luma(p) / mean.max(1e-4)).clamp(0.3, 2.4) - 1.0) * a;
                 (0..3).for_each(|i| p[i] = (linear_to_srgb(want[i] * l) * 255.0 + 0.5) as u8);
+            }
+        }
+        // Squeezed to make room for strands of hair that end below it, or for one colour
+        "e" => {
+            let fill: Vec<f32> = value.split(',').filter_map(|v| v.parse().ok()).collect();
+            let (w, h) = (image.width, image.height);
+            let keep = (h as f32 * hairline::KEPT) as u32;
+            let old = image.pixels.clone();
+            let texel = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+            for (x, y) in (0..w * h).map(|i| (i % w, i / w)) {
+                let to = texel(x, y);
+                if y < keep {
+                    let from = y as f32 / hairline::KEPT;
+                    let (a, f) = (from as u32, from.fract());
+                    for k in 0..4 {
+                        let (p, q) = (old[texel(x, a) + k], old[texel(x, (a + 1).min(h - 1)) + k]);
+                        image.pixels[to + k] = (f32::from(p) + (f32::from(q) - f32::from(p)) * f + 0.5) as u8;
+                    }
+                } else if let [r, g, b] = fill[..] {
+                    image.pixels[to..to + 4].copy_from_slice(&[r, g, b, 1.0].map(|v| (v * 255.0) as u8));
+                } else {
+                    let v = (y - keep) as f32 / (h - keep) as f32;
+                    let u = x as f32 / w as f32;
+                    let bend = v * (0.022 * noise(Vec3::new(u * 14.0, 0.0, 3.0), 14, 191) + 0.007 * noise(Vec3::new(u * 90.0, v * 1.5, 7.0), 90, 195));
+                    // Short hairs that get rarer
+                    let tuft = noise(Vec3::new((u + bend) * 30.0, 0.0, 0.0), 30, 192);
+                    let hair = noise(Vec3::new((u + bend) * 300.0, v * 2.5, 5.0), 300, 193) + 0.5 * noise(Vec3::new((u + bend) * 520.0, v * 7.0, 11.0), 520, 196);
+                    let dense = 0.95 - 1.75 * v + 0.12 * tuft;
+                    let grey = linear_to_srgb(0.36 + 0.3 * noise(Vec3::new((u + bend) * 150.0, v * 3.0, 9.0), 150, 194));
+                    let alpha = (0.4 + dense + hair * 1.6).clamp(0.0, 1.0);
+                    image.pixels[to..to + 4].copy_from_slice(&[grey, grey, grey, alpha].map(|v| (v * 255.0) as u8));
+                }
             }
         }
         "s" => *image = shrink(image, value.parse().ok()?),

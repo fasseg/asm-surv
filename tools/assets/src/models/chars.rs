@@ -7,8 +7,10 @@ use glam::{Vec3, vec3};
 
 use crate::biped::Style;
 use crate::moves;
-use super::dress;
+use super::{dress, hairline};
 use crate::human::{Human, Lump};
+use cooker::scene::Paint;
+
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
 use crate::rig::Skeleton;
@@ -340,11 +342,11 @@ fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
 
 fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, color: [f32; 3]) {
     let mat = live_mat("hair", &format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), HAIR_OPS, hair_tint(color), 0.35);
-    hair_on(o, b, &format!("short0{n}"), Mat::register(mat), None, 2200);
+    hair_on(o, b, &format!("short0{n}"), Mat::register(mat), None, 2200, &[]);
 }
 
 /// Hair of the pack. As a `cap` it lies on the scalp, no higher than this.
-fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f32>, triangles: usize) {
+fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f32>, triangles: usize, heads: &[Human]) {
     let (mut mesh, hidden) = o.human.wear(&format!("{SYSTEM}/hair/{item}/{item}.mhclo")).unwrap_or_else(|e| panic!("hair {item}: {e}"));
     o.hidden.extend(hidden);
     if let Some(high) = cap {
@@ -354,8 +356,15 @@ fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f3
         let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
         mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
     }
-    o.human.still(&mut mesh);
     b.mat_id(mat);
+    if !heads.is_empty() {
+        hairline::clear_eyes(o.human, &mut mesh);
+        let mut strands = hairline::strands(heads, &mut mesh, matches!(item, "short01" | "short02" | "short04" | "ponytail01"));
+        o.human.still(&mut strands);
+        b.add_raw(strands);
+        hairline::squeeze(&mut mesh);
+    }
+    o.human.still(&mut mesh);
     b.add_raw(simplify(&mesh, triangles));
 }
 
@@ -366,10 +375,11 @@ const HER_HAIR: [(&str, Option<f32>); 7] =
     [("ponytail01", None), ("bob01", None), ("long01", None), ("braid01", None), ("bob02", None), ("afro01", None), ("short04", Some(0.004))];
 
 /// Grey hair for a tint of the instance, which can only darken.
-fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>)) {
+fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), heads: &[Human]) {
     let base = format!("hair/{item}/{}_diffuse.png", if item == "afro01" { "afro" } else { item });
-    let mat = live_mat("hair", &format!("look_hair_{item}"), &base, "#h.5,.5,.5", [1.0; 3], 0.35);
-    hair_on(o, b, item, Mat::register(mat), cap, 2600);
+    let mut mat = live_mat("hair", &format!("look_hair_{item}"), &base, "#h.5,.5,.5#e", [1.0; 3], 0.35);
+    (mat.normal, mat.mr) = (mat.normal.map(|k| k + "#e.5,.5,1"), mat.mr.map(|k| k + "#e1,.7,0"));
+    hair_on(o, b, item, Mat::register(mat), cap, 2600, heads);
 }
 
 /// A player: face, skin tone. Shirt, iris and hair of the face are parts of their own and come first by name:
@@ -384,18 +394,25 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
         o.suit(b, HIS_SUIT, false, shirt);
     }
     boots(o, b, 1, "#d60", [0.3, 0.27, 0.24]);
-    let white = live_mat("eye", "eyes_white", "eyes/materials/grey_eye.png", "", [0.74, 0.72, 0.7], 0.0);
+    // The rim of the painted iris is on it, dark as it is on any eye
+    let white = live_mat("eye", "eyes_white", "eyes/materials/grey_eye.png", "#i0.2#d80", [0.56, 0.53, 0.5], 0.0);
     // Bright enough for any colour of the iris
     let iris = live_mat("eye", "1_iris", "eyes/materials/grey_eye.png", "#d100#i1.0", [1.0; 3], 0.0);
-    let (iris, white) = (Mat::register(iris), Mat::register(white));
+    // The lids keep most of the sky off
+    let shade = Some(Paint { edge: [0.0; 3], edge_is_metal: false, dirt: [0.0; 3] });
+    let (iris, white) = (Mat::register(Mat { paint: shade, ..iris }), Mat::register(Mat { paint: shade, ..white }));
     let m = eye_balls(o.human);
+    let shaded = |mut m: MeshData| {
+        m.paint = m.pos.iter().map(|p| vec3(0.58 + 0.25 * ((p.y - o.human.eye(p.x > 0.0).y) / 0.006).clamp(-1.0, 1.0), 0.0, 0.0)).collect();
+        m
+    };
     let coloured = |i: u32| {
         let p = m.pos[i as usize];
         let c = o.human.eye(p.x > 0.0);
-        p.z < c.z && p.truncate().distance(c.truncate()) < 0.0066
+        p.z < c.z && p.truncate().distance(c.truncate()) < 0.0083
     };
-    b.mat_id(iris).add_raw(simplify(&only(&m, |t| t.iter().all(|&i| coloured(i))), 160));
-    b.mat_id(white).add_raw(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600));
+    b.mat_id(iris).add_raw(shaded(simplify(&only(&m, |t| t.iter().all(|&i| coloured(i))), 160)));
+    b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600)));
     dress::face_hair(o.human, b, woman, face);
     o.teeth(b);
     o.skin(b, dress::skin_of(woman, tone), 12000);
@@ -454,7 +471,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         b.skeleton = Some(if woman { WOMAN } else { BIPED });
         // Everybody's skull is the first one's
         let mut o = Outfit { human: &people[if hair { 0 } else { i }], hidden: BTreeSet::new(), teeth: false };
-        if hair { player_hair(&mut o, b, styles[i]) } else { player(&mut o, b, woman, i, tone) }
+        if hair { player_hair(&mut o, b, styles[i], people) } else { player(&mut o, b, woman, i, tone) }
         return true;
     }
     let mut outfit = |human: &'static Human, skeleton: usize| {

@@ -8,6 +8,7 @@ mod devices;
 mod dress;
 mod drones;
 mod furniture;
+pub mod hairline;
 mod finds;
 mod items;
 mod nature;

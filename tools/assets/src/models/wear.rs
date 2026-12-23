@@ -699,6 +699,21 @@ pub fn for_her(model: &mut Model) {
     let (him, her) = (&CAST.survivor, CAST.woman());
     model.name.push_str("_w");
     model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
+    // A hard shell keeps its shape. How far it is off his skull, and how much of that is left on hers
+    let shell = match model.name.as_str() {
+        "wear_helmet_sealed_w" => Some((0.05, 0.6)),
+        "wear_helmet_combat_w" | "wear_helmet_scrap_w" => Some((0.032, 0.72)),
+        _ => None,
+    };
+    if let Some((gap, left)) = shell {
+        let ((from, his), (to, hers)) = (head(him), head(her));
+        let size = (hers + Vec3::splat(gap * left)) / (his + Vec3::splat(gap));
+        for m in model.parts.iter_mut().map(|p| &mut p.mesh) {
+            m.pos.iter_mut().for_each(|p| *p = to + (*p - from) * size);
+            m.nrm.iter_mut().for_each(|n| *n = (*n / size).normalize_or(*n));
+        }
+        return;
+    }
     for p in &mut model.parts {
         // What is hard keeps more of its shape
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);

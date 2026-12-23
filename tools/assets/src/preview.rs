@@ -148,15 +148,19 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
 /// Colours for the grey parts of a player. The game has its own list.
 fn tint(m: &mut crate::mb::Model, i: usize) {
     const HAIR: [[f32; 3]; 6] = [[0.03, 0.026, 0.024], [0.09, 0.055, 0.035], [0.22, 0.125, 0.07], [0.75, 0.52, 0.27], [0.42, 0.13, 0.05], [0.62, 0.6, 0.57]];
-    const IRIS: [[f32; 3]; 4] = [[0.3, 0.13, 0.06], [0.35, 0.5, 0.75], [0.35, 0.5, 0.25], [0.6, 0.62, 0.62]];
+    const IRIS: [[f32; 3]; 4] = [[0.1, 0.045, 0.022], [0.22, 0.105, 0.045], [0.24, 0.21, 0.1], [0.22, 0.28, 0.33]];
     const SHIRT: [[f32; 3]; 8] =
         [[0.1, 0.12, 0.17], [0.35, 0.33, 0.28], [0.3, 0.09, 0.07], [0.12, 0.16, 0.09], [0.45, 0.33, 0.18], [0.09, 0.09, 0.09], [0.1, 0.2, 0.22], [0.24, 0.15, 0.1]];
+    // Which of them come with light, medium and dark skin
+    const HAIR_OF: [[usize; 6]; 3] = [[0, 1, 2, 3, 4, 5], [0, 1, 0, 2, 1, 5], [0, 1, 0, 0, 1, 5]];
+    const IRIS_OF: [[usize; 4]; 3] = [[1, 3, 2, 0], [0, 1, 0, 2], [0, 0, 1, 0]];
+    let skin = m.parts.iter().find_map(|p| Mat::get(p.mat).name.strip_prefix("skin_")?.rsplit_once('_')?.1.parse::<usize>().ok()).unwrap_or(0).min(2);
     for p in &mut m.parts {
         let old = Mat::get(p.mat).clone();
         let color = match old.name.as_str() {
             "0_shirt" | "0_shirt_w" => SHIRT[i % 8],
-            "1_iris" => IRIS[i % 4],
-            n if n == "2_face_hair" || n.starts_with("look_hair") => HAIR[i % 6],
+            "1_iris" => IRIS[IRIS_OF[skin][i % 4]],
+            n if n == "2_face_hair" || n.starts_with("look_hair") => HAIR[HAIR_OF[skin][i % 6]],
             _ => continue,
         };
         p.mat = Mat::register(Mat { name: format!("{}_{i}", old.name), tint: color, ..old });

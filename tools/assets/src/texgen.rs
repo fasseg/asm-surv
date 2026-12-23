@@ -104,7 +104,7 @@ pub fn relief(key: &str) -> Result<Image> {
         // Scuffs are light and dull, wax is dark and smooth
         "leather" => (0.3, |v| 0.5 + 0.22 * v),
         // The iris lies under the cornea, the white is only moist
-        "eye" => (0.0, |v| if v < -0.35 { 0.05 } else { 0.05 + 0.13 * ((v + 0.35) * 4.0).min(1.0) }),
+        "eye" => (0.0, |v| if v < -0.35 { 0.12 } else { 0.12 + 0.18 * ((v + 0.35) * 4.0).min(1.0) }),
         _ => return Err(bad()),
     };
     Ok(fill(image.width, image.height, |uv| {

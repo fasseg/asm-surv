@@ -84,9 +84,9 @@ static SLOTS: [Slot; 28] = [
     slot("skin_man_0", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.9, 0.82, 0.77), stubble: 0.45, ..PLAYER })),
     slot("skin_man_1", || skin(&CAST.survivor, "young_asian_male/young_lightskinned_male_diffuse3.png", Face { tint: vec3(0.66, 0.55, 0.46), stubble: 0.35, ..PLAYER })),
     slot("skin_man_2", || skin(&CAST.survivor, "young_african_male/young_darkskinned_male_diffuse.png", Face { tint: vec3(1.25, 1.2, 1.15), stubble: 0.4, ..PLAYER })),
-    slot("skin_woman_0", || skin(CAST.woman(), "young_caucasian_female/young_lightskinned_female_diffuse.png", Face { tint: vec3(0.8, 0.7, 0.63), ..PLAYER })),
+    slot("skin_woman_0", || skin(CAST.woman(), "young_caucasian_female/young_lightskinned_female_diffuse.png", Face { tint: vec3(0.64, 0.56, 0.5), ..PLAYER })),
     slot("skin_woman_1", || skin(CAST.woman(), "young_asian_female/young_lightskinned_female_diffuse3.png", Face { tint: vec3(0.68, 0.56, 0.47), ..PLAYER })),
-    slot("skin_woman_2", || skin(CAST.woman(), "young_african_female/young_darkskinned_female_diffuse.png", Face { tint: vec3(0.72, 0.76, 0.8), ..PLAYER })),
+    slot("skin_woman_2", || skin(CAST.woman(), "young_african_female/young_darkskinned_female_diffuse.png", Face { tint: vec3(0.72, 0.84, 0.94), ..PLAYER })),
     slot("suit_woman", || suit(CAST.woman(), "female_casualsuit01", 2048, Cloth { top: Dye::Plain(0.55, 0.075), legs: Dye::Tint(vec3(0.5, 0.5, 0.5), 0.55), grime: 0.4, blood: 0.0 })),
     slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", 2048, Cloth { top: Dye::Plain(0.55, 0.12), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
     slot("suit_jacket", || suit(&CAST.survivor, "male_casualsuit05", 2048, Cloth { top: Dye::Tint(vec3(1.5, 1.3, 0.95), 0.5), legs: Dye::Into(vec3(0.095, 0.08, 0.058)), grime: 0.85, blood: 0.15 })),
@@ -311,7 +311,7 @@ struct Face {
 }
 
 /// Hair of any colour covers the scalp.
-const PLAYER: Face = Face { tint: Vec3::ONE, stubble: 0.0, scalp: 0.22, dirt: 0.22, scar: false, size: 2048 };
+const PLAYER: Face = Face { tint: Vec3::ONE, stubble: 0.0, scalp: 0.5, dirt: 0.22, scar: false, size: 2048 };
 
 /// Where a beard grows, `q` relative to the middle between the eyes.
 fn beard_area(q: Vec3) -> f32 {
@@ -335,7 +335,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
         let mut c = c0 * f.tint;
         let pores = worley(p * 900.0, 0, 62);
         let mut height = (pores.0 - 0.5) * 0.00008 + (luma(c0) - 0.4) * 0.0009;
-        let mut rough = 0.5 + 0.1 * noise(p * 60.0, 0, 63);
+        let mut rough = 0.72 + 0.07 * noise(p * 60.0, 0, 63);
         // Uneven complexion
         c *= Vec3::ONE + vec3(0.1, 0.02, 0.0) * fbm(p * 34.0, 3, 0, 64);
         let head = smooth(-0.17, -0.12, q.y) * smooth(0.22, 0.18, q.length());
@@ -348,7 +348,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
             c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * head * 0.75);
             // Greasy forehead and nose
             let shine = smooth(0.03, 0.008, m.x) * smooth(-0.05, -0.03, q.y) * smooth(0.02, -0.02, q.z);
-            rough -= 0.13 * shine * head;
+            rough -= 0.06 * shine * head;
             let lips = ((m - vec3(0.0, -0.066, -0.036)) / vec3(0.026, 0.0095, 0.024)).length();
             let lip = smooth(1.2, 0.8, lips) * head;
             // The source has them painted red
@@ -357,11 +357,13 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
             let speck = smooth(0.0, 0.55, noise(p * 1150.0, 0, 66) + 0.35 * noise(p * 520.0, 0, 67));
             let beard = beard_area(q) * head * f.stubble;
             let line = 0.066 - 0.07 * smooth(-0.015, 0.045, q.z) + noise(p * 130.0, 0, 68) * 0.006;
-            let scalp = smooth(line - 0.007, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * f.scalp * head;
+            // Under a hair style it begins as a shadow
+            let fade = if f.scalp > 0.6 { 0.007 } else { 0.014 };
+            let scalp = smooth(line - fade, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * f.scalp * head;
             let hair = beard.max(scalp) * (0.42 + 0.4 * speck);
             c = c.lerp(vec3(0.028, 0.022, 0.018), hair);
             height += beard.max(scalp) * speck * 0.0001;
-            rough += (0.72 - rough) * beard.max(scalp) * 0.7;
+            rough += (0.85 - rough) * beard.max(scalp) * 0.7;
             if f.scar {
                 let d = scratch(q, vec3(0.05, 0.012, -0.018), vec3(0.038, -0.075, -0.018)).min(scratch(q, vec3(-0.02, 0.045, -0.035), vec3(-0.045, 0.03, -0.025)));
                 let cut = smooth(0.0045, 0.0015, d);
@@ -377,8 +379,8 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
         let grain = smooth(-0.2, 0.6, noise(p * 420.0, 0, 70) + smear);
         let dirt = smear * (0.35 + 0.4 * grain) * f.dirt;
         c = c.lerp(vec3(0.05, 0.037, 0.027), dirt);
-        rough += (0.8 - rough) * dirt;
-        Texel { color: c, rough: rough.clamp(0.25, 0.95), height, normal: at.nrm, metal: 0.0 }
+        rough += (0.88 - rough) * dirt;
+        Texel { color: c, rough: rough.clamp(0.5, 0.95), height, normal: at.nrm, metal: 0.0 }
     };
     Piece { mesh: h.part("body", &BTreeSet::new(), &|_, _| true), size: f.size, painter: Box::new(painter), relief: None }
 }

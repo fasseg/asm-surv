@@ -840,7 +840,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 base: Some("file:makehuman_system/skins/young_caucasian_male/young_lightskinned_male_diffuse.png".into()),
                 tint: [0.62, 0.575, 0.54],
                 metallic: 0.0,
-                rough: 0.56,
+                rough: 0.74,
                 ..Mat::default()
             });
             b.mat_id(id);

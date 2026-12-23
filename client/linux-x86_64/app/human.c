@@ -27,11 +27,15 @@ void human_free(human *h) {
 
 /* --- looks. The models are light grey where these go, a tint can only darken. Linear 0xBBGGRR --- */
 static const u32 hair_tints[LOOK_HAIR_TINTS] = { 0x060708, 0x090e17, 0x122038, 0x4585bf, 0x0d216b, 0x55595c };       /* black, dark brown, brown, blond, red, grey */
-static const u32 eye_tints[LOOK_EYES] = { 0x0f214d, 0xbf8059, 0x408059, 0x9e9e99 };                                  /* brown, blue, green, grey */
+static const u32 eye_tints[] = { 0x060b1a, 0x0b1b38, 0x1a363d, 0x544738 };                                            /* dark brown, brown, hazel, blue-grey */
+/* Which of them the choices mean with light, medium and dark skin */
+static const u8 hair_of[LOOK_SKINS][LOOK_HAIR_TINTS] = { { 0, 1, 2, 3, 4, 5 }, { 0, 1, 0, 2, 1, 5 }, { 0, 1, 0, 0, 1, 5 } };
+static const u8 eyes_of[LOOK_SKINS][LOOK_EYES] = { { 1, 3, 2, 0 }, { 0, 1, 0, 2 }, { 0, 0, 1, 0 } };
 static const u32 shirt_tints[LOOK_SHIRTS] = { 0x2b1f1a, 0x475459, 0x12174d, 0x17291f, 0x2e5473, 0x171717, 0x38331a, 0x1a263d };
-static const u32 skin_tints[2][LOOK_SKINS] = { { 0xffffff, 0x8f9694, 0x292f3b }, { 0xfff2d9, 0xbfcfc4, 0x1f2430 } };  /* of the arms, against the light man's */
+static const u32 skin_tints[2][LOOK_SKINS] = { { 0xffffff, 0x8f9694, 0x292f3b }, { 0xcac2ae, 0xbfcfc4, 0x242830 } };  /* of the arms, against the light man's */
 enum { PART_SHIRT, PART_IRIS, PART_FACE_HAIR };             /* the first parts of char_man_* and char_woman_*, see FORMAT.md */
 
+static u32 hair_color(look_parts l) { return 0x80000000u | hair_tints[hair_of[l.skin][l.hair_tint]]; }
 u32 look_skin_tint(look_parts l) { return TINT_INDOOR & skin_tints[l.woman][l.skin]; }
 u32 look_shirt_tint(look_parts l) { return shirt_tints[l.shirt]; }
 
@@ -66,8 +70,8 @@ static void embody(human *h, u32 look) {
     h->body.motion = old.motion; h->body.phase = old.phase;
     if (model >= 0) {
         vis_tint_part(&h->body.v, PART_SHIRT, 0x80000000u | shirt_tints[l.shirt]);
-        vis_tint_part(&h->body.v, PART_IRIS, 0x80000000u | eye_tints[l.eyes]);
-        vis_tint_part(&h->body.v, PART_FACE_HAIR, 0x80000000u | hair_tints[l.hair_tint]);
+        vis_tint_part(&h->body.v, PART_IRIS, 0x80000000u | eye_tints[eyes_of[l.skin][l.eyes]]);
+        vis_tint_part(&h->body.v, PART_FACE_HAIR, hair_color(l));
     }
     h->look = look; h->cover = -1; h->fresh = 1;
 }
@@ -106,7 +110,7 @@ static void dress(human *h, const content *c, const human_state *st) {
         if (cover == HAIR_FLAT) snprintf(name, sizeof name, "hair_%s_cap", l.woman ? "woman" : "man");
         else snprintf(name, sizeof name, "hair_%s_%d", l.woman ? "woman" : "man", l.hair);
         const int model = cover == HAIR_NONE ? -1 : assets_model(name);
-        if (model >= 0) { rig_create(&h->hair, model, 0x80000000u | hair_tints[l.hair_tint]); h->fresh = 1; }
+        if (model >= 0) { rig_create(&h->hair, model, hair_color(l)); h->fresh = 1; }
     }
     /* What is covered would only come through where the cloth folds */
     const int bare = !wears(h, WEAR_LEGS, "wear_trousers") && !wears(h, WEAR_TORSO, "wear_hazmat") && !wears(h, WEAR_TORSO, "wear_exosuit");
