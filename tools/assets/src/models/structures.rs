@@ -68,13 +68,27 @@ fn panel(b: &mut B, tier: Tier, x0: f32, x1: f32, y0: f32, y1: f32) {
     let c = vec3((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0);
     match tier {
         Wood => {
-            // Frame: sill, head, studs. Keeps light from shining through the gaps too.
-            b.mat("wood_dark").cube(c, vec3(w * 0.5 - 0.004, h * 0.5 - 0.004, 0.012), 0.0);
+            // Frame: sill, head, studs. The sheet behind them keeps light from shining through the gaps.
+            let studs = (w / 0.75).round().max(1.0) as i32;
+            let stud = |k: i32| x0 + 0.045 + (w - 0.09) * k as f32 / studs as f32;
+            // It is cut where it lies open, beside the frame and in the middle of the bays: the baked shade
+            // is taken at the corners, and with all of them inside the frame the whole sheet came out black
+            let centres = (0..studs).map(|k| (stud(k) + stud(k + 1)) * 0.5);
+            let xs: Vec<f32> = [x0 + 0.004, stud(0) + 0.075].into_iter().chain(centres).chain([stud(studs) - 0.075, x1 - 0.004]).collect();
+            let rows = ((h - 0.5) / 1.0).ceil().max(1.0) as i32;
+            let between = (0..=rows).map(|j| y0 + 0.25 + (h - 0.5) * j as f32 / rows as f32);
+            let ys: Vec<f32> = if h > 0.7 { [y0 + 0.004].into_iter().chain(between).chain([y1 - 0.004]).collect() } else { vec![y0 + 0.004, c.y, y1 - 0.004] };
+            let wear = std::mem::take(&mut b.wear);   // no worn edges where the sheet is only cut
+            b.mat("wood_dark");
+            for x in xs.windows(2) {
+                for y in ys.windows(2) {
+                    b.bx([x[0], y[0], -0.012], [x[1], y[1], 0.012], 0.0);
+                }
+            }
+            b.wear = wear;
             for y in [y0 + 0.05, y1 - 0.05] {
                 b.plank(vec3(c.x, y, -0.02), vec3(w * 0.5, 0.05, 0.06));
             }
-            let studs = (w / 0.75).round().max(1.0) as i32;
-            let stud = |k: i32| x0 + 0.045 + (w - 0.09) * k as f32 / studs as f32;
             for k in 0..=studs {
                 b.plank(vec3(stud(k), c.y, -0.022), vec3(0.045, h * 0.5 - 0.1, 0.055));
             }
