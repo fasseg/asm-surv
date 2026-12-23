@@ -378,7 +378,7 @@ impl Human {
         h
     }
 
-    /// Spreads the weights around armpits, seat and groin, which would crease sharply.
+    /// Spreads the weights around armpits, seat and groin and in the corners of the mouth, which would crease sharply.
     fn soft_weights(&self) -> Vec<Weights> {
         let base = base();
         let world = self.skeleton.world(&self.skeleton.bind());
@@ -391,10 +391,12 @@ impl Human {
                 around[b].push(a);
             }
         }
+        let lips = ["L", "R"].map(|s| self.mean(&[format!("oris03.{s}____tail"), format!("oris07.{s}____tail")]));
         let near: Vec<(usize, f32)> = (0..self.pos.len())
             .filter_map(|v| {
-                let d = joints.iter().map(|j| j.distance(self.pos[v])).fold(f32::INFINITY, f32::min);
-                let share = ((0.19 - d) / 0.09).clamp(0.0, 1.0) * 0.65;
+                let reach = |of: &[Vec3]| of.iter().map(|j| j.distance(self.pos[v])).fold(f32::INFINITY, f32::min);
+                let limbs = ((0.19 - reach(&joints)) / 0.09).clamp(0.0, 1.0) * 0.65;
+                let share = limbs.max(((0.021 - reach(&lips)) / 0.012).clamp(0.0, 1.0) * 0.6);
                 (share > 0.0 && !around[v].is_empty()).then_some((v, share))
             })
             .collect();
@@ -546,6 +548,28 @@ impl Human {
             }
         });
         weld(faces.map(|f| &f.1), |v| (self.pos[v], self.nrm[v], skin_from(&self.cloth[v])), &base.obj.uv)
+    }
+
+    /// The lining of the mouth, behind the lips. Returns its mesh and its vertices.
+    /// An empty one is `tight`, as it would pierce the cheeks of a gaunt face.
+    pub fn mouth(&self, tight: bool) -> (MeshData, BTreeSet<usize>) {
+        let base = base();
+        // Nine rings of faces around a vertex at the very back, the lips come after them
+        let mut lining = BTreeSet::from([693]);
+        let mut deep = lining.clone();
+        for i in 0..9 {
+            if i == 8 {
+                deep = lining.clone();
+            }
+            let ring = base.obj.faces.iter().filter(|(g, f)| g == "body" && f.iter().any(|c| lining.contains(&c.0)));
+            let ring: Vec<usize> = ring.flat_map(|(_, f)| f.iter().map(|c| c.0)).collect();
+            lining.extend(ring);
+        }
+        let faces = base.obj.faces.iter().filter(|(g, f)| g == "body" && f.iter().all(|c| lining.contains(&c.0)));
+        let centre = deep.iter().map(|&v| self.pos[v]).sum::<Vec3>() / deep.len() as f32;
+        let at = |v: usize| if tight && deep.contains(&v) { self.pos[v].lerp(centre, 0.22) } else { self.pos[v] };
+        let m = weld(faces.map(|f| &f.1), |v| (at(v), self.nrm[v], skin_from(&self.cloth[v])), &base.obj.uv);
+        (m, lining)
     }
 
     /// Cloth around a part of the body: smoothed, moved outwards by `offset` and with a turned-in rim.

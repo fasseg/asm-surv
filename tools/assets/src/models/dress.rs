@@ -1278,17 +1278,17 @@ pub fn rivets(b: &mut B, h: &Human) {
 pub fn fangs(b: &mut B, h: &Human) {
     let e = eyes(h);
     let mut rng = Rng::from_name("fangs");
-    on_bone(b, h, "head", |b| {
-        b.mat("tooth");
-        for (y, up) in [(-0.062f32, 1.0f32), (-0.108, -1.0)] {
+    for (bone, y, up, back) in [("head", -0.069f32, 1.0f32, 0.0105), ("jaw", -0.108, -1.0, 0.004)] {
+        on_bone(b, h, bone, |b| {
+            b.mat("tooth");
             for k in 0..12 {
                 let a = (k as f32 / 11.0 * 2.0 - 1.0) * 1.15 + rng.range(-0.04, 0.04);
-                let root = e + vec3(a.sin() * 0.026, y, 0.004 - a.cos() * 0.032);
+                let root = e + vec3(a.sin() * 0.026, y, back - a.cos() * 0.032);
                 let l = rng.range(0.009, 0.02);
                 let tip = root + vec3(rng.range(-0.003, 0.003), -up * l, rng.range(-0.004, 0.001));
                 let r = rng.range(0.0024, 0.0038);
                 b.tube_r(&[root + Vec3::Y * up * 0.006, root, tip], &taper(3, r, 0.0007), 6);
             }
-        }
-    });
+        });
+    }
 }

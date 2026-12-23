@@ -11,7 +11,7 @@ use crate::human::{FINGERS, Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
 use crate::rig::Skeleton;
-use crate::scan::simplify;
+use crate::scan::{simplify, simplify_by};
 
 pub struct Cast {
     pub survivor: Human,
@@ -113,9 +113,14 @@ fn file_mat(name: &str, base: &str, ops: &str, normal: Option<&str>, tint: [f32;
     })
 }
 
+fn plain_mat(name: &str, tint: [f32; 3], rough: f32) -> MatId {
+    Mat::register(Mat { name: name.into(), tint, metallic: 0.0, rough, ..Mat::default() })
+}
+
 struct Outfit<'a> {
     human: &'a Human,
     hidden: BTreeSet<usize>,
+    teeth: bool,
 }
 
 impl Outfit<'_> {
@@ -146,7 +151,7 @@ impl Outfit<'_> {
         let waist = self.human.skeleton.bones[0].pos.y + 0.03;
         let legs = |t: &[u32; 3]| {
             let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
-            c.y < waist && c.x.abs() < 0.24 && t.iter().all(|&i| !self.arm(&m.skin[i as usize]))
+            c.y < waist && t.iter().all(|&i| !self.arm(&m.skin[i as usize]))
         };
         let idx: Vec<u32> = m.idx.as_chunks::<3>().0.iter().filter(|t| legs(t) == jeans).flatten().copied().collect();
         // Only what is left
@@ -187,10 +192,39 @@ impl Outfit<'_> {
         self.add(b, "eyelashes/eyelashes01/eyelashes01", mat, 400);
     }
 
-    fn skin(&self, b: &mut B, mat: MatId, triangles: usize) {
+    /// Face and hands lose the fewest triangles.
+    fn skin(&mut self, b: &mut B, mat: MatId, triangles: usize) {
+        let (lining, inside) = self.human.mouth(!self.teeth);
+        self.hidden.extend(inside);
         let body = self.human.part("body", &self.hidden, &|_, _| true);
+        let (eye, wrist) = (self.human.eye(true), self.human.hand(true).wrist);
+        let weight = |p: Vec3| {
+            let face = p.y > eye.y - 0.13 && p.z < eye.z + 0.075;
+            let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
+            if face { 5.0 } else if hand { 3.0 } else { 1.0 }
+        };
         b.mat_id(mat);
-        b.add_raw(simplify(&body, triangles));
+        b.add_raw(simplify_by(&body, triangles, &weight));
+        // Dark, as no light finds its way in
+        b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
+        b.add_raw(simplify(&lining, 500));
+    }
+
+    /// Both rows of teeth and the tongue, the lower ones follow the jaw.
+    fn teeth(&mut self, b: &mut B) {
+        self.teeth = true;
+        let mut piece = |item: &str, mat: MatId, size: Vec3, triangles: usize| {
+            let (mut m, _) = self.human.wear(&format!("{SYSTEM}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
+            // Shrunk towards the throat, they would stick out of the lips and fill the open mouth
+            let root = m.pos.iter().fold(vec3(0.0, f32::INFINITY, f32::NEG_INFINITY), |r, p| vec3(0.0, r.y.min(p.y), r.z.max(p.z)));
+            m.pos.iter_mut().for_each(|p| *p = root + (*p - root) * size);
+            b.mat_id(mat);
+            b.add_raw(simplify(&m, triangles));
+        };
+        let mat = file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", None, [0.62, 0.56, 0.48], 0.3, 0.0);
+        piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.97), 1400);
+        let mat = file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", None, [0.3, 0.17, 0.16], 0.65, 0.0);
+        piece("tongue/tongue01/tongue01", mat, vec3(0.78, 0.55, 0.8), 300);
     }
 }
 
@@ -211,9 +245,21 @@ fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, tint: [f32; 3]) {
     b.add_raw(simplify(&mesh, 2600));
 }
 
-fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str) {
+fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
     let mat = file_mat(&format!("eyes_{color}"), &format!("eyes/materials/{color}_eye.png"), "", None, [0.85; 3], 0.12, 0.5);
-    o.add(b, "eyes/low-poly/low-poly", mat, 400);
+    let (mut m, _) = o.human.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
+    // The clear shell in front can't be drawn, its curve lives on in the normals of the iris
+    let clear = |i: u32| m.uv[i as usize].x > 0.87 && m.uv[i as usize].y > 0.87;
+    m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(|&i| clear(i))).flatten().copied().collect();
+    let centres = [false, true].map(|right| o.human.eye(right));
+    for (p, n) in m.pos.iter().zip(&mut m.nrm) {
+        let d = *p - centres[(p.distance(centres[1]) < p.distance(centres[0])) as usize];
+        let flat = vec3(d.x, d.y, 0.0) / 0.0078;
+        let bulge = vec3(flat.x, flat.y, -(1.0 - flat.length_squared()).max(0.05).sqrt());
+        *n = n.lerp(bulge, ((0.0068 - d.truncate().length()) / 0.0012).clamp(0.0, 1.0)).normalize_or(*n);
+    }
+    b.mat_id(mat);
+    b.add_raw(simplify(&m, triangles));
 }
 
 /// Adds rigid gear in model space that follows a bone.
@@ -226,7 +272,7 @@ pub fn on_bone(b: &mut B, h: &Human, bone: &str, f: impl FnOnce(&mut B)) {
 pub fn build(b: &mut B, name: &str) -> bool {
     let mut outfit = |human: &'static Human, skeleton: usize| {
         b.skeleton = Some(skeleton);
-        Outfit { human, hidden: BTreeSet::new() }
+        Outfit { human, hidden: BTreeSet::new(), teeth: false }
     };
     match name {
         "char_survivor" => {
@@ -234,9 +280,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.suit(b, false);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             hair(&mut o, b, 2, [0.4, 0.33, 0.28]);
-            eyes(&mut o, b, "brown");
+            eyes(&mut o, b, "brown", 1100);
             o.brows(b, 1, [0.5; 3]);
-            o.skin(b, dress::material("skin_survivor"), 8000);
+            o.teeth(b);
+            o.skin(b, dress::material("skin_survivor"), 14000);
         }
         // Drawn only as long as nothing else covers the legs
         "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, true),
@@ -245,7 +292,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let mut o = outfit(h, BIPED);
             o.dress(b, "male_casualsuit05", "suit_jacket", 4600);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
-            eyes(&mut o, b, "grey");
+            eyes(&mut o, b, "grey", 500);
             o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "hood", 4200);
@@ -260,7 +307,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let mut o = outfit(h, BIPED);
             o.dress(b, "male_casualsuit02", "suit_wool", 4000);
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
-            eyes(&mut o, b, "brown");
+            eyes(&mut o, b, "brown", 500);
             o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5200);
             dress::put(b, "beanie", 2400);
@@ -275,7 +322,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let mut o = outfit(h, BIPED);
             o.dress(b, "male_worksuit01", "suit_overall", 5000);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
-            eyes(&mut o, b, "ice");
+            eyes(&mut o, b, "ice", 500);
             o.brows(b, 1, [0.35, 0.28, 0.24]);
             o.skin(b, dress::material("skin_raider"), 5500);
             dress::put(b, "knit_mask", 2600);
@@ -290,7 +337,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let mut o = outfit(h, HEAVY);
             o.dress(b, "male_casualsuit05", "suit_jacket", 4200);
             boots(&mut o, b, 4, "", [0.8, 0.7, 0.6]);
-            eyes(&mut o, b, "brown");
+            eyes(&mut o, b, "brown", 500);
             o.skin(b, dress::material("skin_heavy"), 5500);
             dress::put(b, "armor_heavy", 6200);
             if name.ends_with("_b") {
@@ -311,7 +358,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             let waist = h.skeleton.world(&h.skeleton.bind())[0].translation.y;
             b.mat_id(dress::material("suit_rags"));
             b.add_raw(simplify(&torn(&mesh, waist * 0.56, waist * 1.03), 2200));
-            eyes(&mut o, b, "ice");
+            eyes(&mut o, b, "ice", 500);
             o.skin(b, dress::material("skin_mutant"), 11000);
             dress::put(b, "growths", 3600);
             dress::fangs(b, h);

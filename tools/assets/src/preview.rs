@@ -135,7 +135,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     Ok((out.to_string(), crate::pack::placed(&set, &places)?))
 }
 
-/// How a model stands: `clip:seconds/bone=pitch,yaw,roll/...`, the clip may be missing.
+/// How a model stands: `clip:seconds/bone=pitch,yaw,roll/...`, the clip may be missing, `!bone` forgets it.
 #[derive(Clone)]
 struct Look<'a> {
     clip: &'a str,
@@ -168,8 +168,9 @@ impl<'a> Look<'a> {
             pose = clip.frames[(self.time * crate::rig::FPS) as usize % clip.frames.len()].clone();
         }
         for (bone, q) in &self.turns {
-            let i = s.bones.iter().position(|b| b.name == *bone).ok_or_else(|| Error::new(format!("no bone '{bone}'")))?;
-            pose[i].rot *= *q;
+            let (bone, fresh) = bone.strip_prefix('!').map_or((*bone, false), |b| (b, true));
+            let i = s.bones.iter().position(|b| b.name == bone).ok_or_else(|| Error::new(format!("no bone '{bone}'")))?;
+            pose[i].rot = if fresh { s.bind()[i].rot * *q } else { pose[i].rot * *q };
         }
         Ok(pose)
     }

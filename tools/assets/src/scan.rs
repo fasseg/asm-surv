@@ -360,12 +360,17 @@ fn fit(image: Image, side: usize, path: &Path) -> Result<Image> {
 
 /// Reduces a mesh to about `target` triangles, keeping uv seams.
 pub fn simplify(m: &MeshData, target: usize) -> MeshData {
+    simplify_by(m, target, &|_| 1.0)
+}
+
+/// The same, but where `weight` is higher more triangles stay.
+pub fn simplify_by(m: &MeshData, target: usize, weight: &dyn Fn(Vec3) -> f32) -> MeshData {
     if m.idx.len() / 3 <= target {
         return m.clone();
     }
     let positions: Vec<[f32; 3]> = m.pos.iter().map(|p| p.to_array()).collect();
     let attributes: Vec<f32> =
-        m.nrm.iter().zip(&m.uv).flat_map(|(n, uv)| [n.x, n.y, n.z, uv.x, uv.y]).collect();
+        (0..m.pos.len()).flat_map(|i| [m.nrm[i].x, m.nrm[i].y, m.nrm[i].z, m.uv[i].x, m.uv[i].y].map(|a| a * weight(m.pos[i]))).collect();
     let locks = vec![false; m.pos.len()];
     let idx = meshopt::simplify_with_attributes_and_locks_decoder(
         &m.idx,
