@@ -129,7 +129,7 @@ build/asm-surv-server --name "Shore" --admins admins.txt --decay 30 --newcomers 
 
 - `--admins FILE`, `--wardens FILE`: a line of 64 hex digits per key (the game logs one's own as "this game's key").
   Admins type the console's cheats and `kick PLACE`, `ban PLACE|NUMBER|KEY`, `unban NUMBER|KEY`, `bans`, `cases`,
-  `case N`, `clear N` in their own console (`F1`); the players screen has kick and ban as buttons. Wardens are sent
+  `case N`, `clear N` in their own console (the key left of 1); the players screen has kick and ban as buttons. Wardens are sent
   the guard's cases and are players in all else.
 - `--decay DAYS`: what somebody built falls to ruins when nobody of their crew came for that long. Off by default.
 - `--newcomers N`: keys never seen here that one address may bring in a day (8), so that nobody fills the server's
