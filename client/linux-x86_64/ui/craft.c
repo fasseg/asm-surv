@@ -268,7 +268,7 @@ void craft_draw(sim *s, rect r) {
         iy += 26;
         for (int i = 0; i < q->input_count; i++, iy += 58) {
             const ingredient *g_ = &q->inputs[i];
-            const int own = have(s, g_), need = g_->count * many;
+            const int own = ingredient_have(s, g.me, recipe, g_, dev), need = g_->count * many;
             char name[128];
             ingredient_name(c, g_, name, sizeof name);
             const rect row = { mx, iy, mw, 52 };
