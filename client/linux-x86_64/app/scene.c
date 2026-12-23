@@ -5,6 +5,7 @@
 #include "app/xform.h"
 #include "app/online.h"
 #include "app/steps.h"
+#include "app/links.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
@@ -172,7 +173,7 @@ void scene_attach(sim *s) {
     scene_crowd(0, 0);
     for (int i = 0; i < MAX_PLAYERS; i++) human_free(&others[i]);
     steps_reset();
-    vis_reset();
+    vis_reset(); links_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(down_wait, 0, sizeof down_wait); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts); memset(landings, 0, sizeof landings); memset(lying, 0, sizeof lying);
     ghost = (vis){ 0 };
@@ -701,13 +702,14 @@ static void pieces_frame(const sim *s, float dt) {
         const piece *p = &s->pieces[i];
         piece_vis *v = &pieces[i];
         const int used = i < s->piece_top && p->used && p->def != NONE16;
-        if (!used) { if (v->v.count) { vis_free(&v->v); } v->def = NONE16; continue; }
+        if (!used) { if (v->v.count) { vis_free(&v->v); links_disturb(v->pos); } v->def = NONE16; continue; }
         const piece_def *d = &s->c->pieces[p->def];
         if (!v->v.count || v->def != p->def || v->pos.x != p->pos.x || v->pos.y != p->pos.y || v->pos.z != p->pos.z || v->yaw != p->yaw) {
             vis_free(&v->v);
             vec3 pos; float yaw;
             piece_pose(p, d, &pos, &yaw);
             stream_clear(p->pos, 2.6f);
+            links_disturb(p->pos);
             *v = (piece_vis){ vis_create_content(d->model, pos, yaw, 1, TINT_DEFAULT), p->def, p->open, p->pos, p->yaw, yaw, -1 };
         }
         if (d->shape == SHAPE_DOOR) {
@@ -1492,6 +1494,7 @@ static void cover_frame(const sim *s, float dt) {
             if (hypotf(((float)x + 0.5f) * 0.75f - b->pos.x, ((float)z + 0.5f) * 0.75f - b->pos.z) < 0.8f) next[(z & 255) * 8 + (x & 255) / 32] |= 1u << (x & 31);
         }
     }
+    links_cover(next);
     memcpy(eng_cover_get(), next, sizeof next);
 }
 
@@ -1513,15 +1516,7 @@ static void overlays(const sim *s) {
     static const u32 colors[] = { 0xff30c8ff, 0xffffb040, 0xff60e080 };
     const int tool = g.building ? (int)g.build_tool - BUILD_LINK_POWER : -1;
     const int linking = tool >= 0 && tool <= LINK_ITEM;
-    if (g.debug_nets || linking) for (int i = 0; i < s->link_top; i++) {
-        const link *l = &s->links[i];
-        if (!l->used || (linking && !g.debug_nets && l->kind != tool)) continue;
-        const piece *a = &s->pieces[s->devices[l->a].piece], *b = &s->pieces[s->devices[l->b].piece];
-        const vec3 pa = v3_add(a->pos, v3(0, 0.6f, 0)), pb = v3_add(b->pos, v3(0, 0.6f, 0));
-        if (v3_dist(pa, g.eye) > 120) continue;
-        scene_line(pa, pb, colors[l->kind], 0.025f);
-        if (l->kind == LINK_ITEM) { const vec3 m = v3_lerp(pa, pb, fmodf(g.time * 0.7f, 1)); scene_line(m, v3_add(m, v3(0, 0.12f, 0)), 0xffffffff, 0.06f); }
-    }
+    if (g.debug_nets || linking) links_show(s, g.debug_nets ? -1 : tool);
     if (linking && g.link_from != NONE32 && g.link_from < (u32)s->device_top && s->devices[g.link_from].used)
         scene_line(v3_add(s->pieces[s->devices[g.link_from].piece].pos, v3(0, 0.6f, 0)), me()->target.pos, colors[tool], 0.02f);
     if (g.debug_ai) for (int i = 0; i < MAX_CREATURES; i++) {
@@ -1662,6 +1657,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         loose_frame(s, alpha, dt);
         swim_frame(dt);
         devices_frame(s, dt);
+        links_frame(s, g.freeze ? 0 : dt);
         self_frame(s, feet, alpha, dt);
         crowd_frame(s, dt);
         others_frame(s, alpha, dt);

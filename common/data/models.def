@@ -1228,3 +1228,20 @@ model fold_vest {}
 model fold_vest-fiber {}
 model fold_vest-hide {}
 model fold_vest-nano {}
+
+# cables, pipes and tracks between devices (app/links.c)
+model link_cable_short {}
+model link_cable_half {}
+model link_cable_long {}
+model link_pipe_short {}
+model link_pipe_third {}
+model link_pipe_half {}
+model link_pipe_most {}
+model link_pipe_long {}
+model link_elbow {}
+model link_track_short {}
+model link_track_half {}
+model link_track_long {}
+model link_leg {}
+model link_band {}
+model link_chevron {}
