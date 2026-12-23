@@ -18,6 +18,7 @@ void vis_free(vis *v);
 u32 vis_used(void);
 
 /* Skinned models share a pool of private mesh copies per model */
+void vis_pool_print(void);
 /* What a body does beside its clip. Angles in radians, all of it eased by the caller. */
 typedef struct rig_motion {
     float walk, run;                                        /* speeds the clips were made for, 0 = plain clips */

@@ -153,7 +153,7 @@ void scene_init(void) {
 void scene_attach(sim *s) {
     for (int i = 0; i < MAX_CREATURES; i++) { rig_free(&creatures[i].body); }
     human_free(&self); hands_hide();
-    scene_crowd(0);
+    scene_crowd(0, 0);
     for (int i = 0; i < MAX_PLAYERS; i++) human_free(&others[i]);
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
@@ -716,11 +716,13 @@ static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
 enum { CROWD_MAX = 128 };
 static human crowd[CROWD_MAX];
 static int crowd_count;
+static u32 crowd_seed;
 static vec3 crowd_at;
 static float crowd_yaw, crowd_time;
 static vec3 crowd_head[CROWD_MAX];
 
-void scene_crowd(int count) {
+void scene_crowd(int count, u32 seed) {
+    crowd_seed = seed;
     crowd_count = attached ? clampi(count, 0, CROWD_MAX) : 0;
     for (int i = crowd_count; i < CROWD_MAX; i++) human_free(&crowd[i]);
     if (!crowd_count) return;
@@ -749,7 +751,7 @@ static void crowd_frame(const sim *s, float dt) {
     const vec3 ahead = look_dir(crowd_yaw, 0), right = v3(cosf(crowd_yaw), 0, -sinf(crowd_yaw));
     const float scope = tanf(g.fov * PI_F / 360) / tanf(29 * PI_F / 180);
     for (int i = 0; i < crowd_count; i++) {
-        const u32 h = hash_u32((u32)i + 77);
+        const u32 h = hash_u32((u32)i + 77 + crowd_seed * 1000);
         const int does = (int)(h % 8);                          /* 0..3 walks, 4 runs, 5 stands, 6 aims, 7 crouches */
         const float speed = does < 4 ? 1.5f : does == 4 ? 4.5f : 0, r = does == 4 ? 3.0f : 1.2f;
         const float a = crowd_time * speed / r + (float)(h >> 8 & 255) * 0.0246f;

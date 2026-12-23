@@ -1,7 +1,9 @@
 #include "app/visual.h"
+#include "core/cvar.h"
+#include <stdio.h>
 #include <stdlib.h>
 
-enum { MAX_PARTS = 64, RIG_POOL = 2048, CELLS = 64, CELL_COUNT = CELLS * CELLS };
+enum { MAX_PARTS = 64, RIG_POOL = 2048, MAX_COPIES = 4096, CELLS = 64, CELL_COUNT = CELLS * CELLS };
 #define CELL_SIZE (2 * WORLD_HALF / CELLS)
 
 /* --- instance slots --- */
@@ -10,9 +12,14 @@ static u32 top, used;
 static u32 *free_list[MAX_PARTS + 1];
 static u32 free_count[MAX_PARTS + 1], free_cap[MAX_PARTS + 1];
 
-typedef struct pooled { u16 model; u8 busy; u32 meshes[MAX_PARTS]; } pooled;
+/* The copies one rig has, by part */
+typedef struct pooled { u8 busy; u32 meshes[MAX_PARTS]; } pooled;
 static pooled pool[RIG_POOL];
-static int pool_count;
+/* Every private copy the engine made. It cannot take one back, so whoever needs the same mesh next gets it */
+typedef struct copy { u32 id, mesh, skin_first, vertices, freed; u8 busy; } copy;
+static copy copies[MAX_COPIES];
+static int copy_count;
+static u32 copy_clock, copy_vertices, stand_ins, left_out, in_bind_pose;
 
 void vis_init(void) { scene = eng_scene_get(); }
 
@@ -26,7 +33,8 @@ void vis_reset(void) {
     top = used = 0;
     scene->count = 0;
     memset(free_count, 0, sizeof free_count);
-    for (int i = 0; i < pool_count; i++) pool[i].busy = 0;
+    for (int i = 0; i < RIG_POOL; i++) pool[i].busy = 0;
+    for (int i = 0; i < copy_count; i++) copies[i].busy = 0;
 }
 
 u32 vis_used(void) { return used; }
@@ -116,34 +124,88 @@ void vis_free(vis *v) {
 /* --- characters --- */
 static const char *const clip_names[CLIP_COUNT] = { "idle", "walk", "run", "attack", "hit", "die", "jump", "swing", "aim", "shoot", "crouch" };
 
+/* A free copy of this mesh, the one idle longest, or a new one. When the engine has no room left: the same shape in
+ * another colour, which moves at least. ENG_NO_MESH if there is nothing at all */
+static u32 copy_take(const pak_part *part) {
+    copy *same = 0, *alike = 0;
+    for (copy *c = copies; c < copies + copy_count; c++) {
+        if (c->busy || c->skin_first != part->skin_first || c->vertices != part->vertex_count) continue;
+        copy **best = c->mesh == part->mesh ? &same : &alike;
+        if (!*best || copy_clock - c->freed > copy_clock - (*best)->freed) *best = c;
+    }
+    if (!same && copy_count < MAX_COPIES) {
+        const u32 id = eng_skin_create(part->mesh, part->skin_first, part->vertex_count);
+        if (id != ENG_NO_MESH) {
+            same = &copies[copy_count++];
+            *same = (copy){ .id = id, .mesh = part->mesh, .skin_first = part->skin_first, .vertices = part->vertex_count };
+            copy_vertices += part->vertex_count;
+        }
+    }
+    if (!same && alike) { same = alike; stand_ins++; }
+    if (!same) return ENG_NO_MESH;
+    same->busy = 1;
+    return same->id;
+}
+
+static void copy_give(u32 id) {
+    for (int i = 0; i < copy_count; i++) if (copies[i].id == id) { copies[i].busy = 0; copies[i].freed = ++copy_clock; return; }
+}
+
+void vis_pool_print(void) {
+    int rigs = 0, busy = 0;
+    u32 worn = 0;
+    for (int i = 0; i < RIG_POOL; i++) rigs += pool[i].busy;
+    for (int i = 0; i < copy_count; i++) if (copies[i].busy) { busy++; worn += copies[i].vertices; }
+    char line[200];
+    snprintf(line, sizeof line, "pool: %d rigs of %d; %d of %d copies in use, %.1f of %.1f MB; so far %u stand-ins, %u parts left out, %u in bind pose",
+             rigs, RIG_POOL, busy, copy_count, (double)worn * 32e-6, (double)copy_vertices * 32e-6, stand_ins, left_out, in_bind_pose);
+    console_print("%s", line);
+    log_msg("%s", line);                                        /* for scripts without a screen */
+}
+
+/* Clothes and hair that cannot move are not drawn: they would stand around the walking body like a statue */
+static void no_copy(const rig *r, u32 part) {
+    const char *name = g_assets.models[r->v.model].name;
+    if (!left_out && !in_bind_pose) log_msg("no skinned copy left for %s, see `pool`", name);
+    if (strncmp(name, "wear_", 5) && strncmp(name, "hair_", 5)) { in_bind_pose++; return; }
+    scene->mesh[r->v.base + part] = ENG_NO_MESH;
+    left_out++;
+}
+
 int rig_create(rig *r, int model, u32 tint) {
     *r = (rig){ .slot = -1, .fade = 1 };
     r->v = vis_create(model, v3(0, -1000, 0), quat_yaw(0), 1, tint);
     if (!r->v.count) return -1;
     const pak_model *m = &g_assets.models[model];
     if (m->skeleton < 0) return 0;
-    int slot = -1;
-    for (int i = 0; i < pool_count; i++) if (!pool[i].busy && pool[i].model == model) { slot = i; break; }
-    if (slot < 0 && pool_count < RIG_POOL) {
-        pooled p = { .model = (u16)model };
-        for (u32 i = 0; i < r->v.count; i++) {
-            const pak_part *part = &g_assets.parts[m->first_part + i];
-            p.meshes[i] = part->skin_first == NONE32 ? NONE32 : eng_skin_create(part->mesh, part->skin_first, part->vertex_count);
-            if (part->skin_first != NONE32 && p.meshes[i] == ENG_NO_MESH) return 0;   /* stays in its bind pose */
-        }
-        slot = pool_count++;
-        pool[slot] = p;
+    int slot = 0;
+    while (slot < RIG_POOL && pool[slot].busy) slot++;
+    if (slot == RIG_POOL) {
+        for (u32 i = 0; i < r->v.count; i++) if (g_assets.parts[m->first_part + i].skin_first != NONE32) no_copy(r, i);
+        eng_scene_touch(r->v.base, r->v.count, 0);
+        return 0;
     }
-    if (slot < 0) return 0;
-    pool[slot].busy = 1;
+    pooled *p = &pool[slot];
+    p->busy = 1;
     r->slot = slot;
-    for (u32 i = 0; i < r->v.count; i++) if (pool[slot].meshes[i] != NONE32) scene->mesh[r->v.base + i] = pool[slot].meshes[i];
+    for (u32 i = 0; i < r->v.count; i++) {
+        const pak_part *part = &g_assets.parts[m->first_part + i];
+        p->meshes[i] = NONE32;
+        if (part->skin_first == NONE32) continue;
+        const u32 id = copy_take(part);
+        if (id == ENG_NO_MESH) { no_copy(r, i); continue; }
+        p->meshes[i] = scene->mesh[r->v.base + i] = id;
+    }
     eng_scene_touch(r->v.base, r->v.count, 0);
     return 0;
 }
 
 void rig_free(rig *r) {
-    if (r->slot >= 0) pool[r->slot].busy = 0;
+    if (r->slot >= 0) {
+        pooled *p = &pool[r->slot];
+        for (u32 i = 0; i < r->v.count; i++) if (p->meshes[i] != NONE32) copy_give(p->meshes[i]);
+        p->busy = 0;
+    }
     r->slot = -1;
     vis_free(&r->v);
 }

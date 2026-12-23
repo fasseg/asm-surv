@@ -51,7 +51,7 @@ int scene_outside(void);                                    /* the camera shows 
 int scene_person(u32 who, vec3 *head);                     /* another player's head as shown in this frame. 0: not to be seen */
 float online_talks(u32 who);                               /* ui/online.c: seconds a chat line of theirs still shows */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
-void scene_crowd(int count);                               /* up to 128 dressed people ahead of the player, to measure with. 0 removes them */
+void scene_crowd(int count, u32 seed);                     /* up to 128 dressed people ahead of the player, to measure with. 0 removes them. The seed picks their looks and gear */
 
 /* fx.c: particles */
 typedef enum burst { BURST_CHIPS, BURST_SPARKS, BURST_DUST, BURST_BLOOD, BURST_SMOKE, BURST_FIRE, BURST_EXPLOSION, BURST_SPLASH, BURST_ENERGY, BURST_LEAVES } burst;

@@ -58,7 +58,7 @@ void online_demo_command(int argc, const char **argv) {
     const int n = argc > 2 ? atoi(argv[2]) : 0;
     if (!strcmp(what, "people")) { online_demo_now.on = 1; online_demo_now.people = clampi(n, 1, MAX_PLAYERS); }
     else if (!strcmp(what, "servers")) { online_demo_now.on = 1; online_demo_now.servers = clampi(n, 0, 64); }
-    else if (!strcmp(what, "crowd")) { online_demo_now.on = 1; crowd = clampi(n, 0, MAX_PLAYERS); scene_crowd(crowd); }
+    else if (!strcmp(what, "crowd")) { online_demo_now.on = 1; crowd = clampi(n, 0, MAX_PLAYERS); scene_crowd(crowd, 0); }
     else if (!strcmp(what, "chat")) talk();
     else if (!strcmp(what, "crew")) crew_world(argc > 2 && !strcmp(argv[2], "invited"));
     else if (!strcmp(what, "host")) online_host_save("");
