@@ -23,8 +23,8 @@ static vis drops[MAX_DROPS], shots[MAX_PROJECTILES];
 static u16 drop_item[MAX_DROPS]; static u8 shot_kind[MAX_PROJECTILES];
 static vec3 shot_prev[MAX_PROJECTILES];
 /* What flew in the last frame. kind + 1, 0 = nothing. shown: where it was drawn; aside: from there to where it is, because
-   shots leave the eye and are seen to leave the barrel */
-static struct { u8 kind, from; vec3 pos, vel, shown, aside; } flying[MAX_PROJECTILES];
+   shots leave the eye and are seen to leave the barrel, which is ahead of the eye by that much */
+static struct { u8 kind, from; vec3 pos, vel, shown, aside; float ahead; } flying[MAX_PROJECTILES];
 static faller fallers[16];
 
 static vec3 player_prev; static float eye_prev, eye_now;
@@ -273,16 +273,21 @@ static vec3 look_of_player(const sim *s, u32 who) {
     if (who == g.me || who >= MAX_PLAYERS || !player_active(s, who)) return look_dir(g.yaw, g.pitch);
     return look_dir(s->players[who].yaw, s->players[who].pitch);
 }
+/* The muzzle of somebody seen from outside. The first shot comes while he still raises the gun: then where it will be */
+static vec3 held_out(const human *h, vec3 eye, vec3 dir) {
+    const vec3 aimed = v3_mad(v3_mad(v3_add(eye, v3(0, -0.4f, 0)), v3_norm(v3(-dir.z, 0, dir.x)), 0.1f), dir, 0.8f);
+    return h && h->shown && h->tip_shown && v3_dist(h->tip, aimed) < 0.36f ? v3_mad(h->tip, dir, 0.04f) : aimed;
+}
 /* Out of the barrel as it is seen, not out of the eye. size: how large its fire is to be drawn */
 static vec3 muzzle_of(u32 who, vec3 eye, vec3 dir, float *size) {
     vec3 tip;
     *size = 1;
     if (who == g.me || who == NOBODY) {
-        if (scene_outside()) return self.shown && self.tip_shown ? v3_mad(self.tip, dir, 0.04f) : v3_mad(eye, dir, 0.9f);
+        if (scene_outside()) return held_out(&self, eye, dir);
         *size = 0.5f;                                           /* the hands are drawn at half their size, see hands.c */
         return hands_tip(&tip) ? v3_mad(tip, dir, 0.02f) : v3_mad(eye, dir, 0.9f);
     }
-    return who < MAX_PLAYERS && others[who].shown && others[who].tip_shown ? v3_mad(others[who].tip, dir, 0.04f) : v3_mad(eye, dir, 0.9f);
+    return held_out(who < MAX_PLAYERS ? &others[who] : 0, eye, dir);
 }
 static fx_gun gun_of(const content *c, u16 item) {
     static const struct { const char *id; fx_gun gun; } kinds[] = { { "shotgun", GUN_SHOTGUN }, { "scatter", GUN_SHOTGUN }, { "coil", GUN_COIL }, { "rail", GUN_RAIL }, { "laser", GUN_LASER },
@@ -830,14 +835,16 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (fresh) {
             float size;
             const int near_by = who < MAX_PLAYERS && v3_dist(at, eye) < 4 && p->kind != PROJ_GRENADE && p->kind != PROJ_MOLOTOV && p->kind != PROJ_MINE && p->kind != PROJ_FIRE;
-            flying[i].aside = near_by ? v3_sub(muzzle_of(who, eye, dir, &size), v3_mad(eye, dir, 0.6f)) : v3(0, 0, 0);
+            const vec3 out = near_by ? v3_sub(muzzle_of(who, eye, dir, &size), eye) : v3(0, 0, 0);
+            flying[i].ahead = v3_dot(out, dir);
+            flying[i].aside = v3_mad(out, dir, -flying[i].ahead);
             /* What is thrown or shot from a string passes the hand to the right of the eye and below it */
             if (near_by && who == g.me && !scene_outside() && (p->kind == PROJ_ARROW || p->kind == PROJ_SPEAR))
-                flying[i].aside = quat_rotate(quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), v3(0.05f, -0.12f, 0));
+                flying[i].aside = quat_rotate(quat_mul(quat_yaw(g.eye_yaw), quat_axis(v3(1, 0, 0), g.eye_pitch)), v3(0.05f, -0.12f, 0)), flying[i].ahead = 0;
             flying[i].from = p->from_player;
         }
-        const float flown = v3_dist(at, eye);
-        const vec3 pos = v3_mad(at, flying[i].aside, clampf(1 - flown / 14, 0, 1)), last = fresh ? pos : flying[i].shown;
+        const float flown = v3_dist(at, eye), out = maxf(flown - flying[i].ahead, 0);
+        const vec3 pos = v3_mad(v3_mad(at, flying[i].aside, clampf(1 - flown / 14, 0, 1)), dir, maxf(flying[i].ahead - flown, 0)), last = fresh ? pos : flying[i].shown;
         flying[i].kind = (u8)(p->kind + 1); flying[i].pos = p->pos; flying[i].vel = p->vel; flying[i].shown = pos;
         const int model = p->kind == PROJ_SPEAR && !stack_empty(&p->thrown) ? s->c->items[p->thrown.item].model : p->kind <= PROJ_FIRE ? models[p->kind] : -1;
         if (!shots[i].count && model >= 0) { shots[i] = vis_create_content(model, pos, 0, 1, TINT_DEFAULT); shot_kind[i] = p->kind; }
@@ -853,7 +860,7 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (p->kind == PROJ_PLASMA) fx_bolt(p->from_player ? GUN_PLASMA : GUN_DRONE, last, pos);
         if ((p->kind == PROJ_ARROW || p->kind == PROJ_SPEAR) && v3_dot(p->vel, p->vel) > 25 && flown > 1.2f) fx_streak(last, pos, 0xb0ffffff, 0.016f, 0, 0, 0.45f);
         if (p->kind == PROJ_ROCKET) { fx_smoke(pos, 1, dt * 6, 0x90b0b0b0); fx_fire(pos, 0.3f, dt * 2); }
-        if (p->kind == PROJ_FLAME) fx_jet(pos, p->vel, flown, dt);
+        if (p->kind == PROJ_FLAME) fx_jet(pos, p->vel, out, dt);
         if (p->kind == PROJ_FIRE || p->kind == PROJ_MOLOTOV) fx_fire(pos, p->kind == PROJ_FIRE ? 1.6f : 0.2f, dt);
     }
     for (size_t i = 0; i < COUNT(fallers); i++) {

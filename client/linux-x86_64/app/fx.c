@@ -215,7 +215,7 @@ void fx_bolt(fx_gun gun, vec3 from, vec3 to) {
 
 void fx_jet(vec3 pos, vec3 vel, float far, float dt) {
     const float size = 0.018f + 0.06f * minf(far, 9);
-    const float gap = minf(0.085f, maxf(far - 0.8f, 0) / maxf(v3_len(vel), 1));                             /* back to the one before it: one stream, no row of clouds */
+    const float gap = minf(0.085f, maxf(far - size, 0) / maxf(v3_len(vel), 1));                             /* back to the one before it: one stream, no row of clouds */
     for (int i = number((90 + 260 * smoothf(3, 0.5f, far)) * dt); i > 0; i--) {
         particle *p = add(v3_mad(v3_mad(pos, sphere(), size * 0.5f), vel, -gap * R(0, 1)), v3_mad(v3(R(-0.4f, 0.4f), R(0, 0.9f), R(-0.4f, 0.4f)), vel, R(0.55f, 0.8f)), R(0.14f, 0.34f), size * R(0.7f, 1.2f), FLAME,
             i % 3 ? 0xff3078ff : 0xff70c8ff);
@@ -297,7 +297,7 @@ void fx_blood(vec3 pos, vec3 out, float much) {
         p->gravity = 9.8f; p->stretch = 0.7f; p->drag = 0.3f;
     }
     for (int i = number(3.5f * k); i > 0; i--) {               /* a dark breath of it */
-        particle *p = add(v3_mad(pos, out, R(0.05f, 0.14f)), v3_mad(v3_mul(sphere(), 0.25f), out, R(0.3f, 0.9f)), R(0.25f, 0.45f), R(0.03f, 0.055f), SMOKE, 0xc80a0a34);
+        particle *p = add(v3_mad(pos, out, R(0.05f, 0.14f)), v3_mad(v3_mul(sphere(), 0.25f), out, R(0.3f, 0.9f)), R(0.25f, 0.45f), R(0.03f, 0.055f), SMOKE, 0xb80c0c2a);
         p->grow = 0.16f; p->drag = 3; p->gravity = 1.6f;
     }
 }
@@ -359,8 +359,10 @@ static u32 streak_draw(const streak *k, vec3 a, vec3 b, float alpha, u32 n) {
         const float near = v3_dist(v3_mad(a, dir, t), eye_at);
         float step = maxf(maxf(near * 0.45f, 0.15f), (len - t) / (float)(STREAK_PARTS - i) * (i > STREAK_PARTS / 2 ? 1 : 0.1f));
         if (step > (len - t) * 0.7f) step = len - t;
-        const vec3 mid = v3_mad(a, dir, t + step * 0.5f);
-        const float dist = v3_dist(mid, eye_at), wide = maxf(minf(k->width, dist * 0.02f), dist * 0.003f), half = maxf(step * 1.3f, wide * 1.01f);
+        /* They reach into each other, but neither back past the barrel nor on past the end */
+        const int first = i == 0, last = t + step > len - 1e-3f;
+        const vec3 mid = v3_mad(a, dir, t + step * (0.5f + (float)(first - last) * 0.05f));
+        const float dist = v3_dist(mid, eye_at), wide = maxf(minf(k->width, dist * 0.02f), dist * 0.003f), half = maxf(step * (first || last ? 0.8f : 1.3f), wide * 1.01f);
         const float along = k->speed > 0 ? lerpf(0.35f, 1, (t + step * 0.5f) / len) : 1;      /* a tracer is brightest at its head */
         sprites[n++] = (eng_sprite){ { mid.x, mid.y, mid.z }, wide, { dir.x, dir.y, dir.z }, 0, fade(k->color, alpha * along), k->glow < 1 ? k->glow : glare(k->glow) * 0.85f, SPARK, half / wide - 1 };
         t += step;
