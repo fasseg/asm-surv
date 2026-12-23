@@ -5,7 +5,8 @@
 ; - Vertices and draw slots at once. Only the GPU writes posed vertices, and whatever poses the next copy there
 ;   runs behind the frames in flight, as every pose of a living copy does. Draw commands are each frame's own.
 ; - The id after FRAMES_IN_FLIGHT more frames. Frames in flight read the mesh table by id when they run, and
-;   the table is shared: the entry must stay as it was until they are done.
+;   the table is shared: the entry must stay as it was until they are done. There are DYN_IDS ids for
+;   DYN_MESHES copies, so that even all of them can go and come back in one frame without waiting for the GPU.
 %include "abi.inc"
 %include "engine.inc"
 %include "gfx.inc"
@@ -24,15 +25,15 @@ alignb 32
 global g_skin_job_count, g_skin_jobs, g_skin_bones, g_skin_bone_count, g_dyn_state
 g_skin_jobs:       resb MAX_SKIN_JOBS * skin_job_size
 g_skin_bones:      resb MAX_BONES * 48
-dyn_info:          resd DYN_MESHES * 4       ; per copy: src vertex, dst vertex, count, first skin vertex. How its job starts
-dyn_job:           resd DYN_MESHES           ; 1 + its job among this frame's
-resting:           resd DYN_MESHES * 2       ; ring of destroyed copies: copy, frames submitted by then
+dyn_info:          resd DYN_IDS * 4          ; per copy: src vertex, dst vertex, count, first skin vertex. How its job starts
+dyn_job:           resd DYN_IDS              ; 1 + its job among this frame's
+resting:           resd DYN_IDS * 2          ; ring of destroyed copies: copy, frames submitted by then
 ranges:            resd (DYN_MESHES + 1) * 2 ; free vertices by address: first, count. Neighbours are merged, so no more than this
-id_free:           resq DYN_MESHES / 64      ; a bit per free copy below the scene's mesh count
+id_free:           resq DYN_IDS / 64         ; a bit per free copy below the scene's mesh count
 bin_free:          resq DYN_MESHES / 64      ; the same for draw slots below g_dyn_bin: opaque,
                    resq DYN_MASKED / 64      ; cut-out
 bin_base:          resd 2                    ; first draw slot of the copies, per class
-g_dyn_state:       resb DYN_MESHES           ; COPY_*
+g_dyn_state:       resb DYN_IDS              ; COPY_*
 g_skin_job_count:  resd 1
 g_skin_bone_count: resd 1
 skin_lost:         resd 1                    ; said once
@@ -40,7 +41,7 @@ first_copy:        resd 1                    ; id of copy 0. 0 until a scene is 
 range_count:       resd 1
 rest_head:         resd 1
 rest_count:        resd 1
-used:              resb eng_skin_usage_size  ; kept up: copies, cutouts, vertices
+used:              resb eng_skin_usage_size  ; kept up: copies, cutouts, vertices, waits
 
 section .rodata
 align 4
@@ -56,7 +57,7 @@ section .text
 ; skin_reset: all copies are free. Called once the scene's meshes and draw slots are laid out.
 proc skin_reset
   mov eax, [rel g_dyn_mesh_end]
-  sub eax, DYN_MESHES
+  sub eax, DYN_IDS
   mov [rel first_copy], eax
   mov eax, [rel g_dyn_vertex]
   mov [rel ranges], eax
@@ -235,7 +236,7 @@ bin_give:
 ; id_take -> eax = copy or -1
 id_take:
   lea rdi, [rel id_free]
-  mov ecx, DYN_MESHES / 64
+  mov ecx, DYN_IDS / 64
   call bit_take
   cmp eax, -1
   jne .done
@@ -269,7 +270,7 @@ skin_release:
   mov byte [r10 + rax], COPY_FREE
   bts qword [r11], rax
   inc edx
-  and edx, DYN_MESHES - 1
+  and edx, DYN_IDS - 1
   dec ecx
   jnz .copy
 .store:
@@ -286,6 +287,8 @@ proc eng_skin_create, 8, rbx, r12, r13, r14, r15
   jae .full
   test edx, edx
   jz .full
+  cmp dword [rel used + eng_skin_usage.copies], DYN_MESHES
+  jae .full
   mov r12d, edi
   mov r13d, esi
   mov r14d, edx
@@ -311,6 +314,7 @@ proc eng_skin_create, 8, rbx, r12, r13, r14, r15
   jne .has_id
   cmp dword [rel rest_count], 0
   je .no_id
+  inc dword [rel used + eng_skin_usage.waits]
   call gfx_idle                        ; ids are short but some only rest: they are free once the GPU is done
   xor edi, edi
   call skin_release
@@ -379,7 +383,7 @@ proc eng_skin_destroy, 0, rbx, r12
   je .done
   mov ebx, edi
   sub ebx, [rel first_copy]
-  cmp ebx, DYN_MESHES
+  cmp ebx, DYN_IDS
   jae .bad
   lea rax, [rel g_dyn_state]
   movzx ecx, byte [rax + rbx]
@@ -421,7 +425,7 @@ proc eng_skin_destroy, 0, rbx, r12
   dec dword [rel used + eng_skin_usage.copies]
   mov eax, [rel rest_head]
   add eax, [rel rest_count]
-  and eax, DYN_MESHES - 1
+  and eax, DYN_IDS - 1
   lea rcx, [rel resting]
   mov [rcx + rax * 8], ebx
   mov edx, [rel g_submitted]
@@ -475,7 +479,7 @@ proc eng_skin_pose, 0, rbx, r12, r13
   jz .posed
   mov eax, [r8]
   sub eax, [rel first_copy]
-  cmp eax, DYN_MESHES
+  cmp eax, DYN_IDS
   jae .bad
   lea rcx, [rel g_dyn_state]
   movzx edx, byte [rcx + rax]

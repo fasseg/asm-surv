@@ -336,7 +336,7 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   shl rax, 2
   place r13                            ; indices
   mov eax, [rbx + pak_header.mesh_count]
-  add eax, DYN_MESHES
+  add eax, DYN_IDS
   imul rax, rax, pak_mesh_size
   place r14                            ; meshes
   mov eax, [rbx + pak_header.material_count]
@@ -565,7 +565,7 @@ proc assign_bins, 8, rbx, r12, r13
   call check_tables
   mov r12d, [rbx + pak_header.mesh_count]
   lea rdi, [rel g_scene_arena]
-  lea rsi, [r12 + DYN_MESHES]
+  lea rsi, [r12 + DYN_IDS]
   imul rsi, rsi, pak_mesh_size
   mov edx, 64
   call eng_arena_alloc
@@ -577,7 +577,7 @@ proc assign_bins, 8, rbx, r12, r13
   imul rcx, r12, pak_mesh_size
   rep movsb
   lea rdi, [rel g_scene_arena]
-  lea rsi, [r12 * 4 + DYN_MESHES * 4]
+  lea rsi, [r12 * 4 + DYN_IDS * 4]
   mov edx, 64
   call eng_arena_alloc
   mov [rel counts], rax
@@ -625,7 +625,7 @@ proc assign_bins, 8, rbx, r12, r13
 .done:
   mov [rel g_bin_count], edx
   mov [rel static_meshes], r12d
-  lea eax, [r12 + DYN_MESHES]
+  lea eax, [r12 + DYN_IDS]
   test dword [rel g_flags], ENG_FX
   cmovz eax, r12d
   mov [rel g_dyn_mesh_end], eax

@@ -13,7 +13,7 @@
 enum { WITNESSES = 24, DECOYS = 4, SLOTS = 600, OPS = 48, ROUNDS = 6, SETTLE = 6, REFS = 4, VIEWS = 4, SLACK = 3, MAX_OFF = 200,
        NOISE = 64, SHOT = 40,   /* the shading's noise repeats every so many frames: lit pictures are taken at the same point of it */
        PERIOD = 2 * NOISE, ROUND = NOISE + SHOT - SETTLE,
-       IN_FLIGHT = 2 /* FRAMES_IN_FLIGHT in src/inc/gfx.inc */, MAX_COPIES = 4096,
+       IN_FLIGHT = 2 /* FRAMES_IN_FLIGHT in src/inc/gfx.inc */, MAX_COPIES = 4096, MAX_IDS = 2 * MAX_COPIES,
        BIG = 5000, SMALL = 4 /* demo.pak: so many vertices from mesh 0 on, and its cube */ };
 extern const uint8_t *g_mesh_table;                           /* the engine's own copy, 96 bytes a mesh */
 extern const struct skin_job { uint32_t src, dst, count, skin_first, first_bone, pad[3]; } g_skin_jobs[];
@@ -28,13 +28,13 @@ static source *sources;
 static uint32_t source_count, pak_vertices;
 static copy witness[WITNESSES], decoy[DECOYS], slot[SLOTS];
 static uint32_t first_ids[WITNESSES], first_at[WITNESSES];
-static int destroyed_at[MAX_COPIES];
+static int destroyed_at[MAX_IDS];
 static uint64_t base;                                         /* first instance of ours */
 static const uint32_t views[VIEWS] = { 0, 6, 2, 4 };          /* eng_gfx.debug_view: lit, depth, normals, roughness */
 static const char *const view_names[VIEWS] = { "lit", "depth", "normal", "rough" };
 static const eng_gfx gfx = { .render_scale = 1, .shadow_size = 2048, .shadow_distance = 120, .lod_scale = 1, .brightness = 1 };
 static image refs[REFS][VIEWS], shot;
-static int frame, failures, checks, waiting;
+static int frame, failures, checks, waiting, limits_at = 1 << 30;
 static long made, destroyed, posed, live_vertices, live_copies, live_cutouts, peak_vertices;
 static long churn_calls, peak_churn;
 static uint64_t op_ns, flush_ns;
@@ -86,9 +86,9 @@ static int make(copy *c, uint32_t mesh, uint32_t count) {
     copy n = { id, mesh, count, 0, 0, sources[mesh].cutout };
     memcpy(&n.first, g_mesh_table + (size_t)id * 96 + 16, 4);
     memcpy(&n.bin, g_mesh_table + (size_t)id * 96 + 28, 4);
-    CHECK(id >= statics && id < statics + MAX_COPIES && id < s->mesh_count);
+    CHECK(id >= statics && id < statics + MAX_IDS && id < s->mesh_count);
     CHECK(n.first >= pak_vertices && n.first + count <= pak_vertices + (4u << 20));
-    if (id >= statics && id < statics + MAX_COPIES && !waiting) CHECK(frame - destroyed_at[id - statics] >= IN_FLIGHT);
+    if (id >= statics && id < statics + MAX_IDS && !waiting) CHECK(frame - destroyed_at[id - statics] >= IN_FLIGHT);
     for (int i = 0; i < WITNESSES + DECOYS + SLOTS; i++) {
         const copy *o = each_copy(i);
         if (o->id == ENG_NO_MESH) continue;
@@ -117,6 +117,7 @@ static void usage_matches(void) {
     CHECK(u.copies == (uint32_t)live_copies && u.vertices == (uint32_t)live_vertices && u.cutouts == (uint32_t)live_cutouts);
     CHECK(u.free_ranges <= u.copies + 1 && u.largest_free <= u.vertex_limit - u.vertices);
     CHECK(u.copy_limit == MAX_COPIES && u.vertex_limit == 4u << 20);
+    if (frame < limits_at) CHECK(u.waits == 0);                 /* ids were never short */
 }
 
 /* The GPU runs a frame's poses at once: each must write the vertices of one living copy, and no two the same.
@@ -268,7 +269,24 @@ static void limits(void) {
     eng_skin_usage before, u;
     eng_skin_usage_get(&before);
     int n = 0;
+    limits_at = frame;
     for (int i = 0; i < MAX_COPIES; i++) many[i].id = ENG_NO_MESH;
+
+    /* Ids: as many copies as there can be, and all that were added go and come back in this frame. Nothing
+     * waits for the GPU and no id comes back early: there are twice as many ids as copies */
+    const uint32_t ids_before = most_ids, reach_before = reach;
+    while (n < MAX_COPIES && make(&many[n], SMALL, sources[SMALL].count)) n++;
+    eng_skin_usage_get(&u);
+    CHECK(u.copies == u.copy_limit && u.waits == 0);
+    for (int i = 0; i < n; i++) unmake(&many[i]);
+    int back = 0;
+    for (int i = 0; i < n; i++) back += make(&many[i], SMALL, sources[SMALL].count);
+    eng_skin_usage_get(&u);
+    CHECK(back == n && u.copies == u.copy_limit && u.waits == 0 && u.resting >= (uint32_t)n);
+    printf("ids: %d copies beside %u others replaced within a frame without waiting, %u ids resting\n", n, before.copies, u.resting);
+    for (int i = 0; i < n; i++) unmake(&many[i]);
+    most_ids = ids_before; reach = reach_before;
+    n = 0;
 
     /* Vertices: until none of BIG fits. Then every second one goes: the holes they leave are free at once,
      * and the longest free run is all that can be had */
@@ -288,7 +306,7 @@ static void limits(void) {
     CHECK(u.free_ranges == before.free_ranges && u.largest_free == before.largest_free && u.vertices == before.vertices);
     printf("vertices: %d copies of %d filled them, %u free ranges afterwards as before\n", n, BIG, u.free_ranges);
 
-    /* Ids: far more are made and destroyed in one frame than there are. The engine waits for the GPU, it does not fail */
+    /* Far more are made and destroyed in one frame than there are ids. The engine waits for the GPU, it does not fail */
     const uint64_t t0 = eng_time_ns();
     int refused = 0;
     for (int i = 0; i < 10000; i++) {
@@ -313,7 +331,8 @@ static void limits(void) {
     while (n < MAX_COPIES && make(&many[n], SMALL, sources[SMALL].count)) n++;
     eng_skin_usage_get(&u);
     CHECK(u.copies == u.copy_limit);
-    printf("copies: %u of %u\n", u.copies, u.copy_limit);
+    CHECK(u.waits > 0);
+    printf("copies: %u of %u, the engine has waited for resting ids %u times\n", u.copies, u.copy_limit, u.waits);
     for (int i = 0; i < n; i++) unmake(&many[i]);
     waiting = 0;
     eng_skin_usage_get(&u);
@@ -332,7 +351,7 @@ static void on_init(void *user) {
     for (uint32_t i = 0; i < pak_vertices + BIG; i++) skin[i] = (eng_skin_vertex){ { 0, 1, 0, 0 }, { 128, 127, 0, 0 } };
     eng_skin_vertices_set(skin, pak_vertices + BIG);
     for (int i = 0; i < WITNESSES + DECOYS + SLOTS; i++) each_copy(i)->id = ENG_NO_MESH;
-    for (int i = 0; i < MAX_COPIES; i++) destroyed_at[i] = -100;
+    for (int i = 0; i < MAX_IDS; i++) destroyed_at[i] = -100;
     base = s->count;
     s->count += WITNESSES + DECOYS + SLOTS;
     for (int i = 0; i < WITNESSES + DECOYS + SLOTS; i++) show(base + (uint64_t)i, 0, 0, 0, 0, 1);

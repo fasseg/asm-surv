@@ -613,7 +613,7 @@ gi_window:
     %assign axis axis + 1
   %endrep
   mov eax, [rel g_dyn_mesh_end]
-  sub eax, DYN_MESHES
+  sub eax, DYN_IDS
   mov [rel g_globals + globals.static_meshes], eax
   mov eax, GI_EVERY - 1
   cmp dword [rel g_gfx + eng_gfx.indoor], 1

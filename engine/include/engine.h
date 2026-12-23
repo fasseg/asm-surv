@@ -257,7 +257,7 @@ typedef struct eng_skin_usage {      /* the room of the copies is fixed, this is
     uint32_t cutouts, cutout_limit;  /* of the copies, those with cut-out materials */
     uint32_t vertices, vertex_limit;
     uint32_t largest_free, free_ranges; /* the longest run of free vertices, a copy with more cannot be made, and how many runs there are */
-    uint32_t resting, spare;         /* ids of destroyed copies that frames in flight may still use */
+    uint32_t resting, waits;         /* ids of destroyed copies that frames in flight may still use; how often eng_skin_create has waited for them */
 } eng_skin_usage;
 void eng_skin_usage_get(eng_skin_usage *out);
 /* Whether one of these instances was in view with nothing in front of it when the GPU last looked, a frame or two ago.

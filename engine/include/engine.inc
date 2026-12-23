@@ -157,7 +157,7 @@ struc eng_skin_usage
   .largest_free  resd 1
   .free_ranges   resd 1
   .resting       resd 1
-  .spare         resd 1
+  .waits         resd 1
 endstruc
 %define eng_ground_size 16
 %define eng_sprite_size 48
