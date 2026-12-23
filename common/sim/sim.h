@@ -244,7 +244,8 @@ typedef enum cmd_kind {
     CMD_EMOTE /* a emote_kind */,
     CMD_COUNT } cmd_kind;
 /* who: the player that gives the order. trusted: the host's own console, which may place and connect things from
- * anywhere; it skips the checks of sim_cmd_check. Whoever takes commands off the network sets it to 0. */
+ * anywhere; it skips the checks of sim_cmd_check and claim_problem (but see console_problem). Whoever takes commands
+ * off the network sets it to 0. */
 typedef struct sim_cmd { u16 kind; u8 who, trusted; u32 a, b, n; vec3 pos; float yaw; u16 slots[6]; char text[NAME_SIZE]; /* need not end with 0 */ } sim_cmd;
 
 /* Held controls, sampled once per tick */
@@ -412,6 +413,7 @@ int sim_name_clean(char out[NAME_SIZE], const char *in, size_t size);   /* print
 /* The one rule for what is built: may that player do this to that piece? A client asks the same of what it knows and
  * offers nothing else; alone everything is yours. */
 int sim_may(const sim *s, u32 who, u32 piece, right_kind what);
+u32 piece_whose(const sim *s, u32 piece);                  /* the person it belongs to by that rule, else NOBODY */
 int sim_rights_fresh(const sim *s, u32 who, u32 piece);    /* did anything that decides sim_may change in the last seconds? */
 u32 station_user(const sim *s, u32 device);                /* the person whose work is in it or was until a moment ago, else NOBODY */
 /* May that player have the panel of this device open: a crate, a station? Yes with the right to use it while nobody's
@@ -419,6 +421,11 @@ u32 station_user(const sim *s, u32 device);                /* the person whose w
 int sim_may_open(const sim *s, u32 who, u32 device);
 void station_left(sim *s, u32 who);                        /* they close the station they had open: with no work left in it, it is free again */
 const char *claim_problem(const sim *s, u32 who, vec3 pos, int def);   /* why that player may not build there, 0 if they may */
+/* The same for the console, which only may not make one base of two people's. owner: whose the piece will be, theirs or,
+ * on a stranger's ground, that one's */
+const char *console_problem(const sim *s, u32 who, vec3 pos, u32 *owner);
+/* why, as claim_problem said it for that place, with the name of whose ground it is where it is about that: in text or why itself */
+const char *claim_named(const sim *s, u32 who, vec3 pos, const char *why, char *text, size_t size);
 void person_look(player *p);                               /* gives a look to whoever has none yet */
 void person_key(player *p, const u8 id[32]);               /* this player is the one with that key */
 void people_first(sim *s);                                 /* sim.c: the record of player 0 of a new game */
@@ -536,9 +543,9 @@ void base_leave(sim *s, u32 piece);                                          /* 
 void bases_rebuild(sim *s);                                                  /* all from scratch: after loading an old save, on going online */
 u32 base_at(const sim *s, vec3 pos);                                             /* the base whose ground that is, NONE32 for the wild */
 int base_member(const sim *s, u32 base, u32 who);                            /* is it theirs or their crew's? Alone: did they build any of it */
-/* The bases around pos, for claim_problem: those a piece there would join (out, up to max) and whether one of at least
- * `least` pieces that is no friend's of `person` stands within two squares. Returns how many would be joined */
-int base_claims(const sim *s, vec3 pos, u32 person, u32 least, u32 *out, int max, int *crowded);
+/* The bases around pos, for claim_problem: those a piece there would join (out, up to max) and near: who holds one of at
+ * least `least` pieces within two squares and is no friend of `person`, else NOBODY. Returns how many would be joined */
+int base_claims(const sim *s, vec3 pos, u32 person, u32 least, u32 *out, int max, u32 *near);
 void piece_pose(const piece *p, const piece_def *d, vec3 *pos, float *yaw);  /* where body and model go: differs from pos, yaw for door leaves (hinge, swing) */
 void network_command(sim *s, u32 who, const sim_cmd *cmd);
 void network_tick(sim *s);                                                   /* power, water, items, station heat, farm plots */

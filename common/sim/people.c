@@ -6,6 +6,7 @@
  * Written against people who want to spoil the game for others without breaking a single rule of damage:
  * - nothing can be built on another's ground or close around it (claim_problem), nor where people arrive;
  * - what somebody builds in another's base is that one's once they part, so nobody leaves locked walls behind;
+ *   but for that a piece is its builder's. What the console (cmd.trusted) puts there is the holder's from the start;
  * - one sweep a tick at most looks at who owns what, however many crews change (rights_dirty), and nobody changes
  *   crew more often than every ten seconds;
  * - a record with something built is never given away to make room for a new key. */
@@ -76,6 +77,8 @@ static u32 owner_of(const sim *s, const piece *p) {
     const u32 o = p->owner < MAX_PEOPLE && s->people[p->owner].used ? p->owner : NOBODY, h = base_holder(s, p->base);
     return o != NOBODY && h < MAX_PEOPLE && s->people[h].used && o != h && !friends(s, o, h) ? h : o;
 }
+
+u32 piece_whose(const sim *s, u32 i) { return i < (u32)s->piece_top && s->pieces[i].used ? owner_of(s, &s->pieces[i]) : NOBODY; }
 
 static int may(const sim *s, u32 me, const piece *p, right_kind what) {
     const u32 o = owner_of(s, p);
@@ -599,25 +602,56 @@ void people_command(sim *s, u32 who, const sim_cmd *cmd) {
 
 static float flat(vec3 a, vec3 b) { return hypotf(a.x - b.x, a.z - b.z); }
 
+/* Whose ground it is. joining: how many bases a piece there would become part of, two: they are of two people. holder,
+ * near: the stranger whose ground it is or whose base is too close, else NOBODY */
+typedef struct claims { int joining, two; u32 holder, near; } claims;
+static claims ground_of(const sim *s, u32 me, vec3 pos) {
+    u32 joined[9], one = NOBODY;
+    claims g = { .holder = NOBODY, .near = NOBODY };
+    g.joining = base_claims(s, pos, me, CLAIM_PIECES, joined, COUNT(joined), &g.near);
+    for (int k = 0; k < g.joining; k++) {
+        const u32 h = base_holder(s, joined[k]);
+        if (h == NOBODY) continue;
+        if (g.holder == NOBODY && h != me && !friends(s, me, h)) g.holder = h;
+        g.two |= one != NOBODY && one != h;
+        one = h;
+    }
+    return g;
+}
+
+static const char foreign[] = "This is somebody else's ground", too_close[] = "Too close to somebody else's base", two_bases[] = "Two people's bases would grow into one";
+
+const char *console_problem(const sim *s, u32 who, vec3 pos, u32 *owner) {
+    const u32 me = *owner = person_of(s, who);
+    if (!s->rules.online || me >= MAX_PEOPLE) return 0;
+    const claims g = ground_of(s, me, pos);
+    if (g.holder != NOBODY) *owner = g.holder;
+    return g.two ? two_bases : 0;
+}
+
+const char *claim_named(const sim *s, u32 who, vec3 pos, const char *why, char *text, size_t size) {
+    const u32 me = person_of(s, who);
+    if (!why || !s->rules.online || me >= MAX_PEOPLE) return why;
+    const claims g = ground_of(s, me, pos);
+    const int here = !strcmp(why, foreign);
+    const u32 h = here ? g.holder : !strcmp(why, too_close) ? g.near : NOBODY;
+    if (h >= MAX_PEOPLE || !s->people[h].name[0]) return why;
+    snprintf(text, size, here ? "This is %s's ground" : "Too close to %s's base", s->people[h].name);
+    return text;
+}
+
 const char *claim_problem(const sim *s, u32 who, vec3 pos, int def) {
     const u32 me = person_of(s, who);
     if (!s->rules.online || me >= MAX_PEOPLE) return 0;
     const world_layout *const w = s->layout;
     if (w->poi_count > 0 && flat(pos, w->pois[0].pos) < START_CLEAR) return "Nothing is built where people arrive";
     if (w->poi_count > 1 && flat(pos, w->pois[1].pos) < maxf(w->pois[1].radius, 30) + 10) return "Nothing is built at the climate station";
-    u32 joined[9], holder = NOBODY;
-    int crowded = 0;
-    const int n = base_claims(s, pos, me, CLAIM_PIECES, joined, COUNT(joined), &crowded);
-    for (int k = 0; k < n; k++) {
-        const u32 h = base_holder(s, joined[k]);
-        if (h == NOBODY) continue;
-        if (h != me && !friends(s, me, h)) return "This is somebody else's ground";
-        if (holder != NOBODY && holder != h) return "Two people's bases would grow into one";
-        holder = h;
-    }
-    if (crowded) return "Too close to somebody else's base";
+    const claims g = ground_of(s, me, pos);
+    if (g.holder != NOBODY) return foreign;
+    if (g.two) return two_bases;
+    if (g.near != NOBODY) return too_close;
     const person *const q = &s->people[me];
-    if (!n) {
+    if (!g.joining) {
         int held = 0;
         for (int b = 0; b < s->base_top; b++) held += s->bases[b].used && s->bases[b].holder == me + 1;
         if (held >= OWN_BASES) return "You hold too many bases";

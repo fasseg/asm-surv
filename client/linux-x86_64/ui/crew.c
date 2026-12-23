@@ -178,7 +178,9 @@ static int lockable(const sim *s, const piece *p) {
 
 const char *piece_refused(const sim *s, u32 at, char *text, size_t size) {
     if (!s->rules.online || at >= (u32)s->piece_top || !s->pieces[at].used || sim_may(s, g.me, at, RIGHT_CHANGE)) return 0;
-    snprintf(text, size, "Belongs to %s", person_name(s, s->pieces[at].owner));
+    /* Its builder's no longer (or not yet told so): it stands in the base of somebody who is no friend of theirs */
+    const u32 whose = piece_whose(s, at);
+    snprintf(text, size, whose == s->pieces[at].owner ? "Belongs to %s" : "This is %s's ground", person_name(s, whose));
     return text;
 }
 
@@ -188,7 +190,7 @@ const char *piece_locked(const sim *s, u32 at, char *text, size_t size) {
     if (sim_may(s, g.me, at, RIGHT_USE) && (p->device == NONE16 || sim_may_open(s, g.me, p->device))) return 0;
     const u32 busy = p->device != NONE16 ? station_user(s, p->device) : NOBODY;
     if (sim_may(s, g.me, at, RIGHT_USE) && busy != NOBODY) snprintf(text, size, "In use by %s", person_name(s, busy));
-    else snprintf(text, size, "Locked, belongs to %s", person_name(s, p->owner));
+    else snprintf(text, size, "Locked, belongs to %s", person_name(s, piece_whose(s, at)));
     return text;
 }
 

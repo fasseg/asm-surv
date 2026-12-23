@@ -438,7 +438,8 @@ static void build_help(sim *s) {
         const piece_def *d = &s->c->pieces[g.build_def];
         ui_text(cx, y - 6, 20, C_TEXT, CENTER, d->name);
         cost_line(s, cx, y + 20, d->cost, d->cost_count, 15);
-        if (!g.ghost.ok) plated(cx, status, 20, RGBA(255, 128, 104, 255), g.ghost.why && *g.ghost.why ? g.ghost.why : "Can't be placed here");
+        char named[64];
+        if (!g.ghost.ok) plated(cx, status, 20, RGBA(255, 128, 104, 255), g.ghost.why && *g.ghost.why ? claim_named(s, g.me, g.ghost.pos, g.ghost.why, named, sizeof named) : "Can't be placed here");
         else if (cost_lacks(s, d->cost, d->cost_count)) plated(cx, status, 20, C_ACCENT, cost_lacks(s, d->cost, d->cost_count));
         else { char text[40]; snprintf(text, sizeof text, "Stability %.0f%%", (double)(g.ghost.stability * 100)); plated(cx, status, 18, g.ghost.stability > 0.35f ? C_GOOD : C_ACCENT, text); }
     } else if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) {
@@ -594,7 +595,8 @@ static void hints(sim *s) {
         /* Online not every place will do: say so before the ghost turns red */
         const vec3 camp = s->layout->pois[0].pos;
         const float out = hypotf(p->body.pos.x - camp.x, p->body.pos.z - camp.z);
-        const char *const why = claim_problem(s, g.me, p->body.pos, cf);
+        char named[64];
+        const char *const why = claim_named(s, g.me, p->body.pos, claim_problem(s, g.me, p->body.pos, cf), named, sizeof named);
         if (why && out < START_CLEAR + 3) snprintf(burn, sizeof burn, "Nothing is built where people arrive. Go %.0f m further away from the camp, there press B, choose Campfire under Production, and place it with the left mouse button.", (double)ceilf(START_CLEAR + 5 - out));
         else if (why) snprintf(burn, sizeof burn, "Not here: %c%s. Go a bit further, there press B, choose Campfire under Production, and place it with the left mouse button.", *why | 32, why + 1);
         else snprintf(burn, sizeof burn, "Press B, choose Campfire under Production, and place it with the left mouse button.");

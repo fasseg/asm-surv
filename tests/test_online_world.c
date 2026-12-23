@@ -744,6 +744,10 @@ static void test_big_join(void) {
      * as an admin's hand would (trusted); whose it is, is told to who comes all the same */
     enum { OWNERS = 16 };
     crowd(world, OWNERS);
+    static driver hands;
+    u32 crew_[OWNERS];
+    for (u32 w = 0; w < OWNERS; w++) crew_[w] = w;
+    crew_up(world, &hands, "Sixteen", crew_, OWNERS);        /* wall to wall they are one base: of strangers it would all be the holder's */
     const vec3 home = world->players[0].body.pos;           /* where newcomers arrive */
     for (int w = 0; w < OWNERS; w++) world->players[w].cheats.noclip = world->players[w].cheats.build_free = 1;
     /* foundations with a wall on every third: two kinds of body, some with a neighbour to lean on */

@@ -937,8 +937,8 @@ int base_member(const sim *s, u32 b, u32 who) {
     return 0;
 }
 
-int base_claims(const sim *s, vec3 pos, u32 me, u32 least, u32 *out, int max, int *crowded) {
-    *crowded = 0;
+int base_claims(const sim *s, vec3 pos, u32 me, u32 least, u32 *out, int max, u32 *near) {
+    *near = NOBODY;
     if (!s->rules.online) return 0;
     const base_cell *g = cells((sim *)s);
     const int at = cell_of(pos), cx = at % BASE_GRID, cz = at / BASE_GRID;
@@ -954,7 +954,7 @@ int base_claims(const sim *s, vec3 pos, u32 me, u32 least, u32 *out, int max, in
                 continue;
             }
             const u32 h = base_holder(s, b);
-            if (h != NOBODY && h != me && !friends(s, h, me) && s->bases[b].pieces >= least) *crowded = 1;
+            if (h != NOBODY && h != me && !friends(s, h, me) && s->bases[b].pieces >= least) *near = h;
         }
     return n;
 }
@@ -1046,7 +1046,10 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     const part p = part_make(d, cmd->pos, cmd->yaw);
     float stability;
     const char *why = placement_problem(s, who, &p, &stability);
-    if (!why && !cmd->trusted) why = claim_problem(s, who, p.pos, (int)cmd->a);
+    char named[64];
+    u32 owner = person_of(s, who);
+    if (!why && cmd->trusted) why = console_problem(s, who, p.pos, &owner);     /* on a stranger's ground it is a gift to them */
+    else if (!why) why = claim_named(s, who, p.pos, claim_problem(s, who, p.pos, (int)cmd->a), named, sizeof named);
     if (!why && build_reach(s, who, (int)cmd->a, p.pos) > BUILD_REACH) why = "Too far away";
     int i = s->piece_free;
     while (i < s->piece_top && s->pieces[i].used) i++;
@@ -1056,7 +1059,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     piece *q = &s->pieces[i];
     const int top = s->piece_top;
     memset(q, 0, sizeof *q);
-    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = d->device == DEVICE_CLIMATE_CORE ? NOBODY : (u16)person_of(s, who); q->base = NONE16;     /* a core, built with a cheat, is nobody's: so says the save too */
+    q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = d->device == DEVICE_CLIMATE_CORE ? NOBODY : (u16)owner; q->base = NONE16;     /* a core, built with a cheat, is nobody's: so says the save too */
     q->lock = d->device == DEVICE_BED ? LOCK_PRIVATE : LOCK_CREW;
     q->pos = cmd->pos; q->yaw = remainderf(cmd->yaw, 2 * PI_F);
     q->hp = d->hp; q->stability = stability; q->body = PHYS_NONE;

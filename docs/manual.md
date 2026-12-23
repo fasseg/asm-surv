@@ -234,10 +234,10 @@ You can bring the first in the Stone era. The station is guarded by drones, so p
 
 **Rules on a server**
 
-- **Yours.** What you build is yours. Others cannot take it apart, upgrade or wire it, and find your doors, crates and machines locked. Anybody may repair.
+- **Yours.** What you build is yours: you can always wire it, upgrade it and take it apart. Others cannot take it apart, upgrade or wire it, and find your doors, crates and machines locked. Anybody may repair.
 - **Crews.** Press O. Up to 16 people. A crew shares doors, crates, machines and the right to build and take apart; its turrets and traps spare its members. Beds stay private. The founder invites, removes and can hand the crew over.
 - **Locks.** Look at something of yours and press L. Each door, crate, machine and bed is *private* (you), *crew* (the usual) or *everybody*.
-- **Ground.** About 16 to 32 m around a base is its founder's ground: strangers cannot build there. Nothing is built within 40 m of where newcomers arrive or at the climate station. One person holds at most 8 bases and 3000 pieces.
+- **Ground.** About 16 to 32 m around a base is its founder's ground: strangers cannot build there, and the game tells them whose it is. What an admin puts there with the console's `place` belongs to whoever holds the base. Nothing is built within 40 m of where newcomers arrive or at the climate station. One person holds at most 8 bases and 3000 pieces.
 - **Leaving a crew.** What you built in somebody else's base stays theirs, and your bed there is lost. For a minute you still get out through their doors. If you are ever stuck, ask to be freed (O, *Get me out of here*): stand still for 15 seconds and you are at the shore with all you carry (not during a fight, once in 30 minutes).
 - **Stations.** While your work is in a station, only you fetch it or add to it, until you close it empty, or for 5 minutes after it finished.
 - **Fighting** other players and damaging their bases are server settings, both off unless the host says otherwise.

@@ -600,8 +600,11 @@ static void test_claims(void) {
     for (int k = 0; k < 8; k++) CHECK(put(4, "campfire", v3_add(at, v3((float)(k - 4) * 4 * cell, 0, 8 * cell)), 0) != NONE32);
     people_recount(S);
     CHECK(q->pieces == 8 && strstr(why_not(4, v3_add(at, v3(0, 0, 12 * cell))), "too many bases") && own_ground(4, v3_add(at, v3(3, 0, 8 * cell + 3))), "eight bases are enough: %s", why_not(4, v3_add(at, v3(0, 0, 12 * cell))));
-    /* The host puts things where it likes */
-    CHECK(put(4, "campfire", v3_add(at, v3(0, 0, 12 * cell)), 0) != NONE32 && put(5, "campfire", v3_add(at, v3(5, 0, 5)), 0) != NONE32);
+    /* The host puts things where it likes. In somebody's base they are that one's from the start, and their crew's */
+    const u32 own = S->people[person_of(S, 0)].pieces, fire = put(5, "campfire", v3_add(at, v3(5, 0, 5)), 0);
+    CHECK(put(4, "campfire", v3_add(at, v3(0, 0, 12 * cell)), 0) != NONE32 && fire != NONE32);
+    CHECK(S->pieces[fire].owner == person_of(S, 0) && S->pieces[fire].base == S->pieces[h.floor].base && S->people[person_of(S, 0)].pieces == own + 1 && !S->people[person_of(S, 5)].pieces);
+    CHECK(sim_may(S, 0, fire, RIGHT_LOCK) && sim_may(S, 3, fire, RIGHT_CHANGE) && !sim_may(S, 5, fire, RIGHT_CHANGE));
 
     /* A stranger in the doorway does not keep the door open; a friend is not squeezed */
     CHECK(door(0, &h) == REFUSE_NONE && S->pieces[h.door].open);
@@ -616,6 +619,144 @@ static void test_claims(void) {
     CHECK(isfinite(S->players[2].body.pos.y) && fabsf(S->players[2].body.pos.z - sill.z) > 0.4f && !S->players[2].life.dead);
     sim_destroy(S);
     printf("  ground: a base keeps strangers one square of 16 m away, a real one two; no building at the start or the climate station; 3000 pieces, 400 machines, 8 bases each\n");
+}
+
+/* --- what one built is one's own, wherever it stands --- */
+
+static u32 last_link(void) { u32 n = 0; for (int i = 0; i < S->link_top; i++) n += S->links[i].used; return n; }
+static u32 console_put(u32 who, const char *id, vec3 pos) {      /* put(), where a no is an answer */
+    order(&D, who, (sim_cmd){ .kind = CMD_BUILD, .trusted = 1, .a = (u32)piece_of(id), .pos = pos, .slots = NO_SLOTS });
+    tick(S, &D);
+    u32 index = NONE32;
+    saw(S, EV_PIECE_PLACED, who, &index);
+    return index;
+}
+/* Pieces whose owner is neither the holder of their base nor of the holder's crew: there must be none */
+static int strays(void) {
+    int n = 0;
+    for (u32 i = 0; i < (u32)S->piece_top; i++) {
+        const piece *const p = &S->pieces[i];
+        const int stray = p->used && p->owner != NOBODY && !friends(S, p->owner, base_holder(S, p->base));
+        CHECK(!p->used || stray == (piece_whose(S, i) != p->owner), "piece %u: owner %u, by the rule %u", i, p->owner, piece_whose(S, i));
+        n += stray;
+    }
+    return n;
+}
+
+static void test_builder(void) {
+    const vec3 at = world(4, 41);
+    const float cell = 16;
+    snprintf(S->people[person_of(S, 0)].name, NAME_SIZE, "Bob");
+    snprintf(S->people[person_of(S, 1)].name, NAME_SIZE, "Ann");
+    house(0, at);
+    /* Inside Bob's ground Ann builds nothing by hand, and the answer is whose it is */
+    const vec3 in = v3_add(at, v3(cell, 0, 0)), near = v3_add(at, v3(2 * cell, 0, 0)), out = v3_add(at, v3(3 * cell, 0, 0));
+    stand(1, v3_add(in, v3(0, 0, 3)), in);
+    CHECK(try(1, (sim_cmd){ .kind = CMD_BUILD, .a = (u32)piece_of("purifier"), .pos = in }) == REFUSE_NONE && !saw(S, EV_PIECE_PLACED, 1, 0) && said(1, "This is Bob's ground"), "%s", told(S, 1));
+    /* From the console she does, for him: his to wire, upgrade and take apart, not hers */
+    const u32 gift[] = { console_put(1, "purifier", in), console_put(1, "generator", v3_add(in, v3(2.5f, 0, 0))), console_put(1, "foundation_wood", v3_add(in, v3(-3.5f, 0.1f, 0.5f))) };
+    CHECK(gift[0] != NONE32 && gift[1] != NONE32 && gift[2] != NONE32 && !S->people[person_of(S, 1)].pieces && !strays(), "from the console: %s", told(S, 1));
+    if (gift[0] == NONE32 || gift[1] == NONE32 || gift[2] == NONE32) { sim_destroy(S); return; }
+    for (int k = 0; k < 3; k++) CHECK(S->pieces[gift[k]].owner == person_of(S, 0) && sim_may(S, 0, gift[k], RIGHT_CHANGE) && !sim_may(S, 1, gift[k], RIGHT_CHANGE), "gift %d", k);
+    at_piece(1, gift[0], 0.5f, 2.6f);
+    CHECK(take_apart(1, gift[0]) != REFUSE_NONE && S->pieces[gift[0]].used && said(1, "This is not yours"), "%s", told(S, 1));
+    stand(1, v3_add(near, v3(0, 0, 9)), near);
+    at_piece(0, gift[0], 0.5f, 2.6f);
+    CHECK(try(0, (sim_cmd){ .kind = CMD_LINK, .a = S->pieces[gift[1]].device, .b = S->pieces[gift[0]].device, .n = LINK_POWER }) == REFUSE_NONE && last_link() == 1, "he wires them: %s", told(S, 0));
+    at_piece(0, gift[2], 0.5f, 3);
+    CHECK(try(0, (sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = gift[2] }) == REFUSE_NONE && S->pieces[gift[2]].def == C.pieces[piece_of("foundation_wood")].upgrade_to, "he upgrades one: %s", told(S, 0));
+    for (int k = 0; k < 3; k++) { at_piece(0, gift[k], 0.5f, 2.6f); CHECK(take_apart(0, gift[k]) == REFUSE_NONE && !S->pieces[gift[k]].used, "he takes gift %d apart: %s", k, told(S, 0)); }
+    stand(1, v3_add(near, v3(0, 0, 3)), near);
+    CHECK(try(1, (sim_cmd){ .kind = CMD_BUILD, .a = (u32)piece_of("purifier"), .pos = near }) == REFUSE_NONE && !saw(S, EV_PIECE_PLACED, 1, 0) && said(1, "Too close to Bob's base"), "%s", told(S, 1));
+    char text[64];
+    const char *const full = "You have built as much as one may";
+    CHECK(claim_named(S, 1, near, full, text, sizeof text) == full && !claim_named(S, 1, near, 0, text, sizeof text), "another reason stays as it is");
+
+    /* Just outside, by hand: hers to wire, to unwire, to upgrade, to mend and to take apart */
+    stand(1, v3_add(out, v3(0, 0, 3)), out);
+    const u32 pure = build_looking(S, &D, 1, "purifier", out), gen = build_looking(S, &D, 1, "generator", v3_add(out, v3(2.5f, 0, 0))), floor_ = build_looking(S, &D, 1, "foundation_wood", v3_add(out, v3(-3.5f, 0, 0.5f)));
+    CHECK(pure != NONE32 && gen != NONE32 && floor_ != NONE32 && !strays());
+    /* ... and closer than a hand may, from the console: no part of his base, so it is hers as well */
+    stand(1, v3_add(near, v3(0, 0, 3)), near);
+    const u32 close_ = console_put(1, "purifier", near);
+    CHECK(close_ != NONE32 && piece_whose(S, close_) == person_of(S, 1) && sim_may(S, 1, close_, RIGHT_CHANGE) && !sim_may(S, 0, close_, RIGHT_CHANGE), "%s", told(S, 1));
+    if (pure == NONE32 || gen == NONE32 || floor_ == NONE32 || close_ == NONE32) { sim_destroy(S); return; }
+    /* Bob's base does not grow over hers, and not even the console makes one of the two */
+    stand(0, v3_add(in, v3(0, 0, 3)), in);
+    CHECK(try(0, (sim_cmd){ .kind = CMD_BUILD, .a = (u32)piece_of("foundation_wood"), .pos = in }) == REFUSE_NONE && !saw(S, EV_PIECE_PLACED, 0, 0) && said(0, "This is Ann's ground"), "%s", told(S, 0));
+    for (u32 w = 0; w < 3; w++) { stand(w, v3_add(in, v3((float)w - 1, 0, 3)), in); CHECK(console_put(w, "foundation_wood", in) == NONE32 && said(w, "Two people's bases would grow into one"), "%s", told(S, w)); }
+    run(6 * SECOND);
+    stand(1, v3_add(out, v3(0, 0, 3)), piece_center(S, pure));
+    const u16 dp = S->pieces[pure].device, dg = S->pieces[gen].device;
+    CHECK(try(1, (sim_cmd){ .kind = CMD_LINK, .a = dg, .b = dp, .n = LINK_POWER }) == REFUSE_NONE && last_link() == 1, "wired: %s", told(S, 1));
+    CHECK(try(1, (sim_cmd){ .kind = CMD_UNLINK, .a = dp }) == REFUSE_NONE && !last_link(), "unwired: %s", told(S, 1));
+    S->pieces[pure].hp *= 0.5f;
+    CHECK(try(1, (sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = pure }) == REFUSE_NONE && S->pieces[pure].hp == C.pieces[S->pieces[pure].def].hp, "mended: %s", told(S, 1));
+    at_piece(1, floor_, 0.5f, 3);
+    CHECK(try(1, (sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = floor_ }) == REFUSE_NONE && S->pieces[floor_].def == C.pieces[piece_of("foundation_wood")].upgrade_to, "upgraded: %s", told(S, 1));
+    const u32 mine[] = { pure, gen, floor_, close_ };
+    for (size_t k = 0; k < COUNT(mine); k++) {
+        at_piece(1, mine[k], 0.5f, 2.6f);
+        CHECK(take_apart(1, mine[k]) == REFUSE_NONE && !S->pieces[mine[k]].used, "piece %zu of hers: %s", k, told(S, 1));
+    }
+
+    /* As his crew mate she builds there, and it is hers. Once they part it is his by the rule of leaving, and is called so */
+    pair(0, 1, "Neighbours");
+    const u32 guest = put(1, "purifier", in, 0);
+    CHECK(guest != NONE32 && piece_whose(S, guest) == person_of(S, 1) && !strays());
+    run(11 * SECOND);
+    crewdo(1, CREW_LEAVE, 0, 0);
+    CHECK(guest != NONE32 && S->pieces[guest].owner == person_of(S, 0) && piece_whose(S, guest) == person_of(S, 0) && !sim_may(S, 1, guest, RIGHT_CHANGE) && !strays());
+    /* A save made while what the console put on others' ground was called its builder's: the piece is the holder's from the first tick on */
+    if (guest != NONE32) S->pieces[guest].owner = (u16)person_of(S, 1);
+    CHECK(strays() == 1 && piece_whose(S, guest) == person_of(S, 0));
+    char error[128] = "";
+    CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0, "%s", error);
+    run(1);
+    CHECK(!strays() && S->pieces[guest].owner == person_of(S, 0));
+    sim_destroy(S);
+
+    /* Four who build at random on a few squares, by hand and from the console, take apart, found crews and leave them:
+     * whatever is placed is its builder's to take apart, or from the console on a stranger's ground the holder's, and at the
+     * end of every step every owner is the holder of the base or of their crew */
+    const vec3 mid = world(4, 42);
+    rng r = rng_seed(5);
+    int placed = 0, no = 0, parted = 0, gone = 0, gifts = 0;
+    static const char *const kinds[] = { "purifier", "generator", "campfire", "chest_wood" };
+    for (int t = 0; t < 6000; t++) {
+        const u32 w = rng_below(&r, 4);
+        if (rng_below(&r, 12) == 0) {
+            for (u32 k = 0; k < 4; k++) S->people[person_of(S, k)].rights = (u32)S->tick - MINUTE;     /* crews may change again at once */
+            const u32 other = (w + 1 + rng_below(&r, 3)) % 4;
+            if (crew_of(w)) { crewdo(w, CREW_LEAVE, 0, 0); parted++; }
+            else if (crew_of(other)) { if (crew_of(other)->founder == person_of(S, other)) { crewdo(other, CREW_INVITE, w, 0); crewdo(w, CREW_ACCEPT, 0, 0); } }
+            else { char name[8]; snprintf(name, sizeof name, "Crew%u", w); crewdo(w, CREW_CREATE, 0, name); }
+        } else if (rng_below(&r, 2)) {
+            const vec3 to = v3_add(mid, v3(floorf(rng_range(&r, -12, 12)) * 8, 0, floorf(rng_range(&r, -12, 12)) * 8));
+            put_player(S, w, to.x, to.z + 3);
+            const u8 console = rng_below(&r, 2) == 0;
+            order(&D, w, (sim_cmd){ .kind = CMD_BUILD, .trusted = console, .a = (u32)piece_of(kinds[rng_below(&r, COUNT(kinds))]), .pos = v3(to.x, S->players[w].body.pos.y, to.z), .slots = NO_SLOTS });
+            tick(S, &D);
+            u32 i = NONE32;
+            if (!saw(S, EV_PIECE_PLACED, w, &i)) { no++; continue; }
+            placed++;
+            const u32 me = person_of(S, w), holder = base_holder(S, S->pieces[i].base);
+            const int theirs = console && !friends(S, me, holder);
+            gifts += theirs;
+            CHECK(S->pieces[i].owner == (theirs ? holder : me) && sim_may(S, w, i, RIGHT_CHANGE) == !theirs, "step %d: player %u built it, it is %u's, the base %u's", t, w, S->pieces[i].owner, holder);
+            if (!theirs && rng_below(&r, 2) == 0) { at_piece(w, i, 0.3f, 2.4f); gone += take_apart(w, i) == REFUSE_NONE && !S->pieces[i].used; }
+        } else if (S->piece_top) {
+            const u32 i = rng_below(&r, (u32)S->piece_top);
+            const u32 by = S->pieces[i].used ? person_slot(S, S->pieces[i].owner) : NOBODY;
+            if (by != NOBODY) { order(&D, by, (sim_cmd){ .kind = CMD_REMOVE_PIECE, .trusted = 1, .a = i, .slots = NO_SLOTS }); tick(S, &D); }
+        }
+        const int n = strays();
+        CHECK(!n, "step %d: %d pieces of strangers in a base", t, n);
+        if (n) break;
+    }
+    CHECK(placed > 200 && no > 200 && parted > 50 && gone > 40 && gifts > 40, "%d placed, %d of them gifts, %d refused, %d parted, %d taken apart at once", placed, gifts, no, parted, gone);
+    sim_destroy(S);
+    printf("  builders: what may be built is its builder's to wire, upgrade and take apart; what the console puts in somebody's base is theirs (%d placed, %d of them so, %d refused, crews parted %d times)\n", placed, gifts, no, parted);
 }
 
 /* --- stations --- */
@@ -1446,6 +1587,7 @@ int main(void) {
     RUN(parting);
     RUN(same_tick);
     RUN(claims);
+    RUN(builder);
     RUN(stations);
     RUN(harm);
     RUN(litter);

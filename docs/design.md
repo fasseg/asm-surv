@@ -73,6 +73,13 @@ crew over whose founder has been away 14 days. `EV_CREW` tells the members.
   (anybody may open, switch, sleep, work). `CMD_LOCK` is the owner's, or the base holder's.
 - Use follows the lock. Change (take apart, upgrade, wire, filter) is for owner and crew, never for strangers,
   whatever the lock says. Repairing is for everybody. What is nobody's (the world's, a ruin) is everybody's.
+- **What one may build one may also change.** Building is refused on a stranger's ground, so no piece ever stands in
+  the base of somebody who is no friend of its owner, and nothing but parting (next point) takes it from its builder.
+  The console (a trusted `CMD_BUILD`) may build on a stranger's ground, but the piece is the holder's from the start,
+  theirs and their crew's to change and not the admin's; it only may not make one base of two people's
+  (`console_problem`). `piece_whose` says who owns a piece by this rule. A refusal says whose ground or whose piece it
+  is (`claim_named`; `piece_refused` in the client). `tests/test_rules.c` (builder) and `tests/test_online_ground.c`
+  hold server and clients to it.
 - A base has a **holder** (`base.holder`): whoever built first on free ground. What somebody builds in a base whose
   holder is no friend (any more) is the holder's: so leaving a crew leaves what one built in its base behind, cables
   between former friends are cut, a bed there is lost (one sweep at the end of the tick, `rights_dirty`). For 60 s
