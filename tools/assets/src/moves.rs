@@ -83,7 +83,6 @@ const PERSON: &[Take] = &[
     take("punch_3", "Melee_Hook", ONCE).grip(1.0),
     take("throw", "OverhandThrow", ONCE).grip(1.0),
     take("reload_mag", "Pistol_Reload", ONCE).hands(1.0).grip(1.0),
-    take("pickup", "Farm_Harvest", ONCE),
     take("pickup_table", "PickUp_Table", ONCE),
     take("interact", "Interact", ONCE),
     take("open", "Chest_Open", ONCE),
@@ -162,6 +161,41 @@ fn resting(s: &Skeleton, name: &str, keys: &[Key], seconds: f32) -> Clip {
     Clip { name: name.into(), looped: true, frames }
 }
 
+/// The same clip with left and right changed over.
+fn mirrored(s: &Skeleton, clip: &Clip, name: &str) -> Clip {
+    let flip = |q: Quat| Quat::from_xyzw(q.x, -q.y, -q.z, q.w);
+    let n = s.bones.len();
+    let partner: Vec<usize> = s
+        .bones
+        .iter()
+        .map(|b| match (b.name.strip_suffix("_l"), b.name.strip_suffix("_r")) {
+            (Some(stem), _) => s.find(&format!("{stem}_r")),
+            (_, Some(stem)) => s.find(&format!("{stem}_l")),
+            _ => s.find(&b.name),
+        })
+        .collect();
+    let turned = |pose: &[Key]| -> Vec<(glam::Vec3, Quat)> { s.world(pose).iter().map(|m| (m.translation.into(), Quat::from_mat3a(&m.matrix3).normalize())).collect() };
+    let bind = turned(&s.bind());
+    // How a bone is turned against the mirror image of its partner when both rest
+    let fix: Vec<Quat> = (0..n).map(|i| flip(bind[partner[i]].1).inverse() * bind[i].1).collect();
+    let mut frames: Vec<Vec<Key>> = clip
+        .frames
+        .iter()
+        .map(|keys| {
+            let w = turned(keys);
+            let m: Vec<(glam::Vec3, Quat)> = (0..n).map(|i| (w[partner[i]].0 * glam::vec3(-1.0, 1.0, 1.0), (flip(w[partner[i]].1) * fix[i]).normalize())).collect();
+            (0..n)
+                .map(|i| match s.bones[i].parent {
+                    None => Key { pos: m[i].0, rot: m[i].1 },
+                    Some(p) => Key { pos: m[p].1.inverse() * (m[i].0 - m[p].0), rot: (m[p].1.inverse() * m[i].1).normalize() },
+                })
+                .collect()
+        })
+        .collect();
+    retarget::smooth_signs(&mut frames);
+    Clip { name: name.into(), looped: clip.looped, frames }
+}
+
 /// All clips of a two-legged body.
 pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
     let library = retarget::library();
@@ -184,7 +218,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
         (rate, stride)
     };
     let paces = [
-        (WALK, pace(WALK, style.walk, 0.0, 1.35, 1.2)),
+        (WALK, pace(WALK, style.walk, 0.0, 1.5, 1.2)),
         // Their run is long leaps; ours has the steps of a person in a hurry.
         (RUN, pace(RUN, if person { JOG } else { style.run }, if person { 1.2 } else { 1.25 / style.slow }, 0.0, 1.2)),
         (SPRINT, pace(SPRINT, DASH, 1.0, 0.0, 1.2)),
@@ -243,7 +277,18 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
             all.extend(extras);
             let lay = retarget::fitted(&fits, &take("", "LayToIdle", ONCE));
             all.push(resting(s, "sleep", &lay.frames[0], 4.0));
+            all.push(own.sleep_ground(&lay.frames[0]));
             all.push(own.sit_ground());
+            // Who holds something in the right hand does these with the left.
+            for name in ["wave", "point", "salute", "drink", "pickup"] {
+                let clip = all.iter().find(|c| c.name == name).expect("made above");
+                all.push(mirrored(s, clip, &format!("{name}_l")));
+            }
+            // A crouched step is short and low, and the library's slides when it is hurried along.
+            for (name, way) in [("crouch_walk", 1.0), ("crouch_back", -1.0)] {
+                let clip = all.iter_mut().find(|c| c.name == name).expect("listed");
+                *clip = own.lock_feet(clip, way * CREEP);
+            }
         }
         _ => all.extend(extras.into_iter().filter(|c| c.name.starts_with("hit_") || c.name == "die_2" || c.name == "idle_2")),
     }

@@ -220,7 +220,8 @@ const MOVES: &[&str] = &[
     "swing_1h_1", "swing_1h_2", "swing_1h_3", "swing_2h_1", "swing_2h_2", "stab", "punch_1", "punch_2", "punch_3", "block", "throw",
     "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
     "pickup", "pickup_table", "eat", "drink", "interact", "open", "work", "kneel_in", "work_kneel", "kneel_out", "chop", "plant", "water", "push", "carry", "drive",
-    "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "lie_in", "sleep", "lie_out",
+    "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "lie_in", "sleep", "sleep_ground", "lie_out",
+    "wave_l", "point_l", "salute_l", "drink_l", "pickup_l",
     "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
 ];
 
@@ -278,7 +279,7 @@ fn feet_hold_the_ground() {
     let feet = ["foot_l", "foot_r", "toe_l", "toe_r"];
     for s in people() {
         let rest = joints(s, &s.bind(), &feet);
-        for c in s.clips.iter().filter(|c| c.looped && (c.name.starts_with("walk") || c.name.starts_with("run") || c.name == "sprint")) {
+        for c in s.clips.iter().filter(|c| c.looped && (c.name.starts_with("walk") || c.name.starts_with("run") || c.name == "sprint" || c.name == "crouch_walk" || c.name == "crouch_back")) {
             // No joint of a foot is lower than where it is when the foot stands flat.
             for f in &c.frames {
                 for (at, rest) in joints(s, f, &feet).iter().zip(&rest) {
@@ -295,6 +296,27 @@ fn feet_hold_the_ground() {
                 assert!(slide < most, "{} {} frame {frame}: a planted foot slides at {slide:.2} m/s", s.name, c.name);
             }
         }
+    }
+}
+
+#[test]
+fn left_handed_clips_mirror_the_right_handed() {
+    let [person, _, _, woman] = people();
+    for s in [person, woman] {
+        for name in ["wave", "point", "salute", "drink", "pickup"] {
+            let clip = |n: &str| s.clips.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("{} has no {n}", s.name));
+            let (right, left) = (clip(name), clip(&format!("{name}_l")));
+            assert_eq!(right.frames.len(), left.frames.len());
+            for (i, (r, l)) in right.frames.iter().zip(&left.frames).enumerate() {
+                let (a, b) = (joints(s, r, &["hand_r", "hand_l", "head", "index3_r"]), joints(s, l, &["hand_l", "hand_r", "head", "index3_l"]));
+                for (a, b) in a.iter().zip(&b) {
+                    assert!(a.distance(*b * glam::vec3(-1.0, 1.0, 1.0)) < 0.002, "{} {name} frame {i}: {a} against {b}", s.name);
+                }
+            }
+        }
+        // The game gives picking up 0.9 s (doing_seconds in sim.c).
+        let pickup = s.clips.iter().find(|c| c.name == "pickup").expect("listed");
+        assert!((pickup.duration() - 0.9).abs() < 0.04, "{} picks up in {:.2} s", s.name, pickup.duration());
     }
 }
 

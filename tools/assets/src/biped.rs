@@ -1019,6 +1019,120 @@ impl<'a> Animator<'a> {
         })
     }
 
+    /// Bends down, takes something off the ground in front and is up again in the 0.9 s the game gives it.
+    fn pickup(&self, idle: &Clip) -> Clip {
+        let s = self.s;
+        let chest = s.find("chest");
+        self.over("pickup", idle, false, 0.9, |t, mut p| {
+            let down = held(t, 0.0, 0.36, 0.5, 0.9);
+            let grab = ease(t, 0.36, 0.48);
+            let stood = p.hands[1];
+            p.hips += vec3(0.0, -0.36, 0.14) * down;
+            p.hips_rot = euler(-30.0 * down, -5.0 * down, 0.0) * p.hips_rot;
+            p.spine = euler(-26.0 * down, -6.0 * down, 0.0) * p.spine;
+            p.chest = euler(-18.0 * down, -6.0 * down, 0.0) * p.chest;
+            p.neck = euler(8.0 * down, 0.0, 0.0) * p.neck;
+            p.head = euler(12.0 * down, 0.0, 0.0) * p.head;
+            // Where the chest has got to says where the ground and the other knee are from it.
+            let world = s.world(&self.solve(&p));
+            let to_chest = Quat::from_mat3a(&world[chest].matrix3).normalize().inverse();
+            let knee = Vec3::from(world[s.find("lower_leg_l")].translation) + vec3(-0.02, 0.06, -0.05);
+            let rests = self.palm(0, to_chest * (knee - Vec3::from(world[chest].translation)), to_chest * vec3(0.2, -0.7, -0.7), to_chest * vec3(0.0, -0.7, 0.7), vec3(-1.0, 0.3, 0.2), 0.3);
+            p.hands[0] = between(&p.hands[0], &rests, down);
+            let ground = to_chest * (vec3(0.14, 0.08, -0.44) - Vec3::from(world[chest].translation));
+            let reach = self.palm(1, ground, to_chest * vec3(0.0, -0.75, -0.65), to_chest * vec3(0.0, -0.65, 0.75), vec3(1.0, 0.2, 0.3), 0.2 + 0.6 * grab);
+            let mut hand = between(&stood, &reach, down);
+            hand.curl = stood.curl + (0.2 + 0.6 * grab - stood.curl) * ease(t, 0.0, 0.3);
+            p.hands[1] = hand;
+            p
+        })
+    }
+
+    /// Asleep on the ground, from how the library lies in a bed: a knee up, an arm beside the body, the head to one side.
+    pub fn sleep_ground(&self, lay: &[Key]) -> Clip {
+        let s = self.s;
+        let world = s.world(lay);
+        let at = |n: &str| Vec3::from(world[s.find(n)].translation);
+        let flat = |v: Vec3| vec3(v.x, 0.0, v.z);
+        // From the head to the feet, over the ground
+        let along = flat((at("foot_l") + at("foot_r")) * 0.5 - at("head")).normalize();
+        let foot = s.find("foot_r");
+        let stands = Quat::from_mat3a(&s.world(&s.bind())[foot].matrix3).normalize();
+        let hip = at("upper_leg_r");
+        let mut still = self.pose_of(lay);
+        let out = at("foot_r") - at("foot_l");
+        let ankle = vec3(hip.x, self.bind[foot].y, hip.z) + along * 0.42 + flat(out).normalize_or_zero() * 0.05;
+        still.feet[1] = FootPose { at: ankle - self.bind[foot], rot: Quat::from_rotation_arc(Vec3::NEG_Z, along) * stands, toe: 0.0 };
+        still.knee = [0.0; 2];
+        // In the chest's frame the head is up and the sky in front.
+        still.hands[1] = self.palm(1, self.shoulder(1) + vec3(0.13, -0.5, -0.05), vec3(0.1, -1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 0.0, -0.2), 0.15);
+        still.head = euler(0.0, 16.0, 0.0) * still.head;
+        self.frames("sleep_ground", true, 120, |phase| {
+            let breath = (phase * TAU).sin();
+            let mut p = still;
+            p.spine = euler(-0.5 * breath, 0.0, 0.0) * p.spine;
+            p.chest = euler(1.3 * breath, 0.0, 0.0) * p.chest;
+            p.neck = euler(-0.4 * breath, 0.0, 0.0) * p.neck;
+            p
+        })
+    }
+
+    /// The same steps with the feet held to the ground: while a foot is down it goes back at `speed` m/s
+    /// (negative: forwards, for going backwards) and nowhere else, and in the air it makes up for it.
+    pub fn lock_feet(&self, clip: &Clip, speed: f32) -> Clip {
+        let s = self.s;
+        let n = clip.frames.len();
+        let mut poses: Vec<Pose> = clip.frames.iter().map(|k| self.pose_of(k)).collect();
+        let world: Vec<Vec<Vec3>> = clip.frames.iter().map(|f| s.world(f).iter().map(|m| Vec3::from(m.translation)).collect()).collect();
+        let low = |b: usize| world.iter().map(|w| w[b].y).fold(f32::INFINITY, f32::min);
+        let sides = [("foot_l", "toe_l"), ("foot_r", "toe_r")].map(|(f, t)| (s.find(f), s.find(t)));
+        // As retarget::planted sees it: heel and toes down, or the toes alone where no heel comes down
+        let down = |flat: bool| sides.map(|(foot, toe)| world.iter().map(|w| (!flat || w[foot].y < low(foot) + 0.012) && w[toe].y < low(toe) + 0.012).collect::<Vec<bool>>());
+        let stays = |on: &[Vec<bool>; 2]| on.iter().map(|o| (0..n).filter(|f| o[*f] && o[(f + 1) % n]).count()).sum::<usize>();
+        let mut on = down(true);
+        if stays(&on) < 4 {
+            on = down(false);
+        }
+        for (i, on) in on.iter().enumerate() {
+            let Some(start) = (0..n).find(|f| !on[*f] && on[(f + 1) % n]) else { continue };
+            let at: Vec<Vec3> = poses.iter().map(|p| p.feet[i].at).collect();
+            let mut shift = vec![Vec3::ZERO; n];
+            // Stays on the ground, each with where it ends
+            let mut runs: Vec<(usize, usize)> = Vec::new();
+            let mut k = 1;
+            while k <= n {
+                if on[(start + k) % n] {
+                    let len = (0..n).take_while(|j| on[(start + k + j) % n]).count();
+                    runs.push((start + k, len));
+                    k += len;
+                } else {
+                    k += 1;
+                }
+            }
+            for &(first, len) in &runs {
+                let mid = first + len / 2;
+                for j in 0..len {
+                    let f = (first + j) % n;
+                    let want = at[mid % n] + vec3(0.0, 0.0, speed * (first + j) as f32 / FPS - speed * mid as f32 / FPS);
+                    shift[f] = vec3(want.x - at[f].x, 0.0, want.z - at[f].z);
+                }
+            }
+            for (r, &(first, len)) in runs.iter().enumerate() {
+                let (next, _) = runs[(r + 1) % runs.len()];
+                let (from, to) = (first + len - 1, if next > first { next } else { next + n });
+                for g in from + 1..to {
+                    let u = ease((g - from) as f32 / (to - from) as f32, 0.0, 1.0);
+                    shift[g % n] = shift[from % n].lerp(shift[to % n], u);
+                }
+            }
+            for (p, d) in poses.iter_mut().zip(&shift) {
+                p.feet[i].at += *d;
+            }
+        }
+        self.twist.set([0.0; 2]);
+        Clip { name: clip.name.clone(), looped: clip.looped, frames: poses.iter().map(|p| self.solve(p)).collect() }
+    }
+
     /// Steps to the side without the feet crossing: the leading foot steps out, the other closes.
     /// `sign` -1 goes to the body's left.
     pub fn side_step(&self, name: &str, sign: f32, speed: f32) -> Clip {
@@ -1503,7 +1617,7 @@ impl<'a> Animator<'a> {
         vec![
             self.look_around(idle), self.rub_neck(idle),
             self.wave(idle), self.point(idle), self.cheer(idle), self.clap(idle), self.shrug(idle), self.salute(idle),
-            self.drink(idle), self.eat(idle), self.work(idle), self.nod(idle), self.shake(idle),
+            self.drink(idle), self.eat(idle), self.work(idle), self.nod(idle), self.shake(idle), self.pickup(idle),
             self.turn("turn_left", 1.0), self.turn("turn_right", -1.0),
             self.stab(), self.slash(), self.sweep(), self.smash(), self.guard(),
             self.struck("hit_back", vec3(0.0, 0.0, -1.0)), self.struck("hit_left", vec3(1.0, 0.0, 0.0)), self.struck("hit_right", vec3(-1.0, 0.0, 0.0)),
