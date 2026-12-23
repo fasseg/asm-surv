@@ -224,6 +224,11 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     now = mix_place(now, aimed, ease(clampf(h.aim, 0, 1)));
     now = add_place(now, held_blow(k->style, h.swing, h.contact, h.period, h.thrown), 1);
     if (k->style == HOLD_THROW) now = add_place(now, styles[k->style].back, ease(h.draw));
+    /* What is thrown has left the hand, which opens and gets the next one from below */
+    const float since = h.thrown && !sling ? h.swing - h.contact : -1;
+    const float let_go = since > 0 ? smoothf(0, 0.05f, since) * smoothf(0.42f, 0.3f, since) : 0;
+    const int left_it = since > 0 && since < 0.3f;
+    now.p.y -= 0.3f * smoothf(0.1f, 0.26f, since) * smoothf(0.52f, 0.34f, since);
     if (k->style == HOLD_POWER && h.swing < h.period + 0.1f) { now.p.x += sinf(g.time * 190) * 0.0016f; now.p.y += sinf(g.time * 233) * 0.0016f; }
     if (bow) {
         /* A full draw tires the arms; after the shot the bow tips forward and comes back */
@@ -303,9 +308,11 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
         right = hand_on(string, b, 1);
         xform quiver = at(0.34f, -0.5f, 0.0f); quiver.q = right.q;
         right = mix(right, quiver, ease(gone));
-        if (h.run > 0) right = mix(right, quiver, ease(h.run));
+        /* It comes to the string to draw: with the bow at rest the arm would cross the picture */
+        right = mix(quiver, right, ease(clampf(h.aim * 1.6f, 0, 1)));
     } else {
         right = hand_on(it, a, 1);
+        if (let_go > 0) { bone_pose o[MAX_BONES_PER_RIG]; fingers(pose, hold_clip("grip_open", o), 1, let_go); }
         if (k->left) {
             hold_clip(k->left, b);
             fingers(pose, b, 0, 1);
@@ -314,7 +321,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
             left = hold;
         }
         if (r < 1) {                                           /* to the port and back */
-            hold_clip(crossbow && r < 0.46f ? "grip_string" : "grip_wide", b);
+            hold_clip(crossbow && r < 0.46f ? "grip_string" : k->reload == RELOAD_ROUNDS ? "grip_carry_10" : "grip_wide", b);
             const float to = smoothf(0.03f, 0.13f, r) * smoothf(k->reload == RELOAD_ROUNDS ? 0.95f : 0.78f, k->reload == RELOAD_ROUNDS ? 0.85f : 0.68f, r);
             xform port = { v3_add(k->port, mag), degrees(-60, 0, 0) };
             if (crossbow) port = mix((xform){ v3(0, k->nock.y + 0.012f, lerpf(k->tip.z - 0.03f, k->nock.z, cocked)), degrees(0, 0, 90) }, port, smoothf(0.42f, 0.55f, r));
@@ -344,6 +351,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     rig_follow(&h.glove, &h.arms, from, view, NEAR, 1);
     h.tip_shown = 0;
     if (!h.held.v.count) return;
+    if (left_it) { rig_update(&h.held, CLIP_IDLE, 0, 0, v3(0, -1000, 0), view, 1, 1); return; }
     const xform body = mul(it, h.inside);
     const vec3 pos = v3_add(g.eye, v3_mul(quat_rotate(view, body.p), NEAR));
     const quat q = quat_mul(view, body.q);

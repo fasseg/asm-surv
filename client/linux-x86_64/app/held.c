@@ -43,7 +43,7 @@ static const thing things[] = {
     { "wpn_laser_pistol", HOLD_PISTOL, .sight = 0.0945f, .kick = 0.25f },
     { "wpn_smg", HOLD_LONG, FORE, { 0, 0.045f, -0.2f }, { 0, 0, 72 }, .sight = 0.0790f, .kick = 0.45f, .port = { 0, -0.03f, -0.1f }, .travel = 0.03f },
     { "wpn_rifle_auto", HOLD_LONG, "grip_haft", { 0, -0.002f, -0.33f }, { 90, 0, 0 }, .sight = 0.1265f, .kick = 0.6f, .port = { 0, -0.03f, -0.1f }, .travel = 0.05f },
-    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.07f, -0.33f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.07f, -0.1f }, .travel = 0.07f },
+    { "wpn_rifle_bolt", HOLD_LONG, FORE, { 0, 0.07f, -0.33f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.1f, .kick = 1.6f, .reload = RELOAD_ROUNDS, .port = { 0, 0.085f, -0.02f }, .travel = 0.07f },
     { "wpn_sniper", HOLD_LONG, FORE, { 0, 0.065f, -0.33f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.1130f, .kick = 1.9f, .port = { 0, 0, -0.1f }, .travel = 0.07f },
     { "wpn_shotgun", HOLD_LONG, FORE, { 0, 0.02f, -0.36f }, { 0, 0, 72 }, .out = 0.36f, .sight = 0.0735f, .kick = 2.0f, .reload = RELOAD_ROUNDS, .port = { 0, 0, -0.13f }, .travel = 0.08f },
     { "wpn_flamethrower", HOLD_HIP, FORE, { 0, 0.028f, -0.3f }, { 0, 0, 72 }, .kick = 0.08f, .port = { 0, -0.05f, -0.1f } },
