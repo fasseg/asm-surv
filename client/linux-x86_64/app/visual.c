@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { MAX_PARTS = 64, RIG_POOL = 2048, MAX_COPIES = 4096, CELLS = 64, CELL_COUNT = CELLS * CELLS };
+enum { MAX_PARTS = 64, RIG_POOL = 2048, CELLS = 64, CELL_COUNT = CELLS * CELLS };
 #define CELL_SIZE (2 * WORLD_HALF / CELLS)
 
 /* --- instance slots --- */
@@ -12,14 +12,23 @@ static u32 top, used;
 static u32 *free_list[MAX_PARTS + 1];
 static u32 free_count[MAX_PARTS + 1], free_cap[MAX_PARTS + 1];
 
-/* The copies one rig has, by part */
-typedef struct pooled { u8 busy; u32 meshes[MAX_PARTS]; } pooled;
+/* The private copies one rig has, by part. The engine makes one in well under a microsecond and takes it back
+ * as fast, so none are kept for later: what a rig gives up is room for the next at once */
+typedef struct pooled { u8 busy, parts; u32 meshes[MAX_PARTS]; } pooled;
 static pooled pool[RIG_POOL];
-/* Every private copy the engine made. It cannot take one back, so whoever needs the same mesh next gets it */
-typedef struct copy { u32 id, mesh, skin_first, vertices, freed; u8 busy; } copy;
-static copy copies[MAX_COPIES];
-static int copy_count;
-static u32 copy_clock, copy_vertices, stand_ins, left_out, in_bind_pose;
+static u32 copies_made, copies_given, left_out, in_bind_pose;
+static u64 pool_ns;                                           /* spent making and giving back */
+enum { CHURN_MAX = 512 };
+static rig churn_rigs[CHURN_MAX];                             /* see vis_pool_churn */
+static u8 churn_on[CHURN_MAX];
+static u32 churn_state = 1;
+
+static void pooled_give(pooled *p) {
+    const u64 t0 = eng_time_ns();
+    for (u32 i = 0; i < p->parts; i++) if (p->meshes[i] != NONE32) { eng_skin_destroy(p->meshes[i]); copies_given++; }
+    p->busy = 0;
+    pool_ns += eng_time_ns() - t0;
+}
 
 void vis_init(void) { scene = eng_scene_get(); }
 
@@ -33,8 +42,8 @@ void vis_reset(void) {
     top = used = 0;
     scene->count = 0;
     memset(free_count, 0, sizeof free_count);
-    for (int i = 0; i < RIG_POOL; i++) pool[i].busy = 0;
-    for (int i = 0; i < copy_count; i++) copies[i].busy = 0;
+    for (int i = 0; i < RIG_POOL; i++) if (pool[i].busy) pooled_give(&pool[i]);   /* of rigs nobody freed */
+    memset(churn_on, 0, sizeof churn_on);
 }
 
 u32 vis_used(void) { return used; }
@@ -124,46 +133,39 @@ void vis_free(vis *v) {
 /* --- characters --- */
 static const char *const clip_names[CLIP_COUNT] = { "idle", "walk", "run", "attack", "hit", "die", "jump", "swing", "aim", "shoot", "crouch" };
 
-/* A free copy of this mesh, the one idle longest, or a new one. When the engine has no room left: the same shape in
- * another colour, which moves at least. ENG_NO_MESH if there is nothing at all */
-static u32 copy_take(const pak_part *part) {
-    copy *same = 0, *alike = 0;
-    for (copy *c = copies; c < copies + copy_count; c++) {
-        if (c->busy || c->skin_first != part->skin_first || c->vertices != part->vertex_count) continue;
-        copy **best = c->mesh == part->mesh ? &same : &alike;
-        if (!*best || copy_clock - c->freed > copy_clock - (*best)->freed) *best = c;
-    }
-    if (!same && copy_count < MAX_COPIES) {
-        const u32 id = eng_skin_create(part->mesh, part->skin_first, part->vertex_count);
-        if (id != ENG_NO_MESH) {
-            same = &copies[copy_count++];
-            *same = (copy){ .id = id, .mesh = part->mesh, .skin_first = part->skin_first, .vertices = part->vertex_count };
-            copy_vertices += part->vertex_count;
-        }
-    }
-    if (!same && alike) { same = alike; stand_ins++; }
-    if (!same) return ENG_NO_MESH;
-    same->busy = 1;
-    return same->id;
-}
-
-static void copy_give(u32 id) {
-    for (int i = 0; i < copy_count; i++) if (copies[i].id == id) { copies[i].busy = 0; copies[i].freed = ++copy_clock; return; }
-}
-
 void vis_pool_print(void) {
-    int rigs = 0, busy = 0;
-    u32 worn = 0;
+    int rigs = 0;
     for (int i = 0; i < RIG_POOL; i++) rigs += pool[i].busy;
-    for (int i = 0; i < copy_count; i++) if (copies[i].busy) { busy++; worn += copies[i].vertices; }
-    char line[200];
-    snprintf(line, sizeof line, "pool: %d rigs of %d; %d of %d copies in use, %.1f of %.1f MB; so far %u stand-ins, %u parts left out, %u in bind pose",
-             rigs, RIG_POOL, busy, copy_count, (double)worn * 32e-6, (double)copy_vertices * 32e-6, stand_ins, left_out, in_bind_pose);
+    eng_skin_usage u;
+    eng_skin_usage_get(&u);
+    char line[320];
+    snprintf(line, sizeof line, "pool: %d rigs of %d; %u copies of %u, %u of %u cut-out, none kept idle; %.1f of %.1f MB, longest free run %.1f MB of %u; "
+             "%u ids resting, waited for %u times; so far %u made, %u given back in %.2f ms, %u parts left out, %u in bind pose",
+             rigs, RIG_POOL, u.copies, u.copy_limit, u.cutouts, u.cutout_limit, (double)u.vertices * 32e-6, (double)u.vertex_limit * 32e-6,
+             (double)u.largest_free * 32e-6, u.free_ranges, u.resting, u.waits, copies_made, copies_given, (double)pool_ns * 1e-6, left_out, in_bind_pose);
     console_print("%s", line);
     log_msg("%s", line);                                        /* for scripts without a screen */
 }
 
-/* Clothes and hair that cannot move are not drawn: they would stand around the walking body like a statue */
+/* For measuring: `count` dressed parts nobody sees, about a third of them other ones with every call. They come and
+ * go between the people's copies as the clothes of players who change do */
+void vis_pool_churn(int count, u32 seed) {
+    if (seed) churn_state = seed;
+    for (int i = 0; i < CHURN_MAX; i++) {
+        churn_state = hash_u32(churn_state + (u32)i);
+        if (churn_on[i] && (i >= count || churn_state % 3 == 0)) { rig_free(&churn_rigs[i]); churn_on[i] = 0; }
+        if (churn_on[i] || i >= count) continue;
+        u32 model = 0;
+        for (u32 tries = 0; tries < 64; tries++) {
+            model = hash_u32(churn_state + tries * 77) % g_assets.model_count;
+            if (g_assets.models[model].skeleton >= 0) break;
+        }
+        if (g_assets.models[model].skeleton >= 0 && !rig_create(&churn_rigs[i], (int)model, TINT_DEFAULT)) churn_on[i] = 1;
+    }
+}
+
+/* The engine has no room, see eng_skin_usage. Clothes and hair that cannot move are not drawn: they would stand
+ * around the walking body like a statue */
 static void no_copy(const rig *r, u32 part) {
     const char *name = g_assets.models[r->v.model].name;
     if (!left_out && !in_bind_pose) log_msg("no skinned copy left for %s, see `pool`", name);
@@ -185,27 +187,27 @@ int rig_create(rig *r, int model, u32 tint) {
         eng_scene_touch(r->v.base, r->v.count, 0);
         return 0;
     }
+    const u64 t0 = eng_time_ns();
     pooled *p = &pool[slot];
     p->busy = 1;
+    p->parts = (u8)r->v.count;
     r->slot = slot;
     for (u32 i = 0; i < r->v.count; i++) {
         const pak_part *part = &g_assets.parts[m->first_part + i];
         p->meshes[i] = NONE32;
         if (part->skin_first == NONE32) continue;
-        const u32 id = copy_take(part);
+        const u32 id = eng_skin_create(part->mesh, part->skin_first, part->vertex_count);
         if (id == ENG_NO_MESH) { no_copy(r, i); continue; }
+        copies_made++;
         p->meshes[i] = scene->mesh[r->v.base + i] = id;
     }
+    pool_ns += eng_time_ns() - t0;
     eng_scene_touch(r->v.base, r->v.count, 0);
     return 0;
 }
 
 void rig_free(rig *r) {
-    if (r->slot >= 0) {
-        pooled *p = &pool[r->slot];
-        for (u32 i = 0; i < r->v.count; i++) if (p->meshes[i] != NONE32) copy_give(p->meshes[i]);
-        p->busy = 0;
-    }
+    if (r->slot >= 0 && pool[r->slot].busy) pooled_give(&pool[r->slot]);
     r->slot = -1;
     vis_free(&r->v);
 }

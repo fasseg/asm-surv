@@ -184,6 +184,12 @@ static void c_crowd(int argc, const char **argv) {
     scene_crowd((int)n, (u32)seed);
 }
 static void c_pool(int argc, const char **argv) { (void)argc; (void)argv; vis_pool_print(); }
+static void c_pool_churn(int argc, const char **argv) {
+    NEED_GAME
+    NUMBER(n, 1, 0);
+    NUMBER(seed, 2, 0);
+    vis_pool_churn((int)n, (u32)seed);
+}
 
 static void c_connect(int argc, const char **argv) {
     NEED_GAME
@@ -350,6 +356,7 @@ void commands_init(void) {
     cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
     cmd_register("crowd", "[count] [seed]", "dressed people ahead of you to measure with, 0 removes them", C, c_crowd, 0);
     cmd_register("pool", "", "the skinned copies of characters and clothes", 0, c_pool, 0);
+    cmd_register("pool.churn", "[count] [seed]", "unseen dressed parts that come and go, a third of them with every call, 0 removes them", C, c_pool_churn, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);
     cmd_register("connect", "<device> <device> [power|water|items]", "link two devices", C, c_connect, 0);
     cmd_register("ui.demo", "[1|0] | people <n> | servers <n> | crowd <n> | chat | host | key | error <n> [playing] | crew [invited]", "made-up people, servers and errors, to look at the screens", C, online_demo_command, 0);
