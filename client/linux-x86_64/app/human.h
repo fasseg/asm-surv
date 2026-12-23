@@ -8,6 +8,7 @@ typedef struct human_state {
     float hp;                                               /* losses make him flinch */
     u16 held, worn[WEAR_COUNT];                             /* item indices or NONE16 */
     u8 airborne, crouching, swinging, aiming, shooting, dead;
+    u8 blow;                                                /* the game told a blow just now: its number in its row + 1 (player.blow) */
     float draw;                                             /* 0..1, bows and throws */
     u8 empty;                                               /* nothing is loaded */
     u32 look;                                               /* see look_of in sim/sim.h */
@@ -35,7 +36,10 @@ typedef struct human {
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     place spot;                                             /* that place, eased */
     u8 loose;                                               /* a clip has the arms: what is held only goes with its hand */
-    u8 chain;                                               /* blows without a pause, which every screen counts alike */
+    /* Which blow of its row this is, by which the swing is picked. The game says it, a moment before or after the blow is
+       seen to begin: told + 1 and seconds since, waiting for its blow; guessed: the blow began without it; echo: its word
+       came after it, and the blow that seems to begin next is the same one; recast: the guess was wrong */
+    u8 chain, told, guessed, echo, recast; float told_for;
     /* Seats and beds, where the game puts him at once. The body walks there, and back: where it was shown last and where it sets
        out from, seconds since, seconds the way takes, what it gets up from (2 lying, 3: it only catches up, 4 the ground he
        sat on), how it goes meanwhile */

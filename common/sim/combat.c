@@ -6,6 +6,7 @@
 #define PLAYER_RADIUS 0.35f
 #define HAND_RATE 1.7f
 #define HAND_REACH 1.7f
+#define BLOW_ROW 1.5f               /* seconds from one blow to the next of the same row */
 #define MINE_LIFE 7200.0f
 #define SHIELD_CAPACITY 500.0f      /* damage a shield takes before it goes down */
 #define SHIELD_RECOVERY 20.0f       /* damage recovered per second at full power */
@@ -718,6 +719,15 @@ static void bow_release(sim *s, u32 who, item_stack *st, const item_stats *w, co
     after_shot(s, who, st, w, in, dir);
 }
 
+/* Blows are numbered within their row, beginning anew after a pause. A screen has a few swings and takes them in turn by
+   this number, so that all show the same one. 252 has every small count as a divisor: the turn goes on over the end. */
+static u32 blow_number(sim *s, u32 who) {
+    player *const p = &s->players[who];
+    p->blow = s->tick < p->blow_until ? (u8)((p->blow + 1) % 252) : 0;
+    p->blow_until = s->tick + (u64)(BLOW_ROW * SIM_HZ);
+    return p->blow;
+}
+
 static void throw_item(sim *s, u32 who, item_stack *st, const item_stats *w, const sim_input *in, float draw) {
     const item_def *def = def_of(s, st);
     projectile shot = make_shot(s, who, def, w);
@@ -738,7 +748,7 @@ static void throw_item(sim *s, u32 who, item_stack *st, const item_stats *w, con
         weapon_wear(s, who, &shot.thrown, 2);
     }
     if (!projectile_launch(s, &shot)) return;
-    sim_emit_by(s, who, EV_SWING, player_eye(s, who), NONE32, st->item, 1);
+    sim_emit_by(s, who, EV_SWING, player_eye(s, who), blow_number(s, who), st->item, 1);
     s->players[who].swing = 1 / maxf(w->v[STAT_rate], 0.5f);
     skill_gain(s, who, SKILL_COMBAT, 0.05f);
     if (--st->count == 0) *st = EMPTY_STACK;
@@ -795,7 +805,7 @@ static void melee_tick(sim *s, u32 who, item_stack *st, item_stats *w, damage_ty
     if (!attack || p->swing > 0) return;
     p->swing = period * (p->life.stamina < 5 ? 1.4f : 1);
     p->life.stamina = maxf(p->life.stamina - 2.5f - 0.5f * w->v[STAT_weight], 0);
-    sim_emit_by(s, who, EV_SWING, player_eye(s, who), NONE32, st->item, 0);
+    sim_emit_by(s, who, EV_SWING, player_eye(s, who), blow_number(s, who), st->item, 0);
 }
 
 static void weapon_use(sim *s, u32 who, const sim_input *in) {

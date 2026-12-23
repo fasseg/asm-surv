@@ -109,6 +109,8 @@ typedef struct player {
     u32 look;                              /* look_make of the choices. 0: nobody asked yet, only in a game alone */
     u8 doing, doing_arg;                   /* doing_kind. arg: which emote; WORK: 1 at a device, 0 in a box; LIE: 1 in a bed, 0 on the ground */
     u8 hits, hit_from;                     /* counts every blow taken, and from where the last came: 0 front, 1 right, 2 back, 3 left */
+    u8 blow;                               /* which of a row their last blow was, 0 the first: told with EV_SWING, so that every screen shows the same swing */
+    u64 blow_until;                        /* tick. A blow before it follows the last one at once. Neither is saved: a row ends with the game */
     u64 doing_since, doing_until;          /* ticks. until 0: no end of its own */
     u32 seat;                              /* piece they sit or lie on, + 1 */
     float seat_yaw; vec3 stood;            /* where the body faces meanwhile, and where it goes back to */

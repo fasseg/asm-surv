@@ -85,6 +85,37 @@ static void talking(void) {
     CHECK(his > 1.4f, "no longer muted");
 }
 
+/* Ada strikes four times and more in a row, waits, and strikes again. Every blow has its number in its row, and her
+ * screen and Bob's are told the one the server gave it: by that number each picks the swing it shows. */
+static void blows(void) {
+    enum { MOST = 24 };
+    sim *const view[3] = { S, wa, wb };
+    static const char *const whose[3] = { "the server", "her screen", "his screen" };
+    u32 heard[3][MOST]; int n[3] = { 0 }, first = 0;
+    S->players[pa].bag[S->players[pa].hotbar % HOTBAR] = EMPTY_STACK;         /* bare hands */
+    online_run(&O, 30);
+    for (int row = 0; row < 2; row++) {
+        for (int i = 0; i < 12 * SIM_HZ; i++) {
+            O.in[A].attack = i < 8 * SIM_HZ && n[0] < (row ? first + 2 : 4);
+            online_step(&O);
+            for (int v = 0; v < 3; v++) for (int k = 0; k < view[v]->event_count; k++) {
+                const sim_event *const e = &view[v]->events[k];
+                if (e->kind == EV_SWING && e->who == pa && n[v] < MOST) heard[v][n[v]++] = e->index;
+            }
+        }
+        if (!row) first = n[0];
+    }
+    CHECK(first >= 4 && n[0] >= first + 2, "%d blows, then %d", first, n[0] - first);
+    for (int v = 0; v < 3; v++) {
+        CHECK(n[v] == n[0], "%s heard of %d blows, not %d", whose[v], n[v], n[0]);
+        for (int i = 0; i < mini(n[v], n[0]); i++) {
+            const u32 want = (u32)(i < first ? i : i - first);
+            CHECK(heard[v][i] == want, "blow %d: %s has number %u in its row, not %u", i, whose[v], heard[v][i], want);
+        }
+    }
+    O.in[A] = (sim_input){ 0 };
+}
+
 static void play(float delay, float loss) {
     const net_link wire = { .delay_ms = delay, .jitter_ms = loss > 0 ? 10 : 0, .loss = loss };
     sec_identity key; const u8 seed[32] = { 0, 0, 77 };
@@ -105,6 +136,7 @@ static void play(float delay, float loss) {
     CHECK(ada->look == sim_look_of(O.cid[A].pk) && S->players[pb].look == sim_look_of(O.cid[B].pk), "the look comes from the key alone, on any server");
     same("standing");
     talking();
+    blows();
 
     send(A, CMD_EMOTE, EMOTE_CHEER); same("cheering");
     CHECK(ada->doing == DOING_EMOTE && ada->doing_arg == EMOTE_CHEER);

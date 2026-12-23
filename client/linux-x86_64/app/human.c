@@ -296,9 +296,18 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
 static void timers(human *h, const human_state *st, float dt) {
     const int bow = h->thing.style == HOLD_BOW;
     const float draw = st->dead ? 0 : clampf(st->draw, 0, 1);
-    h->swing += dt; h->fired += dt;
-    /* The same blow may be told twice: by the flag and by its event */
-    if (st->swinging && !h->was_swinging && h->swing > 0.1f) { h->chain = h->swing < 1.5f ? (u8)(h->chain + 1) : 0; h->swing = 0; }
+    h->swing += dt; h->fired += dt; h->told_for += dt;
+    /* The same blow is told twice, by the flag and by its event, either of them first. The event has the blow's number in
+       its row, the same on every screen: it is kept for the blow, or puts right one that began on a guess */
+    const int echo = h->echo;
+    h->echo = 0;
+    if (st->blow && h->guessed && h->swing < 0.3f) { h->recast = h->chain != st->blow - 1; h->chain = (u8)(st->blow - 1); h->guessed = 0; h->echo = 1; }
+    else if (st->blow) { h->told = st->blow; h->told_for = 0; }
+    if (st->swinging && !h->was_swinging && !echo && h->swing > 0.1f) {
+        const int known = h->told && h->told_for < 0.3f;
+        h->chain = known ? (u8)(h->told - 1) : h->swing < 1.5f ? (u8)(h->chain + 1) : 0;
+        h->guessed = !known; h->told = 0; h->swing = 0;
+    }
     if ((st->shooting && !h->was_shooting) || (bow && draw <= 0 && h->draw > 0.25f && h->fired > 0.3f)) { h->fired = 0; if (bow) h->fetch = 1.3f; else if (h->thing.style == HOLD_THROW) h->spin = 26; }
     h->was_swinging = st->swinging; h->was_shooting = st->shooting;
     h->fetch = maxf(0, h->fetch - dt / 0.55f);
@@ -358,7 +367,7 @@ static rig_part chain(const human *h, const char *in, const char *stay, float t)
     return (rig_part){ b, t - length(a) };
 }
 
-/* Which blow, by what is held. Those with a choice take them in turn, beginning anew after a pause */
+/* Which blow, by what is held. Those with a choice take them in turn by the blow's number in its row */
 static const pak_clip *blow_of(const human *h) {
     static const char *const blows[HOLD_COUNT][3] = {
         [HOLD_NOTHING] = { "punch_1", "punch_2", "punch_3" }, [HOLD_KNIFE] = { "stab", "swing_1h_1", "stab" }, [HOLD_BLADE] = { "swing_1h_1", "swing_1h_3", "swing_1h_1" },
@@ -625,7 +634,8 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     h->stood = stand;
 
     /* A blow lands when the game says so, whatever its clip takes to get there */
-    if (st->swinging && h->swing == 0) h->blow_clip = gun || bow || k == HOLD_THROW ? 0 : blow_of(h);
+    if ((st->swinging && h->swing == 0) || (h->recast && h->blow_clip)) h->blow_clip = gun || bow || k == HOLD_THROW ? 0 : blow_of(h);
+    h->recast = 0;
     float blow = h->swing;
     if (h->blow_clip && h->blow_clip->speed) {
         const float mark = (float)h->blow_clip->speed * 0.001f;
