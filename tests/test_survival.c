@@ -215,6 +215,16 @@ static void test_death(void) {
         for (int k = 0; k < s->containers[i].slots; k++) stacks += !stack_empty(&s->containers[i].slot[k]);
     }
     CHECK(boxes == 2 && stacks == BAG_SLOTS + 1 && have(s, I_BLADE) == 0);
+    /* What was left stays while something is in it, and goes between one and two seconds after it was emptied */
+    int first = -1, second = -1;
+    for (int i = s->layout->loot_count; i < s->container_top; i++) if (s->containers[i].used && s->containers[i].kind == 2) { if (first < 0) first = i; else second = i; }
+    for (int i = 0; i < 20 * SIM_HZ; i++) { items_tick(s); s->tick++; }
+    CHECK(first >= 0 && second >= 0 && s->containers[first].used && s->containers[second].used);
+    for (int k = 0; k < CONTAINER_SLOTS; k++) s->containers[first].slot[k] = EMPTY_STACK;
+    for (int i = 0; i < SIM_HZ; i++) { items_tick(s); s->tick++; }
+    CHECK(s->containers[first].used);
+    for (int i = 0; i < SIM_HZ; i++) { items_tick(s); s->tick++; }
+    CHECK(!s->containers[first].used && s->containers[first].body == PHYS_NONE && s->containers[second].used);
     player_respawn(s, 0);
     CHECK(!s->players[0].harm && !s->players[0].harm_what);
     CHECK(!s->players[0].life.dead && s->players[0].life.health > 0 && v3_dist(s->players[0].body.pos, s->players[0].spawn) < 0.1f);

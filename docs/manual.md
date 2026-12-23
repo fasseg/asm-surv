@@ -208,7 +208,7 @@ Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poi
 
 ## Death
 
-The screen says what killed you. All you carried and wore stays in "Your remains" where you died. It does not vanish, and until you have fetched it the compass and the map show "Your things" with the distance. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
+The screen says what killed you, and on a server the others read it in the chat. All you carried and wore stays in "Your remains" where you died. It does not vanish while something is in it, and until you have fetched it the compass and the map show "Your things" with the distance; a moment after you took the last thing the remains are gone, and the mark with them. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
 
 ## The climate station
 

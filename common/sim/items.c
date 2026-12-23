@@ -1,7 +1,7 @@
 /* Item stacks: stats, merging, moving, parts, repair, salvage, drops, weight and spoilage. */
 #include "sim/sim.h"
 
-enum { FRESH = 1000, SPOIL_PERIOD = 600, REPAIR_UNITS = 3 }; /* food keeps its freshness in `durability` */
+enum { FRESH = 1000, SPOIL_PERIOD = 600, REMAINS_PERIOD = SIM_HZ, REPAIR_UNITS = 3 }; /* food keeps its freshness in `durability` */
 #define DROP_LIFE 3600.0f
 #define LITTER_LIFE 90.0f       /* what a stranger throws onto somebody's base lies this long */
 enum { DROPS_EACH = 64 };       /* online: so many things thrown down by one person lie about at a time */
@@ -561,10 +561,16 @@ void items_tick(sim *s) {
         container *const crate = &s->containers[i];
         if (!crate->used) continue;
         if (!keeps_cold(s, crate)) spoil(s, crate->slot, crate->slots, NOBODY);
-        if (crate->kind != 2 || crate->owner != NONE32 || container_open(s, (u32)i)) continue; /* creatures.c clears its own */
-        int left = 0;
+    }
+    /* What a dead player left goes once it is empty and shut, but not under the hand that shut it: each is looked at once
+     * a second, and goes the second time it is found so (looted, set when it was made, is the first time's mark).
+     * creatures.c clears its own */
+    for (int i = (int)(s->tick % REMAINS_PERIOD); i < s->container_top; i += REMAINS_PERIOD) {
+        container *const crate = &s->containers[i];
+        if (!crate->used || crate->kind != 2 || crate->owner != NONE32) continue;
+        int left = container_open(s, (u32)i);
         for (int k = 0; k < crate->slots; k++) left |= !stack_empty(&crate->slot[k]);
-        if (left) continue;
+        if (left || crate->looted) { crate->looted = (u8)left; continue; }
         if (crate->body != PHYS_NONE) phys_remove(s->phys, crate->body);
         *crate = (container){ .body = PHYS_NONE };
         s->container_free = mini(s->container_free, i);
