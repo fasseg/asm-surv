@@ -1007,8 +1007,27 @@ static void faller_lands(const sim *s, const faller *f) {
     shake = maxf(shake, 0.5f * (1 - v3_dist(f->pos, g.eye) / (height + 8)));
 }
 
+static vis drop_shown(const content *c, u16 item, vec3 pos, float yaw) {
+    const u16 id = c->items[item].model, model = id < c->model_count ? g_assets.model_of[id] : NONE16;
+    return model == NONE16 ? (vis){ 0 } : vis_create(assets_carried(model), pos, quat_yaw(yaw), 1, TINT_DEFAULT);
+}
+
+/* On what is below it, along the slope. The game keeps a drop 5 cm above that */
+static void drop_lay(const sim *s, int i) {
+    const drop *d = &s->drops[i];
+    const pak_model *m = &g_assets.models[drops[i].model];
+    const vec3 up = d->pos.y < terrain_height(s->ground, d->pos.x, d->pos.z) + 0.1f ? terrain_normal(s->ground, d->pos.x, d->pos.z) : v3(0, 1, 0);
+    quat q = quat_mul(quat_between(v3(0, 1, 0), up), quat_yaw((float)i));
+    /* Weapons and tools lie on their side, everything else as it is made */
+    if (!strncmp(m->name, "tool_", 5) || !strncmp(m->name, "wpn_", 4)) q = quat_mul(q, quat_axis(v3(0, 0, 1), 1.45f));
+    float low = 1e9f;
+    for (int k = 0; k < 8; k++) low = minf(low, v3_dot(up, quat_rotate(q, v3(k & 1 ? m->bounds_max[0] : m->bounds_min[0], k & 2 ? m->bounds_max[1] : m->bounds_min[1], k & 4 ? m->bounds_max[2] : m->bounds_min[2]))));
+    const vec3 mid = quat_rotate(q, worn_middle(&drops[i], 0.5f)), flat = v3_mad(mid, up, -v3_dot(mid, up));
+    vis_move(&drops[i], v3_sub(v3_mad(d->pos, up, -0.055f - low), flat), q, 1);
+}
+
 static void loose_frame(const sim *s, float alpha, float dt) {
-    static float fall[MAX_DROPS];
+    static float fall[MAX_DROPS]; static vec3 laid[MAX_DROPS];
     for (int i = 0; i < MAX_DROPS; i++) {
         const drop *d = &s->drops[i];
         if (drops[i].count && (!d->used || drop_item[i] != d->stack.item)) vis_free(&drops[i]);
@@ -1016,15 +1035,11 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (d->used && fall[i] > 1.5f && speed < fall[i] * 0.4f && v3_dist(d->pos, g.eye) < 25) sound_at("drop", d->pos, clampf(fall[i] * 0.16f, 0.25f, 0.8f), 25);
         fall[i] = speed;
         if (!d->used) continue;
-        if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; lying[i].stands = 0; lying[i].count = 0; }
+        if (!drops[i].count) { drops[i] = drop_shown(s->c, d->stack.item, d->pos, (float)i); drop_item[i] = d->stack.item; lying[i].stands = 0; lying[i].count = 0; laid[i].y = -1e9f; }
         if (d->stack.count != lying[i].count) { if (d->stack.count > lying[i].count) lying[i].seen = g.time; lying[i].count = d->stack.count; }      /* one more fell onto the pile */
         const int fell = lying[i].stands && v3_dist(d->pos, lying[i].hit) > 0.7f;       /* what it stood in is gone */
         if (fell) lying[i].stands = 0;
-        if (!lying[i].stands && (fell || v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f)) {
-            const quat turn = quat_yaw((float)i);
-            if (s->c->items[d->stack.item].kind == ITEM_WEARABLE) vis_move(&drops[i], v3_sub(d->pos, quat_rotate(turn, worn_middle(&drops[i], 0))), turn, 1);   /* stands on the ground */
-            else vis_move(&drops[i], v3_add(d->pos, v3(0, 0.04f, 0)), quat_mul(turn, quat_axis(v3(0, 0, 1), 1.45f)), 1);
-        }
+        if (drops[i].count && !lying[i].stands && (fell || v3_dist(d->pos, laid[i]) > 1e-3f)) { drop_lay(s, i); laid[i] = d->pos; }
     }
     static int models[PROJ_FIRE + 1]; static int ready;
     if (!ready) {
@@ -1192,9 +1207,10 @@ static u32 crowd_seed;
 static vec3 crowd_at;
 static float crowd_yaw, crowd_time;
 static vec3 crowd_head[CROWD_MAX];
-static u16 crowd_gear[WEAR_COUNT]; static u8 crowd_alike;
+static u16 crowd_gear[WEAR_COUNT], crowd_held; static u8 crowd_alike;
 
-void scene_crowd_gear(const u16 *gear) {
+void scene_crowd_gear(const u16 *gear, u16 held) {
+    crowd_held = held;
     crowd_alike = gear != 0;
     if (gear) memcpy(crowd_gear, gear, sizeof crowd_gear);
 }
@@ -1234,7 +1250,7 @@ static void crowd_frame(const sim *s, float dt) {
         const int does = (int)(h % 8);                          /* 0..3 walks, 4 runs, 5 stands, 6 aims, 7 crouches */
         const float speed = does < 4 ? 1.5f : does == 4 ? 4.5f : 0, r = does == 4 ? 3.0f : 1.2f;
         const float a = crowd_time * speed / r + (float)(h >> 8 & 255) * 0.0246f;
-        human_state st = { .hp = 100, .look = hash_u32(h) % LOOK_DRAWN | LOOK_DRAWN, .held = helds && h >> 16 & 3 ? held[(h >> 18) % (u32)helds] : NONE16, .aiming = does == 6, .crouching = does == 7 };
+        human_state st = { .hp = 100, .look = hash_u32(h) % LOOK_DRAWN | LOOK_DRAWN, .held = crowd_held != NONE16 ? crowd_held : helds && h >> 16 & 3 ? held[(h >> 18) % (u32)helds] : NONE16, .aiming = does == 6, .crouching = does == 7 };
         st.pos = v3_add(v3_mad(v3_mad(crowd_at, ahead, 14 + (float)(i / cols) * 1.7f), right, ((float)(i % cols) - (float)(cols - 1) * 0.5f) * 1.5f),
                         speed > 0 ? v3(cosf(a) * r, 0, sinf(a) * r) : v3(0, 0, 0));
         st.pos.y = terrain_height(s->ground, st.pos.x, st.pos.z);

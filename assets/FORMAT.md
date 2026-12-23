@@ -88,7 +88,8 @@ Players: `char_<man|woman>_<face>_<skin>` with four faces and three skins, and `
 is the model before the dash in other materials on the same mesh (`style` in `models/wear.rs`); the game treats it
 like that model, and in first person the arms take the style of the garment.
 `fold_X` is `wear_X` when nobody wears it: folded, or as a pair beside each other. The game shows it in the hand and
-on the ground, `assets_carried()` finds it by the name; what has none (helmets, packs) is shown as it is worn. The first parts of a player are the shirt, the irises, the brows, lashes and beard,
+on the ground, `assets_carried()` finds it by the name; what has none (helmets, packs) is shown as it is worn.
+The first parts of a player are the shirt, the irises, the brows, lashes and beard,
 the whites of the eyes, teeth, tongue, mouth and shoes: the game leaves out what cannot be seen. The first three and the hair are light grey: the game tints the instances by the look (`look_of` in `common/sim/sim.h`, the colours
 are in `human.c`). `arms_first_person`, `arms_bare` (her sleeve) and `arms_sleeve_shirt` are tinted in the same way.
 Parts with the same geometry share it, so several meshes may name the same vertices and parts the same skin vertices.

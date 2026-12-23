@@ -55,5 +55,5 @@ float online_talks(u32 who);                               /* ui/online.c: secon
 const char *cost_lacks(const sim *s, const amount *cost, int count);     /* ui/build_menu.c: "Needs 4 Stone", 0 when it is all there */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count, u32 seed);                     /* up to 128 dressed people ahead of the player, to measure with. 0 removes them. The seed picks their looks and gear */
-void scene_crowd_gear(const u16 *gear);                     /* what all of them wear instead, by slot. 0: their own again */
+void scene_crowd_gear(const u16 *gear, u16 held);           /* what all of them wear, by slot, and hold instead. 0, NONE16: their own again */
 void scene_crowd_print(void);                               /* what they take: parts, copies, draws, whether somebody lacks something */
