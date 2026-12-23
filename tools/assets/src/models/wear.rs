@@ -5,12 +5,12 @@ use std::sync::LazyLock;
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
-use super::chars::{BIPED, CAST, on_bone};
+use super::chars::{BIPED, CAST, WOMAN, on_bone};
 use crate::worn::{Paint, Touch};
 use crate::noise::{fbm, noise};
 use crate::human::{FACE, Human, hand_bones};
 use crate::rig::{Bone, Clip, Skeleton, skin_from};
-use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, t};
+use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -694,10 +694,24 @@ fn coat_index() -> usize {
     super::weapons::held() + 1
 }
 
-/// The body's bones and the skirt's, which the game moves.
-pub fn coat_skeleton() -> Skeleton {
-    let h = &CAST.survivor;
-    let mut s = Skeleton { name: "coat".into(), clips: Vec::new(), ..h.skeleton.clone() };
+/// `wear_*_w` is the same thing with the same textures, moved over to her body.
+pub fn for_her(model: &mut Model) {
+    let (him, her) = (&CAST.survivor, CAST.woman());
+    model.name.push_str("_w");
+    model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
+    for p in &mut model.parts {
+        // What is hard keeps more of its shape
+        him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);
+    }
+}
+
+/// The body's bones and the skirt's, which the game moves. His and hers.
+pub fn coat_skeletons() -> [Skeleton; 2] {
+    [coat_skeleton(&CAST.survivor, "coat"), coat_skeleton(CAST.woman(), "coat_woman")]
+}
+
+fn coat_skeleton(h: &Human, name: &str) -> Skeleton {
+    let mut s = Skeleton { name: name.into(), clips: Vec::new(), ..h.skeleton.clone() };
     for p in PANELS {
         let leg = s.bones[s.find(if p.ends_with('l') { "upper_leg_l" } else { "upper_leg_r" })].pos;
         s.bones.push(Bone { name: p.into(), parent: Some(0), pos: leg, rot: Quat::IDENTITY });

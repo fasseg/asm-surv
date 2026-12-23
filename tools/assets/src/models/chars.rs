@@ -7,7 +7,7 @@ use glam::{Vec3, vec3};
 
 use crate::biped::{Animator, Style};
 use super::dress;
-use crate::human::{FINGERS, Human, Lump};
+use crate::human::{Human, Lump};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData};
 use crate::rig::Skeleton;
@@ -19,6 +19,15 @@ pub struct Cast {
     pub raider: Human,
     pub heavy: Human,
     pub mutant: Human,
+    /// Players: the faces on the survivor's body and on hers
+    pub men: Vec<Human>,
+    pub women: Vec<Human>,
+}
+
+impl Cast {
+    pub fn woman(&self) -> &Human {
+        &self.women[0]
+    }
 }
 
 /// Skeleton indices, in the order of `skeletons`.
@@ -26,7 +35,8 @@ pub const BIPED: usize = 0;
 const HEAVY: usize = 1;
 const MUTANT: usize = 2;
 pub const ARMS: usize = 3;
-pub const COUNT: usize = 4;
+pub const WOMAN: usize = 4;
+pub const COUNT: usize = 5;
 
 const CALM: Style = Style { hunch: 0.0, crouch: 0.0, stance: 0.03, claws: false, armed: false, slow: 1.0, walk: 1.6, run: 5.0 };
 
@@ -43,8 +53,58 @@ pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
         ("nose-hump-incr", 0.8), ("nose-trans-out", 0.35), ("nose-scale-horiz-incr", 0.4), ("head-square", 0.5), ("chin-prominent-incr", 0.4), ("eyebrows-trans-forward", 0.8),
         ("eyebrows-left-down", 0.7), ("eyebrows-right-down", 0.6), ("eye-left-slit", 0.25), ("eye-right-slit", 0.2), ("l-cheek-volume-decr", 0.8), ("r-cheek-volume-decr", 0.7), ("head-age-incr", 0.7),
     ]);
+    let man = Human::new("biped", &survivor, 1.78);
+    // What makes the survivor's face goes, another one comes
+    let instead = |face: &[(&'static str, f32)]| man.with_face(&survivor[body.len()..].iter().map(|&(n, v)| (n, -v)).chain(face.iter().copied()).collect::<Vec<_>>());
+    let both = |name: [&'static str; 2], v: f32| name.map(|n| (n, v));
+    let men = vec![
+        man.clone(),
+        instead(&[
+            &[("caucasian-male-young", -0.85), ("asian-male-young", 0.85), ("head-round", 0.5), ("nose-scale-horiz-incr", 0.2), ("mouth-lowerlip-volume-incr", 0.25), ("head-age-incr", 0.55)][..],
+            &both(["l-cheek-volume-incr", "r-cheek-volume-incr"], 0.25),
+            &both(["l-eye-epicanthus-in", "r-eye-epicanthus-in"], 0.6),
+        ].concat()),
+        instead(&[
+            &[("caucasian-male-young", -0.9), ("african-male-young", 0.9), ("head-rectangular", 0.5), ("nose-volume-incr", 0.2), ("chin-width-incr", 0.4), ("chin-prominent-incr", 0.3), ("mouth-lowerlip-volume-incr", 0.3), ("mouth-upperlip-volume-incr", 0.3), ("head-age-incr", 0.2)][..],
+            &both(["l-cheek-bones-incr", "r-cheek-bones-incr"], 0.5),
+        ].concat()),
+        instead(&[
+            &[("caucasian-male-young", -0.6), ("caucasian-male-old", 0.6), ("head-age-incr", 0.9), ("head-oval", 0.4), ("nose-hump-incr", 0.5), ("nose-point-down", 0.4), ("nose-width2-incr", 0.4), ("chin-cleft-incr", 0.5), ("eyebrows-trans-forward", 0.7), ("eyebrows-angle-down", 0.5), ("mouth-laugh-lines-in", 0.6), ("mouth-upperlip-volume-decr", 0.5)][..],
+            &both(["l-eye-bag-incr", "r-eye-bag-incr"], 0.6),
+            &both(["l-cheek-volume-decr", "r-cheek-volume-decr"], 0.5),
+            &both(["l-eye-corner2-down", "r-eye-corner2-down"], 0.5),
+        ].concat()),
+    ];
+    let hers = [
+        ("caucasian-female-young", 1.0), ("universal-female-young-averagemuscle-averageweight", 0.6), ("universal-female-young-averagemuscle-minweight", 0.4),
+        ("female-young-averagemuscle-averageweight-idealproportions", 0.4),
+    ];
+    let woman_face = [("head-oval", 0.4), ("l-cheek-bones-incr", 0.35), ("r-cheek-bones-incr", 0.35), ("nose-hump-incr", 0.15), ("head-age-incr", 0.15), ("mouth-lowerlip-volume-incr", 0.2)];
+    let woman = Human::new("biped_woman", &[&hers[..], &woman_face[..]].concat(), 1.68);
+    let instead = |face: &[(&'static str, f32)]| woman.with_face(&woman_face.iter().map(|&(n, v)| (n, -v)).chain(face.iter().copied()).collect::<Vec<_>>());
+    let women = vec![
+        woman.clone(),
+        instead(&[
+            &[("caucasian-female-young", -0.85), ("asian-female-young", 0.85), ("head-round", 0.45), ("chin-height-decr", 0.3), ("mouth-scale-horiz-decr", 0.25), ("mouth-upperlip-volume-incr", 0.2)][..],
+            &both(["l-eye-epicanthus-in", "r-eye-epicanthus-in"], 0.5),
+            &both(["l-cheek-volume-incr", "r-cheek-volume-incr"], 0.3),
+        ].concat()),
+        instead(&[
+            &[("caucasian-female-young", -0.9), ("african-female-young", 0.9), ("head-diamond", 0.4), ("mouth-lowerlip-volume-incr", 0.35), ("mouth-upperlip-volume-incr", 0.3), ("eyebrows-angle-up", 0.3)][..],
+            &both(["l-cheek-bones-incr", "r-cheek-bones-incr"], 0.5),
+            &both(["l-eye-corner2-up", "r-eye-corner2-up"], 0.4),
+        ].concat()),
+        instead(&[
+            &[("head-age-incr", 0.9), ("head-rectangular", 0.35), ("nose-hump-incr", 0.4), ("nose-point-down", 0.25), ("chin-width-incr", 0.3), ("mouth-laugh-lines-in", 0.6), ("mouth-upperlip-volume-decr", 0.4), ("eyebrows-angle-down", 0.3)][..],
+            &both(["l-eye-bag-incr", "r-eye-bag-incr"], 0.5),
+            &both(["l-cheek-volume-decr", "r-cheek-volume-decr"], 0.4),
+            &both(["l-eye-corner2-down", "r-eye-corner2-down"], 0.35),
+        ].concat()),
+    ];
     let mut c = Cast {
-        survivor: Human::new("biped", &survivor, 1.78),
+        men,
+        women,
+        survivor: man,
         raider: Human::new("biped", &raider, 1.78),
         heavy: Human::new("biped_heavy", &[
             ("african-male-young", 1.0), ("universal-male-young-maxmuscle-maxweight", 0.6), ("universal-male-young-maxmuscle-averageweight", 0.4), (ideal, 0.3),
@@ -63,6 +123,7 @@ pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
     let lumps = deformity(&c.mutant);
     c.mutant.grow(lumps);
     c.survivor.skeleton.clips = Animator::new(&c.survivor, CALM).clips();
+    c.women[0].skeleton.clips = Animator::new(&c.women[0], CALM).clips();
     c.heavy.skeleton.clips = Animator::new(&c.heavy, Style { hunch: 6.0, stance: 0.06, armed: true, slow: 1.12, walk: 1.3, run: 3.9, ..CALM }).clips();
     c.mutant.skeleton.clips =
         Animator::new(&c.mutant, Style { hunch: 34.0, crouch: 0.1, stance: 0.07, claws: true, armed: false, slow: 1.0, walk: 1.5, run: 5.8 }).clips();
@@ -92,11 +153,16 @@ pub fn skeletons() -> Vec<Skeleton> {
     let arms = super::arms::skeleton();
     let holds = super::arms::body_clips(&arms, &all[BIPED]);
     all[BIPED].clips.extend(holds);
-    all.push(arms);
+    let mut woman = CAST.woman().skeleton.clone();
+    // Her hands are smaller
+    woman.clips.extend(super::arms::body_clips(&super::arms::holds(CAST.woman()), &woman));
+    all.extend([arms, woman]);
     all
 }
 
 const SYSTEM: &str = "makehuman_system";
+const HIS_SUIT: &str = "male_casualsuit01";
+const HER_SUIT: &str = "female_casualsuit01";
 
 /// A cloth, skin or hair texture of the MakeHuman pack.
 fn file_mat(name: &str, base: &str, ops: &str, tint: [f32; 3], rough: f32, cutoff: f32) -> Mat {
@@ -130,6 +196,28 @@ fn plain_mat(name: &str, tint: [f32; 3], rough: f32) -> MatId {
     Mat::register(Mat { name: name.into(), tint, metallic: 0.0, rough, ..Mat::default() })
 }
 
+/// Some of the triangles with their vertices.
+fn only(m: &MeshData, keep: impl Fn(&[u32; 3]) -> bool) -> MeshData {
+    let mut place = vec![u32::MAX; m.pos.len()];
+    let mut used = Vec::new();
+    let idx = m.idx.as_chunks::<3>().0.iter().filter(|t| keep(t)).flatten().map(|&i| {
+        if place[i as usize] == u32::MAX {
+            place[i as usize] = used.len() as u32;
+            used.push(i as usize);
+        }
+        place[i as usize]
+    });
+    let idx = idx.collect();
+    MeshData {
+        pos: used.iter().map(|&i| m.pos[i]).collect(),
+        nrm: used.iter().map(|&i| m.nrm[i]).collect(),
+        uv: used.iter().map(|&i| m.uv[i]).collect(),
+        skin: used.iter().map(|&i| m.skin[i]).collect(),
+        idx,
+        ..MeshData::default()
+    }
+}
+
 struct Outfit<'a> {
     human: &'a Human,
     hidden: BTreeSet<usize>,
@@ -156,46 +244,38 @@ impl Outfit<'_> {
         b.add_raw(simplify(&mesh, triangles));
     }
 
-    /// The survivor's shirt or jeans, which are one mesh.
-    fn suit(&mut self, b: &mut B, jeans: bool) {
-        let (mesh, hidden) = self.human.wear(&format!("{SYSTEM}/clothes/male_casualsuit01/male_casualsuit01.mhclo")).unwrap_or_else(|e| panic!("suit: {e}"));
+    /// Shirt or jeans of an outfit that has both.
+    fn suit(&mut self, b: &mut B, item: &str, jeans: bool, mat: MatId) {
+        let (mesh, hidden) = self.human.wear(&format!("{SYSTEM}/clothes/{item}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
         self.hidden.extend(hidden);
-        let mut m = simplify(&mesh, 6500);
-        let waist = self.human.skeleton.bones[0].pos.y + 0.03;
-        let legs = |t: &[u32; 3]| {
-            let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
-            c.y < waist && t.iter().all(|&i| !self.arm(&m.skin[i as usize]))
-        };
-        let idx: Vec<u32> = m.idx.as_chunks::<3>().0.iter().filter(|t| legs(t) == jeans).flatten().copied().collect();
-        // Only what is left
-        let mut place = vec![u32::MAX; m.pos.len()];
-        let mut used = Vec::new();
-        m.idx = idx
-            .iter()
-            .map(|&i| {
-                if place[i as usize] == u32::MAX {
-                    place[i as usize] = used.len() as u32;
-                    used.push(i as usize);
-                }
-                place[i as usize]
-            })
-            .collect();
-        m = MeshData {
-            pos: used.iter().map(|&i| m.pos[i]).collect(),
-            nrm: used.iter().map(|&i| m.nrm[i]).collect(),
-            uv: used.iter().map(|&i| m.uv[i]).collect(),
-            skin: used.iter().map(|&i| m.skin[i]).collect(),
-            idx: m.idx,
-            ..MeshData::default()
-        };
-        b.mat_id(dress::material("suit_shirt"));
-        b.add_raw(m);
-    }
-
-    /// Whether an arm moves this vertex most.
-    fn arm(&self, s: &cooker::scene::Skin) -> bool {
-        let name = &self.human.skeleton.bones[s.bones[0] as usize].name;
-        ["upper_arm", "lower_arm", "twist", "hand"].iter().chain(&FINGERS).any(|n| name.starts_with(n))
+        let m = simplify(&mesh, 6500);
+        // Every piece of cloth is an island of its own
+        let mut island: Vec<u32> = (0..m.pos.len() as u32).collect();
+        fn root(of: &mut [u32], mut i: u32) -> u32 {
+            while of[i as usize] != i {
+                of[i as usize] = of[of[i as usize] as usize];
+                i = of[i as usize];
+            }
+            i
+        }
+        for t in m.idx.as_chunks::<3>().0 {
+            for k in 1..3 {
+                let (a, b) = (root(&mut island, t[0]), root(&mut island, t[k]));
+                island[a as usize] = b;
+            }
+        }
+        let waist = self.human.skeleton.bones[0].pos.y;
+        let mut top = vec![f32::NEG_INFINITY; m.pos.len()];
+        let mut low = vec![f32::INFINITY; m.pos.len()];
+        let of: Vec<usize> = (0..m.pos.len() as u32).map(|i| root(&mut island, i) as usize).collect();
+        for (p, &i) in m.pos.iter().zip(&of) {
+            (low[i], top[i]) = (low[i].min(p.y), top[i].max(p.y));
+        }
+        b.mat_id(mat);
+        b.add_raw(only(&m, |t| {
+            let i = of[t[0] as usize];
+            ((low[i] + top[i]) * 0.5 < waist + 0.02) == jeans
+        }));
     }
 
     fn brows(&mut self, b: &mut B, n: u32, color: [f32; 3]) {
@@ -239,7 +319,7 @@ impl Outfit<'_> {
             b.add_raw(simplify(&m, triangles));
         };
         let mat = Mat::register(file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", [0.62, 0.56, 0.48], 0.3, 0.0));
-        piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.97), 1400);
+        piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.94), 1400);
         let mat = Mat::register(file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", [0.3, 0.17, 0.16], 0.65, 0.0));
         piece("tongue/tongue01/tongue01", mat, vec3(0.78, 0.55, 0.8), 300);
     }
@@ -250,36 +330,96 @@ fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
         normal: Some(format!("file:{SYSTEM}/clothes/shoes0{n}/shoes0{n}_normal.png#s1024")),
         ..live_mat("leather", &format!("shoes_{n}"), &format!("clothes/shoes0{n}/shoes0{n}_diffuse.png"), ops, tint, 0.0)
     };
-    o.add(b, &format!("clothes/shoes0{n}/shoes0{n}"), Mat::register(mat), 1400);
+    let (mesh, hidden) = o.human.wear(&format!("{SYSTEM}/clothes/shoes0{n}/shoes0{n}.mhclo")).unwrap_or_else(|e| panic!("shoes {n}: {e}"));
+    o.hidden.extend(hidden);
+    b.mat_id(Mat::register(mat));
+    // Trousers hide most of the socks, which would come through
+    b.add_raw(simplify(&only(&mesh, |t| t.iter().any(|&i| mesh.pos[i as usize].y < 0.15)), 1400));
 }
 
 fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, color: [f32; 3]) {
     let mat = live_mat("hair", &format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), HAIR_OPS, hair_tint(color), 0.35);
-    let (mut mesh, hidden) = o.human.wear(&format!("{SYSTEM}/hair/short0{n}/short0{n}.mhclo")).unwrap_or_else(|e| panic!("hair {n}: {e}"));
-    o.hidden.extend(hidden);
-    // A little off the scalp, which the thinned out mesh would cut
-    let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
-    mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
-    o.human.still(&mut mesh);
-    b.mat_id(Mat::register(mat));
-    b.add_raw(simplify(&mesh, 2200));
+    hair_on(o, b, &format!("short0{n}"), Mat::register(mat), None, 2200);
 }
 
-fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
-    let mat = live_mat("eye", &format!("eyes_{color}"), &format!("eyes/materials/{color}_eye.png"), if color == "brown" { "#i2.6#d40" } else { "" }, [0.95; 3], 0.0);
-    let (mut m, _) = o.human.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
+/// Hair of the pack. As a `cap` it lies on the scalp, no higher than this.
+fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f32>, triangles: usize) {
+    let (mut mesh, hidden) = o.human.wear(&format!("{SYSTEM}/hair/{item}/{item}.mhclo")).unwrap_or_else(|e| panic!("hair {item}: {e}"));
+    o.hidden.extend(hidden);
+    if let Some(high) = cap {
+        o.human.press(&mut mesh, high);
+    } else {
+        // A little off the scalp, which the thinned out mesh would cut
+        let centre = (o.human.eye(false) + o.human.eye(true)) * 0.5 + vec3(0.0, 0.02, 0.09);
+        mesh.pos.iter_mut().for_each(|p| *p += (*p - centre).normalize_or_zero() * 0.005);
+    }
+    o.human.still(&mut mesh);
+    b.mat_id(mat);
+    b.add_raw(simplify(&mesh, triangles));
+}
+
+/// The players' hair styles, his and hers. The last ones are what fits under a hat.
+const HIS_HAIR: [(&str, Option<f32>); 7] =
+    [("short02", None), ("short01", None), ("short04", None), ("short03", None), ("afro01", None), ("short01", Some(0.005)), ("short02", Some(0.004))];
+const HER_HAIR: [(&str, Option<f32>); 7] =
+    [("ponytail01", None), ("bob01", None), ("long01", None), ("braid01", None), ("bob02", None), ("afro01", None), ("short04", Some(0.004))];
+
+/// Grey hair for a tint of the instance, which can only darken.
+fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>)) {
+    let base = format!("hair/{item}/{}_diffuse.png", if item == "afro01" { "afro" } else { item });
+    let mat = live_mat("hair", &format!("look_hair_{item}"), &base, "#h.5,.5,.5", [1.0; 3], 0.35);
+    hair_on(o, b, item, Mat::register(mat), cap, 2600);
+}
+
+/// A player: face, skin tone. Shirt, iris and hair of the face are parts of their own and come first by name:
+/// the game tints them, see `dress` in human.c.
+fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) {
+    // A name of her own: the first one to take a name keeps it
+    let (name, piece) = if woman { ("0_shirt_w", "suit_woman") } else { ("0_shirt", "suit_shirt") };
+    let shirt = dress::shared(name, piece, [1.0; 3]);
+    if woman {
+        o.suit(b, HER_SUIT, false, shirt);
+    } else {
+        o.suit(b, HIS_SUIT, false, shirt);
+    }
+    boots(o, b, 1, "#d60", [0.3, 0.27, 0.24]);
+    let white = live_mat("eye", "eyes_white", "eyes/materials/grey_eye.png", "", [0.74, 0.72, 0.7], 0.0);
+    // Bright enough for any colour of the iris
+    let iris = live_mat("eye", "1_iris", "eyes/materials/grey_eye.png", "#d100#i1.0", [1.0; 3], 0.0);
+    let (iris, white) = (Mat::register(iris), Mat::register(white));
+    let m = eye_balls(o.human);
+    let coloured = |i: u32| {
+        let p = m.pos[i as usize];
+        let c = o.human.eye(p.x > 0.0);
+        p.z < c.z && p.truncate().distance(c.truncate()) < 0.0066
+    };
+    b.mat_id(iris).add_raw(simplify(&only(&m, |t| t.iter().all(|&i| coloured(i))), 160));
+    b.mat_id(white).add_raw(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600));
+    dress::face_hair(o.human, b, woman, face);
+    o.teeth(b);
+    o.skin(b, dress::skin_of(woman, tone), 12000);
+}
+
+/// Eyeballs without the clear shell in front.
+fn eye_balls(h: &Human) -> MeshData {
+    let (mut m, _) = h.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
     // The clear shell in front can't be drawn, its curve lives on in the normals of the iris
     let clear = |i: u32| m.uv[i as usize].x > 0.87 && m.uv[i as usize].y > 0.87;
     m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(|&i| clear(i))).flatten().copied().collect();
-    let centres = [false, true].map(|right| o.human.eye(right));
+    let centres = [false, true].map(|right| h.eye(right));
     for (p, n) in m.pos.iter().zip(&mut m.nrm) {
         let d = *p - centres[(p.distance(centres[1]) < p.distance(centres[0])) as usize];
         let flat = vec3(d.x, d.y, 0.0) / 0.0078;
         let bulge = vec3(flat.x, flat.y, -(1.0 - flat.length_squared()).max(0.05).sqrt());
         *n = n.lerp(bulge, ((0.0068 - d.truncate().length()) / 0.0012).clamp(0.0, 1.0)).normalize_or(*n);
     }
+    m
+}
+
+fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {
+    let mat = live_mat("eye", &format!("eyes_{color}"), &format!("eyes/materials/{color}_eye.png"), if color == "brown" { "#i2.6#d40" } else { "" }, [0.95; 3], 0.0);
     b.mat_id(Mat::register(mat));
-    b.add_raw(simplify(&m, triangles));
+    b.add_raw(simplify(&eye_balls(o.human), triangles));
 }
 
 /// Adds rigid gear in model space that follows a bone.
@@ -289,7 +429,33 @@ pub fn on_bone(b: &mut B, h: &Human, bone: &str, f: impl FnOnce(&mut B)) {
     b.bone(None);
 }
 
+/// `man_2_1` and `woman_2_1`: face and skin, `man_4` and `man_cap`: hair.
+fn parse(name: &str) -> Option<(bool, usize, usize)> {
+    let mut words = name.split('_');
+    let woman = match words.next()? {
+        "man" => false,
+        "woman" => true,
+        _ => return None,
+    };
+    let first = words.next()?;
+    let first = if first == "cap" { HIS_HAIR.len() - 1 } else { first.parse().ok()? };
+    Some((woman, first, words.next().map_or(Some(0), |w| w.parse().ok())?))
+}
+
 pub fn build(b: &mut B, name: &str) -> bool {
+    let person = name.strip_prefix("char_").or(name.strip_prefix("hair_")).and_then(parse);
+    if let Some((woman, i, tone)) = person {
+        let (people, styles) = if woman { (&CAST.women, &HER_HAIR) } else { (&CAST.men, &HIS_HAIR) };
+        let hair = name.starts_with("hair_");
+        if i >= if hair { styles.len() } else { people.len() } || tone > 2 {
+            return false;
+        }
+        b.skeleton = Some(if woman { WOMAN } else { BIPED });
+        // Everybody's skull is the first one's
+        let mut o = Outfit { human: &people[if hair { 0 } else { i }], hidden: BTreeSet::new(), teeth: false };
+        if hair { player_hair(&mut o, b, styles[i]) } else { player(&mut o, b, woman, i, tone) }
+        return true;
+    }
     let mut outfit = |human: &'static Human, skeleton: usize| {
         b.skeleton = Some(skeleton);
         Outfit { human, hidden: BTreeSet::new(), teeth: false }
@@ -297,7 +463,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
     match name {
         "char_survivor" => {
             let mut o = outfit(&CAST.survivor, BIPED);
-            o.suit(b, false);
+            o.suit(b, HIS_SUIT, false, dress::shared("survivor_shirt", "suit_shirt", [0.11, 0.115, 0.125]));
             boots(&mut o, b, 1, "#d60", [0.3, 0.27, 0.24]);
             hair(&mut o, b, 2, [0.06, 0.038, 0.023]);
             eyes(&mut o, b, "brown", 1100);
@@ -306,7 +472,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.skin(b, dress::material("skin_survivor"), 14000);
         }
         // Drawn only as long as nothing else covers the legs
-        "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, true),
+        "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, HIS_SUIT, true, dress::material("suit_shirt")),
+        "wear_jeans_w" => outfit(CAST.woman(), WOMAN).suit(b, HER_SUIT, true, dress::material("suit_woman")),
         "char_scavenger" => {
             let h = &CAST.raider;
             let mut o = outfit(h, BIPED);

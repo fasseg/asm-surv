@@ -752,7 +752,7 @@ static void crowd_frame(const sim *s, float dt) {
         const int does = (int)(h % 8);                          /* 0..3 walks, 4 runs, 5 stands, 6 aims, 7 crouches */
         const float speed = does < 4 ? 1.5f : does == 4 ? 4.5f : 0, r = does == 4 ? 3.0f : 1.2f;
         const float a = crowd_time * speed / r + (float)(h >> 8 & 255) * 0.0246f;
-        human_state st = { .hp = 100, .held = helds && h >> 16 & 3 ? held[(h >> 18) % (u32)helds] : NONE16, .aiming = does == 6, .crouching = does == 7 };
+        human_state st = { .hp = 100, .look = hash_u32(h) % LOOK_DRAWN | LOOK_DRAWN, .held = helds && h >> 16 & 3 ? held[(h >> 18) % (u32)helds] : NONE16, .aiming = does == 6, .crouching = does == 7 };
         st.pos = v3_add(v3_mad(v3_mad(crowd_at, ahead, 14 + (float)(i / cols) * 1.7f), right, ((float)(i % cols) - (float)(cols - 1) * 0.5f) * 1.5f),
                         speed > 0 ? v3(cosf(a) * r, 0, sinf(a) * r) : v3(0, 0, 0));
         st.pos.y = terrain_height(s->ground, st.pos.x, st.pos.z);

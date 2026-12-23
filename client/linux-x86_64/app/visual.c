@@ -100,6 +100,12 @@ void vis_tint(const vis *v, u32 tint) {
     eng_scene_touch(v->base, v->count, 0);
 }
 
+void vis_tint_part(const vis *v, u32 part, u32 tint) {
+    if (part >= v->count || scene->tint[v->base + part] == tint) return;
+    scene->tint[v->base + part] = tint;
+    eng_scene_touch(v->base + part, 1, 0);
+}
+
 void vis_free(vis *v) {
     if (!v->count) return;
     hide(v->base, v->count);

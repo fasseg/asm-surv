@@ -76,12 +76,19 @@ const fn slot(name: &'static str, make: fn() -> Piece) -> Slot {
     Slot { name, make, piece: OnceLock::new(), painted: OnceLock::new() }
 }
 
-static SLOTS: [Slot; 21] = [
+static SLOTS: [Slot; 28] = [
     slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.95, dirt: 0.35, scar: false, size: 2048 })),
     slot("skin_raider", || skin(&CAST.raider, "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", Face { tint: vec3(0.66, 0.57, 0.5), stubble: 1.0, scalp: 0.75, dirt: 0.85, scar: true, size: 2048 })),
     slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true, size: 2048 })),
     slot("skin_mutant", mutant_skin),
-    slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", 2048, Cloth { top: Dye::Tint(vec3(0.62, 0.6, 0.52), 0.6), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
+    slot("skin_man_0", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.9, 0.82, 0.77), stubble: 0.45, ..PLAYER })),
+    slot("skin_man_1", || skin(&CAST.survivor, "young_asian_male/young_lightskinned_male_diffuse3.png", Face { tint: vec3(0.66, 0.55, 0.46), stubble: 0.35, ..PLAYER })),
+    slot("skin_man_2", || skin(&CAST.survivor, "young_african_male/young_darkskinned_male_diffuse.png", Face { tint: vec3(1.25, 1.2, 1.15), stubble: 0.4, ..PLAYER })),
+    slot("skin_woman_0", || skin(CAST.woman(), "young_caucasian_female/young_lightskinned_female_diffuse.png", Face { tint: vec3(0.8, 0.7, 0.63), ..PLAYER })),
+    slot("skin_woman_1", || skin(CAST.woman(), "young_asian_female/young_lightskinned_female_diffuse3.png", Face { tint: vec3(0.68, 0.56, 0.47), ..PLAYER })),
+    slot("skin_woman_2", || skin(CAST.woman(), "young_african_female/young_darkskinned_female_diffuse.png", Face { tint: vec3(0.72, 0.76, 0.8), ..PLAYER })),
+    slot("suit_woman", || suit(CAST.woman(), "female_casualsuit01", 2048, Cloth { top: Dye::Plain(0.55, 0.075), legs: Dye::Tint(vec3(0.5, 0.5, 0.5), 0.55), grime: 0.4, blood: 0.0 })),
+    slot("suit_shirt", || suit(&CAST.survivor, "male_casualsuit01", 2048, Cloth { top: Dye::Plain(0.55, 0.12), legs: Dye::Tint(vec3(0.82, 0.76, 0.66), 0.5), grime: 0.45, blood: 0.0 })),
     slot("suit_jacket", || suit(&CAST.survivor, "male_casualsuit05", 2048, Cloth { top: Dye::Tint(vec3(1.5, 1.3, 0.95), 0.5), legs: Dye::Into(vec3(0.095, 0.08, 0.058)), grime: 0.85, blood: 0.15 })),
     slot("suit_wool", || suit(&CAST.survivor, "male_casualsuit02", 2048, Cloth { top: Dye::Into(vec3(0.062, 0.066, 0.052)), legs: Dye::Into(vec3(0.05, 0.05, 0.05)), grime: 0.8, blood: 0.0 })),
     slot("suit_overall", || suit(&CAST.survivor, "male_worksuit01", 2048, Cloth { top: Dye::Into(vec3(0.15, 0.095, 0.048)), legs: Dye::Into(vec3(0.15, 0.095, 0.048)), grime: 0.9, blood: 0.2 })),
@@ -120,8 +127,10 @@ pub fn prepare() {
 }
 
 pub fn baked(name: &str, map: &str) -> Option<Image> {
-    if name == "blur" {
-        return Some(blur_picture());
+    match name {
+        "blur" => return Some(blur_picture()),
+        "face_hair" => return Some(face_hair_atlas()),
+        _ => {}
     }
     let s = find(name)?;
     let p = s.painted.get_or_init(|| {
@@ -165,6 +174,105 @@ pub fn material(name: &str) -> MatId {
     })
 }
 
+/// The textures of a piece in another colour.
+pub fn shared(name: &str, piece: &str, tint: [f32; 3]) -> MatId {
+    let like = Mat::get(material(piece)).clone();
+    Mat::register(Mat { name: name.into(), tint, ..like })
+}
+
+/// Skin of a player. Pores and wrinkles are the same for all tones.
+pub fn skin_of(woman: bool, tone: usize) -> MatId {
+    let who = if woman { "woman" } else { "man" };
+    let like = Mat::get(material(&format!("skin_{who}_1"))).clone();
+    Mat::register(Mat { name: format!("skin_{who}_{tone}"), base: Some(format!("body:skin_{who}_{tone}:base")), ..like })
+}
+
+/// Eyebrows of the pack in the atlas of facial hair, then come lashes and a beard, 4 x 2 cells.
+const BROWS: [u32; 6] = [8, 12, 1, 4, 10, 6];
+const HAIR_CELL: u32 = 512;
+/// Which of them his and her faces have
+const BROW_OF: [[usize; 4]; 2] = [[0, 1, 2, 3], [4, 2, 5, 4]];
+/// The face with a beard
+const BEARDED: usize = 3;
+
+/// Moves uvs into a cell of the atlas.
+fn in_cell(m: &mut MeshData, cell: usize) {
+    let at = vec2((cell % 4) as f32, (cell / 4) as f32);
+    m.uv.iter_mut().for_each(|uv| *uv = (at + uv.clamp(Vec2::splat(0.004), Vec2::splat(0.996))) * vec2(0.25, 0.5));
+}
+
+fn short_beard() -> MeshData {
+    let h = &CAST.men[BEARDED];
+    let e = eyes(h);
+    let mut m = cover(h, 0.0022, 1, &|p, _| beard_area(p - e) > 0.03);
+    m.uv = m.pos.iter().map(|p| *p - e).map(|q| vec2(q.x.atan2(0.055 - q.z) / 3.6 + 0.5, (-0.02 - q.y) / 0.15)).collect();
+    m
+}
+
+/// Eyebrows, lashes and the beard of a player in one part.
+pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
+    let mat = Mat { name: "2_face_hair".into(), base: Some("body:face_hair:base".into()), metallic: 0.0, rough: 0.75, cutoff: 0.45, double: true, ..Mat::default() };
+    b.mat_id(Mat::register(mat));
+    let brow = BROW_OF[usize::from(woman)][face];
+    for (item, cell) in [(format!("eyebrows/eyebrow{:03}/eyebrow{:03}", BROWS[brow], BROWS[brow]), brow), ("eyelashes/eyelashes01/eyelashes01".into(), BROWS.len())] {
+        let (mut m, _) = h.wear(&format!("{PACK}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
+        in_cell(&mut m, cell);
+        b.add_raw(simplify(&m, 400));
+    }
+    if !woman && face == BEARDED {
+        let mut m = short_beard();
+        in_cell(&mut m, BROWS.len() + 1);
+        b.add_raw(m);
+    }
+}
+
+fn face_hair_atlas() -> Image {
+    let c = HAIR_CELL;
+    let mut out = Image { width: 4 * c, height: 2 * c, pixels: [128, 128, 128, 0].repeat((8 * c * c) as usize) };
+    let mut set = |cell: usize, x: u32, y: u32, grey: f32, alpha: f32| {
+        let at = (((cell as u32 / 4) * c + y) * 4 * c + (cell as u32 % 4) * c + x) as usize * 4;
+        let [r, g, b, _] = crate::sculpt::srgb(Vec3::splat(grey));
+        out.pixels[at..at + 4].copy_from_slice(&[r, g, b, (alpha.clamp(0.0, 1.0) * 255.0) as u8]);
+    };
+    let files = BROWS.iter().map(|n| format!("eyebrows/eyebrow{n:03}/eyebrow{n:03}.png")).chain(["eyelashes/eyelashes01/eyelashes01.png".into()]);
+    for (cell, file) in files.enumerate() {
+        let lash = cell == BROWS.len();
+        let p = Picture::open(&file);
+        for (x, y) in (0..c * c).map(|i| (i % c, i / c)) {
+            let (px, py) = (x * p.image.width / c, y * p.image.height / c);
+            let alpha = f32::from(p.image.pixels[((py * p.image.width + px) * 4 + 3) as usize]) / 255.0;
+            // Skin shows between the hairs of a brow, which are finer than a texel
+            let strand = noise(vec3(x as f32 * 0.21, y as f32 * 0.21, cell as f32 * 9.0), 0, 171);
+            set(cell, x, y, if lash { 0.16 } else { 0.62 + 0.16 * strand }, alpha);
+        }
+    }
+    // How dense the beard is, from the face it belongs to
+    let (m, e) = (short_beard(), eyes(&CAST.men[BEARDED]));
+    let mut dense = vec![0.0f32; (c * c) as usize];
+    for t in m.idx.as_chunks::<3>().0 {
+        let (p, q) = (t.map(|i| m.uv[i as usize] * c as f32), t.map(|i| m.pos[i as usize] - e));
+        let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
+        let (lo, hi) = (p[0].min(p[1]).min(p[2]).max(Vec2::ZERO), p[0].max(p[1]).max(p[2]).min(Vec2::splat(c as f32 - 1.0)));
+        for y in lo.y as u32..=hi.y as u32 {
+            for x in lo.x as u32..=hi.x as u32 {
+                let at = vec2(x as f32, y as f32);
+                let w = [(p[1] - at).perp_dot(p[2] - at), (p[2] - at).perp_dot(p[0] - at), (p[0] - at).perp_dot(p[1] - at)].map(|w| w / area);
+                if w.iter().all(|w| *w > -0.02) {
+                    dense[(y * c + x) as usize] = beard_area(q[0] * w[0] + q[1] * w[1] + q[2] * w[2]);
+                }
+            }
+        }
+    }
+    for (x, y) in (0..c * c).map(|i| (i % c, i / c)) {
+        let (u, v) = (x as f32, y as f32);
+        let bend = 5.0 * noise(vec3(u * 0.02, v * 0.03, 0.0), 0, 172);
+        let hair = noise(vec3((u + bend) * 0.3, v * 0.035, 0.0), 0, 173) * 0.6 + noise(vec3((u - bend) * 0.55, v * 0.05, 0.0), 0, 174) * 0.4;
+        let d = dense[(y * c + x) as usize];
+        set(BROWS.len() + 1, x, y, 0.42 + 0.3 * hair, 0.45 + (d - 0.42 + 0.5 * hair) * 1.6);
+    }
+    out
+}
+
 /// Puts a piece on, moved a little.
 pub fn put_at(b: &mut B, name: &str, triangles: usize, by: Vec3) {
     let mut m = simplify(&piece(name).mesh, triangles);
@@ -201,6 +309,9 @@ struct Face {
     scar: bool,
     size: u32,
 }
+
+/// Hair of any colour covers the scalp.
+const PLAYER: Face = Face { tint: Vec3::ONE, stubble: 0.0, scalp: 0.22, dirt: 0.22, scar: false, size: 2048 };
 
 /// Where a beard grows, `q` relative to the middle between the eyes.
 fn beard_area(q: Vec3) -> f32 {
@@ -241,7 +352,7 @@ fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
             let lips = ((m - vec3(0.0, -0.066, -0.036)) / vec3(0.026, 0.0095, 0.024)).length();
             let lip = smooth(1.2, 0.8, lips) * head;
             // The source has them painted red
-            c = c.lerp(luma(c) * vec3(1.36, 0.74, 0.63), lip * 0.7);
+            c = c.lerp(luma(c) * if h.skeleton.name == "biped_woman" { vec3(1.55, 0.6, 0.58) } else { vec3(1.36, 0.74, 0.63) }, lip * 0.7);
             height += lip * noise(p * vec3(900.0, 120.0, 900.0), 0, 65) * 0.0001;
             let speck = smooth(0.0, 0.55, noise(p * 1150.0, 0, 66) + 0.35 * noise(p * 520.0, 0, 67));
             let beard = beard_area(q) * head * f.stubble;
@@ -278,6 +389,8 @@ enum Dye {
     Tint(Vec3, f32),
     /// Replaces the colour and keeps shading and seams
     Into(Vec3),
+    /// A light grey for the tint of a part. The print goes, being brighter than the second value
+    Plain(f32, f32),
 }
 
 impl Dye {
@@ -285,6 +398,7 @@ impl Dye {
         let l = luma(c);
         match self {
             Self::Tint(tint, grey) => c.lerp(Vec3::splat(l), *grey) * *tint,
+            Self::Plain(grey, most) => Vec3::splat(*grey * (0.75 + 0.25 * (l / most).min(1.0))),
             Self::Into(want) => *want * (0.45 + 0.75 * (l / (l + 0.09)) / 0.6),
         }
     }
@@ -322,6 +436,7 @@ fn suit(h: &'static Human, item: &str, size: u32, cloth: Cloth) -> Piece {
     let (mesh, _) = h.wear(&format!("{PACK}/{dir}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
     let src = Picture::open(&format!("{dir}_diffuse.png"));
     let waist = joint(h, "hips").y + 0.02;
+    let (hers, plain) = (item.starts_with("female"), matches!(cloth.top, Dye::Plain(..)));
     let limb = |a: &str, b: &str| {
         let (a, b) = (joint(h, a), joint(h, b));
         (b, (b - a).normalize())
@@ -336,7 +451,10 @@ fn suit(h: &'static Human, item: &str, size: u32, cloth: Cloth) -> Piece {
     let painter = move |at: &Point| {
         let p = at.pos;
         let c0 = src.color(at.uv);
-        let legs = smooth(waist + 0.012, waist - 0.012, p.y) * smooth(0.34, 0.3, p.x.abs());
+        // The shirt gets the tint of a part of its own, so not a texel of the jeans may be taken for it
+        let legs = if plain {
+            f32::from(if hers { at.uv.y > 0.435 && at.uv.x < 0.76 } else { (0.35..0.708).contains(&at.uv.x) })
+        } else { smooth(waist + 0.012, waist - 0.012, p.y) * smooth(0.34, 0.3, p.x.abs()) };
         let mut c = cloth.top.apply(c0).lerp(cloth.legs.apply(c0), legs);
         let fold = creases(p, &joints);
         let mut height = fold * 0.0032 + fbm(p * 26.0, 3, 0, 73) * 0.0012;

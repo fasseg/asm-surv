@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 
+use crate::mats::Mat;
 use crate::models::{self, Set, chars};
 use crate::{defs, pack};
 
@@ -105,14 +106,24 @@ fn skeletons_and_clips_are_complete() {
         if m.name.starts_with("char_") {
             assert!(CLIPS.iter().all(|c| has(c)), "{} lacks a clip", m.name);
         }
-        if m.name == "char_survivor" {
+        let player = m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");
+        if player {
+            // human.c colours these by their place
+            let first: Vec<&str> = m.parts.iter().take(3).map(|p| Mat::get(p.mat).name.trim_end_matches("_w")).collect();
+            assert_eq!(first, ["0_shirt", "1_iris", "2_face_hair"], "{}", m.name);
+        }
+        if m.name.starts_with("hair_") {
+            assert_eq!(m.parts.len(), 1, "{}", m.name);
+        }
+        if m.name == "char_survivor" || player {
             assert!(["jump", "swing", "aim", "shoot", "crouch"].iter().all(|c| has(c)));
         }
         if m.name.starts_with("wear_") {
             // The coat's skirt has bones of its own after the body's.
             let body = &set().skeletons[chars::BIPED].bones;
             assert!(s.bones.len() >= body.len() && s.bones.iter().zip(body).all(|(a, b)| a.name == b.name), "{}", m.name);
-            assert!(m.name == "wear_coat" || m.skeleton == Some(chars::BIPED), "{}", m.name);
+            let wearer = if m.name.ends_with("_w") { chars::WOMAN } else { chars::BIPED };
+            assert!(m.name.starts_with("wear_coat") || m.skeleton == Some(wearer), "{}", m.name);
         }
     }
 }

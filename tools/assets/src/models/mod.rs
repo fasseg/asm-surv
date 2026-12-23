@@ -64,16 +64,19 @@ fn painted(name: &str) -> Option<Options> {
 
 pub fn build_all(names: &[&str]) -> Set {
     let mut skeletons = chars::skeletons();
-    if names.iter().any(|n| n.starts_with("char_") || n.starts_with("drone_")) {
+    if names.iter().any(|n| ["char_", "drone_", "wear_jeans"].iter().any(|p| n.starts_with(p))) {
         dress::prepare();
     }
     skeletons.extend(animals::skeletons());
     skeletons.push(weapons::skeleton());
-    skeletons.push(wear::coat_skeleton());
+    skeletons.extend(wear::coat_skeletons());
     let defs = defs::load().unwrap_or_default();
     let (models, known): (Vec<Model>, Vec<bool>) = names
         .par_iter()
         .map(|name| {
+            // Hers are made from his
+            let hers = name.strip_prefix("wear_").is_some_and(|n| n.ends_with("_w") && n != "jeans_w");
+            let name = &if hers { &name[..name.len() - 2] } else { *name };
             let mut b = B::new(name);
             if let Some(id) = name.strip_prefix("scan:") {
                 // For looking at the sources in previews
@@ -100,6 +103,9 @@ pub fn build_all(names: &[&str]) -> Set {
             }
             if let Some(o) = painted(name) {
                 worn::bake(&mut model, o);
+            }
+            if hers {
+                wear::for_her(&mut model);
             }
             (model, builder.is_some())
         })

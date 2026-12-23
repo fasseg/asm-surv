@@ -108,14 +108,28 @@ fn geometry(name: &str, p: &crate::mb::Part) -> Geometry {
     }
 }
 
-/// A scene with one mesh per model part, in model order.
+/// A scene with one mesh per model part, in model order. Equal parts share their geometry:
+/// all faces of a body wear the same clothes, all skin tones have the same face.
 fn scene(set: &Set, t: &mut Textures) -> Scene {
     let (materials, index) = materials(set, t);
     let mut scene = Scene { materials, ..Scene::default() };
+    let mut known: HashMap<u64, Vec<(usize, &crate::mb::Part)>> = HashMap::new();
     for model in &set.models {
         for part in &model.parts {
-            scene.meshes.push(Mesh { geometry: scene.geometries.len(), material: index[&part.mat] });
-            scene.geometries.push(geometry(&model.name, part));
+            let (m, new) = (&part.mesh, scene.geometries.len());
+            let floats = m.pos.iter().map(Vec3::to_array).flat_map(|v| v.map(f32::to_le_bytes)).flatten();
+            let same = known.entry(crate::noise::hash_bytes(&floats.collect::<Vec<u8>>())).or_default();
+            let like = |p: &crate::mb::Part| {
+                let q = &p.mesh;
+                q.pos == m.pos && q.nrm == m.nrm && q.uv == m.uv && q.idx == m.idx && q.skin == m.skin && q.paint == m.paint
+                    && p.levels.is_empty() && part.levels.is_empty() && p.sphere == part.sphere
+            };
+            let at = same.iter().find(|(_, p)| like(p)).map_or(new, |s| s.0);
+            if at == new {
+                same.push((new, part));
+                scene.geometries.push(geometry(&model.name, part));
+            }
+            scene.meshes.push(Mesh { geometry: at, material: index[&part.mat] });
         }
     }
     scene
@@ -200,9 +214,10 @@ pub fn game(set: &Set) -> Result<Vec<u8>> {
 
     let cooked = assemble(&scene, geometries?, list)?;
     let mut mesh = 0;
+    let mut skins = HashMap::new();
     for (i, model) in set.models.iter().enumerate() {
         let (atlas, uv) = places[i];
-        write_model(&mut blob, model, &cooked, &mut mesh, first_icon + atlas, uv);
+        write_model(&mut blob, model, (&scene, &cooked), (&mut mesh, &mut skins), first_icon + atlas, uv);
     }
     for s in &set.skeletons {
         write_skeleton(&mut blob, s);
@@ -216,18 +231,27 @@ pub fn game(set: &Set) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn write_model(blob: &mut Blob, model: &crate::mb::Model, cooked: &Cooked, mesh: &mut usize, icon: u32, uv: [f32; 4]) {
+/// `skins`: where the weights of a geometry went.
+fn write_model(
+    blob: &mut Blob, model: &crate::mb::Model, (scene, cooked): (&Scene, &Cooked), (mesh, skins): (&mut usize, &mut HashMap<usize, u32>), icon: u32, uv: [f32; 4],
+) {
     let first = blob.parts.count;
     for part in &model.parts {
-        // Parts and scene meshes were created in the same order, geometries one to one.
-        let (source, skin) = (*mesh, &cooked.geometries[*mesh]);
+        // Parts and scene meshes were created in the same order.
+        let (source, geometry) = (*mesh, scene.meshes[*mesh].geometry);
+        let skin = &cooked.geometries[geometry];
         *mesh += 1;
         let Some(index) = cooked.meshes[source] else { continue };
+        let known = skins.get(&geometry).copied();
         blob.parts.u32(index);
-        blob.parts.u32(if skin.skin.is_empty() { NONE } else { blob.skin.count });
+        blob.parts.u32(if skin.skin.is_empty() { NONE } else { known.unwrap_or(blob.skin.count) });
         blob.parts.u32(skin.vertex_count);
         blob.parts.u32(part.bone.unwrap_or(NONE));
         blob.parts.end();
+        if known.is_some() {
+            continue;
+        }
+        skins.insert(geometry, blob.skin.count);
         for s in &skin.skin {
             blob.skin.bytes.extend(s.bones);
             blob.skin.bytes.extend(s.weights);

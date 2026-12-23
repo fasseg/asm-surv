@@ -4,6 +4,7 @@ use cooker::math::Placement;
 use glam::{Quat, Vec3, vec3};
 
 use crate::defs;
+use crate::mats::Mat;
 use crate::mb::B;
 use crate::models;
 use crate::{Error, Result};
@@ -13,7 +14,7 @@ const WALL: (f32, f32) = (28.0, 15.5);
 
 pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     let (mut yaw, mut tilt, mut real, mut words) = (35.0f32, 15.0f32, false, Vec::new());
-    let mut origin = false;
+    let (mut origin, mut looks) = (false, false);
     let mut close: Option<(&str, f32)> = None;
     let mut it = args.iter();
     while let Some(&a) = it.next() {
@@ -35,6 +36,8 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
             }
             // Unmoved, to look at the inside of buildings
             "--origin" => origin = true,
+            // Players in some of the colours the game may give them
+            "--looks" => looks = true,
             _ => words.push(a),
         }
     }
@@ -100,6 +103,9 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         }
         set.models.push(whole);
     }
+    if looks {
+        set.models.iter_mut().enumerate().for_each(|(i, m)| tint(m, i));
+    }
     let mut bounds = Vec::new();
     for ((model, (_, look)), wearer) in set.models.iter_mut().zip(&names).zip(wearers) {
         let skeleton = model.skeleton.map(|s| &set.skeletons[s]);
@@ -133,6 +139,24 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         }
     }
     Ok((out.to_string(), crate::pack::placed(&set, &places)?))
+}
+
+/// Colours for the grey parts of a player. The game has its own list.
+fn tint(m: &mut crate::mb::Model, i: usize) {
+    const HAIR: [[f32; 3]; 6] = [[0.03, 0.026, 0.024], [0.09, 0.055, 0.035], [0.22, 0.125, 0.07], [0.75, 0.52, 0.27], [0.42, 0.13, 0.05], [0.62, 0.6, 0.57]];
+    const IRIS: [[f32; 3]; 4] = [[0.3, 0.13, 0.06], [0.35, 0.5, 0.75], [0.35, 0.5, 0.25], [0.6, 0.62, 0.62]];
+    const SHIRT: [[f32; 3]; 8] =
+        [[0.1, 0.12, 0.17], [0.35, 0.33, 0.28], [0.3, 0.09, 0.07], [0.12, 0.16, 0.09], [0.45, 0.33, 0.18], [0.09, 0.09, 0.09], [0.1, 0.2, 0.22], [0.24, 0.15, 0.1]];
+    for p in &mut m.parts {
+        let old = Mat::get(p.mat).clone();
+        let color = match old.name.as_str() {
+            "0_shirt" | "0_shirt_w" => SHIRT[i % 8],
+            "1_iris" => IRIS[i % 4],
+            n if n == "2_face_hair" || n.starts_with("look_hair") => HAIR[i % 6],
+            _ => continue,
+        };
+        p.mat = Mat::register(Mat { name: format!("{}_{i}", old.name), tint: color, ..old });
+    }
 }
 
 /// How a model stands: `clip:seconds/bone=pitch,yaw,roll/...`, the clip may be missing, `!bone` forgets it.
@@ -190,12 +214,13 @@ fn layout(bounds: &[(Vec3, Vec3)], turns: &[f32], yaw: f32, tilt: f32, real: boo
             let (c, r) = (i % cols, i / cols);
             // Lean each row towards the camera's height, so all are seen at the same angle.
             let height = ((rows as f32 - 1.0) / 2.0 - r as f32) * size;
+            let aside = (c as f32 - (cols as f32 - 1.0) / 2.0) * size;
             let rot = Quat::from_rotation_x(tilt.to_radians() + (height / 14.0).atan())
-                * Quat::from_rotation_y((yaw + turns[i]).to_radians());
+                * Quat::from_rotation_y((yaw + turns[i]).to_radians() - (aside / 14.0).atan());
             let extent = if real { largest } else { turned_extent(*hi - *lo, rot) };
             let scale = size * 0.92 / extent;
             let at = vec3(
-                (c as f32 - (cols as f32 - 1.0) / 2.0) * size,
+                aside,
                 3.0 + height,
                 0.0,
             );

@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use glam::{Quat, Vec2, Vec3, vec2, vec3};
+use rayon::prelude::*;
 
 use crate::mb::MeshData;
 use crate::rig::{Bone, Skeleton, skin_from};
@@ -45,6 +46,16 @@ const TARGETS: &[&str] = &[
     "nose-hump-incr", "nose-scale-horiz-incr", "nose-volume-incr", "nose-trans-out", "nose-point-down",
     "chin-width-incr", "chin-prominent-incr", "chin-bones-incr", "l-cheek-bones-incr", "r-cheek-bones-incr",
     "l-cheek-volume-decr", "r-cheek-volume-decr", "l-cheek-volume-incr", "eyebrows-trans-forward", "neck-scale-horiz-incr",
+    "asian-male-young", "caucasian-female-young", "african-female-young", "asian-female-young",
+    "universal-female-young-averagemuscle-averageweight", "universal-female-young-averagemuscle-minweight",
+    "female-young-averagemuscle-averageweight-idealproportions", "head-age-decr",
+    "head-oval", "head-round", "head-rectangular", "head-invertedtriangular", "head-diamond",
+    "nose-point-up", "nose-hump-decr", "nose-volume-decr", "nose-scale-horiz-decr", "nose-scale-vert-decr", "nose-width2-incr", "nose-nostrils-width-incr",
+    "mouth-lowerlip-volume-incr", "mouth-upperlip-volume-incr", "mouth-lowerlip-volume-decr", "mouth-upperlip-volume-decr", "mouth-scale-horiz-decr", "mouth-laugh-lines-in",
+    "chin-height-incr", "chin-height-decr", "chin-width-decr", "chin-prominent-decr", "chin-cleft-incr", "r-cheek-volume-incr",
+    "eyebrows-angle-up", "eyebrows-angle-down", "l-eye-scale-incr", "r-eye-scale-incr", "l-eye-scale-decr", "r-eye-scale-decr",
+    "l-eye-corner2-up", "r-eye-corner2-up", "l-eye-corner2-down", "r-eye-corner2-down", "l-eye-epicanthus-in", "r-eye-epicanthus-in",
+    "l-eye-bag-incr", "r-eye-bag-incr", "l-eye-height2-incr", "r-eye-height2-incr",
 ];
 
 /// Parent-first bone list; `_l` is the character's left. (name, parent, joint)
@@ -302,6 +313,7 @@ fn base() -> &'static Base {
 }
 
 /// A morphed body in game space: metres, feet on the ground, facing -z.
+#[derive(Clone)]
 pub struct Human {
     /// In MakeHuman's space, which clothes are fitted in.
     source: Vec<Vec3>,
@@ -376,6 +388,80 @@ impl Human {
         h.skeleton.bones = h.bones();
         h.cloth = h.soft_weights();
         h
+    }
+
+    /// The same body on the same skeleton with another face. The skull stays, so that hair and hats fit everybody.
+    pub fn with_face(&self, morph: &[(&str, f32)]) -> Self {
+        let base = base();
+        let eye = (self.eye(true) + self.eye(false)) * 0.5;
+        let mut h = self.clone();
+        for (target, amount) in morph {
+            for (v, d) in &base.targets[target] {
+                h.source[*v] += *d * *amount;
+            }
+        }
+        // Another people's face comes with another height and size: laid back on this skull
+        let skull: Vec<usize> = (0..13380).filter(|&v| self.pos[v].y > eye.y + 0.03 || (self.pos[v].z > eye.z + 0.08 && self.pos[v].y > eye.y - 0.05)).collect();
+        let n = skull.len() as f32;
+        let middle = |of: &[Vec3]| skull.iter().map(|&v| of[v]).sum::<Vec3>() / n;
+        let (from, to) = (middle(&h.source), middle(&self.source));
+        let size = |of: &[Vec3], c: Vec3| skull.iter().map(|&v| of[v].distance(c)).sum::<f32>();
+        let scale = size(&self.source, to) / size(&h.source, from);
+        for (v, p) in h.source.iter_mut().enumerate() {
+            let q = self.pos[v] - eye;
+            let share = fade(-0.17, -0.12, q.y) * fade(0.085, 0.04, q.y) * fade(0.1, 0.07, q.z);
+            *p = self.source[v].lerp(to + (*p - from) * scale, share);
+        }
+        h.pos = h.source.iter().map(|p| h.place(*p)).collect();
+        h.nrm = normals(&h.pos, &base.obj);
+        h
+    }
+
+    /// Presses a mesh onto the skin, `high` above it at most.
+    pub fn press(&self, m: &mut MeshData, high: f32) {
+        for p in &mut m.pos {
+            let v = (0..13380).min_by(|&a, &b| self.pos[a].distance_squared(*p).total_cmp(&self.pos[b].distance_squared(*p))).unwrap_or(0);
+            let n = self.nrm[v].normalize_or(Vec3::Y);
+            let up = (*p - self.pos[v]).dot(n);
+            *p += n * (up.clamp(high * 0.5, high) - up);
+        }
+    }
+
+    /// Carries things made for this body over to another one: moves them as the skin nearby moves.
+    /// `soft` is how far away skin still counts, `snug` how much closer loose things sit, metres.
+    pub fn refit(&self, to: &Self, m: &mut MeshData, soft: f32, snug: f32) {
+        let neck = self.skeleton.world(&self.skeleton.bind())[self.skeleton.find("neck")].translation.y;
+        let moved = |p: Vec3| {
+            let near = (0..13380).map(|v| self.pos[v].distance_squared(p)).fold(f32::INFINITY, f32::min).sqrt();
+            let h = soft.max(near * 0.3);
+            let (mut sum, mut skin, mut weight) = (Vec3::ZERO, Vec3::ZERO, 0.0f32);
+            for v in 0..13380 {
+                let d2 = self.pos[v].distance_squared(p);
+                if d2 < (near + 4.0 * h).powi(2) {
+                    let w = (-(d2.sqrt() - near) / h).exp();
+                    sum += (to.pos[v] - self.pos[v]) * w;
+                    skin += to.pos[v] * w;
+                    weight += w;
+                }
+            }
+            let q = p + sum / weight.max(1e-9);
+            // Below the head it sits closer: her clothes underneath are thinner than his
+            let off = q - skin / weight.max(1e-9);
+            let far = off.length();
+            q - off.normalize_or_zero() * (snug * fade(0.01, 0.05, far) * fade(neck, neck - 0.04, p.y))
+        };
+        let done: Vec<(Vec3, Vec3)> = m
+            .pos
+            .par_iter()
+            .zip(&m.nrm)
+            .map(|(&p, &n)| {
+                let (x, y) = n.normalize_or(Vec3::Y).any_orthonormal_pair();
+                let q = moved(p);
+                let turned = (moved(p + x * 0.004) - q).cross(moved(p + y * 0.004) - q).normalize_or(n);
+                (q, if turned.dot(n) < 0.0 { -turned } else { turned })
+            })
+            .collect();
+        (m.pos, m.nrm) = done.into_iter().unzip();
     }
 
     /// Spreads the weights around armpits, seat and groin and in the corners of the mouth, which would crease sharply.
@@ -976,6 +1062,12 @@ struct Fit {
     hidden: BTreeSet<usize>,
 }
 
+/// Smooth step from 0 at `lo` to 1 at `hi`, which may be the lower one.
+fn fade(lo: f32, hi: f32, v: f32) -> f32 {
+    let f = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
+    f * f * (3.0 - 2.0 * f)
+}
+
 impl Fit {
     fn load(path: &Path) -> Result<Self> {
         let text = read(path)?;
@@ -991,6 +1083,8 @@ impl Fit {
                 mode = match first {
                     "verts" => "verts",
                     "delete_verts" => "delete",
+                    // Some name it only after the start of the list
+                    "material" => mode,
                     _ => "",
                 };
                 if let Some(axis) = ["x_scale", "y_scale", "z_scale"].iter().position(|s| *s == first)

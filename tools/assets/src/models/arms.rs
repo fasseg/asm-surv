@@ -59,7 +59,16 @@ const HOLDS: &[Hold] = &[
 
 /// Clips of the arms: `idle` and `aim` as rough poses of the whole arm, then the holds.
 pub fn skeleton() -> Skeleton {
-    let h = &CAST.survivor;
+    let mut s = holds(&CAST.survivor);
+    for (name, from) in [("idle", "grip_open"), ("aim", "grip_pistol")] {
+        let frames = s.clips.iter().find(|c| c.name == from).expect("listed above").frames.clone();
+        s.clips.push(Clip { name: name.into(), looped: true, frames });
+    }
+    s
+}
+
+/// The holds of somebody's hands.
+pub fn holds(h: &Human) -> Skeleton {
     let mut s = h.arm_skeleton();
     let bind = s.bind();
     s.clips = HOLDS
@@ -74,14 +83,10 @@ pub fn skeleton() -> Skeleton {
             Clip { name: hold.name.into(), looped: true, frames }
         })
         .collect();
-    for (name, from) in [("idle", "grip_open"), ("aim", "grip_pistol")] {
-        let frames = s.clips.iter().find(|c| c.name == from).expect("listed above").frames.clone();
-        s.clips.push(Clip { name: name.into(), looped: true, frames });
-    }
     s
 }
 
-/// The same holds for bodies, `arms` is `skeleton()`.
+/// The same holds for bodies, `arms` is `holds` or `skeleton`.
 pub fn body_clips(arms: &Skeleton, body: &Skeleton) -> Vec<Clip> {
     let hands: Vec<(usize, usize)> =
         ["l", "r"].iter().flat_map(|s| (body.find(&format!("thumb1_{s}"))..=body.find(&format!("grip_{s}"))).map(|i| (i, arms.find(&body.bones[i].name)))).collect();
@@ -448,7 +453,7 @@ fn skin_paint(p: Vec3, n: Vec3) -> Touch {
 
 pub fn paint(name: &str) -> Option<(Paint, u64)> {
     let paint: Paint = match name {
-        "arms_first_person" => Arc::new(skin_paint),
+        "arms_first_person" | "arms_bare" => Arc::new(skin_paint),
         "arms_gloves" => Arc::new(|p, n| glove_paint(p, n, false)),
         "arms_gauntlets" => Arc::new(|p, n| glove_paint(p, n, true)),
         n if n.starts_with("arms_sleeve_") => Arc::new(sleeve_paint),
@@ -529,7 +534,7 @@ const CUFF: (f32, f32) = (0.035, 0.078);
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
-        "arms_first_person" => {
+        "arms_first_person" | "arms_bare" => {
             b.skeleton = Some(ARMS);
             let id = Mat::register(Mat {
                 name: "skin_arms".into(),
@@ -539,7 +544,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 rough: 0.56,
                 ..Mat::default()
             });
-            b.mat_id(id).add_raw(simplify(&CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045), 14000));
+            b.mat_id(id);
+            if name == "arms_first_person" {
+                b.add_raw(simplify(&CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045), 14000));
+            } else {
+                // The rest of an arm without a sleeve, reaching a bit under the skin of the hand
+                let mut m = CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 > CUFF.1 + 0.02);
+                m.pos.iter_mut().zip(&m.nrm).for_each(|(p, n)| *p -= *n * 0.0004);
+                b.add_raw(simplify(&m, 4000));
+            }
         }
         "arms_gloves" | "arms_gauntlets" => {
             b.skeleton = Some(ARMS);
@@ -559,7 +572,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 plates(b);
             }
         }
-        "arms_sleeve_shirt" => sleeves(b, "cotton_worn", 0.0055, 0.0062, 1.0),
+        "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0),
         "arms_sleeve_coat" => sleeves(b, "canvas_olive", 0.0105, 0.0085, 0.75),
         "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6),
         "arms_sleeve_exo" => {

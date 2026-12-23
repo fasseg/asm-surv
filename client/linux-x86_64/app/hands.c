@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include "app/hands.h"
-#include "app/held.h"
+#include "app/human.h"
 
 /* Everything happens in camera space at full size: x right, y up, -z ahead. It is drawn shrunk towards
    the eye, which looks the same and keeps the hands out of walls. */
@@ -85,7 +85,8 @@ static void take(const sim *s, int item) {
 
 static void dress(const player *p, const content *c) {
     static const struct { const char *worn, *arms; } sleeves[] = { { "wear_coat", "arms_sleeve_coat" }, { "wear_hazmat", "arms_sleeve_hazmat" }, { "wear_exosuit", "arms_sleeve_exo" } };
-    const char *sleeve = "arms_sleeve_shirt", *glove = 0;
+    const look_parts l = look_of(p->look);
+    const char *sleeve = l.woman ? "arms_bare" : "arms_sleeve_shirt", *glove = 0;             /* she wears short sleeves */
     for (int i = 0; i < WEAR_COUNT; i++) {
         if (stack_empty(&p->worn[i])) continue;
         const int m = c->items[p->worn[i].item].model;
@@ -96,6 +97,8 @@ static void dress(const player *p, const content *c) {
     }
     const int want = assets_model(sleeve), hand = glove ? assets_model(glove) : -1;
     if (want != h.sleeve_model) { rig_free(&h.sleeve); h.sleeve_model = want; if (want >= 0) rig_create(&h.sleeve, want, TINT_INDOOR); }
+    vis_tint(&h.arms.v, look_skin_tint(l));
+    vis_tint(&h.sleeve.v, !strcmp(sleeve, "arms_bare") ? look_skin_tint(l) : !strcmp(sleeve, "arms_sleeve_shirt") ? look_shirt_tint(l) : TINT_INDOOR);
     if (hand != h.glove_model) { rig_free(&h.glove); h.glove_model = hand; if (hand >= 0) rig_create(&h.glove, hand, TINT_INDOOR); }
 }
 

@@ -78,13 +78,21 @@ Geometry of rigid parts with a bone is in model space too, so they use the same 
 `wear_*` models use the skeleton of `char_survivor` and are drawn with the pose of the wearer. `wear_jeans` is
 his own pair, hidden under anything that covers the legs. `wear_coat` has the skeleton `coat`: the same bones
 and then the skirt's, which `client/linux-x86_64/app/human.c` moves.
+
+Players: `char_<man|woman>_<face>_<skin>` with four faces and three skins, and `hair_<man|woman>_<0..5>` worn like clothes.
+`hair_*_cap` lies flat and goes under hoods and helmets. `wear_*_w` is the gear for her, on the skeleton `biped_woman`
+(`wear_coat_w`: `coat_woman`). The first three parts of a player are the shirt, the irises and the brows, lashes and beard.
+Those and the hair are light grey: the game tints the instances by the look (`look_of` in `common/sim/sim.h`, the colours
+are in `human.c`). `arms_first_person`, `arms_bare` (her sleeve) and `arms_sleeve_shirt` are tinted in the same way.
+Parts with the same geometry share it, so several meshes may name the same vertices and parts the same skin vertices.
+
 Bipeds have extra bones `grip_r` and `grip_l`: `world(grip_r)` puts a handheld model's grip into the
 fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 
 | Skeleton | Used by | Bones | Clips |
 |---|---|---|---|
-| `biped`, `biped_heavy`, `mutant` | people, mutant, all `wear_*` (`biped`) | 63, one layout | idle walk run attack hit die jump swing aim shoot crouch, `biped` also grip_* |
-| `coat` | `wear_coat` | those of `biped`, then skirt_fl skirt_fr skirt_bl skirt_br, each followed by its lower part `_low` | idle |
+| `biped`, `biped_heavy`, `mutant`, `biped_woman` | people, mutant, all `wear_*` (`biped`) and `wear_*_w` (`biped_woman`) | 63, one layout | idle walk run attack hit die jump swing aim shoot crouch, `biped` and `biped_woman` also grip_* |
+| `coat`, `coat_woman` | `wear_coat`, `wear_coat_w` | those of `biped`, then skirt_fl skirt_fr skirt_bl skirt_br, each followed by its lower part `_low` | idle |
 | `arms` | all `arms_*` | root, upper_arm lower_arm twist hand grip, thumb1..3 index1..3 middle1..3 ring1..3 little1..3, each with `_l` or `_r` | grip_*, idle, aim |
 | `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum cam_u cam_l cable_a cable_b pouch | none |
 | `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |

@@ -13,6 +13,7 @@ vis vis_create(int pak_model, vec3 pos, quat rot, float scale, u32 tint);
 vis vis_create_content(int content_model, vec3 pos, float yaw, float scale, u32 tint);
 void vis_move(const vis *v, vec3 pos, quat rot, float scale);
 void vis_tint(const vis *v, u32 tint);
+void vis_tint_part(const vis *v, u32 part, u32 tint);
 void vis_free(vis *v);
 u32 vis_used(void);
 

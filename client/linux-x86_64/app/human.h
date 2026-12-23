@@ -18,9 +18,10 @@ typedef struct human_state {
 } human_state;
 
 typedef struct human {
-    rig body, jeans, worn[WEAR_COUNT];
+    rig body, hair, jeans, worn[WEAR_COUNT];
     rig held; thing thing; xform inside, held_at; float size;
     u16 held_item, worn_item[WEAR_COUNT];
+    u32 look; int cover;                                    /* what body and clothes were made for; what is left of the hair, see dress */
     int shown, fresh;                                       /* all zero = nobody. fresh: something on him has no pose yet */
     gait_ease ease;
     /* Eased: the drawn string, the hand at it, seconds at full draw, since the shot, until the next arrow is on the string */
@@ -38,6 +39,10 @@ int human_due(const human *h, float dist, u32 who, u32 frame);
 /* Shows him this frame. pose 0 keeps the last pose, see human_due. */
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose);
 void human_free(human *h);
+
+/* The colours of a look, for the arms one sees of oneself */
+u32 look_skin_tint(look_parts l);
+u32 look_shirt_tint(look_parts l);
 
 /* Wearables are modelled where they sit on the body. This is their middle, at part `up` of their height. */
 vec3 worn_middle(const vis *v, float up);

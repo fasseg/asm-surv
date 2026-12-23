@@ -20,12 +20,57 @@ int human_due(const human *h, float dist, u32 who, u32 frame) {
 
 void human_free(human *h) {
     if (!h->shown) return;
-    rig_free(&h->body); rig_free(&h->jeans); rig_free(&h->held);
+    rig_free(&h->body); rig_free(&h->hair); rig_free(&h->jeans); rig_free(&h->held);
     for (int i = 0; i < WEAR_COUNT; i++) rig_free(&h->worn[i]);
     h->shown = 0;
 }
 
-static int wears(const human *h, int slot, const char *model) { return h->worn[slot].v.count && !strcmp(g_assets.models[h->worn[slot].v.model].name, model); }
+/* --- looks. The models are light grey where these go, a tint can only darken. Linear 0xBBGGRR --- */
+static const u32 hair_tints[LOOK_HAIR_TINTS] = { 0x060708, 0x090e17, 0x122038, 0x4585bf, 0x0d216b, 0x55595c };       /* black, dark brown, brown, blond, red, grey */
+static const u32 eye_tints[LOOK_EYES] = { 0x0f214d, 0xbf8059, 0x408059, 0x9e9e99 };                                  /* brown, blue, green, grey */
+static const u32 shirt_tints[LOOK_SHIRTS] = { 0x2b1f1a, 0x475459, 0x12174d, 0x17291f, 0x2e5473, 0x171717, 0x38331a, 0x1a263d };
+static const u32 skin_tints[2][LOOK_SKINS] = { { 0xffffff, 0x8f9694, 0x292f3b }, { 0xfff2d9, 0xbfcfc4, 0x1f2430 } };  /* of the arms, against the light man's */
+enum { PART_SHIRT, PART_IRIS, PART_FACE_HAIR };             /* the first parts of char_man_* and char_woman_*, see FORMAT.md */
+
+u32 look_skin_tint(look_parts l) { return TINT_INDOOR & skin_tints[l.woman][l.skin]; }
+u32 look_shirt_tint(look_parts l) { return shirt_tints[l.shirt]; }
+
+/* Whether this is worn there, in his size or in hers */
+static int wears(const human *h, int slot, const char *model) {
+    if (!h->worn[slot].v.count) return 0;
+    const char *name = g_assets.models[h->worn[slot].v.model].name;
+    const size_t n = strlen(model);
+    return !strncmp(name, model, n) && (!name[n] || !strcmp(name + n, "_w"));
+}
+
+/* The model of an item for this body */
+static int worn_model(const content *c, u16 item, int woman) {
+    const u16 id = c->items[item].model;
+    if (id >= c->model_count || g_assets.model_of[id] == NONE16) return -1;
+    char name[48];
+    snprintf(name, sizeof name, "%s_w", c->models[id].id);
+    const int hers = woman ? assets_model(name) : -1;
+    return hers >= 0 ? hers : g_assets.model_of[id];
+}
+
+static void embody(human *h, u32 look) {
+    const look_parts l = look_of(look);
+    char name[40];
+    /* The gait goes on where the old body was */
+    const rig old = h->body;
+    rig_free(&h->body); rig_free(&h->jeans);
+    for (int i = 0; i < WEAR_COUNT; i++) { rig_free(&h->worn[i]); h->worn_item[i] = NONE16; }
+    snprintf(name, sizeof name, "char_%s_%d_%d", l.woman ? "woman" : "man", l.face, l.skin);
+    const int model = assets_model(name);
+    rig_create(&h->body, model < 0 ? assets_model("char_survivor") : model, TINT_DEFAULT);
+    h->body.motion = old.motion; h->body.phase = old.phase;
+    if (model >= 0) {
+        vis_tint_part(&h->body.v, PART_SHIRT, 0x80000000u | shirt_tints[l.shirt]);
+        vis_tint_part(&h->body.v, PART_IRIS, 0x80000000u | eye_tints[l.eyes]);
+        vis_tint_part(&h->body.v, PART_FACE_HAIR, 0x80000000u | hair_tints[l.hair_tint]);
+    }
+    h->look = look; h->cover = -1; h->fresh = 1;
+}
 
 static void dress(human *h, const content *c, const human_state *st) {
     if (h->held_item != st->held) {
@@ -39,18 +84,34 @@ static void dress(human *h, const content *c, const human_state *st) {
         /* From outside a pistol is aimed with the other hand around the first */
         if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.02f, -0.012f); }
     }
+    if (h->look != st->look || !h->body.v.count) embody(h, st->look);
+    const look_parts l = look_of(h->look);
     for (int i = 0; i < WEAR_COUNT; i++) {
         const u16 w = st->worn[i];
         if (w == h->worn_item[i]) continue;
         rig_free(&h->worn[i]);
         h->worn_item[i] = w;
-        if (w != NONE16 && g_assets.model_of[c->items[w].model] != NONE16) rig_create(&h->worn[i], g_assets.model_of[c->items[w].model], TINT_DEFAULT);
+        const int model = w == NONE16 ? -1 : worn_model(c, w, l.woman);
+        if (model >= 0) rig_create(&h->worn[i], model, TINT_DEFAULT);
         h->fresh = 1;                                           /* new clothes have no pose yet */
+    }
+    /* Under a hood or a helmet the hair lies flat, in a closed one nobody sees it */
+    enum { HAIR_FULL, HAIR_FLAT, HAIR_NONE };
+    const int cover = wears(h, WEAR_HEAD, "wear_helmet_sealed") ? HAIR_NONE
+                    : wears(h, WEAR_HEAD, "wear_hood") || wears(h, WEAR_HEAD, "wear_helmet_scrap") || wears(h, WEAR_HEAD, "wear_helmet_combat") ? HAIR_FLAT : HAIR_FULL;
+    if (cover != h->cover) {
+        char name[40];
+        rig_free(&h->hair);
+        h->cover = cover;
+        if (cover == HAIR_FLAT) snprintf(name, sizeof name, "hair_%s_cap", l.woman ? "woman" : "man");
+        else snprintf(name, sizeof name, "hair_%s_%d", l.woman ? "woman" : "man", l.hair);
+        const int model = cover == HAIR_NONE ? -1 : assets_model(name);
+        if (model >= 0) { rig_create(&h->hair, model, 0x80000000u | hair_tints[l.hair_tint]); h->fresh = 1; }
     }
     /* What is covered would only come through where the cloth folds */
     const int bare = !wears(h, WEAR_LEGS, "wear_trousers") && !wears(h, WEAR_TORSO, "wear_hazmat") && !wears(h, WEAR_TORSO, "wear_exosuit");
     if (!bare) rig_free(&h->jeans);
-    else if (!h->jeans.v.count) { rig_create(&h->jeans, assets_model("wear_jeans"), TINT_DEFAULT); h->fresh = 1; }
+    else if (!h->jeans.v.count) { rig_create(&h->jeans, assets_model(l.woman ? "wear_jeans_w" : "wear_jeans"), TINT_DEFAULT); h->fresh = 1; }
 }
 
 /* --- arms --- */
@@ -58,7 +119,11 @@ enum { UPPER, LOWER, TWIST, HAND, GRIP, ARM_BONES };
 static struct { int skeleton, arm[2][ARM_BONES], leg[2], hips; vec3 rest[2][ARM_BONES]; } bones = { .skeleton = -1 };
 
 static void find_bones(int skeleton) {
+    /* Men and women take turns in a crowd */
+    static typeof(bones) known[MAX_SKELETONS];
+    static u8 is_known[MAX_SKELETONS];
     if (bones.skeleton == skeleton) return;
+    if (skeleton < MAX_SKELETONS && is_known[skeleton]) { bones = known[skeleton]; return; }
     static const char *const names[ARM_BONES] = { "upper_arm", "lower_arm", "twist", "hand", "grip" };
     bone_pose rest[MAX_BONES_PER_RIG];
     bones.skeleton = skeleton;
@@ -72,6 +137,7 @@ static void find_bones(int skeleton) {
         bones.leg[right] = maxi(skeleton_bone(skeleton, right ? "upper_leg_r" : "upper_leg_l"), 0);
     }
     bones.hips = maxi(skeleton_bone(skeleton, "hips"), 0);
+    if (skeleton < MAX_SKELETONS) { known[skeleton] = bones; is_known[skeleton] = 1; }
 }
 
 static xform of_bone(const bone_pose *b) { return (xform){ b->pos, b->rot }; }
@@ -272,9 +338,8 @@ static int clip_of(const human *h, const human_state *st, int armed, int two_han
 void human_show(human *h, const content *c, const human_state *st, float dt, int pose) {
     if (!h->shown) {
         *h = (human){ .shown = 1, .fresh = 1, .held_item = NONE16, .swing = 10, .fired = 10, .natural = 1 };
-        h->held.slot = h->jeans.slot = -1;
+        h->held.slot = h->jeans.slot = h->hair.slot = h->body.slot = -1;
         for (int i = 0; i < WEAR_COUNT; i++) { h->worn[i].slot = -1; h->worn_item[i] = NONE16; }
-        rig_create(&h->body, assets_model("char_survivor"), TINT_DEFAULT);
         h->ease.hp = st->hp;
     }
     dress(h, c, st);
@@ -297,6 +362,7 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     if (posed) { find_bones(g_assets.models[h->body.v.model].skeleton); arms_pose(h, st, armed, two_hands, h->waited); }
     if (posed) h->fresh = 0;
     rig_show(&h->body, st->pos, q, 1, posed);
+    rig_follow(&h->hair, &h->body, st->pos, q, 1, posed);
     rig_follow(&h->jeans, &h->body, st->pos, q, 1, posed);
     for (int i = 0; i < WEAR_COUNT; i++) {
         if (posed && i == WEAR_TORSO && wears(h, i, "wear_coat")) coat_follow(h, &h->worn[i], st, st->pos, q, h->waited);
