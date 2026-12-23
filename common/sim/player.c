@@ -5,7 +5,7 @@
 #define RADIUS 0.35f
 #define GRAVITY 15.0f
 #define JUMP_SPEED 5.75f        /* 1.1 m with this gravity */
-#define REACH 3.2f
+#define REACH USE_REACH
 #define CLOSE_DISTANCE 5.0f
 
 static const char *const climate_parts[5] = { "climate_part_1", "climate_part_2", "climate_part_3", "climate_part_4", "climate_part_5" };
@@ -170,7 +170,8 @@ static void find_target(sim *s, u32 who) {
     const vec3 eye = player_eye(s, who), dir = look_dir(s->players[who].yaw, s->players[who].pitch);
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
     ray_hit hit;
-    if (phys_raycast(s->phys, eye, dir, REACH, BODY_SOLID, PHYS_NONE, &hit)) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
+    const int seen = phys_raycast(s->phys, eye, dir, AIM_REACH, BODY_SOLID, PHYS_NONE, &hit);
+    if (seen && hit.t <= REACH) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
     /* Only what is around: the lists come in rising order, so of two things at the same distance the first slot wins as ever */
     u16 list[256];
     const int creatures = near_creatures(s, eye, REACH + 4, list, COUNT(list));
@@ -200,6 +201,7 @@ static void find_target(sim *s, u32 who) {
         if (at >= 0 && at <= REACH && at < best) { best = at; t = (sim_target){ BODY_DROP, i, d->pos, v3_mul(dir, -1), at }; }
     }
     aim_near(s, who, eye, dir, &t);
+    if (t.kind == BODY_NONE && seen && hit.kind == BODY_PIECE) t = (sim_target){ hit.kind, hit.owner, hit.pos, hit.normal, hit.t };
     s->players[who].target = t;
 }
 
@@ -361,7 +363,7 @@ static void interact(sim *s, u32 who) {
     switch (t.kind) {
     case BODY_DROP: take_drop(s, who, t.index); return;
     case BODY_NODE: node_pick(s, who, t.index); return;
-    case BODY_PIECE: use_piece(s, who, t.index, 0); return;
+    case BODY_PIECE: if (target_far(&t)) break; use_piece(s, who, t.index, 0); return;
     case BODY_LOOT:
         if (t.index >= MAX_CONTAINERS || !s->containers[t.index].used || !may_open(s, who, t.index)) return;
         fill_loot(s, t.index);

@@ -319,7 +319,7 @@ static const char *prompt(sim *s, char *name, size_t size) {
     const sim_target *t = &me()->target;
     const content *c = s->c;
     name[0] = 0;
-    switch (t->kind) {
+    switch (target_far(t) ? BODY_NONE : t->kind) {
     case BODY_NODE:
         snprintf(name, size, "%s", c->nodes[s->layout->nodes[t->index].type].name);
         return node_prompt(s, t);
@@ -392,7 +392,7 @@ static void crosshair(sim *s) {
     if (own) ui_text(cx, cy + 82, 16, faint, CENTER, lock);
     /* Health of what is under the crosshair */
     float hp = -1;
-    if (me()->target.kind == BODY_PIECE && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
+    if (me()->target.kind == BODY_PIECE && !target_far(&me()->target) && s->pieces[me()->target.index].used) hp = s->pieces[me()->target.index].hp / s->c->pieces[s->pieces[me()->target.index].def].hp;
     if (me()->target.kind == BODY_CREATURE) hp = creature_health(s, me()->target.index);
     if (me()->target.kind == BODY_NODE) {
         const node_spawn *n = &s->layout->nodes[me()->target.index];

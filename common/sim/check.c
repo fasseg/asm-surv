@@ -203,7 +203,7 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
         return a == REFUSE_NOT_YOURS || b == REFUSE_NOT_YOURS ? REFUSE_NOT_YOURS : a ? a : b;
     }
     case CMD_INTERACT:                           /* whatever the server found under their crosshair */
-        return p->target.kind == BODY_PIECE && p->target.index < (u32)s->piece_top && s->pieces[p->target.index].used ? use_check(s, who, p->target.index) : REFUSE_NONE;
+        return p->target.kind == BODY_PIECE && !target_far(&p->target) && p->target.index < (u32)s->piece_top && s->pieces[p->target.index].used ? use_check(s, who, p->target.index) : REFUSE_NONE;
     case CMD_CREW:                               /* who may do what in a crew is crew business (people.c): nothing there is evidence */
         if (!s->rules.online) return REFUSE_VALUE;
         if (cmd->a >= CREW_ACTS) return REFUSE_INDEX;

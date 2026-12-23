@@ -196,7 +196,7 @@ static const char *const lock_names[LOCK_KINDS] = { "you and your crew", "only y
 
 const char *piece_lock_hint(const sim *s, char *text, size_t size) {
     const sim_target *t = &me()->target;
-    if (!s->rules.online || t->kind != BODY_PIECE || t->index >= (u32)s->piece_top) return 0;
+    if (!s->rules.online || t->kind != BODY_PIECE || target_far(t) || t->index >= (u32)s->piece_top) return 0;
     const piece *p = &s->pieces[t->index];
     if (!p->used || p->owner == NOBODY || p->lock >= LOCK_KINDS || !lockable(s, p) || !sim_may(s, g.me, t->index, RIGHT_LOCK)) return 0;
     snprintf(text, size, "L  Who may use it: %s", lock_names[p->lock]);
