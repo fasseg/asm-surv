@@ -55,6 +55,8 @@ typedef enum doing_kind { DOING_NONE, DOING_EMOTE /* arg: emote_kind */, DOING_P
                           DOING_SIT, DOING_LIE, DOING_COUNT } doing_kind;
 typedef enum emote_kind { EMOTE_WAVE, EMOTE_POINT, EMOTE_CHEER, EMOTE_CLAP, EMOTE_SHRUG, EMOTE_SIT, EMOTE_COUNT } emote_kind;
 extern const char *const emote_names[EMOTE_COUNT];   /* lower case, as the console and the wheel show them */
+extern const float emote_seconds[EMOTE_COUNT];       /* how long each is shown. 0: until something ends it */
+extern const float doing_seconds[DOING_COUNT];       /* the same for what is over by itself */
 
 typedef struct player {
     u8 used, online;                       /* used: the slot belongs to somebody. online: in the world right now */
@@ -88,6 +90,14 @@ typedef struct player {
     u64 vanish_at, fight_until;            /* ticks. fight_until: hurt a player or was hurt by one until 5 minutes before */
     u64 since;                             /* the tick they came into the world */
     u64 unstuck_at; vec3 unstuck_pos; float unstuck_health;   /* CMD_UNSTUCK waits until then, standing there unharmed */
+    /* How they look and what they are seen doing (doing.c). For show, except that who sits or lies stays put */
+    u32 look;                              /* sim_look_of their key. 0: nobody asked yet, only in a game alone */
+    u8 doing, doing_arg;                   /* doing_kind. arg: which emote; WORK: 1 at a device, 0 in a box; LIE: 1 in a bed, 0 on the ground */
+    u8 hits, hit_from;                     /* counts every blow taken, and from where the last came: 0 front, 1 right, 2 back, 3 left */
+    u64 doing_since, doing_until;          /* ticks. until 0: no end of its own */
+    u32 seat;                              /* piece they sit or lie on, + 1 */
+    float seat_yaw; vec3 stood;            /* where the body faces meanwhile, and where it goes back to */
+    u64 seat_pause;                        /* no seat and no bed again before this tick */
 } player;
 
 /* Somebody who has joined this world at some time: who they are, their crew, and while they are away all that is theirs.
@@ -212,6 +222,7 @@ typedef enum cmd_kind {
     CMD_INTERACT /* whatever sim_target points at */, CMD_RELOAD, CMD_RESPAWN, CMD_SLEEP,
     /* Online only */
     CMD_LOCK /* a piece, b lock_kind */, CMD_CREW /* a crew_act, b person, text */, CMD_UNSTUCK /* to the shore, after standing still unharmed */,
+    CMD_EMOTE /* a emote_kind */,
     CMD_COUNT } cmd_kind;
 /* who: the player that gives the order. trusted: the host's own console, which may place and connect things from
  * anywhere; it skips the checks of sim_cmd_check. Whoever takes commands off the network sets it to 0. */
@@ -372,6 +383,8 @@ u32 station_user(const sim *s, u32 device);                /* the person whose w
 int sim_may_open(const sim *s, u32 who, u32 device);
 void station_left(sim *s, u32 who);                        /* they close the station they had open: with no work left in it, it is free again */
 const char *claim_problem(const sim *s, u32 who, vec3 pos, int def);   /* why that player may not build there, 0 if they may */
+void person_look(player *p);                               /* gives a look to whoever has none yet */
+void person_key(player *p, const u8 id[32]);               /* this player is the one with that key */
 void people_first(sim *s);                                 /* sim.c: the record of player 0 of a new game */
 void people_recount(sim *s);                               /* what everybody owns, from the pieces */
 void people_tick(sim *s);                                  /* bodies that vanish, unstuck, who owns what after crews changed, decay */
@@ -430,6 +443,18 @@ void player_hurt(sim *s, u32 who, float amount, vec3 from);                  /* 
 /* --- player.c: movement, aiming, target --- */
 void player_tick(sim *s, u32 who, const sim_input *in);
 vec3 player_eye(const sim *s, u32 who);
+/* doing.c */
+u32 sim_look_of(const u8 id[32]);                                            /* the same for a key everywhere, never 0 */
+int piece_is_seat(const content *c, u32 def);
+int player_rests(const player *p);                                           /* sits or lies: the body stays where it is */
+void player_do(sim *s, u32 who, doing_kind what, u32 arg, float seconds);    /* 0 seconds: no end of its own */
+void player_sit(sim *s, u32 who, u32 piece);
+void player_lie(sim *s, u32 who);
+void player_rise(sim *s, u32 who);                                           /* ends whatever it is; the body goes back where it stood */
+void player_emote(sim *s, u32 who, u32 emote);
+void player_deed(sim *s, u32 who, cmd_kind kind);                            /* another deed ends an emote */
+void doing_hit(sim *s, u32 who, vec3 from);
+void doing_tick(sim *s, u32 who, const sim_input *in);
 void player_command(sim *s, u32 who, const sim_cmd *cmd);                    /* interact, use piece, close, sleep */
 void player_drop_corpse(sim *s, u32 who);                                    /* bag, worn items and queued inputs into corpse containers */
 int raid_near(const sim *s, vec3 pos);                                       /* a raid is on at a base around here */

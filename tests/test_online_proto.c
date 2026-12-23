@@ -8,15 +8,15 @@ typedef union any {
     proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
     item_stack stack; proto_things things; net_thing thing; proto_shots shots;
-    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person;
+    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person; own_show show;
     proto_hush hush; proto_mates mates; proto_folk folk; net_person who; net_crew crew_; net_base base; proto_bans bans; proto_case case_;
 } any;
 enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
        K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS,
-       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, KINDS };
+       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, K_SHOW, KINDS };
 static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
                                                  "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots",
-                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case" };
+                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case", "own looks" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -47,6 +47,7 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_PANEL: proto_own_panel_x(b, &m->panel, c); break;
     case K_SHOTS: proto_shots_x(b, &m->shots, c); break;
     case K_PERSON: proto_own_person_x(b, &m->person); break;
+    case K_SHOW: proto_own_show_x(b, &m->show); break;
     case K_HUSH: proto_hush_x(b, &m->hush); break;
     case K_MATES: proto_mates_x(b, &m->mates); break;
     case K_FOLK: proto_folk_x(b, &m->folk); break;
@@ -102,7 +103,7 @@ static void make(rng *r, int kind, any *m) {
     case K_SELF:
         m->self = (proto_self){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .ground_normal = v3(0, 1, 0), .stamina = some(r, 0, 100), .fall_speed = some(r, 0, 30),
                                 .swing = some(r, 0, 1), .reload = some(r, 0, 3), .draw = some(r, 0, 1), .grounded = rng_u32(r) & 1, .crouching = rng_u32(r) & 1, .sprinting = rng_u32(r) & 1,
-                                .in_water = rng_u32(r) & 1, .dead = rng_u32(r) & 1, .sleeping = rng_u32(r) & 1, .hotbar = (u8)(rng_u32(r) % HOTBAR) };
+                                .in_water = rng_u32(r) & 1, .dead = rng_u32(r) & 1, .sleeping = rng_u32(r) & 1, .rests = rng_u32(r) & 1, .hotbar = (u8)(rng_u32(r) % HOTBAR) };
         break;
     case K_BODY:
         m->body = (proto_body){ .life = { .health = some(r, 0, 100), .food = some(r, 0, 100), .water = some(r, 0, 100), .body_temp = some(r, 30, 41), .wetness = some(r, 0, 100), .toxicity = some(r, 0, 100),
@@ -118,8 +119,12 @@ static void make(rng *r, int kind, any *m) {
         break;
     case K_PLAYER: case K_CREATURE:
         m->actor = (net_actor){ .pos = somewhere(r), .vel = v3(some(r, -9, 9), some(r, -30, 9), some(r, -9, 9)), .yaw = some(r, -3, 3), .pitch = kind == K_PLAYER ? some(r, -1.5f, 1.5f) : 0,
-                                .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u8)rng_u32(r), .anim = (u8)(rng_u32(r) % 16),
+                                .def = kind == K_PLAYER ? some_item(r) : (u16)(rng_u32(r) % (u32)C.creature_count), .flags = (u16)(rng_u32(r) % (kind == K_PLAYER ? 512 : 256)), .anim = kind == K_PLAYER ? 0 : (u8)(rng_u32(r) % 16),
                                 .draw = kind == K_PLAYER ? (u8)(rng_u32(r) % 16) : 0, .empty = kind == K_PLAYER && rng_u32(r) % 2 };
+        if (kind == K_PLAYER) {
+            m->actor.look = rng_u32(r); m->actor.hits = (u8)rng_u32(r); m->actor.hit_from = (u8)(rng_u32(r) % 4); m->actor.doing = (u8)(rng_u32(r) % DOING_COUNT);
+            if (m->actor.doing) { m->actor.doing_arg = (u8)(rng_u32(r) % 8); m->actor.doing_since = (u16)rng_u32(r); }
+        }
         for (int i = 0; i < WEAR_COUNT; i++) m->actor.worn[i] = kind == K_PLAYER ? some_item(r) : 0;
         break;
     case K_STACK: m->stack = some_stack(r); break;
@@ -179,6 +184,11 @@ static void make(rng *r, int kind, any *m) {
     case K_HUSH: m->hush.tenths = rng_u32(r) % 6001; break;
     case K_MATES: m->mates.count = rng_u32(r) % (CREW_SIZE + 1); for (u32 i = 0; i < m->mates.count; i++) { m->mates.slot[i] = (u8)(rng_u32(r) % MAX_PLAYERS); m->mates.pos[i] = somewhere(r); } break;
     case K_FOLK: m->folk = (proto_folk){ rng_u32(r) % FK_COUNT, rng_u32(r) % (PROTO_FOLK + 1) }; break;
+    case K_SHOW:
+        memset(&m->show, 0, sizeof m->show);
+        m->show.look = rng_u32(r); m->show.hits = (u8)rng_u32(r); m->show.hit_from = (u8)(rng_u32(r) % 4); m->show.doing = (u8)(rng_u32(r) % DOING_COUNT);
+        if (m->show.doing) { m->show.doing_arg = (u8)(rng_u32(r) % 8); m->show.since = some64(r); m->show.until = rng_u32(r) % 2 ? some64(r) : 0; m->show.yaw = some(r, -3, 3); m->show.stood = somewhere(r); }
+        break;
     case K_WHO: m->who = (net_person){ .index = rng_u32(r) % MAX_PEOPLE, .used = rng_u32(r) % 4 != 0, .slot = NOBODY };
         if (m->who.used) { m->who.here = rng_u32(r) & 1; if (m->who.here) m->who.slot = (u16)(rng_u32(r) % MAX_PLAYERS); m->who.crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)); snprintf(m->who.name, NAME_SIZE, "%s", rng_u32(r) % 2 ? "Ada" : "Bob the Builder ~{}"); }
         break;
@@ -260,10 +270,14 @@ static void test_values(void) {
         CHECK(fabsf(back.actor.pos.x - m.actor.pos.x) < 0.005f && fabsf(back.actor.pos.y - m.actor.pos.y) < 0.009f && fabsf(back.actor.pos.z - m.actor.pos.z) < 0.005f);
         CHECK(fabsf(remainderf(back.actor.yaw - m.actor.yaw, 2 * PI_F)) < 0.002f && fabsf(back.actor.pitch - m.actor.pitch) < 0.004f);
         CHECK(back.actor.def == m.actor.def && !memcmp(back.actor.worn, m.actor.worn, sizeof m.actor.worn) && back.actor.flags == m.actor.flags && back.actor.anim == m.actor.anim && back.actor.draw == m.actor.draw && back.actor.empty == m.actor.empty);
+        CHECK(back.actor.look == m.actor.look && back.actor.hits == m.actor.hits && back.actor.hit_from == m.actor.hit_from && back.actor.doing == m.actor.doing && back.actor.doing_arg == m.actor.doing_arg && back.actor.doing_since == m.actor.doing_since);
+        make(&r, K_SHOW, &m);
+        get(K_SHOW, &back, buf, put(K_SHOW, &m, buf, sizeof buf), &C);
+        CHECK(!memcmp(&back.show, &m.show, sizeof m.show));
         /* The own body: bit for bit, the prediction replays on it */
         make(&r, K_SELF, &m);
         get(K_SELF, &back, buf, put(K_SELF, &m, buf, sizeof buf), &C);
-        CHECK(!memcmp(&back.self.pos, &m.self.pos, sizeof(vec3)) && !memcmp(&back.self.vel, &m.self.vel, sizeof(vec3)) && back.self.stamina == m.self.stamina && back.self.hotbar == m.self.hotbar);
+        CHECK(!memcmp(&back.self.pos, &m.self.pos, sizeof(vec3)) && !memcmp(&back.self.vel, &m.self.vel, sizeof(vec3)) && back.self.stamina == m.self.stamina && back.self.hotbar == m.self.hotbar && back.self.rests == m.self.rests && back.self.sleeping == m.self.sleeping);
         /* Inputs: what proto_input_snap makes of them is what arrives, and snapping twice changes nothing */
         make(&r, K_INPUT, &m);
         for (u32 i = 0; i < m.input.count; i++) proto_input_snap(&m.input.in[i]);
@@ -432,6 +446,8 @@ static void test_fuzz(int rounds) {
         if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
         if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
         if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PEOPLE))); }
+        if (kind == K_SHOW) CHECK(back.show.doing < DOING_COUNT && back.show.doing_arg < 8 && back.show.hit_from < 4 && isfinite(back.show.yaw));
+        if (kind == K_PLAYER) CHECK(back.actor.doing < DOING_COUNT && back.actor.doing_arg < 8 && back.actor.hit_from < 4 && back.actor.flags < 512);
         if (kind == K_PERSON) CHECK((back.person.person == NONE16 || back.person.person < MAX_PEOPLE) && back.person.crew <= MAX_CREWS && back.person.invite <= MAX_CREWS && back.person.grace_crew <= MAX_CREWS && back.person.grace_person <= MAX_PEOPLE);
         if (kind == K_MATES) { CHECK(back.mates.count <= CREW_SIZE); for (u32 i = 0; i < back.mates.count; i++) CHECK(back.mates.slot[i] < MAX_PLAYERS && fabsf(back.mates.pos[i].x) <= WORLD_HALF && fabsf(back.mates.pos[i].z) <= WORLD_HALF); }
         if (kind == K_FOLK) CHECK(back.folk.kind < FK_COUNT && back.folk.count <= PROTO_FOLK);

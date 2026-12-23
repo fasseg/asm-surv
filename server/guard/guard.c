@@ -16,7 +16,7 @@ static const struct { const char *name; float weight, half_life, cap; u8 hard; }
 #define PROVEN_AT 95.0f         /* hard evidence only: five events, one bug in our client must not convict */
 
 static const struct { float per_second, burst; } rates[RATE_COUNT] = {
-    [RATE_ACT] = { 15, 30 }, [RATE_BAG] = { 30, 80 }, [RATE_BUILD] = { 12, 30 }, [RATE_CHAT] = { 0.7f, 5 } };
+    [RATE_ACT] = { 15, 30 }, [RATE_BAG] = { 30, 80 }, [RATE_BUILD] = { 12, 30 }, [RATE_CHAT] = { 0.7f, 5 }, [RATE_SHOW] = { 1, 5 } };
 
 #define INPUT_BURST 15.0f       /* a quarter of a second may arrive late */
 #define CLOCK_WINDOW (10 * GUARD_HZ)

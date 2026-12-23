@@ -28,7 +28,7 @@ typedef enum evidence {
 
 typedef enum verdict { VERDICT_CLEAR, VERDICT_SUSPECT, VERDICT_CASE, VERDICT_PROVEN } verdict;
 typedef enum guard_role { ROLE_PLAYER, ROLE_ADMIN, ROLE_WARDEN } guard_role;    /* wardens: the owner's agents that go after cases */
-typedef enum rate_class { RATE_ACT, RATE_BAG, RATE_BUILD, RATE_CHAT, RATE_COUNT } rate_class;
+typedef enum rate_class { RATE_ACT, RATE_BAG, RATE_BUILD, RATE_CHAT, RATE_SHOW, RATE_COUNT } rate_class;
 
 typedef struct guard_rules {
     u8 watch;           /* collect evidence at all */

@@ -8,7 +8,7 @@
 #include "net/proto.h"
 #include "net/interest.h"
 
-enum { SNAP_RING = 64, SNAP_ENTRIES = 192, SNAP_GROUP_BYTES = 12 };
+enum { SNAP_RING = 64, SNAP_ENTRIES = 192, SNAP_GROUP_BYTES = 16 };
 
 typedef struct replica { u32 hash[AG_COUNT]; u16 seq[AG_COUNT]; u16 prio; u8 known, again; } replica;   /* again: groups, or SNAP_GONE, that got lost */
 typedef struct snap_entry { u16 id; u8 groups; } snap_entry;

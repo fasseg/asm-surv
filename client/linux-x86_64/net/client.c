@@ -10,9 +10,10 @@ enum { SAMPLES = 6, DELAY = 6 /* ticks the others are shown in the past: 100 ms 
 
 typedef struct sample { u32 tick; vec3 pos, vel; } sample;
 typedef struct actor {
-    u8 have, count, hurt;
+    u8 have, count, hits;
     u32 stamp[AG_COUNT], floor;     /* floor: it left with this snapshot, older news of it are void */
     net_actor now;                  /* the newest of every group */
+    u32 since;                      /* players: the tick what they do began, in full */
     sample s[SAMPLES];              /* oldest first */
     vec3 pos, vel; float yaw, pitch, health, anim_time;   /* as shown */
     u8 moving, shown, anim_shown;
@@ -26,7 +27,8 @@ struct client {
     u64 seed, terrain, layout;
     sim_rules rules;
     u32 me, tick;
-    u8 attached, clocked, any_snap, any_body, any_world, own_parts, god, settled;
+    u8 attached, clocked, any_snap, any_body, any_world, god, settled;
+    u16 own_parts;
     u64 entered;                            /* the server's tick when we came in, in full */
     own_person self;                        /* what PM_OWN last said of us */
     u32 hush;                               /* tenths of a second the server wants silence for, until somebody asked */
@@ -235,15 +237,18 @@ static void show(client *cl) {
         if (!s) continue;
         player *const p = &s->players[i];
         if (!here) { p->used = p->online = 0; continue; }
-        if (!p->used) { const u16 who = p->person; *p = cl->blank; p->person = who; a->health = 100; a->hurt = a->now.anim; }      /* who it is may have been told before it came into sight */
+        if (!p->used) { const u16 who = p->person; *p = cl->blank; p->person = who; a->health = 100; a->hits = a->now.hits; }      /* who it is may have been told before it came into sight */
         p->used = p->online = 1;
         p->body.pos = a->pos; p->body.vel = a->vel; p->body.grounded = (a->now.flags & ACT_GROUNDED) != 0;
         p->yaw = a->yaw; p->pitch = a->pitch;
         p->crouching = (a->now.flags & ACT_CROUCH) != 0; p->sprinting = (a->now.flags & ACT_SPRINT) != 0; p->in_water = (a->now.flags & ACT_WATER) != 0;
-        p->life.dead = (a->now.flags & ACT_DEAD) != 0;
+        p->life.dead = (a->now.flags & ACT_DEAD) != 0; p->life.sleeping = (a->now.flags & ACT_ASLEEP) != 0;
+        p->look = a->now.look; p->hits = a->now.hits; p->hit_from = a->now.hit_from;
+        /* in our count of the server's ticks: s->tick less the time the others are shown late */
+        p->doing = a->now.doing; p->doing_arg = a->now.doing_arg; p->doing_since = s->tick - (u64)maxi((i32)(at - a->since), 0); p->doing_until = 0; p->seat_yaw = p->yaw;
         p->draw = (float)a->now.draw / 15; p->swing = a->now.flags & ACT_SWING ? 0.2f : 0;
         /* Nobody learns another's health. A blow shows as a dip that heals by itself, which is all the body animation asks for */
-        if (a->hurt != a->now.anim) { a->hurt = a->now.anim; a->health = maxf(a->health - 12, 20); }
+        if (a->hits != a->now.hits) { a->hits = a->now.hits; a->health = maxf(a->health - 12, 20); }
         a->health = minf(a->health + 2 * SIM_DT, 100);
         p->life.health = a->health;
         p->hotbar = 0;
@@ -528,11 +533,11 @@ static int folk_in(client *cl, bitio *b) {
 }
 
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
-    bits_uint(b, &parts, 1, 255);
+    bits_uint(b, &parts, 1, OWN_ALL);
     memset(&m, 0, sizeof m);
     if (parts & OWN_BAG) proto_own_bag_x(b, &m.bag, c);
     if (parts & OWN_CRAFT) proto_own_craft_x(b, &m.craft, c);
@@ -542,9 +547,10 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_BOX) proto_own_box_x(b, &m.box, c);
     if (parts & OWN_PANEL) proto_own_panel_x(b, &m.panel, c);
     if (parts & OWN_PERSON) proto_own_person_x(b, &m.self);
+    if (parts & OWN_SHOW) proto_own_show_x(b, &m.show);
     if (b->bad || bits_left(b) >= 1) return -1;
     cl->n.own++;
-    cl->own_parts |= (u8)parts;
+    cl->own_parts |= (u16)parts;
     if (!s) return 0;
     player *const p = &s->players[cl->me];
     if (parts & OWN_BAG) for (int i = 0; i < OWN_SLOTS; i++) if (m.bag.mask >> i & 1) *(i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS]) = m.bag.slot[i];
@@ -576,6 +582,11 @@ static int own_in(client *cl, bitio *b) {
             d->queue[i].recipe = m.panel.q[i].count ? m.panel.q[i].recipe : NONE16; d->queue[i].count = m.panel.q[i].count; d->queue[i].who = m.panel.q[i].who;
             memcpy(d->queue[i].inputs, m.panel.q[i].inputs, sizeof d->queue[i].inputs);
         }
+    }
+    if (parts & OWN_SHOW) {
+        p->look = m.show.look; p->hits = m.show.hits; p->hit_from = m.show.hit_from;
+        p->doing = m.show.doing; p->doing_arg = m.show.doing_arg; p->doing_since = m.show.since; p->doing_until = m.show.until; p->seat = 0;
+        if (player_rests(p)) { p->seat_yaw = m.show.yaw; p->stood = m.show.stood; }
     }
     if (parts & OWN_PERSON) {
         p->person = m.self.person; p->unstuck_at = m.self.unstuck_at; p->fight_until = m.self.fight_until;
@@ -674,8 +685,12 @@ static void snapshot(client *cl, bitio *b) {
             switch (1 << g) {
             case AG_MOVE: a->now.pos = in.pos; a->now.vel = in.vel; push(a, tick); cl->n.player_moves += kind == NK_PLAYER; break;
             case AG_LOOK: a->now.yaw = in.yaw; a->now.pitch = in.pitch; break;
-            case AG_GEAR: a->now.def = in.def; memcpy(a->now.worn, in.worn, sizeof in.worn); break;
-            default: a->now.flags = in.flags; a->now.anim = in.anim; a->now.draw = in.draw; a->now.empty = in.empty; break;
+            case AG_GEAR: a->now.def = in.def; a->now.look = in.look; memcpy(a->now.worn, in.worn, sizeof in.worn); break;
+            default:
+                a->now.flags = in.flags; a->now.anim = in.anim; a->now.draw = in.draw; a->now.empty = in.empty;
+                a->now.doing = in.doing; a->now.doing_arg = in.doing_arg; a->now.doing_since = in.doing_since; a->now.hits = in.hits; a->now.hit_from = in.hit_from;
+                a->since = tick - (u16)((u16)tick - in.doing_since);
+                break;
             }
         }
     }

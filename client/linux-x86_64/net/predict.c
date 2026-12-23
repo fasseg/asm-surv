@@ -36,6 +36,9 @@ void predict_correct(predict *p, sim *s, u32 me, const proto_self *self, u32 ack
     b->swing = self->swing; b->reload = self->reload; b->draw = self->draw;
     b->crouching = self->crouching; b->sprinting = self->sprinting; b->in_water = self->in_water;
     b->life.dead = self->dead; b->life.sleeping = self->sleeping; b->hotbar = self->hotbar;
+    /* Whether the body is held comes with every state, how it sits a moment later (OWN_SHOW) */
+    if (!self->rests && player_rests(b)) { b->doing = b->doing_arg = 0; b->doing_until = 0; }
+    else if (self->rests && !player_rests(b)) { b->doing = self->sleeping ? DOING_LIE : DOING_SIT; b->doing_arg = self->sleeping; b->doing_since = s->tick; b->doing_until = 0; b->seat = 0; b->seat_yaw = b->yaw; if (v3_dist(b->stood, self->pos) > 3) b->stood = before; }
     p->acked = ack;
     /* What the server has not seen yet happens again on top of its state; nobody hears it twice */
     const int events = s->event_count;

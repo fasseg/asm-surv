@@ -59,7 +59,7 @@ struct server {
     snap_cache cache;
     vec3 (*past_player)[MAX_PLAYERS], (*past_creature)[MAX_CREATURES], kept_player[MAX_PLAYERS], kept_creature[MAX_CREATURES];
     things *th;
-    u8 hurt[MAX_PLAYERS], moved[MAX_CREATURES];
+    u8 moved[MAX_CREATURES];
     u32 ctop;                       /* the most creature slots the world ever used: nobody looks further */
     sim_cmd cmds[SV_CMDS]; int cmd_count;
     server_stats n;
@@ -440,6 +440,7 @@ static rate_class class_of(u32 kind) {
     switch (kind) {
     case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: case CMD_LINK: case CMD_UNLINK: case CMD_LOCK: return RATE_BUILD;
     case CMD_MOVE_STACK: case CMD_DROP_STACK: case CMD_SELECT_HOTBAR: case CMD_QUICK_MOVE: case CMD_SORT_BAG: case CMD_ATTACH_PART: case CMD_DETACH_PART: return RATE_BAG;
+    case CMD_EMOTE: return RATE_SHOW;                /* everybody around is told */
     default: return RATE_ACT;
     }
 }
@@ -781,7 +782,6 @@ static int small_sound(u32 kind) { return kind == EV_FOOTSTEP || kind == EV_JUMP
 
 static void events_out(server *sv) {
     sim *const s = sv->s;
-    for (int k = 0; k < s->event_count; k++) if (s->events[k].kind == EV_PLAYER_HURT && s->events[k].who < MAX_PLAYERS) sv->hurt[s->events[k].who]++;
     if (!s->event_count) return;
     for (int i = 0; i < SV_SESSIONS; i++) {
         session *const x = &sv->sess[i];
@@ -905,7 +905,6 @@ static void tell(server *sv) {
         snap_actor_of_player(s, i, &a);
         const session *o = of(sv, i);
         if (o && o->aim) a.flags |= ACT_AIM;
-        a.anim = sv->hurt[i] & 15;
         snap_wire_make(&sv->cache.players[i], &a, NK_PLAYER);
     }
     sv->ctop = (u32)clampi(maxi((int)sv->ctop, s->creature_top), 0, MAX_CREATURES);
@@ -925,7 +924,7 @@ static void tell(server *sv) {
             static own_seen next;
             u8 msg[8192];
             const u32 len = own_make(s, x->slot, &x->own, &next, msg, sizeof msg);
-            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (msg[1] + 1u) >> k & 1; }
+            if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (((msg[1] | (u32)msg[2] << 8) & 511) + 1) >> k & 1; }
             else if (!len) x->own = next;
         }
         if ((now + x->slot) % 20 == 3) {
@@ -1039,7 +1038,7 @@ server *server_create(const server_config *cfg) {
     if (cfg->host.identity) { const u64 a = sec_hash64(cfg->host.identity->sk, "player ids 1", 12), c = sec_hash64(cfg->host.identity->sk + 16, "player ids 2", 12); memcpy(sv->id_key, &a, 8); memcpy(sv->id_key + 8, &c, 8); }
     bans_load(sv);
     /* The character the world was made with waits for its owner */
-    if (cfg->owner) memcpy(s->players[0].id, cfg->owner, SEC_KEY);
+    if (cfg->owner) person_key(&s->players[0], cfg->owner);
     for (u32 i = 0; i < MAX_PLAYERS; i++) { sim_player_leave(s, i); sv->of_player[i] = -1; }
     sv->content_hash = proto_content_hash(cfg->c);
     sv->terrain_hash = proto_terrain_hash(s->ground);

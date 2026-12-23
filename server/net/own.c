@@ -111,11 +111,19 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
     if (!seen->any || self.person != o->person || self.crew != o->crew || self.invite != o->invite || self.grace_crew != o->grace_crew || self.grace_person != o->grace_person || self.rights != o->rights
         || self.pieces != o->pieces || self.devices != o->devices || self.joined != o->joined || self.invited != o->invited || self.grace_until != o->grace_until || self.unstuck != o->unstuck
         || self.unstuck_at != o->unstuck_at || self.fight_until != o->fight_until || self.founder_seen != o->founder_seen) { parts |= OWN_PERSON; next->person = self; }
+    own_show show = { .look = p->look, .doing = p->doing, .hits = p->hits, .hit_from = p->hit_from };
+    if (p->doing) {
+        show.doing_arg = p->doing_arg; show.since = p->doing_since; show.until = p->doing_until;
+        if (player_rests(p)) { show.yaw = p->seat_yaw; show.stood = p->stood; }
+    }
+    const own_show *const w = &seen->show;
+    if (!seen->any || show.look != w->look || show.doing != w->doing || show.doing_arg != w->doing_arg || show.hits != w->hits || show.hit_from != w->hit_from
+        || show.since != w->since || show.until != w->until || show.yaw != w->yaw) { parts |= OWN_SHOW; next->show = show; }
     if (!parts) return 0;
 
     bitio b = bits_writer(buf, cap);
     bits_uint(&b, &type, 0, 255);
-    bits_uint(&b, &parts, 1, 255);
+    bits_uint(&b, &parts, 1, OWN_ALL);
     if (parts & OWN_BAG) proto_own_bag_x(&b, &bag, 0);
     if (parts & OWN_CRAFT) proto_own_craft_x(&b, &craft, s->c);
     if (parts & OWN_KNOW) proto_own_know_x(&b, &know, s->c);
@@ -124,5 +132,6 @@ u32 own_make(const sim *s, u32 who, const own_seen *seen, own_seen *next, u8 *bu
     if (parts & OWN_BOX) proto_own_box_x(&b, &open, 0);
     if (parts & OWN_PANEL) proto_own_panel_x(&b, &panel, s->c);
     if (parts & OWN_PERSON) proto_own_person_x(&b, &self);
+    if (parts & OWN_SHOW) proto_own_show_x(&b, &show);
     return b.bad ? 0 : (u32)bits_size(&b);
 }

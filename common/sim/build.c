@@ -1059,6 +1059,7 @@ static void drink(sim *s, u32 who, u32 i, device *v) {
         l->infection = minf(100, l->infection + litres * 16);
     }
     sim_emit_by(s, who, EV_DRINK, s->pieces[i].pos, NONE32, NONE16, litres);
+    player_do(s, who, DOING_DRINK, 0, doing_seconds[DOING_DRINK]);
 }
 
 /* Locked: said to the player and written down as a refusal. Trying a handle is no offence */

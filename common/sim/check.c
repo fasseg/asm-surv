@@ -210,6 +210,7 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
         if (cmd->a != CREW_INVITE && cmd->a != CREW_REMOVE && cmd->a != CREW_HAND_OVER) return REFUSE_NONE;
         return cmd->b >= MAX_PEOPLE ? REFUSE_INDEX : s->people[cmd->b].used ? REFUSE_NONE : REFUSE_GONE;
     case CMD_UNSTUCK: return s->rules.online ? REFUSE_NONE : REFUSE_VALUE;
+    case CMD_EMOTE: return cmd->a < EMOTE_COUNT ? REFUSE_NONE : REFUSE_INDEX;
     case CMD_SORT_BAG: case CMD_CLOSE: case CMD_RELOAD: case CMD_RESPAWN: case CMD_SLEEP: return REFUSE_NONE;
     case CMD_NONE: case CMD_COUNT: break;
     }

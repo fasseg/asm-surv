@@ -12,7 +12,7 @@ static const char *const climate_parts[5] = { "climate_part_1", "climate_part_2"
 
 vec3 player_eye(const sim *s, u32 who) {
     const player *const p = &s->players[who];
-    const float h = p->life.dead ? 0.3f : p->life.sleeping ? 0.5f : p->crouching ? 1.05f : 1.65f;
+    const float h = p->life.dead ? 0.3f : p->life.sleeping ? 0.5f : p->doing == DOING_SIT ? 1.2f : player_rests(p) ? 0.85f : p->crouching ? 1.05f : 1.65f;
     return v3_add(p->body.pos, v3(0, h, 0));
 }
 
@@ -214,12 +214,14 @@ static void go_to_sleep(sim *s, u32 who) {
     if (p->life.body_temp < 35.8f) { sim_message(s, who, "You are too cold to sleep"); return; }
     p->life.sleeping = 1;
     p->open_container = p->open_device = NONE32;
+    player_lie(s, who);
 }
 
 /* Doors, water and devices belong to build.c. The core and sleeping are ours. */
 static void use_piece(sim *s, u32 who, u32 index, int trusted) {
     if (index >= (u32)s->piece_top || !s->pieces[index].used || s->pieces[index].def >= s->c->piece_count || !near_player(s, who, s->pieces[index].pos)) return;
     const u8 kind = s->c->pieces[s->pieces[index].def].device;
+    if (piece_is_seat(s->c, s->pieces[index].def) && (trusted || sim_may(s, who, index, RIGHT_USE))) { player_sit(s, who, index); return; }
     if (kind == DEVICE_CLIMATE_CORE) { repair_core(s, who, &s->pieces[index]); return; }
     build_command(s, who, &(sim_cmd){ .kind = CMD_USE_PIECE, .who = (u8)who, .trusted = (u8)trusted, .a = index });
     if (kind == DEVICE_BED && !is_day(s) && s->players[who].bed_piece == index) go_to_sleep(s, who);
@@ -257,7 +259,7 @@ static void take_drop(sim *s, u32 who, u32 index) {
     const int before = d->stack.count, item = d->stack.item;
     slots_add(s->c, s->players[who].bag, BAG_SLOTS, &d->stack);
     const int taken = before - d->stack.count;
-    if (taken) sim_emit_to(s, who, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken);
+    if (taken) { sim_emit_to(s, who, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken); player_do(s, who, DOING_PICKUP, 0, doing_seconds[DOING_PICKUP]); }
     else sim_message(s, who, "Your bag is full");
     if (stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, (int)index); }
 }
@@ -277,6 +279,7 @@ static void drink_raw(sim *s, u32 who) {
     l->toxicity = minf(l->toxicity + 5, 100);
     if (rng_f(&s->rng) < 0.3f) l->infection = minf(l->infection + 8, 100);
     sim_emit_by(s, who, EV_DRINK, at, NONE32, NONE16, 0.3f);
+    player_do(s, who, DOING_DRINK, 0, doing_seconds[DOING_DRINK]);
 }
 
 /* What a dead player left behind is theirs to fetch, unless players may fight each other anyway. */
@@ -329,6 +332,7 @@ void player_command(sim *s, u32 who, const sim_cmd *cmd) {
     case CMD_USE_PIECE: use_piece(s, who, cmd->a, cmd->trusted); break;
     case CMD_CLOSE: station_left(s, who); s->players[who].open_container = s->players[who].open_device = NONE32; break;
     case CMD_SLEEP: go_to_sleep(s, who); break;
+    case CMD_EMOTE: player_emote(s, who, cmd->a); break;
     default: break;
     }
 }
@@ -359,13 +363,18 @@ void player_tick(sim *s, u32 who, const sim_input *in) {
     if (!isfinite(use.move_x)) use.move_x = 0;
     if (!isfinite(use.move_z)) use.move_z = 0;
     if (p->life.sleeping && (use.jump || fabsf(use.move_x) + fabsf(use.move_z) > 0.5f)) p->life.sleeping = 0;
+    doing_tick(s, who, &use);
     if (p->life.dead || p->life.sleeping) {
         p->body.vel = v3(0, 0, 0);
         p->sprinting = 0;
         p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32, .pos = p->body.pos, .normal = v3(0, 1, 0) };
         return;
     }
-    move(s, who, &use);
+    if (p->doing == DOING_SIT) { p->body.vel = v3(0, 0, 0); p->sprinting = p->crouching = 0; }
+    else {
+        if (player_rests(p)) use = (sim_input){ .yaw = use.yaw, .pitch = use.pitch };
+        move(s, who, &use);
+    }
     check_open(s, who);
     find_target(s, who);
 }

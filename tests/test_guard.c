@@ -139,6 +139,9 @@ static void test_limits(void) {
     guard *g = fresh(4); int ok = 0;
     for (int i = 0; i < 600; i++) { guard_tick(g); for (int k = 0; k < 10; k++) ok += guard_take_command(g, 0, RATE_BUILD); }
     CHECK(ok <= 30 + 12 * 10 + 1, "%d", ok);
+    ok = 0;
+    for (int i = 0; i < 600; i++) { guard_tick(g); ok += guard_take_command(g, 0, RATE_SHOW); }
+    CHECK(ok >= 10 && ok <= 5 + 10 + 1, "emotes: %d", ok);
     for (int i = 0; i < 10; i++) guard_tick(g);
     CHECK(rec(g)->count[EVI_FLOOD] >= 1, "%u", rec(g)->count[EVI_FLOOD]);
     CHECK(guard_rewind_ms(900, 40, 2, 100) < 165, "claims more than was measured");

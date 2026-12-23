@@ -4,10 +4,12 @@
 void snap_actor_of_player(const sim *s, u32 who, net_actor *a) {
     const player *p = &s->players[who];
     const item_stack *h = &p->bag[p->hotbar % HOTBAR];
-    *a = (net_actor){ .pos = p->body.pos, .vel = p->body.vel, .yaw = p->yaw, .pitch = p->pitch, .def = stack_empty(h) ? NONE16 : h->item };
+    *a = (net_actor){ .pos = p->body.pos, .vel = p->body.vel, .yaw = player_rests(p) ? p->seat_yaw : p->yaw, .pitch = p->pitch, .def = stack_empty(h) ? NONE16 : h->item,
+                      .look = p->look, .doing = p->doing, .doing_arg = p->doing_arg, .hits = p->hits, .hit_from = p->hit_from };
+    if (p->doing) a->doing_since = (u16)p->doing_since;
     for (int i = 0; i < WEAR_COUNT; i++) a->worn[i] = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
-    a->flags = (u8)((p->body.grounded ? ACT_GROUNDED : 0) | (p->crouching ? ACT_CROUCH : 0) | (p->life.dead ? ACT_DEAD : 0) | (p->draw > 0 ? ACT_AIM : 0) |
-                    (p->swing > 0 ? ACT_SWING : 0) | (p->sprinting ? ACT_SPRINT : 0) | (p->in_water ? ACT_WATER : 0));
+    a->flags = (u16)((p->body.grounded ? ACT_GROUNDED : 0) | (p->crouching ? ACT_CROUCH : 0) | (p->life.dead ? ACT_DEAD : 0) | (p->draw > 0 ? ACT_AIM : 0) |
+                    (p->swing > 0 ? ACT_SWING : 0) | (p->sprinting ? ACT_SPRINT : 0) | (p->in_water ? ACT_WATER : 0) | (p->life.sleeping ? ACT_ASLEEP : 0));
     /* any pull shows as one, and a full one as full */
     a->draw = (u8)ceilf(clampf(p->draw, 0, 1) * 15);
     a->empty = !stack_empty(h) && !h->charge;
@@ -93,7 +95,7 @@ int snap_build(snap_client *sc, const snap_job *j, u8 *out, int cap, u32 *tag) {
 
     proto_self self = { .pos = me->body.pos, .vel = me->body.vel, .ground_normal = me->body.ground_normal, .stamina = me->life.stamina, .fall_speed = me->fall_speed,
         .swing = me->swing, .reload = me->reload, .draw = me->draw, .grounded = me->body.grounded, .crouching = me->crouching, .sprinting = me->sprinting,
-        .in_water = me->in_water, .dead = me->life.dead, .sleeping = me->life.sleeping, .hotbar = me->hotbar % HOTBAR };
+        .in_water = me->in_water, .dead = me->life.dead, .sleeping = me->life.sleeping, .rests = (u8)player_rests(me), .hotbar = me->hotbar % HOTBAR };
     proto_self_x(&b, &self);
 
     /* The owner's own numbers and the sky: only when they changed, or got lost */

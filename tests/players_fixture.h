@@ -172,7 +172,7 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
         if (rng_below(r, 400) == 0) c.kind = CMD_SLEEP;
         if (s->rules.online) {                   /* buttons a game alone does not have; it draws no number for them either */
             const u32 k = rng_below(r, 900);
-            if (k < 60) c.kind = k < 20 ? CMD_LOCK : CMD_CREW; else if (k == 60) c.kind = CMD_UNSTUCK;
+            if (k < 60) c.kind = k < 20 ? CMD_LOCK : CMD_CREW; else if (k == 60) c.kind = CMD_UNSTUCK; else if (k < 80) c.kind = CMD_EMOTE;
         }
         if (p->life.dead) c.kind = CMD_RESPAWN;
         if (!(d->kinds & KIND(c.kind))) continue;
@@ -206,6 +206,7 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
         case CMD_TOGGLE_DEVICE: case CMD_UNLINK: c.a = dev; break;
         case CMD_SET_FILTER: c.a = dev; c.b = rng_below(r, 2) ? NONE16 : rng_below(r, (u32)C.item_count); break;
         case CMD_LINK: c.a = dev; c.b = rng_below(r, devices); c.n = rng_below(r, 3); break;
+        case CMD_EMOTE: c.a = rng_below(r, EMOTE_COUNT); break;
         case CMD_LOCK: c.a = aimed; c.b = rng_below(r, LOCK_KINDS); break;
         case CMD_CREW: {                         /* mostly founding, asking and saying yes; now and then somebody goes */
             static const u8 acts[] = { CREW_CREATE, CREW_INVITE, CREW_INVITE, CREW_INVITE, CREW_ACCEPT, CREW_ACCEPT, CREW_ACCEPT, CREW_ACCEPT, CREW_DECLINE, CREW_LEAVE, CREW_REMOVE, CREW_HAND_OVER };

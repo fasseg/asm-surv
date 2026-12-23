@@ -299,6 +299,18 @@ static int slot_for(sim *s) {
     return old;
 }
 
+/* Without a key they still differ: by their number */
+static u32 look_for(const player *p) {
+    u8 id[32] = { (u8)p->person, (u8)(p->person >> 8), 1 };
+    return sim_look_of(has_key(p->id) ? p->id : id);
+}
+void person_look(player *p) { if (!p->look) p->look = look_for(p); }
+void person_key(player *p, const u8 id[32]) {
+    if (p->look == look_for(p)) p->look = 0;     /* that was a look for somebody unknown */
+    memcpy(p->id, id, sizeof p->id);
+    person_look(p);
+}
+
 static int arrive(sim *s, const u8 *id, const char *name, int take) {
     int slot = 0;
     while (slot < MAX_PLAYERS && s->players[slot].used) slot++;
@@ -315,6 +327,7 @@ static int arrive(sim *s, const u8 *id, const char *name, int take) {
     player *const me = &s->players[slot];
     me->person = (u16)p; me->since = s->tick;
     if (has_key(id)) memcpy(me->id, id, sizeof me->id);
+    me->look = look_for(me);
     return slot;
 }
 
@@ -325,6 +338,7 @@ static void quiet(sim *s, u32 who) {
     station_left(s, who);
     p->open_container = p->open_device = NONE32;
     p->life.sleeping = 0;
+    player_rise(s, who);                         /* nobody blocks a chair by leaving */
     p->body.vel = v3(0, 0, 0);
     p->swing = p->reload = p->draw = 0;
     p->unstuck_at = 0;

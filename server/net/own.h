@@ -15,6 +15,7 @@ typedef struct own_seen {
     own_box box;
     own_panel panel;
     own_person person;
+    own_show show;
 } own_seen;
 
 /* Writes a PM_OWN message with what is new for `who`. Returns its length, 0 when there is nothing. `next` is what

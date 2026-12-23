@@ -146,7 +146,7 @@ void proto_self_x(bitio *b, proto_self *m) {
     vec_x(b, &m->pos); vec_x(b, &m->vel); vec_x(b, &m->ground_normal);
     F(m->stamina); F(m->fall_speed); F(m->swing); F(m->reload); F(m->draw);
     BITS_FLAG(b, m->grounded); BITS_FLAG(b, m->crouching); BITS_FLAG(b, m->sprinting); BITS_FLAG(b, m->in_water);
-    BITS_FLAG(b, m->dead); BITS_FLAG(b, m->sleeping); BITS_UINT(b, m->hotbar, 0, HOTBAR - 1);
+    BITS_FLAG(b, m->dead); BITS_FLAG(b, m->sleeping); BITS_FLAG(b, m->rests); BITS_UINT(b, m->hotbar, 0, HOTBAR - 1);
 }
 void proto_body_x(bitio *b, proto_body *m, const content *c) {
     survival *const l = &m->life;
@@ -173,12 +173,18 @@ void proto_actor_x(bitio *b, net_actor *a, int kind, u32 groups, const content *
     if (groups & AG_MOVE) { place_x(b, &a->pos); Q(a->vel.x, -40, 40, 9); Q(a->vel.y, -40, 40, 9); Q(a->vel.z, -40, 40, 9); }
     if (groups & AG_LOOK) { bits_angle(b, &a->yaw, 11); if (kind == NK_PLAYER) Q(a->pitch, -1.6f, 1.6f, 9); }
     if (groups & AG_GEAR) {
-        if (kind == NK_PLAYER) { item_x(b, &a->def, c); for (int i = 0; i < WEAR_COUNT; i++) item_x(b, &a->worn[i], c); }
+        if (kind == NK_PLAYER) { bits_uint(b, &a->look, 0, ~0u); item_x(b, &a->def, c); for (int i = 0; i < WEAR_COUNT; i++) item_x(b, &a->worn[i], c); }
         else { BITS_UINT(b, a->def, 0, MAX_CREATURE_DEFS - 1); if (!b->writing && c && a->def >= c->creature_count) { b->bad = 1; a->def = 0; } }
     }
     if (groups & AG_ACT) {
-        BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15);
-        if (kind == NK_PLAYER) { BITS_UINT(b, a->draw, 0, 15); BITS_FLAG(b, a->empty); } else if (!b->writing) a->draw = a->empty = 0;
+        if (kind == NK_PLAYER) {
+            BITS_UINT(b, a->flags, 0, 511); BITS_UINT(b, a->draw, 0, 15); BITS_FLAG(b, a->empty);
+            BITS_UINT(b, a->hits, 0, 255); BITS_UINT(b, a->hit_from, 0, 3);
+            u32 busy = a->doing != DOING_NONE;
+            bits_flag(b, &busy);
+            if (busy) { BITS_UINT(b, a->doing, 1, DOING_COUNT - 1); BITS_UINT(b, a->doing_arg, 0, 7); BITS_UINT(b, a->doing_since, 0, 0xffff); }
+            else if (!b->writing) a->doing = a->doing_arg = 0, a->doing_since = 0;
+        } else { BITS_UINT(b, a->flags, 0, 255); BITS_UINT(b, a->anim, 0, 15); }
     }
 }
 
@@ -329,6 +335,13 @@ void proto_own_person_x(bitio *b, own_person *m) {
     OPT16(m->person, MAX_PEOPLE); BITS_UINT(b, m->crew, 0, MAX_CREWS); BITS_UINT(b, m->invite, 0, MAX_CREWS); BITS_UINT(b, m->grace_crew, 0, MAX_CREWS); BITS_UINT(b, m->grace_person, 0, MAX_PEOPLE);
     bits_uint(b, &m->rights, 0, ~0u); BITS_VARINT(b, m->pieces); BITS_VARINT(b, m->devices);
     tick_x(b, &m->joined); tick_x(b, &m->invited); tick_x(b, &m->grace_until); tick_x(b, &m->unstuck); tick_x(b, &m->founder_seen); tick_x(b, &m->unstuck_at); tick_x(b, &m->fight_until);
+}
+void proto_own_show_x(bitio *b, own_show *m) {
+    bits_uint(b, &m->look, 0, ~0u); BITS_UINT(b, m->hits, 0, 255); BITS_UINT(b, m->hit_from, 0, 3);
+    BITS_UINT(b, m->doing, 0, DOING_COUNT - 1);
+    if (!m->doing) return;
+    BITS_UINT(b, m->doing_arg, 0, 7); tick_x(b, &m->since); tick_x(b, &m->until);
+    F(m->yaw); vec_x(b, &m->stood);
 }
 void proto_own_box_x(bitio *b, own_box *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);

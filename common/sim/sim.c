@@ -7,6 +7,8 @@
 #include <time.h>
 
 const char *const emote_names[EMOTE_COUNT] = { "wave", "point", "cheer", "clap", "shrug", "sit" };
+const float emote_seconds[EMOTE_COUNT] = { [EMOTE_WAVE] = 2.4f, [EMOTE_POINT] = 2, [EMOTE_CHEER] = 2.8f, [EMOTE_CLAP] = 3, [EMOTE_SHRUG] = 1.8f, [EMOTE_SIT] = 0 };
+const float doing_seconds[DOING_COUNT] = { [DOING_PICKUP] = 0.8f, [DOING_EAT] = 1.6f, [DOING_DRINK] = 1.4f };   /* a reload takes as long as it takes */
 
 /* --- events --- */
 
@@ -248,7 +250,7 @@ void player_start(sim *s, u32 who) {
 void sim_go_online(sim *s) {
     if (s->rules.online) return;
     s->rules.online = 1;
-    for (int i = 0; i < s->player_top; i++) { s->players[i].life.sleeping = 0; s->players[i].since = s->tick; }   /* no more skipping the night */
+    for (int i = 0; i < s->player_top; i++) { s->players[i].life.sleeping = 0; s->players[i].since = s->tick; person_look(&s->players[i]); }   /* no more skipping the night */
     bases_rebuild(s);
     people_recount(s);
 }
@@ -344,8 +346,10 @@ static void command(sim *s, const sim_cmd *sent) {
     }
     if (p->life.sleeping) { /* any deed wakes */
         p->life.sleeping = 0;
+        player_rise(s, who);
         if (cmd.kind == CMD_SLEEP) return;
     }
+    player_deed(s, who, cmd.kind);
     switch (cmd.kind) {
     case CMD_MOVE_STACK: case CMD_DROP_STACK: case CMD_USE_ITEM: case CMD_SELECT_HOTBAR: case CMD_QUICK_MOVE: case CMD_SORT_BAG:
     case CMD_ATTACH_PART: case CMD_DETACH_PART: case CMD_REPAIR: case CMD_DISMANTLE: items_command(s, who, &cmd); break;
@@ -353,7 +357,7 @@ static void command(sim *s, const sim_cmd *sent) {
     case CMD_RESEARCH: research_command(s, who, &cmd); break;
     case CMD_BUILD: case CMD_UPGRADE_PIECE: case CMD_REPAIR_PIECE: case CMD_REMOVE_PIECE: build_command(s, who, &cmd); break;
     case CMD_TOGGLE_DEVICE: case CMD_LINK: case CMD_UNLINK: case CMD_SET_FILTER: network_command(s, who, &cmd); break;
-    case CMD_INTERACT: case CMD_USE_PIECE: case CMD_CLOSE: case CMD_SLEEP: player_command(s, who, &cmd); break;
+    case CMD_INTERACT: case CMD_USE_PIECE: case CMD_CLOSE: case CMD_SLEEP: case CMD_EMOTE: player_command(s, who, &cmd); break;
     case CMD_RELOAD: combat_command(s, who, &cmd); break;
     case CMD_LOCK: case CMD_CREW: case CMD_UNSTUCK: people_command(s, who, &cmd); break;
     default: break;
@@ -463,6 +467,8 @@ static u64 hash_player(const player *p, u64 h) {
         h = hash_stacks(p->craft[i].inputs, 6, h);
     }
     MIX(p->known); MIX(p->studied); MIX(p->insight); MIX(p->cheats); MIX(p->stats);
+    MIX(p->look); MIX(p->doing); MIX(p->doing_arg); MIX(p->hits); MIX(p->hit_from); MIX(p->doing_since); MIX(p->doing_until);
+    MIX(p->seat); MIX(p->seat_yaw); MIX(p->stood); MIX(p->seat_pause);
     return h;
 }
 

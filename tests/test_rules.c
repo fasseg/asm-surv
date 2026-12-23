@@ -1380,8 +1380,34 @@ static void test_saved(void) {
     memset(key, 0x42, 32);
     CHECK(sim_player_join(S, key, "Third") == 2 && has(2, "plank") == 13 && S->players[2].skill[SKILL_BUILDING] == 6 && !strcmp(S->people[2].name, "Third"), "the one who was away comes back by their key");
     run(SECOND);
-    CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0 && crew_of(0) && S->people_top == 3, "and it is saved as version 3: %s", error);
+    CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0 && crew_of(0) && S->people_top == 3, "and it is saved as version 4: %s", error);
     damage(S, "tests/players_v2.sav", "PLR2PLYRPIEC", 160, "a version 2 save");
+    sim_destroy(S);
+
+    /* A save of version 3, before anybody had a look or was seen doing something (commit 910ace0): flat world of seed 78, pvp
+     * on, a night. Player 0 (no key) and 1 (key 0x51...) are the crew "Old hands"; pieces 1 a floor, 2 a chair of player 0's,
+     * 3 a bed roll in which player 1 sleeps; player 2 (key 0x52...) is away with 13 planks. */
+    {
+        size_t n = 0;
+        u8 *const head = read_all("tests/players_v3.sav", &n);
+        CHECK(n > 8 && head[4] == 3 && !head[5] && !head[6] && !head[7], "tests/players_v3.sav has to stay a version 3 file");
+        free(head);
+    }
+    S = world_flat(78);
+    memset(&D, 0, sizeof D);
+    CHECK(sim_load(S, "tests/players_v3.sav", error, sizeof error) == 0, "%s", error);
+    CHECK(S->rules.online && S->rules.pvp && S->player_top == 3 && S->piece_top == 4 && S->players[1].life.sleeping && S->players[1].bed_piece == 3 && crew_of(0) && crew_of(0) == crew_of(1) && !strcmp(crew_of(0)->name, "Old hands"));
+    for (u32 w = 1; w < 3; w++) { memset(key, 0x50 + (int)w, 32); CHECK(!memcmp(S->players[w].id, key, 32) && S->players[w].look == sim_look_of(key), "player %u gets the look of their key", w); }
+    CHECK(S->players[0].look && S->players[0].look != S->players[1].look && !S->players[0].doing && !S->players[1].doing && !S->players[2].doing && !S->players[1].seat);
+    run(2);
+    CHECK(S->players[1].life.sleeping && S->players[1].doing == DOING_LIE && S->players[1].doing_arg == 1 && S->players[1].seat == 4, "who slept lies in the bed now");
+    CHECK(sim_player_join(S, key, "Away") == 2 && has(2, "plank") == 13 && S->players[2].look == sim_look_of(key));
+    S->players[2].look = 1234567;                                      /* an admin's doing: kept */
+    const player was[2] = { S->players[1], S->players[2] };
+    const u64 as = sim_hash(S);
+    CHECK(sim_save(S, SAVE) == 0 && sim_load(S, SAVE, error, sizeof error) == 0 && sim_hash(S) == as, "%s", error);
+    CHECK(S->players[1].doing == DOING_LIE && S->players[1].seat == 4 && S->players[1].doing_since == was[0].doing_since && v3_dist(S->players[1].stood, was[0].stood) == 0 && S->players[2].look == 1234567);
+    damage(S, "tests/players_v3.sav", "PERSCREWPIEC", 160, "a version 3 save");
     sim_destroy(S);
 
     /* And the single player game of version 1 */
@@ -1406,7 +1432,7 @@ static void test_saved(void) {
     if (nowhere >= 0) { dup2(err, 2); close(nowhere); }
     close(err);
     sim_destroy(S);
-    printf("  saved: persons, crews, locks, records, bodies that linger and their graves come back as they were; versions 1 and 2 load\n");
+    printf("  saved: persons, crews, locks, records, bodies that linger and their graves come back as they were; versions 1 to 3 load\n");
 }
 
 int main(void) {

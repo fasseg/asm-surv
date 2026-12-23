@@ -1,6 +1,7 @@
 /* Save files: a header, then chunks of { tag, size, crc, payload }, little endian.
  * Indices into content are saved as they are, next to a table of the ids they stood for, and translated by id when loading.
  * One xfer_* function per struct both writes and reads, so the two can't drift apart.
+ * Version 4 adds how a player looks and what they are seen doing: older ones get the look of their key and stand up.
  * Version 3 has one chunk per person: everybody who was ever here, in the world or away, with what is theirs; and the
  * crews, the locks, who holds which base. Version 2 had one chunk per player slot and no more people than slots: there
  * the slot is the person. Version 1 knew one player: it loads as player 0 of a single-player game.
@@ -14,7 +15,7 @@
 #include <unistd.h>
 #undef link
 
-enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 3, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
+enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 4, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
 #define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
 /* CH_PLAYER and CH_KNOWN are version 1 only. CH_PLAYERS stands for the player chunks of version 2, CH_PEOPLE for those of
  * version 3: one per player or person */
@@ -185,6 +186,13 @@ static void xfer_whole_player(io *f, player *p) {
     xfer_marks(f, T_RESEARCH, p->known, MAX_RESEARCH); xfer_marks(f, T_ITEM, p->studied, MAX_ITEMS);
 }
 
+/* New with version 4 */
+static void xfer_show(io *f, player *p) {
+    X(p->look); X(p->doing); below(f, p->doing, DOING_COUNT); X(p->doing_arg); below(f, p->doing_arg, 8);
+    X(p->hits); X(p->hit_from); below(f, p->hit_from, 4); X(p->doing_since); X(p->doing_until);
+    X(p->seat); below(f, p->seat, MAX_PIECES + 1); F(p->seat_yaw); position(f, &p->stood); X(p->seat_pause);
+}
+
 /* One player of a version 2 file: the slot and what is in it. */
 static void xfer_player2(io *f, sim *s, u32 *slot) {
     X(*slot); below(f, *slot, MAX_PLAYERS);
@@ -214,6 +222,7 @@ static void xfer_person(io *f, sim *s, u32 *index) {
     }
     xfer_whole_player(f, p);
     X(p->leaving); below(f, p->leaving, 2); X(p->vanish_at); X(p->fight_until); X(p->since); X(p->unstuck_at); position(f, &p->unstuck_pos); F(p->unstuck_health);
+    if (f->version >= 4) xfer_show(f, p);
 }
 
 static void xfer_crew(io *f, crew *c) {
@@ -742,6 +751,8 @@ static void mend_people(sim *n, u32 version) {
         sim_name_clean(name, q->name, NAME_SIZE); memcpy(q->name, name, NAME_SIZE);
         player *const p = q->slot < MAX_PLAYERS ? &n->players[q->slot] : &q->saved;
         p->used = 1; p->person = (u16)i;
+        if (n->rules.online && version < 4) person_look(p);
+        if (p->seat && !n->pieces[p->seat - 1].used) p->seat = 0;
         if (q->slot >= MAX_PLAYERS) { q->slot = NOBODY; p->online = 0; }
         if (!p->online) { p->leaving = 0; p->open_device = p->open_container = NONE32; }
         if (p->bed_piece != NONE32 && !n->pieces[p->bed_piece].used) p->bed_piece = NONE32;

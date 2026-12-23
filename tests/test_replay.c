@@ -894,7 +894,7 @@ static void script(void) {
         say(ME(S)->life.sleeping ? "asleep" : "no sleep");
         for (int i = 0; i < 1500 && ME(S)->life.sleeping; i++) step();
         order_kind(CMD_SLEEP, 0, 0, 0);
-        wait(30);
+        wait(60);
         through_door(0);
     }
 
@@ -1023,7 +1023,7 @@ static void old_save_shared(void) {
     FILE *file = fopen(save_path, "rb");
     u8 start[8] = { 0 };
     if (file) { if (fread(start, 1, sizeof start, file) != sizeof start) start[4] = 0; fclose(file); }
-    CHECK(start[4] == 3, "saved as version %d", start[4]);
+    CHECK(start[4] == 4, "saved as version %d", start[4]);
     sim *again = make_world(4242);
     CHECK(sim_load(again, save_path, error, sizeof error) == 0 && sim_hash(again) == hash && again->player_top == 2 && again->rules.online, "the opened game, saved and loaded: %s", error);
     sim_destroy(again);

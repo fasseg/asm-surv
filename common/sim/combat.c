@@ -67,7 +67,12 @@ static int trace(const sim *s, vec3 o, vec3 d, float max_t, int by, u32 who, u32
             const player *p = &s->players[i];
             if (!player_active(s, i) || p->life.dead || (by && i == who)) continue;
             if (by && s->rules.online && !may_hurt(s, who, i)) continue;
-            const float t = ray_cylinder(o, d, p->body.pos, PLAYER_RADIUS, player_height(s, i), out->t);
+            float t = ray_cylinder(o, d, p->body.pos, PLAYER_RADIUS, player_height(s, i), out->t);
+            /* Who lies is hit where he is seen as well: along the bed, not only over its middle */
+            for (int k = -1; k <= 1 && p->doing == DOING_LIE; k += 2) {
+                const float end = ray_cylinder(o, d, v3_mad(p->body.pos, look_dir(p->seat_yaw, 0), 0.6f * (float)k), PLAYER_RADIUS, 0.45f, out->t);
+                if (end >= 0 && (t < 0 || end < t)) t = end;
+            }
             if (t >= 0 && t < out->t) *out = (strike){ BODY_PLAYER, i, t, v3_mad(o, d, t), v3_mul(d, -1) };
         }
     }
@@ -155,7 +160,9 @@ void explosion(sim *s, vec3 pos, float radius, float damage, u32 by) {
         if (!player_active(s, i) || s->players[i].life.dead) continue;
         const vec3 mid = v3_add(s->players[i].body.pos, v3(0, player_height(s, i) * 0.5f, 0));
         const float d = maxf(v3_dist(mid, from) - PLAYER_RADIUS, 0);
-        if (d < radius && may_hurt(s, by, i) && sees_point(s, from, mid, PHYS_NONE, BODY_NONE, 0)) {
+        /* the chair he sits on is no cover */
+        const u32 seat = s->players[i].seat, under = seat && seat <= (u32)s->piece_top ? s->pieces[seat - 1].body : PHYS_NONE;
+        if (d < radius && may_hurt(s, by, i) && sees_point(s, from, mid, under, BODY_NONE, 0)) {
             float dmg = damage * (1 - d / radius);
             if (!by_player) dmg = shield_absorb(s, mid, dmg);
             if (dmg > 0) player_damage(s, i, dmg, DMG_EXPLOSIVE, pos, by);
@@ -555,6 +562,7 @@ static int reload_begin(sim *s, u32 who) {
     if (st->charge >= magazine_size(&w) || !ready) return 0;
     p->reload = (w.v[STAT_reload] > 0 ? w.v[STAT_reload] : 2) * (1 - 0.25f * combat_skill(s, who));
     sim_emit_by(s, who, EV_RELOAD, player_eye(s, who), NONE32, st->item, p->reload);
+    player_do(s, who, DOING_RELOAD, 0, p->reload);
     return 1;
 }
 

@@ -210,6 +210,7 @@ int player_give(sim *s, u32 who, item_stack st) {
     slots_add(s->c, p->bag, BAG_SLOTS, &st);
     const int kept = before - st.count;
     if (kept) sim_emit_to(s, who, EV_PICKUP, p->body.pos, (u32)item, (u16)item, (float)kept);
+    if (kept && p->swing <= 0) player_do(s, who, DOING_PICKUP, 0, doing_seconds[DOING_PICKUP]);     /* what an axe brings in nobody bends down for */
     if (st.count) drop_spawn(s, st, v3_add(p->body.pos, v3(0, 0.5f, 0)), v3(0, 0, 0));
     return kept;
 }

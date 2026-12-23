@@ -78,6 +78,7 @@ static void die_now(sim *s, u32 who) {
     l->health = 0;
     l->dead = 1;
     l->sleeping = 0;
+    p->doing = p->doing_arg = 0; p->seat = 0;         /* he falls where he sat */
     p->open_container = p->open_device = NONE32;
     p->stats.deaths++;
     sim_emit_by(s, who, EV_PLAYER_DIED, p->body.pos, 0, 0, 0);
@@ -98,6 +99,7 @@ void player_hurt(sim *s, u32 who, float points, vec3 from) {
     p->life.sleeping = 0;
     sim_event *const e = sim_emit_by(s, who, EV_PLAYER_HURT, p->body.pos, 0, 0, points);
     e->pos2 = from;
+    doing_hit(s, who, from);
     drain(s, who, points);
 }
 
@@ -165,6 +167,7 @@ int consume_item(sim *s, u32 who, u32 slot) {
     if (d->splint > 0) l->fracture = 0;
     if (stale && rng_f(&s->rng) < 0.3f) l->infection = clampf(l->infection + 15, 0, 100);
     sim_emit_by(s, who, eats ? EV_EAT : drinks ? EV_DRINK : EV_HEAL, p->body.pos, st->item, st->item, 0);
+    if (eats || drinks) player_do(s, who, eats ? DOING_EAT : DOING_DRINK, 0, doing_seconds[eats ? DOING_EAT : DOING_DRINK]);
     const float heal = d->heal;
     st->count--;
     if (!st->count) *st = EMPTY_STACK;
