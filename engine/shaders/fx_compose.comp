@@ -93,7 +93,10 @@ vec3 applyFog(Globals g, Fx fx, vec3 color, vec2 uv, vec3 dir, float viewZ, floa
         return color + f.rgb * near_;
     }
     const float amount = 1.0 - exp(-heightFog(e, g.camPos, dir, min(dist, 9000.0)));
-    const vec3 fog = hazeColor(g, e, fx, dir);
+    // The air of a room is lit as little as the room is: a dark one would be full of bright haze. What is far
+    // is seen through the air out there
+    const float here = indoorAir(fx, g.camPos).a, there = indoorAir(fx, g.camPos + dir * dist).a;
+    const vec3 fog = hazeColor(g, e, fx, dir) * mix(0.5 * (here + there), there, min(dist / 24.0, 1.0));
     return mix(color, fog, amount);
 }
 
