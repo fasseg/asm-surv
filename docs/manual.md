@@ -166,7 +166,7 @@ A Raised bed needs the research of the same name, 8 planks, 4 clay and 2 bones. 
 - **Scout drones** watch for about 3 seconds, then call others and come down to sting. A few stings later they rise and watch again, so there is time to hide behind trees or walls. While one stings it is within reach of an axe. They see in the dark.
 - **Assault drones** kill in seconds. In your first four days neither scouts nor raids bring them anywhere but to the desert and the highland, and never within 700 m of the camp. **Mutants** and **Heavy scavengers** keep away from the camp for the first two days.
 
-Whatever bites stops an arm's length away and faces you. A heavy blow staggers it, but not twice in a row: it will bite back.
+A red arc at the edge of the view shows where a blow came from. The name and health of what you fight stand at the top of the screen. Whatever bites stops an arm's length away and faces you. A heavy blow staggers it, but not twice in a row: it will bite back.
 
 Crouching nearly halves the distance from which you are seen, and darkness helps too. A torch in your hand cancels the darkness. Running is heard at 16 m, walking at 7, crouching at 2. A pipe pistol is heard at 90 m, a bow at 6.
 
@@ -208,7 +208,7 @@ Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poi
 
 ## Death
 
-All you carried and wore stays in "Your remains" where you died. It does not vanish. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
+The screen says what killed you. All you carried and wore stays in "Your remains" where you died. It does not vanish, and until you have fetched it the compass and the map show "Your things" with the distance. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
 
 ## The climate station
 
