@@ -338,7 +338,7 @@ static void coat_follow(human *h, rig *coat, const human_state *st, vec3 pos, qu
         const int right = i & 1, rear = i > 1, bone = skeleton_bone(own, names[i]);
         const vec3 leg = quat_rotate(back, quat_rotate(h->body.global[bones.leg[right]].rot, v3(0, -1, 0)));
         const float thigh = atan2f(-leg.z, maxf(-leg.y, 0.05f)), rest = hang - drag * (rear ? 1.0f : 0.6f);
-        const float limit = thigh + (rear ? -0.03f : 0.03f);
+        const float limit = thigh + (rear ? -0.03f : 0.08f);
         for (int low = 0; low < 2; low++) {
             float *x = &h->skirt[i][low], *v = &h->skirt_v[i][low];
             for (int n = 0; n < 4; n++) { *v += ((rest - *x) * (low ? 55.0f : 120.0f) - *v * (low ? 6.0f : 11.0f)) * dt * 0.25f; *x += *v * dt * 0.25f; }
@@ -350,9 +350,9 @@ static void coat_follow(human *h, rig *coat, const human_state *st, vec3 pos, qu
         const float out = right ? clampf(lean, 0, 0.7f) + apart : clampf(lean, -0.7f, 0) - apart;
         h->splay[right] += (out - h->splay[right]) * (1 - expf(-dt * 10));
         if (bone < 0) continue;
-        /* Open in front: what a thigh lifts slides off to its side */
-        const float slide = rear ? 0 : 0.3f * maxf(sinf(clampf(h->skirt[i][0] - hang, 0, PI_F * 0.5f)), 0);
-        turns[bone] = quat_mul(quat_axis(v3(1, 0, 0), h->skirt[i][0]), quat_axis(v3(0, 0, 1), h->splay[right] + (right ? slide : -slide)));
+        /* Open in front: what a thigh lifts lies on it, only what hangs is spread */
+        const float spread = rear ? 1 : 1 - 0.6f * sinf(clampf(h->skirt[i][0] - hang, 0, PI_F * 0.5f));
+        turns[bone] = quat_mul(quat_axis(v3(1, 0, 0), h->skirt[i][0]), quat_axis(v3(0, 0, 1), h->splay[right] * spread));
         turns[bone + 1] = quat_axis(v3(1, 0, 0), clampf(h->skirt[i][1] - h->skirt[i][0], -0.8f, 0.8f));
     }
     rig_follow_turned(coat, &h->body, turns, pos, q, 1);
