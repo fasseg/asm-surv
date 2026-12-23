@@ -579,6 +579,9 @@ void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at);   /* 
 void combat_tick(sim *s);                                                    /* projectiles, fire, turrets, traps */
 void weapon_tick(sim *s, u32 who, const sim_input *in);                      /* that player's attacks and reloading */
 void combat_command(sim *s, u32 who, const sim_cmd *cmd);
+/* For the prompt, changes nothing: what a blow of that player would meet now, BODY_NONE when it is out of reach, and with what
+ * tool. 0: what they hold strikes no blows */
+int blow_look(const sim *s, u32 who, item_stats *tool, sim_target *meets);
 void creature_damage(sim *s, u32 creature, float amount, damage_type type, vec3 from, u32 by);   /* by: the player, or NOBODY */
 void explosion(sim *s, vec3 pos, float radius, float damage, u32 by);
 void creatures_tick(sim *s);                                                 /* spawning, AI, raids */

@@ -754,25 +754,15 @@ static void throw_item(sim *s, u32 who, item_stack *st, const item_stats *w, con
     if (--st->count == 0) *st = EMPTY_STACK;
 }
 
-/* A short arc: the closest creature in front, else whatever is straight ahead. */
-static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_type type) {
-    player *p = &s->players[who];
-    const float reach = w->v[STAT_reach];
-    const vec3 eye = player_eye(s, who), dir = look_dir(p->yaw, p->pitch);
-    blow b = { .damage = weapon_damage(s, who, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .who = who, .from = p->body.pos, .tool = w };
-    if (w->v[STAT_energy_use] > 0) {
-        const int cost = shot_cost(w);
-        if (st->charge >= cost) st->charge = (u16)(st->charge - cost);
-        else {
-            b.damage *= 0.4f;
-            for (int k = STAT_chop; k <= STAT_hammer; k++) w->v[k] *= 0.25f;
-        }
-    }
-    if (p->life.stamina < 5) b.damage *= 0.7f;
+/* A tool without a charge is a poor one */
+static void tool_flat(item_stats *w) { for (int k = STAT_chop; k <= STAT_hammer; k++) w->v[k] *= 0.25f; }
 
-    strike h;
-    trace(s, eye, dir, reach, 1, who, PHYS_NONE, &h);
-    if (h.kind != BODY_CREATURE) {
+/* What a blow meets. A short arc: the closest creature in front, else whatever is straight ahead. */
+static void melee_find(const sim *s, u32 who, float reach, strike *h) {
+    const player *p = &s->players[who];
+    const vec3 eye = player_eye(s, who), dir = look_dir(p->yaw, p->pitch);
+    trace(s, eye, dir, reach, 1, who, PHYS_NONE, h);
+    if (h->kind != BODY_CREATURE) {
         float best = reach;
         for (u32 i = 0; i < (u32)s->creature_top; i++) {
             const creature *c = &s->creatures[i];
@@ -784,12 +774,27 @@ static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_
             const float d = maxf(v3_len(to) - def->radius, 0);
             if (d >= best || v3_dot(v3_norm(to), dir) < 0.75f || !sees_point(s, eye, at, PHYS_NONE, BODY_NONE, 0)) continue;
             best = d;
-            h = (strike){ BODY_CREATURE, i, d, at, v3_mul(dir, -1) };
+            *h = (strike){ BODY_CREATURE, i, d, at, v3_mul(dir, -1) };
         }
     }
     float at_plant;
-    const int plant = h.kind == BODY_CREATURE ? -1 : node_soft_hit(s, eye, dir, h.t, &at_plant);
-    if (plant >= 0) h = (strike){ BODY_NODE, (u32)plant, at_plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1) };
+    const int plant = h->kind == BODY_CREATURE ? -1 : node_soft_hit(s, eye, dir, h->t, &at_plant);
+    if (plant >= 0) *h = (strike){ BODY_NODE, (u32)plant, at_plant, v3_mad(eye, dir, at_plant), v3_mul(dir, -1) };
+}
+
+static void melee_strike(sim *s, u32 who, item_stack *st, item_stats *w, damage_type type) {
+    player *p = &s->players[who];
+    const float reach = w->v[STAT_reach];
+    blow b = { .damage = weapon_damage(s, who, w), .penetration = w->v[STAT_penetration], .type = type, .by = 1, .who = who, .from = p->body.pos, .tool = w };
+    if (w->v[STAT_energy_use] > 0) {
+        const int cost = shot_cost(w);
+        if (st->charge >= cost) st->charge = (u16)(st->charge - cost);
+        else { b.damage *= 0.4f; tool_flat(w); }
+    }
+    if (p->life.stamina < 5) b.damage *= 0.7f;
+
+    strike h;
+    melee_find(s, who, reach, &h);
     if (h.kind == BODY_NONE) return;
     const u16 held = st->item;
     apply_strike(s, &h, &b);
@@ -808,6 +813,39 @@ static void melee_tick(sim *s, u32 who, item_stack *st, item_stats *w, damage_ty
     sim_emit_by(s, who, EV_SWING, player_eye(s, who), blow_number(s, who), st->item, 0);
 }
 
+/* What the hand does with what it holds, nothing for bare hands */
+static attack_kind hand_attack(const sim *s, const item_stack *st, item_stats *w, damage_type *type) {
+    const item_def *def = stack_empty(st) ? 0 : def_of(s, st);
+    attack_kind attack = ATTACK_MELEE;
+    *type = DMG_BLUNT;
+    *w = (item_stats){ 0 };
+    if (def && (def->attack != ATTACK_NONE || def->kind == ITEM_TOOL)) {
+        weapon_stats(s, st, w);
+        if (def->attack != ATTACK_NONE) attack = def->attack;
+        if (def->damage_type < DMG_COUNT) *type = def->damage_type;
+        if (attack == ATTACK_THROW && def->ammo != NONE16) attack = ATTACK_BOW;    /* slings */
+        w->v[STAT_reach] = maxf(w->v[STAT_reach], attack == ATTACK_MELEE ? HAND_REACH : 0);
+        w->v[STAT_damage] = maxf(w->v[STAT_damage], 2);
+    } else {
+        w->v[STAT_damage] = 5; w->v[STAT_rate] = HAND_RATE; w->v[STAT_reach] = HAND_REACH;
+        w->v[STAT_chop] = w->v[STAT_mine] = 0.3f; w->v[STAT_cut] = w->v[STAT_dig] = 0.5f;
+    }
+    return attack;
+}
+
+int blow_look(const sim *s, u32 who, item_stats *w, sim_target *meets) {
+    const item_stack *const st = &s->players[who].bag[s->players[who].hotbar % HOTBAR];
+    damage_type type;
+    const attack_kind attack = hand_attack(s, st, w, &type);
+    *meets = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
+    if ((attack != ATTACK_MELEE && attack != ATTACK_THROW) || (attack == ATTACK_THROW && w->v[STAT_blast] > 0) || w->v[STAT_reach] <= 0) return 0;
+    if (w->v[STAT_energy_use] > 0 && st->charge < shot_cost(w)) tool_flat(w);
+    strike h;
+    melee_find(s, who, w->v[STAT_reach], &h);
+    if (h.kind != BODY_NONE) *meets = (sim_target){ h.kind, h.index, h.pos, h.normal, h.t };
+    return 1;
+}
+
 static void weapon_use(sim *s, u32 who, const sim_input *in) {
     player *p = &s->players[who];
     item_stack *st = &p->bag[p->hotbar % HOTBAR];
@@ -816,20 +854,9 @@ static void weapon_use(sim *s, u32 who, const sim_input *in) {
     p->swing = maxf(p->swing - SIM_DT, 0);
     if (p->draw < 0) p->draw = minf(p->draw + 0.35f * SIM_DT, 0);
 
-    item_stats w = { 0 };
-    attack_kind attack = ATTACK_MELEE;
-    damage_type type = DMG_BLUNT;
-    if (def && (def->attack != ATTACK_NONE || def->kind == ITEM_TOOL)) {
-        weapon_stats(s, st, &w);
-        if (def->attack != ATTACK_NONE) attack = def->attack;
-        if (def->damage_type < DMG_COUNT) type = def->damage_type;
-        if (attack == ATTACK_THROW && def->ammo != NONE16) attack = ATTACK_BOW;    /* slings */
-        w.v[STAT_reach] = maxf(w.v[STAT_reach], attack == ATTACK_MELEE ? HAND_REACH : 0);
-        w.v[STAT_damage] = maxf(w.v[STAT_damage], 2);
-    } else {
-        w.v[STAT_damage] = 5; w.v[STAT_rate] = HAND_RATE; w.v[STAT_reach] = HAND_REACH;
-        w.v[STAT_chop] = w.v[STAT_mine] = 0.3f; w.v[STAT_cut] = w.v[STAT_dig] = 0.5f;
-    }
+    item_stats w;
+    damage_type type;
+    const attack_kind attack = hand_attack(s, st, &w, &type);
 
     if (p->reload > 0) {
         if (magazine_size(&w) == 0) p->reload = 0;                   /* another item is in the hand now */
