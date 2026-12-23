@@ -10,7 +10,7 @@
 #include "sim/sim.h"
 
 #define SEAT_REACH 2.0f              /* metres to the middle of the seat, along the ground */
-#define BED_REACH 2.5f
+#define BED_REACH 5.0f               /* as far as a bed is used from (player.c) */
 enum { SEAT_PAUSE = 2 * SIM_HZ, LOOK_SEED = 0x100c };
 
 static float flat_dist(vec3 a, vec3 b) { const float x = a.x - b.x, z = a.z - b.z; return sqrtf(x * x + z * z); }
@@ -83,6 +83,11 @@ static int reachable(const sim *s, vec3 feet, vec3 seat, float reach, u32 seat_b
     return fabsf(seat.y - feet.y) < 1.2f && flat_dist(seat, feet) <= reach && way_clear(s, feet, v3(seat.x, feet.y, seat.z), seat_body);
 }
 
+/* The way to a bed runs to its foot, up or down the slope it lies on: whoever may use it gets into it */
+static int bed_near(const sim *s, vec3 feet, vec3 bed, u32 bed_body) {
+    return fabsf(bed.y - feet.y) < 1.5f && flat_dist(bed, feet) <= BED_REACH && way_clear(s, feet, bed, bed_body);
+}
+
 static void take_place(sim *s, player *p, doing_kind what, u32 arg, u32 i, vec3 at, float yaw) {
     set(s, p, what, arg, 0);
     p->seat = i + 1;
@@ -136,7 +141,7 @@ void player_lie(sim *s, u32 who) {
     vec3 at; float yaw;
     if (on_piece(p)) player_rise(s, who);
     const u32 i = p->bed_piece;
-    if (i < (u32)s->piece_top && s->tick >= p->seat_pause && !p->cheats.noclip && !seat_place(s, i, &at, &yaw) && reachable(s, p->body.pos, at, BED_REACH, s->pieces[i].body)) take_place(s, p, DOING_LIE, 1, i, at, yaw);
+    if (i < (u32)s->piece_top && s->tick >= p->seat_pause && !p->cheats.noclip && !seat_place(s, i, &at, &yaw) && bed_near(s, p->body.pos, s->pieces[i].pos, s->pieces[i].body)) take_place(s, p, DOING_LIE, 1, i, at, yaw);
     else set(s, p, DOING_LIE, 0, 0);
 }
 

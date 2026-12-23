@@ -221,6 +221,13 @@ static void test_no_way_through(void) {
     p->life.sleeping = 0; run(1);
     CHECK(!p->doing);
     phys_remove(S->phys, w2);
+    /* From as far off as a bed is used, with nothing in between: into it */
+    run(SIM_HZ * 2);
+    stand(0, 4.5f, 6); run(3);
+    p->life.sleeping = 1; run(1);
+    CHECK(p->doing == DOING_LIE && p->doing_arg == 1 && p->seat == bed + 1, "from 4.5 m: doing %d %d", p->doing, p->doing_arg);
+    p->life.sleeping = 0; run(1);
+    CHECK(!p->doing && off(0, 4.5f, 6) < 0.15f, "back where he stood");
     end();
 }
 
