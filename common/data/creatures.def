@@ -1,4 +1,5 @@
 # Creatures. speed in m/s, attack_rate per second, density per square kilometre, bleed, infect and poison are chances per hit.
+# raid_from: only in raids of that strength and more, the first ones are about 4.
 # length: from the middle of the body to the nose. from_day: before that day only in its own biomes and 700 m from the start.
 creature wolf {
   name "Wolf"
@@ -173,6 +174,7 @@ creature scavenger {
   resist bullet 0.1
   bleed 0.25
   raid_cost 2
+  raid_from 8
 }
 creature scavenger_heavy {
   name "Heavy scavenger"
@@ -222,6 +224,7 @@ creature drone_scout {
   density 0.35
   resist blunt 0.1 slash 0.4 pierce 0.2 fire 0.5
   raid_cost 2
+  raid_from 12
 }
 creature drone_assault {
   name "Assault drone"

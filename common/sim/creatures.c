@@ -27,6 +27,7 @@ enum { TURN = 128 };                /* creatures take turns at going first withi
 #define RAID_WAVE_GAP 75.0f
 #define RAID_TAKES 0.5f             /* pieces they break per point of strength before they have enough: a small raid levels nobody's hut */
 #define RAID_HEAT_FULL 100.0f
+#define RAID_WEAK 12.0f              /* below this strength it is a raid for beginners */
 #define RAID_FIRST_DAY 2
 #define EARLY_FAR 700.0f            /* how far from the start the worst keeps in the first days, see too_early */
 #define STEADY 1.8f                 /* seconds after a stagger in which nothing staggers it again: time for a blow of its own */
@@ -1243,7 +1244,7 @@ static void raid_wave(sim *s, u32 bi, vec3 at, int wave, int waves, const tick_c
         for (int d = 0; d < s->c->creature_count; d++) {
             const float cost = s->c->creatures[d].raid_cost;
             /* The strongest only join raids that can afford several of them */
-            if (cost <= 0 || cost > budget || (cost > cheapest * 1.5f && cost > strength * 0.4f) || too_early(s, &s->c->creatures[d], at, raided(s, bi))) continue;
+            if (cost <= 0 || cost > budget || strength < s->c->creatures[d].raid_from || (cost > cheapest * 1.5f && cost > strength * 0.4f) || too_early(s, &s->c->creatures[d], at, raided(s, bi))) continue;
             if (rng_below(&s->rng, (u32)++n) == 0) pick = d;
         }
         if (pick < 0) break;
@@ -1282,7 +1283,7 @@ static void raid_begin(sim *s, u32 bi, u32 who, float strength) {
     b->heat = clampf(strength, 1, 1000);
     b->taken = 0;
     const int alarm = has_alarm(s, bi);
-    b->timer = alarm ? 90 : 30;
+    b->timer = alarm ? 90 : strength < RAID_WEAK ? 60 : 30;      /* beginners get time to come home and shut the door */
     sim_message_at(s, at, alarm ? "ALARM: raiders are on their way" : "You hear distant engines. Someone is coming");
 }
 
@@ -1365,7 +1366,10 @@ static void raid_heat(sim *s, const u8 *busy) {
         if (b->heat < RAID_HEAT_FULL || day_index(s->time) < RAID_FIRST_DAY || v < 15 || !player_active(s, who) || s->players[who].life.dead) continue;
         if (!base_anchor(s, bi, who, &at) || flat_dist(at, s->players[who].body.pos) > RAID_NEAR) continue;
         const float day = (float)day_index(s->time);
-        raid_begin(s, bi, who, minf(v * 0.04f, 40) + minf(1.5f + 1.1f * day, 4 + 0.8f * day));      /* the first ones are for beginners */
+        /* The first ones are for beginners: how much comes grows with the raids that somebody here has stood through */
+        float n = 0;
+        for (u32 k = 0; k < (u32)s->player_top; k++) if (player_active(s, k) && flat_dist(at, s->players[k].body.pos) < RAID_NEAR) n = maxf(n, (float)s->players[k].stats.raids_survived);
+        raid_begin(s, bi, who, minf(minf(v * 0.04f, 40) + minf(1.5f + 1.1f * day, 4 + 0.8f * day), 4 + n + 0.5f * n * n));
     }
 }
 

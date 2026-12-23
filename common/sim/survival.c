@@ -5,6 +5,11 @@
 #define FOOD_PER_S (100 / (2 * DAY_SECONDS))   /* a full bar lasts two idle days, water one */
 #define WATER_PER_S (100 / DAY_SECONDS)
 #define FIRE_REACH 5.0f
+#define BED_COVER 6.0f                         /* a blanket: degrees of cold protection while asleep */
+#define ROOM_KEEPS 5.0f                        /* a closed room without a fire is so much warmer than the cold outside, up to ROOM_MILD */
+#define ROOM_MILD 15.0f
+#define ROOF_LETS 0.4f                         /* of rain, acid and driving snow, under a roof whose sides are open */
+#define ROOF_DUST 0.6f                         /* and of dust */
 #define SNUG 26.0f                             /* cold protection of a whole set of fur: a blizzard gets no hold on whoever wears it */
 
 typedef struct gear { float armor, cold, heat, water, dust, toxin, radiation; } gear; /* cold and heat in degrees, the rest in 0..1 */
@@ -133,6 +138,34 @@ void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u
     hurt(s, who, through, from, how, how == HARM_CREATURE ? what : whose < MAX_PEOPLE ? whose + 1 : 0);
 }
 
+/* Raiders at work, something on the hunt, or a beast right there */
+static int threatened(const sim *s, vec3 pos) {
+    const base_state *const b = raid_at(s, pos);
+    if (b && b->raid >= RAID_FIRST_WAVE && hypotf(b->pos.x - pos.x, b->pos.z - pos.z) < 100) return 1;
+    for (int i = 0; i < s->creature_top; i++) {
+        const creature *const c = &s->creatures[i];
+        if (!c->used || c->mode == CM_DEAD) continue;
+        const creature_def *const d = &s->c->creatures[c->def];
+        const int hunts = c->mode == CM_CHASE || c->mode == CM_ATTACK || c->mode == CM_RAID, beast = d->damage > 0 && d->mind != MIND_PREY;
+        if ((hunts || beast) && v3_dist(c->body.pos, pos) < (hunts ? 40 : 25)) return 1;
+    }
+    return 0;
+}
+/* The camp, or the nearest quiet spot around it when the trouble is there */
+static vec3 quiet_place(const sim *s, vec3 camp) {
+    if (!threatened(s, camp)) return camp;
+    static const float away[] = { 60, 110, 160, 220 };
+    for (int k = 0; k < 32; k++) {
+        const float r = away[k / 8], a = (float)(k % 8) * PI_F / 4;
+        vec3 at = v3(camp.x + r * cosf(a), 0, camp.z + r * sinf(a));
+        at.y = terrain_height(s->ground, at.x, at.z);
+        u32 body[1];
+        if (at.y > SEA_LEVEL + 0.5f && !phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 0.8f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1) && !threatened(s, at)) return at;
+    }
+    return camp;
+}
+
+/* In their bed, but nobody wakes up among enemies: while it is under attack, at the camp. The bed stays theirs */
 void player_respawn(sim *s, u32 who) {
     player *const p = &s->players[who];
     if (!p->life.dead) return;
@@ -140,9 +173,13 @@ void player_respawn(sim *s, u32 who) {
     if (p->bed_piece < MAX_PIECES && s->pieces[p->bed_piece].used && s->pieces[p->bed_piece].def < s->c->piece_count &&
         s->c->pieces[s->pieces[p->bed_piece].def].device == DEVICE_BED) {
         at = v3_add(s->pieces[p->bed_piece].pos, v3(0, 0.6f, 0));
-    } else if (p->bed_piece != NONE32) {
-        p->bed_piece = NONE32;
-        sim_message(s, who, "Your bed is gone");
+        if (threatened(s, at)) {
+            at = quiet_place(s, player_shore(s, who));
+            sim_message(s, who, "Your bed is under attack. You wake up at the old camp");
+        }
+    } else {
+        if (p->bed_piece != NONE32) { p->bed_piece = NONE32; at = p->spawn = player_shore(s, who); }
+        at = quiet_place(s, at);
     }
     p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
     p->fall_speed = p->reload = p->draw = p->swing = 0;
@@ -242,42 +279,60 @@ static float fire_warmth(const sim *s, const fires *f, vec3 pos) {
     return best;
 }
 
-static int in_sun(const sim *s, vec3 pos) {
+/* Whether the sun is on their head, as high as they carry it: who sits down behind a low rock is in its shade */
+static int in_sun(const sim *s, u32 who) {
     ray_hit hit;
-    return sun_height(s->time) > 0 && !phys_raycast(s->phys, v3_add(pos, v3(0, 1.5f, 0)), sun_direction(s->time), 300, BODY_SOLID, PHYS_NONE, &hit);
+    return sun_height(s->time) > 0 && !phys_raycast(s->phys, player_eye(s, who), sun_direction(s->time), 300, BODY_SOLID, PHYS_NONE, &hit);
 }
 
-/* Clothes shift the range the body can hold by itself. Body temperature drifts to a balance outside of it. */
-static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, const fires *hot, float dt) {
+/* Whether walls stand around them: something within a hall's width on three quarters of all sides, at the height of the waist */
+static int walled(const sim *s, vec3 pos) {
+    int hits = 0;
+    for (int i = 0; i < 8; i++) {
+        ray_hit hit;
+        const float a = ((float)i + 0.5f) * PI_F / 4;
+        hits += phys_raycast(s->phys, v3_add(pos, v3(0, 0.9f, 0)), v3(cosf(a), 0, sinf(a)), 14, BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP) | BODY_BIT(BODY_TERRAIN), PHYS_NONE, &hit);
+        if (hits + 7 - i < 6) return 0;
+    }
+    return 1;
+}
+
+/* The air at a place and time, with what a room and a fire add */
+static float air_around(const sim *s, vec3 pos, double when, const room *r, float fire) {
+    const float outside = air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), when, pos.y);
+    if (!r) return outside + fire;
+    const int own = r->airtight || r->heated;                    /* it has a temperature of its own */
+    float air = own ? r->temperature : outside;
+    if (air > outside - 1) air = maxf(air, minf(outside + ROOM_KEEPS, ROOM_MILD));       /* not in a cold store */
+    return air + (own ? fire * 0.4f : fire);
+}
+
+/* Clothes and blankets shift the range the body can hold by itself. Body temperature drifts to a balance outside of it. */
+static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, int roof, const fires *hot, float dt) {
     player *const p = &s->players[who];
     survival *const l = &p->life;
     const vec3 pos = p->body.pos;
-    float air = air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), s->time, pos.y);
-    const int closed = r && (r->airtight || r->heated);
-    if (closed) air = r->temperature;
-    const float fire = fire_warmth(s, hot, pos);
-    air += closed ? fire * 0.4f : fire;
+    const float fire = fire_warmth(s, hot, pos), air = air_around(s, pos, s->time, r, fire), let = l->sheltered ? 0 : roof ? ROOF_LETS : 1;
     l->air_temp = air;
 
     float wet = -0.35f - 0.02f * maxf(air - 10, 0) - 0.08f * fire;
     if (p->in_water) wet = 40;
-    else if (!l->sheltered && s->weather.rain > 0) wet = 1.5f * s->weather.rain * (1 - g->water);
+    else if (let > 0 && s->weather.rain > 0) wet = 1.5f * let * s->weather.rain * (1 - g->water);
     l->wetness = clampf(l->wetness + wet * dt, 0, 100);
 
     float feel = air - 0.1f * l->wetness;
-    const int open = !l->sheltered && !closed;
-    if (open && air < 20) feel -= 0.3f * s->weather.wind;
+    if (!l->sheltered && air < 20) feel -= 0.3f * s->weather.wind;
     /* On hot days the sun burns down on whoever has neither a roof nor the shadow of a rock, a wall or a mountain */
-    const int sunny = open && air > 28 && in_sun(s, pos);
+    const int sunny = !roof && air > 28 && in_sun(s, who);
     if (sunny) feel += 6 * maxf(sun_height(s->time), 0) * clampf(1.2f - s->weather.cloud, 0, 1) * clampf((air - 28) / 6, 0, 1);
     const float effort = p->sprinting ? 4 : 0;
-    const float low = 15 - effort - g->cold, high = 33 - effort + g->heat - 0.2f * g->cold - (l->water <= 0 ? 4 : 0);     /* the dry do not sweat */
+    const float low = 15 - effort - g->cold - (l->sleeping ? BED_COVER : 0), high = 33 - effort + g->heat - 0.2f * g->cold - (l->water <= 0 ? 4 : 0);     /* the dry do not sweat */
     float balance = 37;
     if (feel < low) balance -= 0.28f * (low - feel);
     else if (feel > high) balance += 0.2f * (feel - high);
     if (l->infection > 40) balance += 0.02f * (l->infection - 40);
     /* Driving snow takes the warmth away several times as fast as still cold, unless there is a roof, a fire or fur */
-    const float bitten = !open ? 0 : s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
+    const float bitten = let * s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
     /* And so does a burning sun heat it up */
     const float burnt = sunny ? clampf((feel - high - 4) / 8, 0, 1) : 0;
     /* Warming up is much quicker than cooling down */
@@ -287,9 +342,24 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     const float below = 35 - l->body_temp;
     if (below > 0) drain(s, who, 0.06f * (below + 4 * bitten * minf(below, 2.5f)) * dt, HARM_COLD);
     if (l->body_temp > 39) drain(s, who, 0.3f * (l->body_temp - 39) * dt, HARM_HEAT);
+    /* Nobody is woken by a cold that is getting less: they came in from it and warm up under the blanket */
+    if (l->sleeping && l->body_temp < 35.5f && balance < l->body_temp) { l->sleeping = 0; sim_message(s, who, "You wake up freezing"); }
 }
 
-static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt) {
+/* Why it is too cold to sleep at that place, or 0: what the body would come to under the blanket in the coldest hour to come */
+const char *cold_bed(const sim *s, u32 who, vec3 pos) {
+    fires hot;
+    fires_find(s, &hot);
+    const gear g = worn_gear(s, who);
+    const room *const r = room_at(s, pos);
+    const float fire = fire_warmth(s, &hot, pos), wind = r || (is_sheltered(s, pos) && walled(s, pos)) ? 0 : 0.3f * s->weather.wind;
+    const float hour = day_fraction(s->time), ahead = hour < 0.1f ? 0.1f - hour : hour > 0.5f ? 1.1f - hour : 0;
+    const float feel = air_around(s, pos, s->time + (double)ahead * DAY_SECONDS, r, fire) - wind - 0.1f * s->players[who].life.wetness;
+    if (37 - 0.28f * maxf(15 - g.cold - BED_COVER - feel, 0) >= 35.6f) return 0;
+    return fire > 5 ? "Too cold to sleep here, even with a fire. Warmer clothes help" : r ? "Too cold to sleep here. A fire nearby would do" : "Too cold to sleep here. A fire nearby or a closed room would do";
+}
+
+static void poison_tick(sim *s, u32 who, const gear *g, const room *r, int roof, float dt) {
     player *const p = &s->players[who];
     survival *const l = &p->life;
     const vec3 pos = p->body.pos;
@@ -298,9 +368,9 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
     const float open = spared ? 0 : r && r->airtight ? 1 - clampf(r->clean, 0, 1) : 1;
     /* A roof keeps most of the acid off, walls around it the rest. Marsh gas creeps in through every gap */
     weather around = s->weather;
-    around.acid *= r ? 0 : l->sheltered ? 0.2f : 1;
+    around.acid *= r ? 0 : l->sheltered ? 0.2f : roof ? ROOF_LETS : 1;
     const float toxin = biome_toxicity(&around, b, pos.y) * open;
-    const float dust = l->sheltered ? 0 : s->weather.dust * 0.8f * open;
+    const float dust = l->sheltered ? 0 : (roof ? ROOF_DUST : 1) * s->weather.dust * 0.8f * open;
     const float exposure = toxin * (1 - g->toxin) + dust * (1 - g->dust);
     /* The body copes with a little all the time, so mild places are liveable */
     l->toxicity = clampf(l->toxicity + (exposure * 0.6f - 0.06f - 0.001f * l->toxicity) * dt, 0, 100);
@@ -314,7 +384,7 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
         if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, who, mask, 1);
     }
     if (!l->sheltered && !spared) {
-        const float acid = 0.5f * s->weather.acid * (1 - g->water), grit = 0.4f * s->weather.dust * (1 - g->dust);
+        const float acid = 0.5f * (roof ? ROOF_LETS : 1) * s->weather.acid * (1 - g->water), grit = 0.4f * (roof ? ROOF_DUST : 1) * s->weather.dust * (1 - g->dust);
         drain(s, who, (acid + grit) * dt, acid >= grit ? HARM_ACID : HARM_DUST);
     }
 
@@ -342,7 +412,7 @@ static void sleep_tick(sim *s, u32 who) {
     char text[64];
     if (day > 0.27f && day < 0.72f) why = "Good morning";
     else if (danger) { snprintf(text, sizeof text, "You wake up: %.40s nearby", danger); why = text; }
-    else if (l->body_temp < 35.5f || l->body_temp > 39) why = l->body_temp < 37 ? "You wake up freezing" : "You wake up sweating";
+    else if (l->body_temp > 39) why = "You wake up sweating";
     else if (l->food <= 1 || l->water <= 1) why = l->water > 1 ? "Hunger wakes you up" : l->food > 1 ? "Thirst wakes you up" : "Hunger and thirst wake you up";
     if (!why) return;
     l->sleeping = 0;
@@ -363,7 +433,11 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     l->insulation_cold = g.cold;
     l->insulation_heat = g.heat;
     const room *const r = room_at(s, p->body.pos);
-    l->sheltered = (u8)(r || is_sheltered(s, p->body.pos));
+    /* Sheltered is who has a closed room around them, or a roof and walls on three of four sides. A roof alone keeps off
+     * the sun and most of the rain, not wind and dust. The walls are looked at four times a second */
+    const int roof = r || is_sheltered(s, p->body.pos);
+    if (r || !roof) l->sheltered = r != 0;
+    else if ((s->tick + who) % 15 == 0) l->sheltered = (u8)walled(s, p->body.pos);
     if (p->cheats.god) {
         *l = (survival){ .health = 100, .stamina = 100, .food = 100, .water = 100, .body_temp = 37, .air_temp = l->air_temp, .armor = l->armor,
                          .insulation_cold = g.cold, .insulation_heat = g.heat, .sheltered = l->sheltered, .sleeping = l->sleeping };
@@ -388,8 +462,8 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
         const float rest = 14 * (l->food > 10 && l->water > 10 ? 1 : 0.4f) * (l->body_temp < 35 ? 0.5f : 1) * (speed > 1 ? 0.7f : 1);
         l->stamina = clampf(l->stamina + rest * dt, 0, 100);
     }
-    temperature_tick(s, who, &g, r, hot, dt);
-    poison_tick(s, who, &g, r, dt);
+    temperature_tick(s, who, &g, r, roof, hot, dt);
+    poison_tick(s, who, &g, r, roof, dt);
 
     if (l->bleeding > 0) {
         drain(s, who, 0.025f * l->bleeding * dt, HARM_BLEEDING);

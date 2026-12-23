@@ -27,8 +27,8 @@ static u64 mark(u64 a, u64 b, u64 c, u64 d, u64 e) {
 static u64 two(float a, float b) { u32 x, y; memcpy(&x, &a, 4); memcpy(&y, &b, 4); return (u64)x | (u64)y << 32; }
 static u64 turn(float a) { return (u8)(i32)floorf(a * (128 / PI_F)); }           /* an angle in 256 steps */
 
-/* Everything of a piece but its physics body */
-static_assert(offsetof(piece, lock) == 36 && offsetof(piece, body) == 40 && sizeof(piece) == 44, "of_piece reads the piece as words up to its lock");
+/* Everything of a piece but its physics body and when it was built */
+static_assert(offsetof(piece, lock) == 36 && offsetof(piece, body) == 40 && sizeof(piece) == 48, "of_piece reads the piece as words up to its lock");
 static u64 of_piece(const piece *p) {
     if (!p->used) return 0;
     u64 w[4]; u32 last;

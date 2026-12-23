@@ -55,6 +55,7 @@ static sim *busy_world(int count, int real) {
  * has its bodies in another order than a running one, and what the players look at is not saved. */
 static void halfway(sim *s, driver *d) {
     sim_rebuild(s);
+    for (int i = 0; i < s->piece_top; i++) s->pieces[i].placed = 0;      /* nor what was only just built */
     d->n = 0;
     tick(s, d);
 }

@@ -166,6 +166,23 @@ static void aim_near(sim *s, u32 who, vec3 eye, vec3 dir, sim_target *t) {
     if (best.kind != BODY_NONE) *t = best;
 }
 
+/* Where a dead one lies, as a row of balls half in the ground from its feet to its head: i of them, returns how many. What
+ * goes on two legs falls over on its feet: two of the four deaths on the back, the others where it stood (person.c picks
+ * them by the same number). An animal drops on its side around its middle */
+static int lying(const sim *s, u32 index, int i, vec3 *at, float *r) {
+    const creature *const c = &s->creatures[index];
+    const creature_def *const d = &s->c->creatures[c->def];
+    const int upright = !d->flying && d->height > 2.5f * maxf(d->length, d->radius), back = !(index & 1);
+    const float length = maxf(d->length, d->radius), from = !upright ? -length : back ? -0.2f * d->height : -0.45f * d->height, to = !upright ? 0.85f * length : back ? 0.95f * d->height : 0.5f * d->height;
+    *r = upright ? 0.35f : maxf(maxf(0.3f, d->radius * 0.7f), d->height * 0.3f);
+    const int n = 1 + (int)ceilf((to - from) / *r);
+    *at = v3_add(c->body.pos, yaw_rotate(v3(0, 0, lerpf(from, to, (float)i / (float)(n - 1))), c->yaw));
+    /* Along a slope, but flat on a floor */
+    if (fabsf(terrain_height(s->ground, c->body.pos.x, c->body.pos.z) - at->y) < 0.3f) at->y = clampf(terrain_height(s->ground, at->x, at->z), at->y - 1.5f, at->y + 1.5f);
+    at->y += 0.12f;
+    return n;
+}
+
 static void find_target(sim *s, u32 who) {
     const vec3 eye = player_eye(s, who), dir = look_dir(s->players[who].yaw, s->players[who].pitch);
     sim_target t = { .kind = BODY_NONE, .index = NONE32, .pos = v3_mad(eye, dir, REACH), .normal = v3_mul(dir, -1), .distance = REACH };
@@ -180,10 +197,13 @@ static void find_target(sim *s, u32 who) {
         const creature *const c = &s->creatures[i];
         if (!c->used || v3_dist(c->body.pos, eye) > REACH + 4) continue;
         const creature_def *const d = &s->c->creatures[c->def];
-        /* Two spheres are close enough for a prompt */
-        const float r = maxf(d->radius, d->height * 0.3f);
-        for (int k = 0; k < 2; k++) {
-            const float at = ray_sphere(eye, dir, v3_add(c->body.pos, v3(0, d->height * (k ? 0.75f : 0.3f), 0)), r);
+        /* Two spheres are close enough for a prompt while it stands */
+        const int dead = c->mode == CM_DEAD;
+        float r = maxf(d->radius, d->height * 0.3f);
+        for (int k = 0, count = 2; k < count; k++) {
+            vec3 ball = v3_add(c->body.pos, v3(0, d->height * (k ? 0.75f : 0.3f), 0));
+            if (dead) count = lying(s, i, k, &ball, &r);
+            const float at = ray_sphere(eye, dir, ball, r);
             if (at >= 0 && at < t.distance) t = (sim_target){ BODY_CREATURE, i, v3_mad(eye, dir, at), v3_mul(dir, -1), at };
         }
     }
@@ -246,7 +266,8 @@ static void go_to_sleep(sim *s, u32 who) {
     if (is_day(s)) { sim_message(s, who, "You can only sleep at night"); return; }
     const char *const danger = danger_near(s, who);
     if (danger) { sim_message(s, who, "You can't sleep: %s nearby", danger); return; }
-    if (p->life.body_temp < 35.8f) { sim_message(s, who, "You are too cold to sleep"); return; }
+    const char *const cold = p->cheats.god ? 0 : cold_bed(s, who, s->pieces[p->bed_piece].pos);
+    if (cold) { sim_message(s, who, "%s", cold); return; }
     if (p->life.body_temp > 38.8f) { sim_message(s, who, "You are too hot to sleep"); return; }
     if (p->life.food <= 1 || p->life.water <= 1) { sim_message(s, who, p->life.water > 1 ? "You are too hungry to sleep" : "You are too thirsty to sleep"); return; }
     p->life.sleeping = 1;

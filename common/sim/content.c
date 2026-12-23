@@ -120,7 +120,7 @@ static const field creature_fields[] = {
     FLOAT(creature_def, attack_rate, 0.05f, 20), FLOAT(creature_def, attack_range, 0.5f, 200), FLOAT(creature_def, sight, 1, 300), FLOAT(creature_def, hearing, 0, 300),
     FLOAT(creature_def, radius, 0.1f, 5), FLOAT(creature_def, height, 0.1f, 10), FLOAT(creature_def, scale, 0.1f, 10), FLOAT(creature_def, group, 1, 20),
     FLOAT(creature_def, length, 0, 5), INT8(creature_def, from_day, 0, 100),
-    FLOAT(creature_def, density, 0, 100), FLOAT(creature_def, raid_cost, 0, 1000), FLOAT(creature_def, night_factor, 0, 10),
+    FLOAT(creature_def, density, 0, 100), FLOAT(creature_def, raid_cost, 0, 1000), FLOAT(creature_def, raid_from, 0, 1000), FLOAT(creature_def, night_factor, 0, 10),
     FLOAT(creature_def, bleed, 0, 1), FLOAT(creature_def, infect, 0, 1), FLOAT(creature_def, poison, 0, 1), FLOATS(creature_def, "tint", tint, 3, 0, 4), { 0 } };
 
 static const field node_fields[] = {

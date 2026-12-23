@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #define REACH 6.0f
+#define TAKE_BACK (120u * SIM_HZ)  /* so long a piece counts as misplaced and comes back whole */
 #define MODULE 3.0f
 #define STOREY 3.0f
 #define FOUNDATION_DEPTH 1.5f
@@ -433,8 +434,9 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
 /* --- snapping --- */
 
 typedef struct socket { vec3 pos; float yaw, score; int far; } socket;
-enum { SPIN_ANY, SPIN_FLIP, SPIN_FIXED };
-typedef struct snapper { const piece_def *d; vec3 origin, dir, aim; float reach_t, yaw; int on_piece; socket best[12]; int count; } snapper;
+enum { SPIN_ANY, SPIN_FLIP, SPIN_FIXED, SPIN_SIDE };             /* SPIN_SIDE: this way round, or the other at every second turn of 90 degrees */
+/* wall: the one the aim is on. list, n: the pieces around */
+typedef struct snapper { const piece_def *d; vec3 origin, dir, aim; float reach_t, yaw; int on_piece, n; const piece *wall; const u32 *list; socket best[12]; int count; } snapper;
 
 static float ray_distance(const snapper *q, vec3 p) {
     const float t = clampf(v3_dot(v3_sub(p, q->origin), q->dir), 0, q->reach_t + 0.3f);
@@ -458,10 +460,12 @@ static void socket_add(snapper *q, const part *base, vec3 local, float turn, int
         k.score = 1 + hypotf(at.x - k.pos.x, at.z - k.pos.z) - (out.x * q->dir.x + out.z * q->dir.z);     /* from the middle of a plate: onwards */
         most = q->on_piece ? 1 + MODULE + 0.3f : 1 + 1.9f;
     }
+    else if (q->wall && is_wall(q->d) && is_plate(base->d)) most = MODULE + 0.9f;     /* there is one already: on to the edges beside it */
     const float off = minf(v3_dist(q->origin, k.pos), v3_dist(q->origin, middle));
     k.far = off > BUILD_REACH - 0.1f;
     if (k.score > most || (q->d->shape != SHAPE_FOUNDATION && off > REACH)) return;
-    if (spin != SPIN_FIXED) {
+    if (spin == SPIN_SIDE) k.yaw += (float)(lroundf(q->yaw / (PI_F * 0.5f)) & 1) * PI_F;
+    else if (spin != SPIN_FIXED) {
         const float step = spin == SPIN_ANY ? PI_F * 0.5f : PI_F;
         k.yaw += roundf((q->yaw - k.yaw) / step) * step;
     }
@@ -472,6 +476,23 @@ static void socket_add(snapper *q, const part *base, vec3 local, float turn, int
     if (i == (int)COUNT(q->best) - 1 && q->count == (int)COUNT(q->best) && q->best[i].score > 0 && q->best[i].score <= k.score) return;
     for (; i && q->best[i - 1].score > k.score; i--) q->best[i] = q->best[i - 1];
     q->best[i] = k;
+}
+
+/* Whether they look at the upper edge of the wall at this place or over it: only then the next one goes on top */
+static int looks_over(const snapper *q, vec3 wall) {
+    const float flat = hypotf(q->dir.x, q->dir.z), away = hypotf(wall.x - q->origin.x, wall.z - q->origin.z);
+    return q->origin.y + (flat > 0.01f ? q->dir.y / flat * away : q->dir.y * 100) > wall.y + STOREY - 0.6f;
+}
+/* Whoever aims at a wall means the outer edges beside it: not one between two plates, which parts a room, nor another storey */
+static int edge_meant(const sim *s, const snapper *q, const part *a, vec3 side) {
+    if (!q->wall) return 1;
+    if (fabsf(a->pos.y - q->wall->pos.y) > 1.5f) return a->pos.y > q->wall->pos.y && looks_over(q, q->wall->pos);
+    const vec3 at = to_world(a, v3_mul(side, MODULE));
+    for (int i = 0; i < q->n; i++) {
+        const piece *const p = &s->pieces[q->list[i]];
+        if (is_plate(&s->c->pieces[p->def]) && v3_dist(p->pos, at) < 0.3f) return 0;
+    }
+    return 1;
 }
 
 static void sockets_of(const sim *s, snapper *q, const part *a, int on_ground) {
@@ -486,8 +507,12 @@ static void sockets_of(const sim *s, snapper *q, const part *a, int on_ground) {
         if (o->shape == SHAPE_PILLAR) for (int i = 0; i < 4; i++) socket_add(q, a, v3(i & 1 ? 1.5f : -1.5f, STOREY, i & 2 ? 1.5f : -1.5f), 0, SPIN_ANY);
         if (is_slope(o)) socket_add(q, a, v3(0, STOREY, -MODULE), 0, SPIN_ANY);
     } else if (is_wall(d)) {
-        if (is_plate(o)) for (int i = 0; i < 4; i++) socket_add(q, a, v3(side[i][0] * 1.5f, 0, side[i][1] * 1.5f), i & 1 ? quarter : 0, SPIN_FLIP);
-        if (is_full_wall(o)) socket_add(q, a, v3(0, STOREY, 0), 0, SPIN_FLIP);
+        /* The outside of a wall, its local +z, looks away from the floor it stands on */
+        if (is_plate(o)) for (int i = 0; i < 4; i++) {
+            const vec3 to = v3(side[i][0], 0, side[i][1]);
+            if (edge_meant(s, q, a, to)) socket_add(q, a, v3_mul(to, 1.5f), atan2f(to.x, to.z), SPIN_SIDE);
+        }
+        if (is_full_wall(o) && looks_over(q, a->pos)) socket_add(q, a, v3(0, STOREY, 0), 0, SPIN_SIDE);
         if (is_wall(o) && on_ground && !d->needs_support) {          /* a fence line follows the ground */
             for (int i = 0; i < 6; i++) {
                 const float dir = i & 1 ? 1 : -1;
@@ -518,7 +543,7 @@ static void sockets_of(const sim *s, snapper *q, const part *a, int on_ground) {
     } else if (d->shape == SHAPE_PILLAR) {
         if (is_plate(o)) for (int i = 0; i < 4; i++) socket_add(q, a, v3(i & 1 ? 1.5f : -1.5f, 0, i & 2 ? 1.5f : -1.5f), 0, SPIN_ANY);
         if (o->shape == SHAPE_PILLAR) socket_add(q, a, v3(0, STOREY, 0), 0, SPIN_ANY);
-    } else if (d->shape == SHAPE_DOOR && o->shape == SHAPE_DOORWAY) socket_add(q, a, v3(0, 0, 0), 0, SPIN_FLIP);
+    } else if (d->shape == SHAPE_DOOR && o->shape == SHAPE_DOORWAY) socket_add(q, a, v3(0, 0, 0), 0, SPIN_SIDE);
 }
 
 static void finish(const sim *s, u32 who, const piece_def *d, placement *out) {
@@ -627,6 +652,8 @@ void build_snap(const sim *s, u32 who, int piece_def_index, vec3 origin, vec3 di
     }
     u32 list[256];
     const int n = nearby_pieces(s, v3_mad(origin, dir, q.reach_t * 0.5f), q.reach_t * 0.5f + 4.5f, list, COUNT(list));
+    if (q.on_piece && alive(s, hit.owner) && is_wall(&s->c->pieces[s->pieces[hit.owner].def])) q.wall = &s->pieces[hit.owner];
+    q.list = list; q.n = n;
     for (int i = 0; i < n; i++) {
         const part a = part_of(s, list[i]);
         if (a.d->shape != SHAPE_PROP) sockets_of(s, &q, &a, stands_on_ground(s, a.d, a.pos));
@@ -773,9 +800,13 @@ int container_slot(sim *s) {
 static void piece_erase(sim *s, u32 i) {
     piece *p = &s->pieces[i];
     if (p->owner < MAX_PEOPLE && s->people[p->owner].pieces) { s->people[p->owner].pieces--; s->people[p->owner].devices -= p->device != NONE16 && s->people[p->owner].devices; }
+    for (u32 k = 0; k < (u32)s->player_top; k++) if (s->players[k].bed_piece == i) {      /* no bed, no place to wake up in */
+        s->players[k].bed_piece = NONE32;
+        s->players[k].spawn = player_shore(s, NOBODY);
+        if (player_active(s, k)) sim_message(s, k, "Your bed is gone. You will wake up at the old camp");
+    }
     if (p->device != NONE16) device_remove(s, p->device, p->pos);
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
-    for (int k = 0; k < s->player_top; k++) if (s->players[k].bed_piece == i) s->players[k].bed_piece = NONE32;
     for (int k = 0; k < s->creature_top; k++) if (s->creatures[k].target_piece == i) s->creatures[k].target_piece = NONE32;      /* the next piece gets this number */
     rooms_changed(s, p->base);
     base_leave(s, i);
@@ -959,10 +990,10 @@ int base_claims(const sim *s, vec3 pos, u32 me, u32 least, u32 *out, int max, u3
     return n;
 }
 
-/* Part of the building cost: to that player's bag, or onto the ground. */
+/* Part of the building cost, rounded: to that player's bag, or onto the ground. A single part comes back at half the cost. */
 static void refund(sim *s, const piece_def *d, float share, vec3 pos, u32 to) {
     for (int i = 0; i < d->cost_count; i++) {
-        int n = (int)(d->cost[i].count * share);
+        int n = (int)((float)d->cost[i].count * share + 0.5f);
         const int max = maxi(1, s->c->items[d->cost[i].item].stack_max);
         for (; n > 0; n -= max) {
             item_stack st = stack_make(s->c, d->cost[i].item, mini(n, max), 50);
@@ -979,7 +1010,13 @@ void piece_destroy(sim *s, u32 i, u32 salvage_to) {
     const int salvage = salvage_to < MAX_PLAYERS && s->players[salvage_to].used;
     unsettle(s, group_of(s, i));
     piece_erase(s, i);
-    if (salvage && !s->players[salvage_to].cheats.build_free) refund(s, d, 0.5f * clampf(p.hp / maxf(d->hp, 1), 0, 1), p.pos, salvage_to);
+    if (salvage && !s->players[salvage_to].cheats.build_free) {
+        /* A little weather is no damage. What was only just put there comes back whole, and nobody learned anything by it */
+        const float left = clampf(p.hp / maxf(d->hp, 1), 0, 1);
+        const int whole = left > 0.9f, misplaced = whole && p.placed && (u32)s->tick + 1 - p.placed < TAKE_BACK;
+        refund(s, d, misplaced ? 1 : whole ? 0.5f : 0.5f * left, p.pos, salvage_to);
+        if (misplaced) skill_gain(s, salvage_to, SKILL_BUILDING, -0.25f);
+    }
     sim_emit_by(s, salvage ? salvage_to : NOBODY, salvage ? EV_PIECE_REMOVED : EV_PIECE_COLLAPSED, p.pos, i, p.def, 0);
 }
 
@@ -1062,7 +1099,7 @@ static void cmd_build(sim *s, u32 who, const sim_cmd *cmd) {
     q->def = (u16)cmd->a; q->used = 1; q->on = 1; q->device = NONE16; q->owner = d->device == DEVICE_CLIMATE_CORE ? NOBODY : (u16)owner; q->base = NONE16;     /* a core, built with a cheat, is nobody's: so says the save too */
     q->lock = d->device == DEVICE_BED ? LOCK_PRIVATE : LOCK_CREW;
     q->pos = cmd->pos; q->yaw = remainderf(cmd->yaw, 2 * PI_F);
-    q->hp = d->hp; q->stability = stability; q->body = PHYS_NONE;
+    q->hp = d->hp; q->stability = stability; q->body = PHYS_NONE; q->placed = (u32)s->tick + 1;
     s->piece_top = maxi(s->piece_top, i + 1);
     int dev = -1;
     if (d->device != DEVICE_NONE && (dev = device_create(s, i, d)) < 0) why = "Too many devices";
@@ -1107,6 +1144,7 @@ static void cmd_upgrade(sim *s, u32 who, u32 i) {
     }
     p->def = d->upgrade_to;
     p->hp = u->hp;
+    p->placed = 0;
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
     p->body = PHYS_NONE;
     body_sync(s, i);
@@ -1221,9 +1259,7 @@ static void cmd_use(sim *s, u32 who, u32 i, int trusted) {
         const u32 sleeper = v->user ? v->user - 1u : NOBODY;
         if (sleeper != mine && sleeper < MAX_PEOPLE && s->people[sleeper].used) {
             if (p->owner != mine) { refuse(s, who, "Somebody else sleeps here"); return; }
-            player *other = person_state(s, sleeper);
             person_bed(s, sleeper, NONE32);
-            other->spawn = player_shore(s, NOBODY);
         }
         for (u32 k = 0; k < (u32)s->player_top; k++)
             if (k != who && s->players[k].used && s->players[k].bed_piece == i) { refuse(s, who, "Somebody else sleeps here"); return; }

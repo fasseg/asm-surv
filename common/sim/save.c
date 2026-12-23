@@ -912,6 +912,12 @@ int sim_load(sim *s, const char *path, char *error, size_t error_size) {
         memcpy((u8 *)s + first, (const u8 *)n + first, end - first);
         s->derived_key = 0; /* other modules' caches belong to the old state */
         sim_rebuild(s);
+        /* Worlds of before kept the place of a bed that was gone: who has none starts at the camp */
+        for (u32 i = 0; i < (u32)s->people_top && s->layout->poi_count; i++) {
+            player *const p = s->people[i].used ? person_state(s, i) : 0;
+            const vec3 camp = s->layout->pois[0].pos;
+            if (p && p->bed_piece == NONE32 && hypotf(p->spawn.x - camp.x, p->spawn.z - camp.z) > CAMP_SAFE) p->spawn = player_shore(s, NOBODY);
+        }
     }
     if (error && error_size) snprintf(error, error_size, "%s", why ? why : "");
     free(maps);

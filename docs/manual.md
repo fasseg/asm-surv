@@ -53,7 +53,9 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 
 **Sitting.** E on a chair sits down, any step gets up again. While you sit, sleep or wave, you see yourself from outside.
 
-**Sleep** works only at night, in a bed, when no enemy is hunting you and you are not too cold. Time then runs 40 times faster. You wake at about 06:30 or when something is wrong.
+**Sleep** works only at night, in a bed, when no enemy is hunting you and the place is warm enough. The blanket gives 6 points of cold protection. In a closed hut you sleep through an ordinary night of the first season even without a fire and without clothes, except in the highland; under the open sky in the forest you need a fire. You wake at about 06:30 or when something is wrong. Alone in your world, time runs 40 times faster while you sleep. On a server the night keeps its pace for everybody; sleep is worth it there because you heal five times as fast as awake.
+
+**Shelter.** *Sheltered* at the bottom of the screen means: you are in a closed room, or you have a roof above you and walls on at least three of four sides. Then no wind, rain, snow or dust reaches you, and hardly any acid. Under a roof alone you are out of the sun, but 40 % of the rain, snow and acid, 60 % of the dust and all of the wind still come in. A closed room with foundation, walls, roof and door (it may stand open) lets no acid in at all and is up to 5 °C warmer than the cold outside, more with a fire in it.
 
 ## Crafting
 
@@ -115,7 +117,7 @@ The Resource scanner marks ore and wrecks within 80 m on the compass while you h
 B opens the list. The left button places, the wheel turns by 15 degrees, R by 90. **Q switches the tool**: place, power line, water pipe, item belt, repair, upgrade, remove. A module is 3 x 3 m, a storey 3 m high. The next foundation goes to the side of the last one you look at. Furniture that touches a wall or another piece slides clear of it by itself.
 
 - Foundations need fairly flat ground (up to 1.5 m difference) without trees and rocks.
-- Walls, doorways and windows stand on foundations, floors or the wall below.
+- Walls, doorways and windows stand on foundations, floors or the wall below. They show their outside to the outside; R turns them round. After one wall the next goes to the edge beside it. For a second storey look at the upper edge of the wall below.
 - Floors and roofs rest on walls or pillars, or hang on the floor next to them.
 - Doors need a doorway. They open away from you.
 - Whatever loses its support falls. About a third of its cost lies on the ground.
@@ -129,7 +131,7 @@ B opens the list. The left button places, the wheel turns by 15 degrees, R by 90
 | Concrete | 1500 | 90 % | Concrete building |
 | Composite | 3200 | 100 % | Composite building |
 
-Upgrading costs the full price of the better piece and makes it whole again. Repairing costs at most 60 % of the price. Removing returns half of it, less if the piece is damaged. The building help says how many other pieces rest on what you look at and would fall with it; such a piece goes at the second click within 5 seconds. Acid rain, dust and storms wear down everything without a roof above it, machines included.
+Upgrading costs the full price of the better piece and makes it whole again. Repairing costs at most 60 % of the price. Removing a piece within two minutes after you placed it, undamaged, returns everything. Later it returns half, rounded, and a single part such as a motor is not lost; from a damaged piece less. The building help says how many other pieces rest on what you look at and would fall with it; such a piece goes at the second click within 5 seconds. Acid rain, dust and storms wear down everything without a roof above it, machines included.
 
 ## Power, water and item networks
 
@@ -172,7 +174,7 @@ Crouching nearly halves the distance from which you are seen, and darkness helps
 
 Search bodies within 5 minutes. Spears of 2.5 m reach and more can be thrown: hold right, then hold and release left.
 
-**Raids.** Your base slowly draws attention. A wooden piece counts 1 point, scrap 3, concrete 5, composite 7, every device 6 more. Running machines, fires and loud shots add to it. A quiet base below about 50 points is left alone. The first raid comes on day 3 at the earliest, and only while you are within 150 m of your base. You get a 30 second warning, 90 with a powered Motion alarm. Up to five waves follow. Raiders leave when they have broken enough, about one piece for every two points of the raid's strength, and give up after 7 minutes. The first raid is two to four of them and breaks about three pieces of a wooden hut when nobody stops it, one on day 10 about seven.
+**Raids.** Your base slowly draws attention. A wooden piece counts 1 point, scrap 3, concrete 5, composite 7, every device 6 more. Running machines, fires and loud shots add to it. A quiet base below about 50 points is left alone. The first raid comes on day 3 at the earliest, and only while you are within 150 m of your base. For a small wooden hut expect it after about 12 days when only a campfire burns at night, after 5 to 6 with a forge at work, after 3 to 4 with a generator as well, sooner for a big base. You get a 60 second warning before the small raids of the beginning (below strength 12) and 30 seconds before later ones, 90 with a powered Motion alarm. Up to five waves follow. Raiders leave when they have broken enough, about one piece for every two points of the raid's strength, and give up after 7 minutes. How strong a raid is follows from the worth of the base and the day, but the first ones stay small however long you waited: at most strength 4 for the first, then 5.5, 8, 11.5, 16 and so on with every raid you have stood through. The first is two animals or crawlers on foot, whom a stone spear can beat, and breaks about two pieces of a wooden hut when nobody stops it. Scavengers with guns come from strength 8, scout drones from 12.
 
 Raiders go for turrets, closed doors, storage and generators first. Sharpened stakes, strong walls and a Gun turret with rifle rounds and 60 W are a good start.
 
@@ -208,7 +210,7 @@ Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poi
 
 ## Death
 
-The screen says what killed you, and on a server the others read it in the chat. All you carried and wore stays in "Your remains" where you died. It does not vanish while something is in it, and until you have fetched it the compass and the map show "Your things" with the distance; a moment after you took the last thing the remains are gone, and the mark with them. You wake up in your bed, or at the starting camp without one, with 60 health. Skills, research and insight are kept.
+The screen says what killed you, and on a server the others read it in the chat. All you carried and wore stays in "Your remains" where you died. It does not vanish while something is in it, and until you have fetched it the compass and the map show "Your things" with the distance; a moment after you took the last thing the remains are gone, and the mark with them. You wake up in your bed with 60 health, or at the starting camp if you have none or it was destroyed. While raiders are at your base, something hunts within 40 m of your bed or a dangerous animal is within 25 m, you wake up at the camp instead, and the bed stays yours. Skills, research and insight are kept.
 
 ## The climate station
 

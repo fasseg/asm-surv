@@ -97,13 +97,17 @@ static void test_told(void) {
         { 40, 40, 34, "You wake up freezing" }, { 40, 40, 41, "You wake up sweating" } };
     for (size_t i = 0; i < sizeof wakes / sizeof *wakes; i++) {
         *l = fine; l->food = wakes[i].food; l->water = wakes[i].water; l->body_temp = wakes[i].temp; l->sleeping = 1;
+        /* Cold and getting colder, wet and without the coat: nobody wakes from a cold that passes */
+        const int cold = l->body_temp < 35;
+        s->players[0].worn[WEAR_TORSO] = cold ? EMPTY_STACK : stack_make(&g_c, I_COAT, 1, 100);
+        l->wetness = cold ? 100 : 0;
         const char *text = heard(s, 0.1f, &n);
         CHECK(n == 1 && !l->sleeping && !strcmp(text, wakes[i].text));
         if (strcmp(text, wakes[i].text)) printf("  woken by \"%s\", not \"%s\"\n", text, wakes[i].text);
     }
-    *l = fine; l->sleeping = 1;
+    *l = fine; l->sleeping = 1; l->body_temp = 34.5f;
     heard(s, 1, &n);
-    CHECK(l->sleeping && !n);
+    CHECK(l->sleeping && !n && l->body_temp > 34.6f);
     const vec3 at = s->players[0].body.pos;
     s->creatures[0] = (creature){ .used = 1, .mode = CM_CHASE, .hp = 50, .target = NOBODY, .base = NOBODY, .body_id = PHYS_NONE, .target_piece = NONE32, .body.pos = v3_add(at, v3(20, 0, 0)) };
     s->creature_top = 1;

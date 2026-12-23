@@ -185,6 +185,7 @@ static void play(float delay, float loss) {
     S->players[pa].cheats.build_free = 0;
     stand(pa, 215.3f, 200);
     ada->life.body_temp = 37;
+    S->players[pa].worn[WEAR_TORSO] = stack_make(&C, content_find_item(&C, "coat_fur"), 1, 50);      /* under the open sky it takes one */
     const vec3 beside = ada->body.pos;
     send(A, CMD_USE_PIECE, bed); online_run(&O, 30);
     CHECK(ada->life.sleeping && ada->doing == DOING_LIE && ada->doing_arg == 1, "asleep %d, %s", ada->life.sleeping, told(S, pa)); same("in bed");

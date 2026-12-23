@@ -159,7 +159,7 @@ typedef struct piece {
     vec3 pos; float yaw;
     float hp, stability;                   /* stability 0..1 */
     u8 lock, spare[3];                     /* lock_kind */
-    u32 body;                              /* physics body, not saved */
+    u32 body, placed;                      /* body: in physics. placed: tick + 1 it was built at, 0: long ago. Neither is saved */
 } piece;
 
 /* A cluster of pieces that stand together. Raids are a matter between one base and the people who built it.
@@ -520,6 +520,7 @@ void doing_tick(sim *s, u32 who, const sim_input *in);
 void player_command(sim *s, u32 who, const sim_cmd *cmd);                    /* interact, use piece, close, sleep */
 void player_drop_corpse(sim *s, u32 who);                                    /* bag, worn items and queued inputs into corpse containers */
 void raid_took(sim *s, u32 base);                                            /* raiders broke one of its pieces */
+const char *cold_bed(const sim *s, u32 who, vec3 pos);                       /* why it is too cold for that player to sleep there, or 0 */
 const char *danger_near(const sim *s, u32 who);                              /* what keeps that player from sleeping, or 0 */
 int raid_near(const sim *s, vec3 pos);                                       /* a raid is on at a base around here */
 const base_state *raid_at(const sim *s, vec3 pos);                           /* ... and which: the most advanced one, or 0 */
@@ -569,7 +570,7 @@ int device_water_dirty(const sim *s, u32 device);                             /*
 net_info network_info(const sim *s, u32 device, link_kind kind);
 void rooms_tick(sim *s);
 const room *room_at(const sim *s, vec3 pos);                                 /* 0 outdoors */
-int is_sheltered(const sim *s, vec3 pos);                                    /* solid roof overhead */
+int is_sheltered(const sim *s, vec3 pos);                                    /* a roof overhead, whatever the sides are: life.sheltered asks for walls too */
 int roof_above(const sim *s, vec3 pos, u32 ignore_body);
 u32 sim_key(sim *s);                                                         /* derived_key, set on first use */
 

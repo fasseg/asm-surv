@@ -91,7 +91,7 @@ static void test_warning(void) {
     /* the countdown is counted at hers: ten seconds on, nothing more was said */
     const u64 told_ = raid_messages();
     run(10 * SIM_HZ);
-    CHECK(told_ == 1 && raid_messages() == 1 && fabsf(wa->bases[bi].timer - b->timer) < 0.3f && b->timer < 20, "one message for the warning: %llu, then %llu; %.1f s for %.1f s", (unsigned long long)told_, (unsigned long long)raid_messages(), (double)wa->bases[bi].timer, (double)b->timer);
+    CHECK(told_ == 1 && raid_messages() == 1 && fabsf(wa->bases[bi].timer - b->timer) < 0.3f && b->timer < 50, "one message for the warning: %llu, then %llu; %.1f s for %.1f s", (unsigned long long)told_, (unsigned long long)raid_messages(), (double)wa->bases[bi].timer, (double)b->timer);
     /* whoever comes near is told, and whoever leaves again is not kept in the know */
     put_player(S, pb, home.x + 60, home.z);
     run(2 * SIM_HZ);
@@ -105,7 +105,7 @@ static void test_warning(void) {
     CHECK(wa->bases[bi].raid == RAID_WARNING && !shown(A, bi), "from 600 m: her copy has %d, her screen %d", wa->bases[bi].raid, shown(A, bi));
     put_player(S, pa, home.x + 1, home.z + 5);
     /* the wave */
-    for (int i = 0; i < 40 * SIM_HZ && b->raid == RAID_WARNING; i++) run(1);
+    for (int i = 0; i < 60 * SIM_HZ && b->raid == RAID_WARNING; i++) run(1);
     run(SIM_HZ);
     CHECK(b->raid == RAID_FIRST_WAVE && shown(A, bi) == RAID_FIRST_WAVE && began[0] == 1 && !began[1] && raiders(bi, 0) > 0, "they are here: %d on the server, %d on her screen, %d horns at hers, %d at his, %d raiders", b->raid, shown(A, bi), began[0], began[1], raiders(bi, 0));
     /* one wave, beaten */

@@ -130,6 +130,20 @@ static void test_copies(void) {
         creature_damage(S, (u32)wolf, 10000, DMG_BLUNT, S->players[pa].body.pos, NOBODY);
         online_run(&O, SIM_HZ);
         CHECK(!S->creatures[wolf].used || S->creatures[wolf].mode != CM_DEAD || (wa->creatures[wolf].mode == CM_DEAD && wb->creatures[wolf].mode == CM_DEAD), "a dead wolf lies on both screens");
+        /* Its body is aimed at where it lies, there and here: at the hind end on the ground */
+        const creature *const dead = &S->creatures[wolf];
+        CHECK(dead->used && dead->mode == CM_DEAD, "the wolf is gone too soon");
+        if (dead->used && dead->mode == CM_DEAD) {
+            put_player(S, pa, dead->body.pos.x + 2.2f, dead->body.pos.z);
+            online_run(&O, 60);
+            const vec3 to = v3_sub(v3_add(dead->body.pos, yaw_rotate(v3(0, 0.1f, 0.5f), dead->yaw)), player_eye(S, pa));
+            const sim_input was = O.in[A];
+            O.in[A] = (sim_input){ .yaw = atan2f(-to.x, -to.z), .pitch = atan2f(to.y, hypotf(to.x, to.z)) };
+            online_run(&O, 60);
+            CHECK(S->players[pa].target.kind == BODY_CREATURE && S->players[pa].target.index == (u32)wolf && wa->players[pa].target.kind == BODY_CREATURE && wa->players[pa].target.index == (u32)wolf,
+                  "aimed at a body: kind %d on the server, %d on the client", S->players[pa].target.kind, wa->players[pa].target.kind);
+            O.in[A] = was;
+        }
     }
     int extra = 0;
     for (int i = 0; i < MAX_CREATURES; i++) extra += (wa->creatures[i].used && !S->creatures[i].used) + (wb->creatures[i].used && !S->creatures[i].used);
@@ -290,6 +304,7 @@ static void test_own(void) {
     if (bed != NONE32) {
         use(A, pa, bed);
         CHECK(ada->bed_piece == bed && wa->players[pa].bed_piece == bed, "her bed");
+        S->players[pa].worn[WEAR_TORSO] = stack_make(&C, content_find_item(&C, "coat_fur"), 1, 50);      /* under the open sky it takes one */
         while (day_fraction(S->time) < 0.85f) S->time += 600;
         online_run(&O, SIM_HZ);
         O.in[A] = look_at(S, pa, v3_add(S->pieces[bed].pos, v3(0, 0.2f, 0)));

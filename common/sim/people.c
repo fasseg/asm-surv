@@ -156,6 +156,7 @@ void person_bed(sim *s, u32 p, u32 bed) {
     const u32 old = me->bed_piece;
     if (old < (u32)s->piece_top && s->pieces[old].used && s->pieces[old].device < MAX_DEVICES && s->devices[s->pieces[old].device].user == p + 1) s->devices[s->pieces[old].device].user = 0;
     me->bed_piece = bed;
+    if (bed == NONE32) me->spawn = player_shore(s, NOBODY);      /* not where the bed was */
     if (bed < (u32)s->piece_top && s->pieces[bed].used && s->pieces[bed].device < MAX_DEVICES) s->devices[s->pieces[bed].device].user = (u16)(p + 1);
 }
 
@@ -164,7 +165,6 @@ static void bed_lost(sim *s, u32 p) {
     player *const me = person_state(s, p);
     if (!me || me->bed_piece >= (u32)s->piece_top || !s->pieces[me->bed_piece].used || may(s, p, &s->pieces[me->bed_piece], RIGHT_USE)) return;
     person_bed(s, p, NONE32);
-    me->spawn = player_shore(s, NOBODY);
 }
 
 void people_recount(sim *s) {

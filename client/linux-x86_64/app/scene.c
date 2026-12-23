@@ -128,7 +128,7 @@ static void sounds_frame(const sim *s, float dt) {
     if (s) {
         const weather *w = &s->weather;
         const vec3 p = me()->body.pos;
-        const float roof = me()->life.sheltered ? 1 : 0, sun = sun_height(s->time), open = 1 - 0.6f * roof;
+        const float roof = me()->life.sheltered || is_sheltered(s, p) ? 1 : 0, sun = sun_height(s->time), open = 1 - 0.6f * roof;
         const biome b = terrain_biome(s->ground, p.x, p.z);
         want[AMB_WIND] = clampf(w->wind / 14, 0.12f, 0.9f) * open;
         want[AMB_STORM] = smoothf(12, 24, w->wind) * open;
@@ -1635,7 +1635,7 @@ static void dead_view(const sim *s, vec3 head, float yaw, float *turn, float *pi
 static float sky_seen(const sim *s, float dt) {
     static float seen = 1, turn;
     float now = 1;
-    if (me()->life.sheltered) {
+    if (me()->life.sheltered || is_sheltered(s, me()->body.pos)) {
         turn = fmodf(turn + 0.618034f, 64);
         const float up = fmodf(turn * 7.31f, 1), flat = sqrtf(1 - up * up), way = turn * 2 * PI_F;
         ray_hit hit;

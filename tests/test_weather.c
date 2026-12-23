@@ -3,7 +3,7 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #include "players_fixture.h"
 
-enum { OPEN, ROOFED, INDOORS, SHADOW };
+enum { OPEN, ROOFED, LEAN, INDOORS, SHADOW };
 typedef struct setup { const char *what; int place, fire; const char *worn[4]; int sips, wade; } setup;     /* sips: a flask of clean water a minute. wade: into the pond for ten seconds of every sixty */
 typedef struct course { float sign, hurt, dead, at120, at240, toxins, water; } course;       /* seconds until the screen shows it, a tenth of the health is gone, the end */
 
@@ -34,8 +34,8 @@ static course endure(weather_kind kind, double day, biome where, const setup *u)
         phys_add(s->phys, BODY_PROP, 0, v3_add(o, v3(1.2f, 0, sun.z > 0 ? 3.0f : -3.0f)), 0, 1, &rock, 1);
     } else if (u->place) {
         put(s, &d, "foundation_wood", f, 0); put(s, &d, "foundation_wood", v3_add(f, v3(3, 0, 0)), 0);
-        for (int i = 0; i < 2; i++) for (int side = -1; side <= 1; side += 2) if (u->place == INDOORS || side < 0) put(s, &d, "wall_wood", v3_add(f, v3(3.0f * (float)i, 0, 1.5f * (float)side)), 0);
-        if (u->place == INDOORS) for (int side = 0; side < 2; side++) put(s, &d, "wall_wood", v3_add(f, v3(side ? 4.5f : -1.5f, 0, 0)), PI_F / 2);
+        for (int i = 0; i < 2; i++) for (int side = -1; side <= 1; side += 2) if (u->place != ROOFED || side < 0) put(s, &d, "wall_wood", v3_add(f, v3(3.0f * (float)i, 0, 1.5f * (float)side)), 0);
+        if (u->place != ROOFED) for (int side = 0; side < (u->place == LEAN ? 1 : 2); side++) put(s, &d, "wall_wood", v3_add(f, v3(side ? 4.5f : -1.5f, 0, 0)), PI_F / 2);
         for (int i = 0; i < 2; i++) put(s, &d, "floor_wood", v3_add(f, v3(3.0f * (float)i, 3, 0)), 0);
     }
     u32 fire = NONE32;
@@ -69,7 +69,7 @@ static course endure(weather_kind kind, double day, biome where, const setup *u)
 }
 
 #define FUR { "hood_fur", "coat_fur", "trousers_hide", "boots_hide" }
-static const setup bare = { .what = "nothing" }, roof = { .what = "a roof", .place = ROOFED }, indoors = { .what = "a closed hut", .place = INDOORS }, hearth = { .what = "a hut with a fire", .place = INDOORS, .fire = 1 },
+static const setup bare = { .what = "nothing" }, roof = { .what = "a roof", .place = ROOFED }, lean = { .what = "a hut open on one side", .place = LEAN }, indoors = { .what = "a closed hut", .place = INDOORS }, hearth = { .what = "a hut with a fire", .place = INDOORS, .fire = 1 },
     campfire = { .what = "a fire in the open", .fire = 1 }, fur = { .what = "fur", .worn = FUR }, mask = { .what = "dust mask", .worn = { "dust_mask" } }, filter = { .what = "gas mask, dust coat", .worn = { "gasmask", "coat_dust" } },
     rain = { .what = "rain coat, rubber boots", .worn = { "coat_rain", "boots_rubber" } }, sealed = { .what = "the same and gas mask", .worn = { "coat_rain", "boots_rubber", "gasmask" } };
 
@@ -91,7 +91,9 @@ int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     harsh(WEATHER_BLIZZARD, 1, BIOME_FOREST);
     harsh(WEATHER_BLIZZARD, 20, BIOME_FOREST);
-    safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &roof, 98, 90);
+    /* A roof alone keeps off a part of it, a roof with walls on three sides nearly all */
+    safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &roof, 98, 70);
+    safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &lean, 98, 90);
     safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &indoors, 98, 90);
     safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &hearth, 99, 99);
     safe(WEATHER_BLIZZARD, 1, BIOME_FOREST, &campfire, 99, 99);
@@ -106,7 +108,9 @@ int main(void) {
     safe(WEATHER_ACID_RAIN, 13, BIOME_FOREST, &sealed, 80, 55);
     CHECK(endure(WEATHER_ACID_RAIN, 13, BIOME_FOREST, &indoors).toxins < 4, "acid gets into a closed hut");
     harsh(WEATHER_DUST_STORM, 7, BIOME_DESERT);
-    safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &roof, 99, 99);
+    safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &roof, 95, 85);
+    safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &lean, 99, 99);
+    CHECK(endure(WEATHER_DUST_STORM, 7, BIOME_DESERT, &roof).toxins > 50 && endure(WEATHER_DUST_STORM, 7, BIOME_DESERT, &lean).toxins < 4, "dust blows in under a roof without walls");
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &indoors, 99, 99);
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &mask, 75, 25);
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &filter, 88, 65);

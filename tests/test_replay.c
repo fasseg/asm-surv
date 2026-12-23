@@ -739,12 +739,12 @@ static void script(void) {
         walk_to(v3(pa.x - 2.6f, 0, pa.z), 0.3f, 1500, 0);
         build(P_FOUNDATION, v3(pa.x + 1.35f, pa.y, pa.z), 0);
         /* Walls from the inside, then out through the gap where the doorway goes */
-        static const float edges[6][3] = { { 0, -1.5f, 0 }, { 0, 1.5f, 0 }, { 3, -1.5f, 0 }, { 3, 1.5f, 0 }, { 4.5f, 0, 1 }, { -1.5f, 0, 1 } };
+        static const float edges[6][3] = { { 0, -1.5f, 1 }, { 0, 1.5f, 0 }, { 3, -1.5f, 1 }, { 3, 1.5f, 0 }, { 4.5f, 0, 0 }, { -1.5f, 0, 1 } };     /* 1: turned with R */
         for (int i = 0; i < 6; i++) {
             const vec3 edge = v3(pa.x + edges[i][0], pa.y, pa.z + edges[i][1]);
             walk_to(v3(edge.x + (i == 4 ? -2.2f : i == 5 ? -2.6f : 0), 0, edge.z + (i < 4 ? (edges[i][1] < 0 ? 2.2f : -2.2f) : 0.3f)), 0.3f, 1500, 0);
             const int w = walls[i] = build(i == 5 ? P_DOORWAY : P_WALL, v3_add(edge, v3(0, 1.4f, 0)), edges[i][2] * PI_F * 0.5f);
-            if (i == 5 && w >= 0) hut_door = door = build(P_DOOR, v3_add(S->pieces[w].pos, v3(0, 1.2f, 0)), S->pieces[w].yaw);
+            if (i == 5 && w >= 0) hut_door = door = build(P_DOOR, v3_add(S->pieces[w].pos, v3(0, 1.2f, 0)), 0);
         }
         build(P_ROOF, v3(pa.x - 1.5f, pa.y + 2.95f, pa.z), PI_F * 0.5f);
         walk_to(v3(pa.x + 1.5f, 0, pa.z + 5), 0.4f, 1500, 0);

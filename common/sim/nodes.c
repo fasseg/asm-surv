@@ -81,7 +81,13 @@ int node_pick(sim *s, u32 who, u32 node) {
     const node_def *const d = def_of(s, node);
     if (d->branches && d->finish[0].count) { break_branch(s, who, node); return 0; }
     if (!d->pickup) {
-        sim_message(s, who, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
+        /* With the right thing in hand it is only the wrong button */
+        const item_stack *const held = &s->players[who].bag[s->players[who].hotbar];
+        item_stats v = { 0 };
+        if (!stack_empty(held)) stack_stats(s->c, held, &v);
+        const float power = v.v[d->tool <= TOOL_HAMMER ? STAT_chop + d->tool : STAT_cut];
+        if (!d->min_power || power * 1.15f >= (float)d->min_power) sim_message(s, who, "%s: use the left mouse button", d->name);
+        else sim_message(s, who, "%s: needs a tool that can %s", d->name, tool_names[d->tool < TOOL_KIND_COUNT ? d->tool : 0]);
         return 0;
     }
     deplete(s, who, node);

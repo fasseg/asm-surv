@@ -56,14 +56,14 @@ static void test_snap(void) {
     EXPECT_AT(p, LOCAL(3, 0, 0), yaw);
     CHECK(put(s, "foundation_wood", p.pos, p.yaw) >= 0);
     p = aim(s, "wall_wood", near_eye, LOCAL(0, 0, -1.3f), 0.1f);
+    EXPECT_AT(p, LOCAL(0, 0, -1.5f), yaw + PI_F);                                   /* its outside, local +z, looks away from the floor */
+    p = aim(s, "wall_wood", near_eye, LOCAL(0, 0, -1.3f), Q);                       /* turned by the player */
     EXPECT_AT(p, LOCAL(0, 0, -1.5f), yaw);
-    p = aim(s, "wall_wood", near_eye, LOCAL(0, 0, -1.3f), PI_F);                    /* turned by the player */
-    EXPECT_AT(p, LOCAL(0, 0, -1.5f), yaw + PI_F);
-    p = aim(s, "doorway_wood", near_eye, LOCAL(-1.3f, 0, 0), yaw + Q);
+    p = aim(s, "doorway_wood", near_eye, LOCAL(-1.3f, 0, 0), Q);
     EXPECT_AT(p, LOCAL(-1.5f, 0, 0), yaw + Q);
     const int gate = put(s, "doorway_wood", p.pos, p.yaw);
     CHECK(gate >= 0);
-    p = aim(s, "door_wood", near_eye, LOCAL(-1.5f, 2.6f, 0), yaw + Q);
+    p = aim(s, "door_wood", near_eye, LOCAL(-1.5f, 2.6f, 0), 0);
     EXPECT_AT(p, LOCAL(-1.5f, 0, 0), yaw + Q);
     p = aim(s, "door_wood", v3(20, 12, 20), v3(20, 10, 18), 0);
     CHECK(!p.ok && !strcmp(p.why, "Needs a doorway"), "%s", p.why);
@@ -110,6 +110,44 @@ static void test_snap(void) {
     s->creatures[0].used = 0;
 #undef LOCAL
     free_sim(s);
+}
+
+/* Walls in a row, a click each: the next one goes to an edge beside it at the same height, the outside out, and on top
+ * only for who looks up */
+static void test_wall_row(void) {
+    for (int turn = 0; turn < 4; turn++) {
+        sim *s = make_sim(flat);
+        const float yaw = (float)turn * 0.4f;
+        #define LOCAL(x, y, z) v3_add(v3(0, Y, 0), yaw_rotate(v3(x, y, z), yaw))
+        CHECK(put(s, "foundation_wood", LOCAL(0, 0, 0), yaw) >= 0 && put(s, "foundation_wood", LOCAL(3, 0, 0), yaw) >= 0);
+        const vec3 eye = LOCAL(0.2f, 1.65f, 0.9f), at = LOCAL(0, 1.2f, -1.4f);
+        vec3 placed[5];
+        for (int click = 0; click < 5; click++) {                                  /* without moving the mouse */
+            const placement p = aim(s, "wall_wood", eye, at, 0);
+            CHECK(p.ok && fabsf(p.pos.y - Y) < 0.01f, "turn %d, wall %d: %s at height %.1f", turn, click, p.why, (double)(p.pos.y - Y));
+            const vec3 l = yaw_rotate(v3_sub(p.pos, v3(1.5f * cosf(yaw), Y, -1.5f * sinf(yaw))), -yaw), out = yaw_rotate(v3(0, 0, 1), p.yaw - yaw);     /* from the middle of both plates */
+            CHECK(v3_dot(l, out) > 1, "turn %d, wall %d at %.1f %.1f shows its inside to the outside", turn, click, (double)l.x, (double)l.z);
+            CHECK(fabsf(l.x) > 0.1f || fabsf(l.z) > 0.1f, "in between two plates");
+            CHECK(click || v3_dist(p.pos, LOCAL(0, 0, -1.5f)) < 0.01f);
+            CHECK(click != 1 || v3_dist(p.pos, placed[0]) < 3.05f, "the second wall %.1f m away", (double)v3_dist(p.pos, placed[0]));
+            placed[click] = p.pos;
+            CHECK(put(s, "wall_wood", p.pos, p.yaw) >= 0, "%s", last_message(s));
+        }
+        /* The sixth edge is too far from there: nothing more to do down here. Up there, for who looks at the top */
+        placement p = aim(s, "wall_wood", eye, at, 0);
+        CHECK(!p.ok && !strcmp(p.why, "Already built here"), "%s at height %.1f", p.why, (double)(p.pos.y - Y));
+        p = aim(s, "wall_wood", eye, LOCAL(0, 2.8f, -1.4f), 0);
+        CHECK(p.ok && v3_dist(p.pos, LOCAL(0, 3, -1.5f)) < 0.01f && fabsf(remainderf(p.yaw - yaw - PI_F, 2 * PI_F)) < 0.01f, "%s at height %.1f", p.why, (double)(p.pos.y - Y));
+        /* With a floor on top the edge above is not meant from below either */
+        CHECK(put(s, "floor_wood", LOCAL(0, 3, 0), yaw) >= 0, "%s", last_message(s));
+        p = aim(s, "wall_wood", eye, at, 0);
+        CHECK(!p.ok && fabsf(p.pos.y - Y) < 0.01f, "at height %.1f", (double)(p.pos.y - Y));
+        /* A wall between the two halves still goes in when the floor is aimed at */
+        p = aim(s, "wall_wood", eye, LOCAL(1.45f, 0, 0), 0);
+        CHECK(p.ok && v3_dist(p.pos, LOCAL(1.5f, 0, 0)) < 0.01f, "%s", p.why);
+        #undef LOCAL
+        free_sim(s);
+    }
 }
 
 static float slope_ground(float x, float z) { (void)z; return x < 0 ? 10 : 10 + x * 0.25f; }
@@ -667,6 +705,7 @@ static void test_slots(void) {
 int main(void) {
     make_content();
     test_snap();
+    test_wall_row();
     test_ground();
     test_costs();
     test_furniture_slides();
