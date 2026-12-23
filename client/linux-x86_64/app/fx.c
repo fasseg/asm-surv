@@ -48,7 +48,7 @@ static u32 hot(u32 color) { return color | (color >> 1 & 0x7f7f7f) | 0x808080; }
 
 /* The fire at one's own barrel goes with it: the hands jump with the shot, and the eye may turn */
 /* The first metres of a jet of fire, from the nozzle to where fx_jet has its clouds: a cone without a gap, made anew every frame */
-enum { MAX_ROOTS = 16, ROOT_PARTS = 22 };
+enum { MAX_ROOTS = 16, ROOT_PARTS = 36 };
 typedef struct root { vec3 at, dir; float size, left; } root;
 static root roots[MAX_ROOTS];
 static vec3 own_tip;
@@ -131,8 +131,11 @@ static void roots_frame(float dt) {
         root *k = &roots[n];
         if (k->left <= 0) continue;
         const float weak = smoothf(0, 0.06f, k->left);
-        for (int i = 0; i < ROOT_PARTS; i++) {
-            const float t = ((float)i + R(0, 1)) / ROOT_PARTS, far = 2.6f * t * sqrtf(t), wide = 0.020f + 0.060f * far;
+        /* From the side it looks thin, and what comes over the net begins farther on */
+        const int own = k->size < 1, count = own ? 24 : ROOT_PARTS;
+        for (int i = 0; i < count; i++) {
+            const float t = ((float)i + R(0, 1)) / (float)count, far = (own ? 2.7f : 4.8f) * t * sqrtf(t);
+            const float wide = maxf((0.020f + 0.060f * far) * (own ? 1 : 1.7f), seen(k->at) * 1.2f / k->size);
             particle *p = add(v3_mad(v3_mad(k->at, k->dir, far * k->size), sphere(), wide * 0.3f * k->size), v3(0, 0, 0), 1, wide * R(0.85f, 1.25f) * k->size, FLAME, fade(i % 3 ? 0xff3c88ff : 0xff80d0ff, weak * (1 - 0.6f * t * t)));
             p->glow = glare(22); p->once = 1;
         }
@@ -248,20 +251,22 @@ void fx_bolt(fx_gun gun, vec3 from, vec3 to) {
 }
 
 /* The model of an arrow is thinner than a ray of the picture some metres off, and from behind there is only its feathers:
-   a strip as long as its shaft and a pale dot take over there. Lit by the world like the model, so they never glow */
+   a strip as long as its shaft and a pale dot take over there. */
 void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
-    const float far = v3_dist(to, eye_at), wide = seen(to) * 0.3f, end_on = fabsf(v3_dot(dir, v3_mul(v3_sub(to, eye_at), 1 / maxf(far, 0.1f))));
+    const float far = v3_dist(to, eye_at), wide = seen(to) * 0.5f, end_on = fabsf(v3_dot(dir, v3_mul(v3_sub(to, eye_at), 1 / maxf(far, 0.1f))));
+    /* As if the sun or the moon caught it: lit like a flat sprite it is as dark as the grass behind it */
+    const float pale = lerpf(0.12f, 16, day);
     if (far > 160) return;
     particle *p;
     if (wide > 0.005f) {
         p = add(to, dir, 1, wide, CHIP, fade(0xffb8d0dc, smoothf(0.005f, 0.012f, wide)));
-        p->once = 1; p->stretch = maxf(half / wide - 1, 0.01f);
+        p->once = 1; p->glow = pale; p->stretch = maxf(half / wide - 1, 0.01f);
     }
     if (far > 3) {
         p = add(v3_mad(to, dir, -half * 0.7f), v3(0, 0, 0), 1, seen(to) * 2.2f, SPARK, fade(0xfff8f8f4, smoothf(0.93f, 0.995f, end_on) * smoothf(3, 7, far)));
         p->once = 1; p->glow = 0.12f * (1 - day);              /* at night it would sink into the dark: as if it caught the moon */
     }
-    if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), 0x84ffffff, 0.014f, 0.08f * (1 - day), 0, 0.35f);
+    if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), 0x84ffffff, maxf(0.010f, seen(from) * 0.4f), pale, 0, 0.35f);
 }
 
 void fx_rocket(vec3 from, vec3 to, vec3 dir, float dt) {
@@ -286,9 +291,9 @@ void fx_rocket(vec3 from, vec3 to, vec3 dir, float dt) {
 }
 
 void fx_jet(vec3 pos, vec3 vel, float far, float dt) {
-    const float size = 0.018f + 0.06f * minf(far, 9);
+    const float size = 0.018f + 0.07f * minf(far, 9), much = maxf(set.particles, 0.7f) * worth(pos);       /* with too few it falls apart into balls */
     const float gap = minf(0.085f, maxf(far - size, 0) / maxf(v3_len(vel), 1));                             /* back to the one before it: one stream, no row of clouds */
-    for (int i = number((90 + 260 * smoothf(3, 0.5f, far)) * dt); i > 0; i--) {
+    for (int i = (int)((190 + 160 * smoothf(3, 0.5f, far)) * dt * much + R(0, 1)); i > 0; i--) {
         particle *p = add(v3_mad(v3_mad(pos, sphere(), size * 0.5f), vel, -gap * R(0, 1)), v3_mad(v3(R(-0.4f, 0.4f), R(0, 0.9f), R(-0.4f, 0.4f)), vel, R(0.55f, 0.8f)), R(0.14f, 0.34f), size * R(0.7f, 1.2f), FLAME,
             i % 3 ? 0xff3078ff : 0xff70c8ff);
         p->glow = glare(26); p->grow = size * 1.8f; p->drag = 2; p->gravity = -1;
