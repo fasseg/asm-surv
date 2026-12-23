@@ -175,7 +175,7 @@ static void play(float delay, float loss) {
     stand(pa, 210, 201.2f);
     send(A, CMD_USE_PIECE, chair);
     CHECK(ada->doing == DOING_SIT);
-    player_hurt(S, pa, 5, v3_add(ada->body.pos, v3(cosf(ada->seat_yaw), 0, -sinf(ada->seat_yaw))));
+    player_hurt(S, pa, 5, v3_add(ada->body.pos, v3(cosf(ada->seat_yaw), 0, -sinf(ada->seat_yaw))), HARM_NONE);
     CHECK(ada->hit_from == 1);
     online_run(&O, 60);
     CHECK(!ada->doing); same("struck");

@@ -102,7 +102,7 @@ static void test_emotes(void) {
     ENDS(D.in[0].move_z = -1; run(2));
     ENDS(D.in[0].jump = 1; run(2));
     ENDS(D.in[0].attack = 1; run(2));
-    ENDS(player_hurt(S, 0, 1, at); run(2));
+    ENDS(player_hurt(S, 0, 1, at, HARM_NONE); run(2));
     ENDS(ask(0, CMD_SELECT_HOTBAR, 2));
     ask(0, CMD_EMOTE, EMOTE_CLAP); ask(0, CMD_EMOTE, EMOTE_WAVE);
     CHECK(p->doing_arg == EMOTE_WAVE, "one after the other");
@@ -121,7 +121,7 @@ static void test_emotes(void) {
     CHECK(!p->doing && v3_dist(here, p->body.pos) > 0.1f);
     D.in[0] = (sim_input){ 0 };
     ask(0, CMD_EMOTE, EMOTE_WAVE);
-    p->life.health = 1; player_hurt(S, 0, 50, at);
+    p->life.health = 1; player_hurt(S, 0, 50, at, HARM_NONE);
     CHECK(p->life.dead && !p->doing);
     ask(0, CMD_EMOTE, EMOTE_WAVE);
     CHECK(!p->doing);
@@ -160,14 +160,14 @@ static void test_chair(void) {
     stand(0, 0, 1.2f); run(5);
     ask(0, CMD_USE_PIECE, chair);
     const float health = p->life.health; const u8 hits = p->hits;
-    player_hurt(S, 0, 10, v3_add(p->body.pos, look_dir(p->seat_yaw, 0)));
+    player_hurt(S, 0, 10, v3_add(p->body.pos, look_dir(p->seat_yaw, 0)), HARM_NONE);
     CHECK(p->life.health <= health - 9.9f && p->hits == (u8)(hits + 1) && p->hit_from == 0 && p->doing == DOING_SIT, "written down, not moved within the shot");
     run(1);
     CHECK(!p->doing && off(0, 0, 1.2f) < 0.1f);
     /* The four sides */
     p->yaw = 0;
     static const vec3 sides[4] = { { 0, 0, -3 }, { 3, 0, 0 }, { 0, 0, 3 }, { -3, 0, 0 } };
-    for (int k = 0; k < 4; k++) { player_hurt(S, 0, 0.1f, v3_add(p->body.pos, sides[k])); CHECK(p->hit_from == k, "side %d came as %d", k, p->hit_from); }
+    for (int k = 0; k < 4; k++) { player_hurt(S, 0, 0.1f, v3_add(p->body.pos, sides[k]), HARM_NONE); CHECK(p->hit_from == k, "side %d came as %d", k, p->hit_from); }
     /* The chair is taken away */
     run(SIM_HZ * 2);
     ask(0, CMD_USE_PIECE, chair);
@@ -185,7 +185,7 @@ static void test_chair(void) {
     CHECK(!S->players[2].doing && off(2, 0, 1.2f) < 0.1f);
     ask(0, CMD_USE_PIECE, next);
     CHECK(p->doing == DOING_SIT);
-    p->life.health = 1; player_hurt(S, 0, 50, at); run(2);
+    p->life.health = 1; player_hurt(S, 0, 50, at, HARM_NONE); run(2);
     CHECK(p->life.dead && !p->doing && !p->seat);
     end();
 }

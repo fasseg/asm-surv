@@ -390,7 +390,7 @@ static void test_creatures_choose(void) {
     put_player(s, 0, field.x, field.z + 6); put_player(s, 1, field.x, field.z);
     tick(s, &d);
     const float health = s->players[1].life.health;
-    player_damage(s, 1, 30, DMG_SLASH, s->players[0].body.pos, 0);
+    player_damage(s, 1, 30, DMG_SLASH, s->players[0].body.pos, 0, HARM_NONE, 0);
     explosion(s, v3_add(s->players[1].body.pos, v3(1, 0.5f, 0)), 6, 80, 0);
     CHECK(s->players[1].life.health == health, "hurt by a fellow player: %g -> %g", (double)health, (double)s->players[1].life.health);
     CHECK(!may_hurt(s, 0, 1) && may_hurt(s, 0, 0) && may_hurt(s, NOBODY, 1));
@@ -399,7 +399,7 @@ static void test_creatures_choose(void) {
     for (int t = 0; t < 30; t++) tick(s, &d);
     CHECK(s->players[1].life.health >= health, "an arrow from a fellow player hurt");
     s->rules.pvp = 1;                            /* and with it */
-    player_damage(s, 1, 30, DMG_SLASH, s->players[0].body.pos, 0);
+    player_damage(s, 1, 30, DMG_SLASH, s->players[0].body.pos, 0, HARM_NONE, 0);
     CHECK(s->players[1].life.health < health && may_hurt(s, 0, 1));
     const float after = s->players[1].life.health;
     projectile_launch(s, &shot);
@@ -620,7 +620,7 @@ static void test_nights_and_graves(void) {
     for (int w = 0; w < 3; w++) { s->players[w].life.sleeping = 0; put_player(s, (u32)w, site.x + 1.2f * (float)w, site.z); }
     kit(s, 1, 2);
     tick(s, &d);
-    player_damage(s, 1, 10000, DMG_BLUNT, s->players[1].body.pos, NOBODY);
+    player_damage(s, 1, 10000, DMG_BLUNT, s->players[1].body.pos, NOBODY, HARM_NONE, 0);
     tick(s, &d);
     CHECK(s->players[1].life.dead);
     int grave = -1;

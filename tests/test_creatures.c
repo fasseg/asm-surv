@@ -253,6 +253,12 @@ static void test_humans(void) {
     CHECK(seen[EV_CREATURE_ATTACK] > 10, "shoots, %d", seen[EV_CREATURE_ATTACK]);
     CHECK(covered > 60, "uses cover, %d ticks", covered);
     CHECK(gap(b) < 6, "the other one came to help, %g", (double)gap(b));
+    /* a bullet that hits says what kind of creature fired it */
+    creature_damage(S, (u32)b, 1e6f, DMG_BLUNT, v3(0, 0, 0), NOBODY);
+    S->players[0].cheats.god = 0; S->players[0].life.health = 1e6f; S->players[0].harm = 0;
+    for (int t = 0; t < 60 * 60 && !S->players[0].harm; t++) step();
+    CHECK(S->players[0].harm == HARM_CREATURE && S->players[0].harm_what == GUNNER + 1, "shot by %d of kind %d", S->players[0].harm, S->players[0].harm_what);
+    S->players[0].cheats.god = 1;
     /* Sneaking up from behind works, sprinting does not */
     for (int loud = 0; loud < 2; loud++) {
         stage();

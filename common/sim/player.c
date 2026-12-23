@@ -79,7 +79,7 @@ static void move(sim *s, u32 who, const sim_input *in) {
         /* Floating still is a rest, unless the load pulls down */
         const float effort = load > 1 ? 6 : !moving ? -3 : in->sprint && l->stamina > 1 ? 5 : 1.2f;
         l->stamina = clampf(l->stamina - effort * SIM_DT, 0, 100);
-        if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, who, 5, b->pos);
+        if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, who, 5, b->pos, HARM_DROWN);
         p->fall_speed = 0;
     } else {
         b->vel.y -= GRAVITY * SIM_DT;
@@ -107,7 +107,7 @@ static void move(sim *s, u32 who, const sim_input *in) {
         if (!was_grounded && v > 3) sim_emit_by(s, who, EV_LAND, b->pos, 0, (u16)terrain_ground(s->ground, b->pos.x, b->pos.z), v);
         if (v > 11 && depth < 0.7f) { /* a little over 4 m */
             if (v > 14 && rng_f(&s->rng) < (v - 13) * 0.2f && !p->cheats.god) { l->fracture = 1; sim_message(s, who, "You broke a leg"); }
-            player_hurt(s, who, (v - 11) * 9, b->pos);
+            player_hurt(s, who, (v - 11) * 9, b->pos, HARM_FALL);
         }
         p->fall_speed = 0;
         const float walked = sqrtf((b->pos.x - before.x) * (b->pos.x - before.x) + (b->pos.z - before.z) * (b->pos.z - before.z));

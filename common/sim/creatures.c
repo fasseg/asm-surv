@@ -785,7 +785,7 @@ static void steer(const sim *s, creature *c, u32 index, const tick_ctx *t) {
 static int bad_luck(sim *s, float chance) { return chance > 0 && rng_f(&s->rng) < chance; }
 
 static void bite_player(sim *s, const creature *c, const creature_def *d, u32 who) {
-    player_damage(s, who, d->damage, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT, c->body.pos, NOBODY);
+    player_damage(s, who, d->damage, d->damage_type < DMG_COUNT ? d->damage_type : DMG_BLUNT, c->body.pos, NOBODY, HARM_CREATURE, c->def + 1u);
     if (s->players[who].cheats.god || s->players[who].life.dead) return;
     survival *l = &s->players[who].life;
     const float through = 1 - clampf(l->armor / 200, 0, 0.7f);
@@ -821,7 +821,7 @@ static void shoot(sim *s, u32 i, vec3 target) {
     const float dist = v3_len(to), moving = at ? v3_len(at->body.vel) : 0;
     const float error = (1.6f + moving * 0.35f + (at && at->crouching ? 0.6f : 0)) * DEG;
     vec3 dir = v3_norm(v3_add(v3_mul(to, 1 / maxf(dist, 0.1f)), v3(rng_range(&s->rng, -error, error), rng_range(&s->rng, -error, error), rng_range(&s->rng, -error, error))));
-    projectile p = { .owner = NOBODY, .damage_type = d->damage_type < DMG_COUNT ? d->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .damage = d->damage,
+    projectile p = { .owner = NOBODY, .creature = (u16)(c->def + 1), .damage_type = d->damage_type < DMG_COUNT ? d->damage_type : DMG_BULLET, .kind = PROJ_BULLET, .pos = muzzle, .damage = d->damage,
                      .gravity = GRAVITY, .item = NONE16, .thrown = EMPTY_STACK };
     float speed = 180;
     if (d->attack == ATTACK_BEAM) { p.kind = PROJ_PLASMA; p.gravity = 0; speed = 70; }

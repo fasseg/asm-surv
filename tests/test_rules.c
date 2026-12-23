@@ -843,6 +843,7 @@ static void test_harm(void) {
     S->rules.pvp = 1;
     for (int i = 0; i < 4 * SECOND && health(1) > 60 && health(3) > 60; i++) tick(S, &D);
     CHECK(S->devices[tdev].target >= TURRET_AT_PLAYER && (health(1) < 100 || health(3) < 100) && health(0) > 99 && health(2) > 99, "war: it shoots strangers and spares its crew: %.0f %.0f %.0f %.0f, target %x", (double)health(0), (double)health(1), (double)health(2), (double)health(3), S->devices[tdev].target);
+    { const player *const shot = &S->players[health(1) < 100 ? 1 : 3]; CHECK(shot->harm == HARM_TURRET && shot->harm_what == a + 1, "and the blow is known as a turret's, and whose: %d of %d", shot->harm, shot->harm_what); }
     CHECK((S->players[1].fight_until > S->tick || S->players[3].fight_until > S->tick) && !S->players[0].fight_until && !S->players[2].fight_until, "who is shot at is in a fight");
     S->rules.pvp = 0;
     run(SECOND);
@@ -859,6 +860,7 @@ static void test_harm(void) {
     S->rules.pvp = 1;
     run(2 * SECOND);
     CHECK(health(1) < 99 && S->players[1].fight_until > S->tick, "war: they are for strangers too: %.0f", (double)health(1));
+    CHECK(S->players[1].harm == HARM_TRAP && S->players[1].harm_what == a + 1, "a trap, and whose: %d of %d", S->players[1].harm, S->players[1].harm_what);
     stand(1, v3_add(on, v3(0, 0, 20)), at); stand(2, on, at);
     run(2 * SECOND);
     stand(2, v3_add(on, v3(3, 0, 20)), at); stand(0, on, at);
@@ -882,6 +884,7 @@ static void test_harm(void) {
     stand(2, v3_add(minefield, v3(3, 0, 30)), at); stand(1, v3_add(minefield, v3(0.4f, 0.1f, 0)), at);
     run(SECOND);
     CHECK(!mine->used && health(1) < 50, "but under a stranger: %.0f", (double)health(1));
+    CHECK(S->players[1].harm == HARM_BLAST && S->players[1].harm_what == a + 1, "an explosive, and whose: %d of %d", S->players[1].harm, S->players[1].harm_what);
     heal();
 
     /* Explosives and fire at a wall: raze decides about the wall, pvp about the people behind it */
@@ -892,6 +895,7 @@ static void test_harm(void) {
     const float heat = S->bases[S->pieces[h.wall].base].heat;
     explosion(S, blast, 5, 60, 1);
     CHECK(S->pieces[h.wall].hp == whole && health(0) > 99 && health(1) < 99 && !S->players[1].fight_until && !S->players[0].fight_until, "peace: one's own blast hurts oneself and nothing else: wall %.0f, %.0f %.0f", (double)S->pieces[h.wall].hp, (double)health(0), (double)health(1));
+    CHECK(S->players[1].harm == HARM_BLAST && S->players[1].harm_what == b + 1, "one's own: %d of %d", S->players[1].harm, S->players[1].harm_what);
     CHECK(S->bases[S->pieces[h.wall].base].heat == heat, "nor does a stranger's noise bring raiders to the house: heat %.3f, was %.3f", (double)S->bases[S->pieces[h.wall].base].heat, (double)heat);
     heal();
     S->rules.raze = 1;
@@ -1029,7 +1033,7 @@ static void test_logout(void) {
     CHECK(v3_dist(S->players[2].body.pos, kept.body.pos) < 0.2f && S->players[2].swing == 0, "it does not walk or strike");
     /* In peace nobody can hurt it */
     const float before = S->players[2].life.health;
-    player_damage(S, 2, 30, DMG_BLUNT, S->players[0].body.pos, 0);
+    player_damage(S, 2, 30, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0);
     CHECK(S->players[2].life.health == before && !S->players[2].fight_until);
     /* It lives on meanwhile (and gets hungry): what comes back is what vanished */
     int seen_gone = 0;
@@ -1060,14 +1064,14 @@ static void test_logout(void) {
     /* A fight: five minutes from the last blow before leaving. Blows after that keep nobody there a second longer */
     S->rules.pvp = 1;
     S->players[2].life.health = 100;
-    player_damage(S, 2, 5, DMG_BLUNT, S->players[0].body.pos, 0);
+    player_damage(S, 2, 5, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0);
     CHECK(S->players[2].fight_until == S->tick + 5 * MINUTE && S->players[0].fight_until == S->tick + 5 * MINUTE && S->players[2].life.health < 100);
     run(60 * SECOND);
     sim_player_logout(S, 2);
     const u64 until = S->players[2].vanish_at;
     CHECK(until == S->players[2].fight_until && until == S->tick + 4 * MINUTE, "four minutes of the five are left");
     S->tick += 3 * MINUTE;
-    for (int k = 0; k < 20; k++) { player_damage(S, 2, 1, DMG_BLUNT, S->players[0].body.pos, 0); run(3); }
+    for (int k = 0; k < 20; k++) { player_damage(S, 2, 1, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0); run(3); }
     CHECK(S->players[2].fight_until > until && S->players[2].vanish_at == until, "poked for ever: the fight goes on, the leaving does not wait");
     S->tick = until - 2;
     tick(S, &D);
@@ -1087,7 +1091,7 @@ static void test_logout(void) {
     S->players[2].life.health = 20;
     S->players[2].fight_until = 0;
     sim_player_logout(S, 2);
-    player_damage(S, 2, 500, DMG_BLUNT, S->players[0].body.pos, 0);
+    player_damage(S, 2, 500, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0);
     CHECK(S->players[2].life.dead && player_active(S, 2));
     int grave = -1;
     for (int i = S->layout->loot_count; i < S->container_top; i++) if (S->containers[i].used && S->containers[i].kind == 2 && S->containers[i].owner == NONE32 && S->containers[i].player == b) grave = i;
@@ -1431,11 +1435,11 @@ static void test_saved(void) {
     run(2);
     CHECK(sim_player_join(S, key_of(500), "Newcomer") == (int)dee && S->people[pd].slot == NOBODY && S->people[pd].saved.used, "one regular lives in a record");
     S->rules.pvp = 1; S->rules.decay = 30;
-    player_damage(S, bea, 5, DMG_BLUNT, S->players[0].body.pos, 0);
+    player_damage(S, bea, 5, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0);
     sim_player_logout(S, bea);
     give(cal, "plank", 9);
     sim_player_logout(S, cal);
-    player_damage(S, cal, 500, DMG_BLUNT, S->players[0].body.pos, 0);
+    player_damage(S, cal, 500, DMG_BLUNT, S->players[0].body.pos, 0, HARM_NONE, 0);
     CHECK(S->players[cal].life.dead && S->players[bea].leaving && S->players[bea].vanish_at > S->tick + 4 * MINUTE);
     CHECK(crewdo(0, CREW_INVITE, 6, 0) == REFUSE_NONE && S->people[person_of(S, 6)].invite);
     S->climate_stage = 1;

@@ -349,7 +349,7 @@ static void test_orders(void) {
     CHECK(s->refusal_count == 0 && saw(s, EV_LINKED, NOBODY, 0), "the console connects: %s", told(s, 2));
 
     /* The dead give no orders but one */
-    player_damage(s, 1, 100000, DMG_BLUNT, p->body.pos, NOBODY);
+    player_damage(s, 1, 100000, DMG_BLUNT, p->body.pos, NOBODY, HARM_NONE, 0);
     tick(G.s, &G.d);
     CHECK(p->life.dead);
     order(&G.d, 1, cmd(CMD_SORT_BAG, 0, 0, 0));

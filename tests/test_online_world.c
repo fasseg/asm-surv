@@ -308,7 +308,7 @@ static void test_own(void) {
     put_player(S, pb, ada->body.pos.x + 2, ada->body.pos.z + 1);
     online_run(&O, 30);
     const vec3 fell = ada->body.pos;
-    player_hurt(S, pa, 1000, ada->body.pos);
+    player_hurt(S, pa, 1000, ada->body.pos, HARM_NONE);
     online_run(&O, 40);
     int left = -1;
     for (int i = S->layout->loot_count; i < S->container_top; i++) if (S->containers[i].used && S->containers[i].kind == 2 && S->containers[i].player == pa) left = i;
@@ -385,7 +385,7 @@ static void test_admin(void) {
     CHECK(answered(A, "give plank 30", "30 plank"));
     CHECK(slots_count(ada->bag, BAG_SLOTS, plank) == 30 && slots_count(wa->players[pa].bag, BAG_SLOTS, plank) == 30, "30 planks: %d on the server, %d at hers", slots_count(ada->bag, BAG_SLOTS, plank), slots_count(wa->players[pa].bag, BAG_SLOTS, plank));
     CHECK(answered(A, "god 1", "god mode on") && ada->cheats.god);
-    player_hurt(S, pa, 1000, ada->body.pos);
+    player_hurt(S, pa, 1000, ada->body.pos, HARM_NONE);
     online_run(&O, 30);
     CHECK(!ada->life.dead && !wa->players[pa].life.dead, "nothing hurts her");
     CHECK(answered(A, "god 0", "god mode off") && !ada->cheats.god);

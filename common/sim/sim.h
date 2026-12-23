@@ -73,6 +73,12 @@ static inline u32 look_make(look_parts p) {
     return LOOK_DRAWN | (u32)p.woman | (u32)p.face << 1 | (u32)p.skin << 4 | (u32)p.hair << 8 | (u32)p.hair_tint << 12 | (u32)p.eyes << 16 | (u32)p.shirt << 20;
 }
 
+/* What took the last of a body's health: the death screen and the line the others read say it (harm_text). what: for a
+ * creature its kind + 1, for whatever somebody did, set up or threw the person + 1; 0 when unknown or nobody's */
+typedef enum harm_kind { HARM_NONE, HARM_CREATURE, HARM_PLAYER, HARM_TURRET, HARM_TRAP, HARM_BLAST, HARM_FIRE, HARM_FALL, HARM_DROWN, HARM_FOOD,
+                         HARM_HUNGER, HARM_THIRST, HARM_COLD, HARM_HEAT, HARM_TOXIN, HARM_ACID, HARM_DUST, HARM_RADIATION, HARM_BLEEDING, HARM_INFECTION,
+                         HARM_COUNT } harm_kind;
+
 typedef struct player {
     u8 used, online;                       /* used: the slot belongs to somebody. online: in the world right now */
     u8 id[32];                             /* public key of the owner. Reserved: the server fills it in, the sim only keeps it */
@@ -116,6 +122,9 @@ typedef struct player {
     float seat_yaw; vec3 stood;            /* where the body faces meanwhile, and where it goes back to */
     u64 seat_pause;                        /* no seat and no bed again before this tick */
     u32 tear; u16 tear_rests; u64 tear_until;   /* the piece they were warned about, how many rest on it, and until when a second click takes it. Not saved */
+    /* How they came to harm. Not saved: a death screen does not outlast the game it is shown in */
+    u8 harm; u16 harm_what;                /* harm_kind of the death while they lie dead, else of the last blow; and whose or what it was */
+    u8 seep; float seep_points;            /* what drains the body most without a blow: hunger, cold, poison ... and by how much a tick */
 } player;
 
 /* Somebody who has joined this world at some time: who they are, their crew, and while they are away all that is theirs.
@@ -207,6 +216,7 @@ typedef struct drop { u8 used, spare; item_stack stack; u16 from; /* person + 1 
 /* PROJ_FIRE is a burning patch and PROJ_MINE a mine, both lie still. from_player: 0 creature, 1 player, 2 turret. owner: that person, or NOBODY */
 typedef enum projectile_kind { PROJ_ARROW, PROJ_BULLET, PROJ_SPEAR, PROJ_GRENADE, PROJ_ROCKET, PROJ_FLAME, PROJ_PLASMA, PROJ_MOLOTOV, PROJ_MINE, PROJ_FIRE } projectile_kind;
 typedef struct projectile { u8 used, from_player, damage_type, kind; vec3 pos, vel; float damage, penetration, blast, life, gravity; u16 item, owner;
+                            u16 creature, spare; /* a creature's shot: its kind + 1, for the record of a death. Not saved */
                             item_stack thrown; /* a thrown weapon itself, to pick up again */ } projectile;
 typedef struct room { u8 used, airtight, heated; u16 cells; vec3 min, max; float temperature, clean; } room;
 
@@ -483,10 +493,14 @@ int research_learn(sim *s, u32 who, u32 slot);                               /* 
 
 /* --- survival.c --- */
 void survival_tick(sim *s);                                                  /* every player's body */
-void player_damage(sim *s, u32 who, float amount, damage_type type, vec3 from, u32 by); /* armour applied. by: the player who did it, or NOBODY */
+/* Armour applied. by: the player who did it, BY_PERSON | person, or NOBODY. how, what: for the record, see harm_kind; what is a creature's kind
+ * for HARM_CREATURE, and else worked out from `by` */
+void player_damage(sim *s, u32 who, float amount, damage_type type, vec3 from, u32 by, harm_kind how, u32 what);
 void player_respawn(sim *s, u32 who);
 int consume_item(sim *s, u32 who, u32 slot);
-void player_hurt(sim *s, u32 who, float amount, vec3 from);                  /* ignores armour: falls, hunger, poison */
+void player_hurt(sim *s, u32 who, float amount, vec3 from, harm_kind how);   /* ignores armour: falls, drowning, bad food. HARM_NONE: the console */
+/* The words for it. name 0: as the dead read it ("Killed by a wolf"), else as the others do ("Ada was killed by a wolf"). "" when nothing is known */
+void harm_text(const sim *s, u32 how, u32 what, u32 victim_person, const char *name, char *out, size_t size);
 
 /* --- player.c: movement, aiming, target --- */
 void player_tick(sim *s, u32 who, const sim_input *in);

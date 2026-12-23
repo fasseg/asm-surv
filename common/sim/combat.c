@@ -13,7 +13,7 @@
 
 typedef struct strike { body_kind kind; u32 index; float t; vec3 pos, normal; } strike;
 /* by: 0 creature, 1 player, 2 turret. who: the player behind it (the turret's builder), NOBODY for a creature */
-typedef struct blow { float damage, penetration; damage_type type; int by; u32 who; vec3 from; const item_stats *tool; } blow;
+typedef struct blow { float damage, penetration; damage_type type; int by; u32 who; vec3 from; const item_stats *tool; u32 creature; /* by 0: its kind + 1 */ } blow;
 
 static const item_def *def_of(const sim *s, const item_stack *st) { return &s->c->items[st->item]; }
 static float combat_skill(const sim *s, u32 who) { return clampf(s->players[who].skill[SKILL_COMBAT] / 100, 0, 1); }
@@ -131,7 +131,7 @@ static void apply_strike(sim *s, const strike *h, const blow *b) {
     }
     case BODY_PLAYER: {
         const float dmg = shield_absorb(s, h->pos, b->damage);
-        if (dmg > 0) player_damage(s, h->index, dmg, b->type, b->from, b->by ? b->who : NOBODY);
+        if (dmg > 0) player_damage(s, h->index, dmg, b->type, b->from, b->by ? b->who : NOBODY, !b->by ? HARM_CREATURE : b->by == 2 ? HARM_TURRET : HARM_PLAYER, b->creature);
         break;
     }
     case BODY_PIECE: hit_piece(s, h->index, h->pos, b); break;
@@ -166,7 +166,7 @@ void explosion(sim *s, vec3 pos, float radius, float damage, u32 by) {
         if (d < radius && may_hurt(s, by, i) && sees_point(s, from, mid, under, BODY_NONE, 0)) {
             float dmg = damage * (1 - d / radius);
             if (!by_player) dmg = shield_absorb(s, mid, dmg);
-            if (dmg > 0) player_damage(s, i, dmg, DMG_EXPLOSIVE, pos, by);
+            if (dmg > 0) player_damage(s, i, dmg, DMG_EXPLOSIVE, pos, by, HARM_BLAST, 0);
         }
     }
     /* Collect owners first: destroying one piece may remove others and their bodies */
@@ -275,7 +275,7 @@ static void fire_burn(sim *s, projectile *p) {
     for (u32 i = 0; i < (u32)s->player_top; i++) {
         if (!player_active(s, i) || s->players[i].life.dead) continue;
         const vec3 d = v3_sub(s->players[i].body.pos, p->pos);
-        if (d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.5f) player_damage(s, i, p->damage / 3, DMG_FIRE, p->pos, thrower);
+        if (d.x * d.x + d.z * d.z < p->blast * p->blast && fabsf(d.y) < 1.5f) player_damage(s, i, p->damage / 3, DMG_FIRE, p->pos, thrower, HARM_FIRE, 0);
     }
     u32 bodies[32], owners[32];
     const int n = phys_sphere(s->phys, p->pos, p->blast, BODY_BIT(BODY_PIECE), bodies, COUNT(bodies));
@@ -314,7 +314,7 @@ static void projectile_move(sim *s, projectile *p) {
         const vec3 back = v3_mad(h.pos, h.normal, 0.05f);
         if (!hit) { p->pos = h.pos; return; }
         left -= h.t / speed;
-        const blow b = { .damage = p->damage, .penetration = p->penetration, .type = p->damage_type, .by = p->from_player, .who = shooter(s, p), .from = v3_mad(h.pos, dir, -2) };
+        const blow b = { .damage = p->damage, .penetration = p->penetration, .type = p->damage_type, .by = p->from_player, .who = shooter(s, p), .from = v3_mad(h.pos, dir, -2), .creature = p->creature };
         switch (p->kind) {
         case PROJ_GRENADE: {
             const vec3 n = h.normal;
@@ -500,7 +500,7 @@ static void spikes_tick(sim *s) {
             const u32 trap = phys_get(s->phys, bodies[k])->owner;
             const piece_def *def = &s->c->pieces[s->pieces[trap].def];
             if (def->category != 5 || def->device != DEVICE_NONE || strcmp(def->id, "spike_trap") || !may_hurt(s, BY_PERSON | s->pieces[trap].owner, i)) continue;
-            player_damage(s, i, 14, DMG_PIERCE, s->pieces[trap].pos, BY_PERSON | s->pieces[trap].owner);
+            player_damage(s, i, 14, DMG_PIERCE, s->pieces[trap].pos, BY_PERSON | s->pieces[trap].owner, HARM_TRAP, 0);
             piece_damage(s, trap, 6, DMG_BLUNT, NOBODY);
             break;
         }

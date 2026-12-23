@@ -160,7 +160,7 @@ int admin_run(sim *s, u32 who, const char *text, char *reply, size_t size, sim_c
         return SAY("healed");
     }
     if (!strcmp(name, "kill")) {
-        if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(s, who, 1000, p->body.pos); return SAY("dead"); }
+        if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(s, who, 1000, p->body.pos, HARM_NONE); return SAY("dead"); }
         int count = 0;
         for (u32 i = 0; i < MAX_CREATURES; i++) if (s->creatures[i].used && s->creatures[i].mode != CM_DEAD) { creature_damage(s, i, 1e6f, DMG_EXPLOSIVE, p->body.pos, who); count++; }
         return SAY("%d creatures", count);

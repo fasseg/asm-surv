@@ -147,7 +147,7 @@ static void c_heal(int argc, const char **argv) {
 }
 static void c_kill(int argc, const char **argv) {
     NEED_GAME
-    if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(g.s, g.me, 1000, me()->body.pos); return; }
+    if (argc > 1 && !strcmp(argv[1], "me")) { player_hurt(g.s, g.me, 1000, me()->body.pos, HARM_NONE); return; }
     int n = 0;
     for (u32 i = 0; i < MAX_CREATURES; i++) if (g.s->creatures[i].used && g.s->creatures[i].mode != CM_DEAD) { creature_damage(g.s, i, 1e6f, DMG_EXPLOSIVE, me()->body.pos, g.me); n++; }
     console_print("%d creatures", n);
@@ -160,7 +160,7 @@ static void c_hurt(int argc, const char **argv) {
     NUMBER(points, 2, 5);
     if (side < 0) { console_print("hurt [front|right|back|left] [points]"); return; }
     const float yaw = me()->yaw - (float)side * PI_F / 2;
-    player_hurt(g.s, g.me, clampf(points, 0, 1000), v3_add(me()->body.pos, v3_mul(look_dir(yaw, 0), 2)));
+    player_hurt(g.s, g.me, clampf(points, 0, 1000), v3_add(me()->body.pos, v3_mul(look_dir(yaw, 0), 2)), HARM_NONE);
 }
 static void c_raid(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 20); raid_start(g.s, g.me, clampf(n, 1, 200)); }
 static void c_climate(int argc, const char **argv) { NEED_GAME NUMBER(n, 1, 0); g.s->climate_stage = (u8)clampi((int)n, 0, 5); }

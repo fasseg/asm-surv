@@ -73,40 +73,46 @@ void player_drop_corpse(sim *s, u32 who) {
     for (int i = 0; i < QUEUE_LEN; i++) { p->craft[i].count = p->craft[i].recipe = 0; p->craft[i].progress = 0; }
 }
 
-static void die_now(sim *s, u32 who) {
+static void die_now(sim *s, u32 who, harm_kind how, u32 what) {
     player *const p = &s->players[who];
     survival *const l = &p->life;
     if (l->dead) return;
+    p->harm = (u8)how; p->harm_what = (u16)what;
     l->health = 0;
     l->dead = 1;
     l->sleeping = 0;
     p->doing = p->doing_arg = 0; p->seat = 0;         /* he falls where he sat */
     p->open_container = p->open_device = NONE32;
     p->stats.deaths++;
-    sim_emit_by(s, who, EV_PLAYER_DIED, p->body.pos, 0, 0, 0);
+    sim_emit_by(s, who, EV_PLAYER_DIED, p->body.pos, what, (u16)how, 0);     /* index, id: of what */
     player_drop_corpse(s, who);
 }
 
-static void drain(sim *s, u32 who, float points) {
+/* What wears the body down without a blow. Several may at a time: the death is of the one that takes most, see body_tick */
+static void drain(sim *s, u32 who, float points, harm_kind how) {
     player *const p = &s->players[who];
     if (p->cheats.god || p->life.dead || points <= 0) return;
+    if (points > p->seep_points) { p->seep = (u8)how; p->seep_points = points; }
     p->life.health -= points;
-    if (p->life.health <= 0) die_now(s, who);
+    if (p->life.health <= 0) die_now(s, who, (harm_kind)p->seep, 0);
 }
 
-void player_hurt(sim *s, u32 who, float points, vec3 from) {
+static void hurt(sim *s, u32 who, float points, vec3 from, harm_kind how, u32 what) {
     if (!player_active(s, who)) return;
     player *const p = &s->players[who];
     if (p->cheats.god || p->life.dead || !(points > 0)) return;
     p->life.sleeping = 0;
+    p->harm = (u8)how; p->harm_what = (u16)what;
     sim_event *const e = sim_emit_by(s, who, EV_PLAYER_HURT, p->body.pos, 0, 0, points);
     e->pos2 = from;
     doing_hit(s, who, from);
-    drain(s, who, points);
+    p->life.health -= points;
+    if (p->life.health <= 0) die_now(s, who, how, what);
 }
+void player_hurt(sim *s, u32 who, float points, vec3 from, harm_kind how) { hurt(s, who, points, from, how, 0); }
 
 /* Every wound a player takes from outside comes through here, and so does the question whether another player may deal it. */
-void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u32 by) {
+void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u32 by, harm_kind how, u32 what) {
     if (!player_active(s, who) || !may_hurt(s, by, who)) return;
     player *const p = &s->players[who];
     if (p->cheats.god || p->life.dead || !(points > 0)) return;
@@ -122,7 +128,9 @@ void player_damage(sim *s, u32 who, float points, damage_type type, vec3 from, u
     }
     skill_gain(s, who, SKILL_COMBAT, 0.05f);
     if (by < MAX_PLAYERS || (by & ~0xffffu) == BY_PERSON) fight_mark(s, by, who);
-    player_hurt(s, who, through, from);
+    /* whose it was: a creature's kind as the caller says, else the person behind `by` */
+    const u32 whose = by < MAX_PLAYERS ? person_of(s, by) : (by & ~0xffffu) == BY_PERSON ? by & 0xffffu : NOBODY;
+    hurt(s, who, through, from, how, how == HARM_CREATURE ? what : whose < MAX_PEOPLE ? whose + 1 : 0);
 }
 
 void player_respawn(sim *s, u32 who) {
@@ -139,6 +147,40 @@ void player_respawn(sim *s, u32 who) {
     p->body = (capsule_state){ .pos = at, .ground_normal = { 0, 1, 0 }, .ground_body = PHYS_NONE };
     p->fall_speed = p->reload = p->draw = p->swing = 0;
     p->life = (survival){ .health = 60, .stamina = 100, .food = 50, .water = 50, .body_temp = 37 };
+    p->harm = p->seep = 0; p->harm_what = 0; p->seep_points = 0;
+}
+
+void harm_text(const sim *s, u32 how, u32 what, u32 victim, const char *name, char *out, size_t size) {
+    static const char *const mine[HARM_COUNT] = { [HARM_TRAP] = "Killed by spikes", [HARM_FIRE] = "Burned to death", [HARM_FALL] = "Fell to your death", [HARM_DROWN] = "Drowned",
+        [HARM_FOOD] = "Killed by what you ate", [HARM_HUNGER] = "Starved", [HARM_THIRST] = "Died of thirst", [HARM_COLD] = "Froze to death", [HARM_HEAT] = "Died of the heat",
+        [HARM_TOXIN] = "Poisoned by toxins", [HARM_ACID] = "Killed by acid rain", [HARM_DUST] = "Choked in the dust storm", [HARM_RADIATION] = "Died of radiation",
+        [HARM_BLEEDING] = "Bled to death", [HARM_INFECTION] = "Died of an infection" };
+    static const char *const theirs[HARM_COUNT] = { [HARM_TRAP] = "was killed by spikes", [HARM_FIRE] = "burned to death", [HARM_FALL] = "fell to their death", [HARM_DROWN] = "drowned",
+        [HARM_FOOD] = "ate something bad and died", [HARM_HUNGER] = "starved", [HARM_THIRST] = "died of thirst", [HARM_COLD] = "froze to death", [HARM_HEAT] = "died of the heat",
+        [HARM_TOXIN] = "was poisoned by toxins", [HARM_ACID] = "was killed by acid rain", [HARM_DUST] = "choked in the dust storm", [HARM_RADIATION] = "died of radiation",
+        [HARM_BLEEDING] = "bled to death", [HARM_INFECTION] = "died of an infection" };
+    char by[2 * NAME_SIZE] = "";
+    const u32 whom = what - 1;                          /* for all but creatures */
+    const int self = how != HARM_CREATURE && what && whom == victim;
+    const char *const whose = how != HARM_CREATURE && what && whom < MAX_PEOPLE && s->people[whom].used && s->people[whom].name[0] ? s->people[whom].name : 0;
+    const char *const head = name ? name : "", *const was = name ? " was killed" : "Killed", *const own = name ? "their" : "your";
+    if (size) out[0] = 0;
+    switch (how) {
+    case HARM_CREATURE:
+        if (what && what - 1 < (u32)s->c->creature_count) {
+            const char *const n = s->c->creatures[what - 1].name;
+            const char first = (char)(*n | 32);
+            snprintf(by, sizeof by, "%s %c%s", strchr("aeiou", first) ? "an" : "a", first, n + 1);
+        } else snprintf(by, sizeof by, "a creature");
+        break;
+    case HARM_PLAYER: snprintf(by, sizeof by, "%s", self ? "" : whose ? whose : "another survivor"); if (self) snprintf(by, sizeof by, "%s own hand", own); break;
+    case HARM_TURRET: if (whose && !self) snprintf(by, sizeof by, "%s's turret", whose); else snprintf(by, sizeof by, self ? "%s own turret" : "a turret", own); break;
+    case HARM_BLAST: if (whose && !self) snprintf(by, sizeof by, "%s's explosive", whose); else snprintf(by, sizeof by, self ? "%s own explosive" : "an explosion", own); break;
+    default:
+        if (how < HARM_COUNT && mine[how]) { if (name) snprintf(out, size, "%s %s", name, theirs[how]); else snprintf(out, size, "%s", mine[how]); }
+        return;
+    }
+    snprintf(out, size, "%s%s by %s", head, was, by);
 }
 
 /* --- eating and medicine --- */
@@ -174,7 +216,7 @@ int consume_item(sim *s, u32 who, u32 slot) {
     st->count--;
     if (!st->count) *st = EMPTY_STACK;
     if (heal > 0) l->health = clampf(l->health + heal * q, 0, 100);
-    else if (heal < 0) player_hurt(s, who, -heal, p->body.pos); /* may die, so nothing touches the slot after this */
+    else if (heal < 0) player_hurt(s, who, -heal, p->body.pos, HARM_FOOD); /* may die, so nothing touches the slot after this */
     return 1;
 }
 
@@ -243,8 +285,8 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f / (1 + 2 * maxf(bitten, burnt)) : 70.0f)));
     l->body_temp = weather_spares(s, who) ? clampf(l->body_temp, 35.5f, 38.5f) : clampf(l->body_temp, 25, 43);
     const float below = 35 - l->body_temp;
-    if (below > 0) drain(s, who, 0.06f * (below + 4 * bitten * minf(below, 2.5f)) * dt);
-    if (l->body_temp > 39) drain(s, who, 0.3f * (l->body_temp - 39) * dt);
+    if (below > 0) drain(s, who, 0.06f * (below + 4 * bitten * minf(below, 2.5f)) * dt, HARM_COLD);
+    if (l->body_temp > 39) drain(s, who, 0.3f * (l->body_temp - 39) * dt, HARM_HEAT);
 }
 
 static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt) {
@@ -262,7 +304,7 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
     const float exposure = toxin * (1 - g->toxin) + dust * (1 - g->dust);
     /* The body copes with a little all the time, so mild places are liveable */
     l->toxicity = clampf(l->toxicity + (exposure * 0.6f - 0.06f - 0.001f * l->toxicity) * dt, 0, 100);
-    if (l->toxicity > 50) drain(s, who, 0.012f * (l->toxicity - 50) * dt);
+    if (l->toxicity > 50) drain(s, who, 0.012f * (l->toxicity - 50) * dt, HARM_TOXIN);
 
     /* Filters clog with what they stop */
     item_stack *const mask = &p->worn[WEAR_FACE];
@@ -271,11 +313,14 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
         const float load = (v->v[STAT_toxin] > 0 ? toxin : 0) + (v->v[STAT_dust] > 0 ? dust : 0);
         if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, who, mask, 1);
     }
-    if (!l->sheltered && !spared) drain(s, who, (0.5f * s->weather.acid * (1 - g->water) + 0.4f * s->weather.dust * (1 - g->dust)) * dt);
+    if (!l->sheltered && !spared) {
+        const float acid = 0.5f * s->weather.acid * (1 - g->water), grit = 0.4f * s->weather.dust * (1 - g->dust);
+        drain(s, who, (acid + grit) * dt, acid >= grit ? HARM_ACID : HARM_DUST);
+    }
 
     const float radiation = biome_radiation(b) * (1 - g->radiation) * (r && r->airtight ? 0.4f : 1);
     l->radiation = clampf(l->radiation + (radiation * 0.5f - 0.001f * l->radiation) * dt, 0, 100);
-    if (l->radiation > 30) drain(s, who, 0.005f * (l->radiation - 30) * dt);
+    if (l->radiation > 30) drain(s, who, 0.005f * (l->radiation - 30) * dt, HARM_RADIATION);
 }
 
 /* What keeps somebody from sleeping, or 0 */
@@ -308,6 +353,7 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     player *const p = &s->players[who];
     survival *const l = &p->life;
     if (l->dead) return;
+    p->seep_points *= 0.5f;                             /* what took most a tick ago still counts, so that the order of the checks decides nothing */
     /* Alone, the sleeper's body runs through the night with the clock. With others around the clock keeps its pace,
      * and a night in bed is worth it because sleep mends five times as fast as being up. */
     const int skipping = l->sleeping && !s->rules.online;
@@ -334,8 +380,8 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     if (food > 0 && l->food <= 0) sim_message(s, who, "You are starving. Eat something");
     if (water > 25 && l->water <= 25) sim_message(s, who, "You are thirsty. Wounds do not heal until you drink");
     if (water > 0 && l->water <= 0) sim_message(s, who, "You are dying of thirst. Drink something");
-    if (l->food <= 0) drain(s, who, 0.10f * dt);
-    if (l->water <= 0) drain(s, who, 0.20f * dt);
+    if (l->food <= 0) drain(s, who, 0.10f * dt, HARM_HUNGER);
+    if (l->water <= 0) drain(s, who, 0.20f * dt, HARM_THIRST);
 
     /* Sprinting and swimming are charged in player.c */
     if (!p->sprinting && (!p->in_water || p->body.grounded)) {
@@ -346,7 +392,7 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     poison_tick(s, who, &g, r, dt);
 
     if (l->bleeding > 0) {
-        drain(s, who, 0.025f * l->bleeding * dt);
+        drain(s, who, 0.025f * l->bleeding * dt, HARM_BLEEDING);
         /* Open wounds in dirt may fester */
         if (l->infection <= 0 && rng_f(&s->rng) < 0.0002f * l->bleeding * dt) l->infection = 5;
         l->bleeding = maxf(l->bleeding - 0.25f * dt, 0);
@@ -354,7 +400,7 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     if (l->infection > 0) {
         const int fit = l->food > 40 && l->water > 40 && l->toxicity < 30;
         l->infection = clampf(l->infection + (l->infection < 25 && fit ? -0.04f : 0.03f) * dt, 0, 100);
-        if (l->infection > 50) drain(s, who, 0.006f * (l->infection - 50) * dt);
+        if (l->infection > 50) drain(s, who, 0.006f * (l->infection - 50) * dt, HARM_INFECTION);
     }
     if (l->fracture && rng_f(&s->rng) < dt / (DAY_SECONDS * (l->sleeping ? 0.5f : 1))) l->fracture = 0;
     if (!l->dead && l->food > 25 && l->water > 25 && l->bleeding <= 0 && l->infection < 25 && l->toxicity < 50 && l->radiation < 50 && l->body_temp > 35 && l->body_temp < 39)
