@@ -906,7 +906,7 @@ have got, at a place never in her sight; the other client is told nothing).
 | `test_online_proto` | round trips, exact values, ranges, canonical inputs, fuzz of every decoder |
 | `test_online_join` | join, walk at three link qualities with the numbers of section 17, leaving |
 | `test_online_world` | copies against the server's truth (things, bodies, creatures, clock, sky, own numbers, events once, who is who and every right asked on both sides); what flies; chests, crafting, sleep, death; hiding; secrets; corrections; look back; decoy; 30% loss; talk; the admin's console; joining a world of 30,000 pieces |
-| `test_online_doing` | looks, emotes, chair, bed, blows, running, swimming: the server, her own copy and his copy of her agree, at 0 and 60 ms with 4% loss; nothing is sent while nothing changes; emotes are rationed |
+| `test_online_doing` | a line of chat and how long the speaker is seen speaking, muted or not; looks, emotes, chair, bed, blows, running, swimming: the server, her own copy and his copy of her agree, at 0 and 60 ms with 4% loss; nothing is sent while nothing changes; emotes are rationed |
 | `test_online_people` | crews, invitations, locks and claims asked on the copies; crew talk and crew positions to the crew alone; the body that stays and coming back into it; kick, ban, unban, the ban file; cases to admins and wardens; new keys per address; the world saved, loaded and joined again |
 | `test_online_play` | the play bot's game through a client, the guard and the server's door; the copy compared on the way |
 | `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing, also on a bad line |

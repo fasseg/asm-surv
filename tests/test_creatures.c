@@ -344,7 +344,15 @@ static void test_raids(void) {
     raid_start(S, 0, 40);
     CHECK(S->bases[0].raid == 1 && S->bases[0].timer > 60, "the alarm warns early");
     int peak = 0, t = 0;
-    for (; t < 60 * 700 && S->bases[0].raid; t++) { step(); peak = maxi(peak, live()); }
+    /* A target that is broken is nobody's any more: the next piece built gets its number, and a loaded game would not know it */
+    int ghosts = 0, broken = 0;
+    for (; t < 60 * 700 && S->bases[0].raid; t++) {
+        step();
+        peak = maxi(peak, live());
+        for (int i = 0; i < S->event_count; i++) broken += S->events[i].kind == EV_PIECE_REMOVED || S->events[i].kind == EV_PIECE_COLLAPSED;
+        for (int i = 0; i < MAX_CREATURES; i++) { const creature *const c = &S->creatures[i]; ghosts += c->used && c->target_piece != NONE32 && !S->pieces[c->target_piece].used; }
+    }
+    CHECK(broken && !ghosts, "%d pieces broken; %d times a raider went for one that is gone", broken, ghosts);
     CHECK(!S->bases[0].raid, "the raid ends");
     CHECK(seen[EV_RAID_START] == 1 && seen[EV_RAID_END] == 1, "events %d %d", seen[EV_RAID_START], seen[EV_RAID_END]);
     CHECK(peak >= 3, "%d raiders", peak);

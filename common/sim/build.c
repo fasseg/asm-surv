@@ -655,6 +655,7 @@ static void piece_erase(sim *s, u32 i) {
     if (p->device != NONE16) device_remove(s, p->device, p->pos);
     if (p->body != PHYS_NONE) phys_remove(s->phys, p->body);
     for (int k = 0; k < s->player_top; k++) if (s->players[k].bed_piece == i) s->players[k].bed_piece = NONE32;
+    for (int k = 0; k < s->creature_top; k++) if (s->creatures[k].target_piece == i) s->creatures[k].target_piece = NONE32;      /* the next piece gets this number */
     rooms_changed(s, p->base);
     base_leave(s, i);
     memset(p, 0, sizeof *p);
