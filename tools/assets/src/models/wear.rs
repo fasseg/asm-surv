@@ -1,5 +1,6 @@
 //! Worn things, fitted to the survivor's bind pose, and the scavengers' gear.
 
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
 
@@ -736,8 +737,49 @@ fn coat_skeleton(h: &Human, name: &str) -> Skeleton {
     s
 }
 
-/// Gives the skirt to its own bones, softly from the hips down and around.
+/// Cuts the skirt open below the belt, in the middle of the front. Which side each vertex is on: -1, 1.
+fn open_front(h: &Human, m: &mut MeshData) -> Vec<f32> {
+    let hip = joint(h, "upper_leg_r");
+    let front = |p: Vec3| p.z < hip.z - 0.03 && p.y < hip.y + 0.06;
+    let mut side: Vec<f32> = m.pos.iter().map(|p| p.x.signum()).collect();
+    let mut cut: HashMap<(u32, u32, bool), u32> = HashMap::new();
+    for t in std::mem::take(&mut m.idx).as_chunks::<3>().0 {
+        let p = t.map(|i| m.pos[i as usize]);
+        let crosses = p.iter().any(|p| p.x > 0.0) && p.iter().any(|p| p.x <= 0.0);
+        if !crosses || !p.iter().all(|p| front(*p)) {
+            m.idx.extend(t);
+            continue;
+        }
+        for right in [false, true] {
+            let mut rim = Vec::new();
+            for k in 0..3 {
+                let (i, j) = (t[k], t[(k + 1) % 3]);
+                let (a, b) = (p[k].x, p[(k + 1) % 3].x);
+                if (a > 0.0) == right {
+                    rim.push(i);
+                }
+                if (a > 0.0) != (b > 0.0) {
+                    rim.push(*cut.entry((i.min(j), i.max(j), right)).or_insert_with(|| {
+                        let (i, j, f) = (i as usize, j as usize, a / (a - b));
+                        let n = m.nrm[i].lerp(m.nrm[j], f).normalize_or(m.nrm[i]);
+                        side.push(if right { 1.0 } else { -1.0 });
+                        // Cloth and lining meet at the edge
+                        m.push(m.pos[i].lerp(m.pos[j], f) - n * 0.002, n, m.uv[i].lerp(m.uv[j], f))
+                    }));
+                }
+            }
+            for k in 2..rim.len() {
+                m.idx.extend([rim[0], rim[k - 1], rim[k]]);
+            }
+        }
+    }
+    side
+}
+
+/// Gives the skirt to its own bones, softly from the hips down and around. The front opens, so that either half can
+/// go with its leg.
 fn hang(h: &Human, m: &mut MeshData) {
+    let side = open_front(h, m);
     let first = h.skeleton.bones.len();
     let hip = joint(h, "upper_leg_r");
     h.attach(m);                                               // at the waist it moves like jacket and belt
@@ -745,10 +787,13 @@ fn hang(h: &Human, m: &mut MeshData) {
         .pos
         .iter()
         .zip(&m.skin)
-        .map(|(p, waist)| {
+        .zip(side)
+        .map(|((p, waist), side)| {
             let free = smooth(hip.y + 0.07, hip.y - 0.07, p.y);
             let low = smooth(hip.y - SKIRT_FOLD + 0.1, hip.y - SKIRT_FOLD - 0.1, p.y);
-            let (right, back) = (smooth(-0.05, 0.05, p.x), smooth(hip.z - 0.06, hip.z + 0.06, p.z));
+            let (soft, back) = (smooth(-0.05, 0.05, p.x), smooth(hip.z - 0.06, hip.z + 0.06, p.z));
+            let open = smooth(hip.y + 0.06, hip.y - 0.02, p.y) * smooth(hip.z - 0.03, hip.z - 0.07, p.z);
+            let right = soft + (side.max(0.0) - soft) * open;
             let mut w: Vec<(usize, f32)> =
                 waist.bones.iter().zip(waist.weights).map(|(b, x)| (*b as usize, x as f32 / 255.0 * (1.0 - free))).collect();
             for i in 0..4 {

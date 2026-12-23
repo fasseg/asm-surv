@@ -350,7 +350,9 @@ static void coat_follow(human *h, rig *coat, const human_state *st, vec3 pos, qu
         const float out = right ? clampf(lean, 0, 0.7f) + apart : clampf(lean, -0.7f, 0) - apart;
         h->splay[right] += (out - h->splay[right]) * (1 - expf(-dt * 10));
         if (bone < 0) continue;
-        turns[bone] = quat_mul(quat_axis(v3(0, 0, 1), h->splay[right]), quat_axis(v3(1, 0, 0), h->skirt[i][0]));
+        /* Open in front: what a thigh lifts slides off to its side */
+        const float slide = rear ? 0 : 0.3f * maxf(sinf(clampf(h->skirt[i][0] - hang, 0, PI_F * 0.5f)), 0);
+        turns[bone] = quat_mul(quat_axis(v3(1, 0, 0), h->skirt[i][0]), quat_axis(v3(0, 0, 1), h->splay[right] + (right ? slide : -slide)));
         turns[bone + 1] = quat_axis(v3(1, 0, 0), clampf(h->skirt[i][1] - h->skirt[i][0], -0.8f, 0.8f));
     }
     rig_follow_turned(coat, &h->body, turns, pos, q, 1);
