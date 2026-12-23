@@ -120,6 +120,33 @@ static void test_station(sim *s) {
     s->devices[forge].temperature = 1000;
     run(s, 2.1f);
     CHECK(s->devices[forge].queue[0].count == 0 && s->containers[s->devices[forge].container].slot[0].item == I_STEEL);
+    /* What lies in the station counts for it, and goes first. For the hands and other stations it does not */
+    container *const in = &s->containers[s->devices[forge].container];
+    clear_bag(s);
+    in->slot[0] = EMPTY_STACK;
+    in->slot[1] = stack_make(&g_c, I_IRON, 4, 50);
+    CHECK(recipe_can(s, 0, R_SMELT, forge, &why));
+    CHECK(!recipe_can(s, 0, R_BLADE, NONE32, &why) && !recipe_can(s, 0, R_BLADE, forge, &why));
+    const ingredient *const iron = &g_c.recipes[R_SMELT].inputs[0];
+    CHECK(ingredient_have(s, 0, R_SMELT, iron, forge) == 4 && ingredient_have(s, 0, R_SMELT, iron, bench) == 0 && ingredient_have(s, 0, R_BLADE, iron, forge) == 0);
+    player_give(s, 0, stack_make(&g_c, I_IRON, 7, 50));
+    craft_command(s, 0, &smelt);
+    CHECK(s->devices[forge].queue[0].count == 1 && in->slot[1].count == 4 - iron->count && have(s, I_IRON) == 7);
+    craft_command(s, 0, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = forge });
+    CHECK(have(s, I_IRON) + in->slot[1].count == 11);
+    /* The wood under the fire goes last, or the work puts out its own fire */
+    in->slot[1] = stack_make(&g_c, I_IRON, 4, 50);
+    clear_bag(s);
+    player_give(s, 0, stack_make(&g_c, I_IRON, 7, 50));
+    g_c.items[I_IRON].fuel = 60;
+    craft_command(s, 0, &smelt);
+    CHECK(s->devices[forge].queue[0].count == 1 && in->slot[1].count == 4 && have(s, I_IRON) == 7 - iron->count);
+    craft_command(s, 0, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = forge });
+    clear_bag(s);
+    CHECK(recipe_can(s, 0, R_SMELT, forge, &why));
+    g_c.items[I_IRON].fuel = 0;
+    in->slot[1] = EMPTY_STACK;
+
     s->players[0].known[1] = 0;
     CHECK(!recipe_can(s, 0, R_SMELT, forge, &why) && !strcmp(why, "Not researched yet"));
 }

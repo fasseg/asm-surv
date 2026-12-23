@@ -57,7 +57,7 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 
 ## Crafting
 
-C shows what your hands can make. For the rest, build a station and open it with E. Ingredients must be in your bag. The result lies in the station.
+C shows what your hands can make. For the rest, build a station and open it with E. Ingredients come from the station's own slots first, then from your bag. What the station burns is only used when there is no more of it in the bag. The result lies in the station.
 
 **Materials matter.** Many recipes accept a class, for example "any metal". The ingredient marked as setting the material decides what you get. Click a stack to choose it and compare the preview.
 
