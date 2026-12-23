@@ -173,7 +173,7 @@ void pause_draw(void) {
 }
 
 /* --- settings --- */
-typedef struct row { const char *var, *label; const char *const *choices; int choice_count; const char *unit; } row;
+typedef struct row { const char *var, *label; const char *const *choices; int choice_count; const char *unit, *zero; } row;      /* zero: what the lowest end is called, whole steps above it */
 static const char *const quality3[] = { "Off", "Low", "High" }, *const quality4[] = { "Off", "Low", "Medium", "High" }, *const presets[] = { "Low", "Medium", "High", "Ultra", "Custom" },
     *const aniso[] = { "1x", "4x", "8x", "16x" }, *const detail3[] = { "Low", "Medium", "High" }, *const onoff[] = { "Off", "On" };
 #define CH(a) a, COUNT(a)
@@ -183,10 +183,10 @@ static const row graphics_rows[] = {
     { "r.indoor", "Indoor light", CH(quality3) }, { "r.fog", "Volumetric fog", CH(onoff) }, { "r.bloom", "Bloom", CH(onoff) }, { "r.clouds", "Clouds", CH(quality3) }, { "r.water", "Water", CH(quality3) },
     { "r.grass_density", "Grass density" }, { "r.grass_distance", "Grass distance", 0, 0, " m" }, { "r.view_distance", "View distance", 0, 0, " m" }, { "r.lod", "Model detail" },
     { "r.textures", "Texture detail", CH(detail3) }, { "r.anisotropy", "Texture filtering", CH(aniso) }, { "r.particles", "Particles", 0, 0, "%" }, { "r.motion_blur", "Motion blur", 0, 0, "%" } };
-static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) }, { "r.vsync", "Vertical sync", CH(onoff) }, { "r.fps_cap", "Frame rate limit, 0 = none" }, { "r.fov", "Field of view", 0, 0, "\u00b0" },
+static const row display_rows[] = { { "r.fullscreen", "Fullscreen", CH(onoff) }, { "r.vsync", "Vertical sync", CH(onoff) }, { "r.fps_cap", "Frame rate limit", 0, 0, " fps", "none" }, { "r.fov", "Field of view", 0, 0, "\u00b0" },
     { "r.brightness", "Brightness", 0, 0, "%" }, { "ui.scale", "Interface size", 0, 0, "%" }, { "ui.hud", "Show the HUD", CH(onoff) }, { "ui.hints", "Tutorial hints", CH(onoff) }, { "ui.marks", "Mark things to pick up", CH(onoff) }, { "ui.head_bob", "Head bobbing", 0, 0, "%" } };
 static const row sound_rows[] = { { "snd.master", "Master", 0, 0, "%" }, { "snd.sfx", "Effects", 0, 0, "%" }, { "snd.ambient", "Surroundings", 0, 0, "%" }, { "snd.music", "Music", 0, 0, "%" }, { "snd.ui", "Interface", 0, 0, "%" } };
-static const row play_rows[] = { { "in.sensitivity", "Mouse speed" }, { "in.invert_y", "Invert the mouse", CH(onoff) }, { "game.autosave", "Autosave every", 0, 0, " min" } };
+static const row play_rows[] = { { "in.sensitivity", "Mouse speed" }, { "in.invert_y", "Invert up and down", CH(onoff) }, { "game.autosave", "Autosave every", 0, 0, " min", "never" } };
 
 enum { ROW_H = 46 };
 static const char *row_help;
@@ -212,11 +212,12 @@ static void settings_rows(rect r, const row *rows, int n) {
             static const char *held; static float pending;     /* applied on release, resizing targets every frame would crawl */
             float now = held == v->name ? pending : *v->value;
             const int slow = !strcmp(v->name, "r.scale") || !strcmp(v->name, "r.shadow_size") || !strcmp(v->name, "ui.scale");
-            if (ui_slider((rect){ x + 8, y + 6, w - 104, 32 }, &now, v->lo, v->hi)) { if (v->flags & CVAR_INT) now = roundf(now); if (slow) { held = v->name; pending = now; } else cvar_set(v->name, now); }
+            if (ui_slider((rect){ x + 8, y + 6, w - 104, 32 }, &now, v->lo, v->hi)) { if (v->flags & CVAR_INT || rows[i].zero) now = roundf(now); if (!strcmp(v->name, "r.fps_cap") && now < 30) now = now < 15 ? 0 : 30; if (slow) { held = v->name; pending = now; } else cvar_set(v->name, now); }
             if (held == v->name && !(ui.down & 1)) { cvar_set(v->name, pending); held = 0; }
             const char *u = rows[i].unit ? rows[i].unit : "";
-            const int percent = u[0] == '%';
-            ui_textf(x + w - 4, y + 12, 16, C_DIM, RIGHT, percent || v->flags & CVAR_INT || v->hi > 30 ? "%.0f%s" : "%.2f%s", (double)(percent ? now * 100 : now), u);
+            const int percent = u[0] == '%', none = now <= 0 && rows[i].zero;
+            if (none) ui_text(x + w - 4, y + 12, 16, C_DIM, RIGHT, rows[i].zero);
+            else ui_textf(x + w - 4, y + 12, 16, C_DIM, RIGHT, percent || v->flags & CVAR_INT || v->hi > 30 ? "%.0f%s" : "%.2f%s", (double)(percent ? now * 100 : now), u);
         }
     }
     ui_scroll_end();
