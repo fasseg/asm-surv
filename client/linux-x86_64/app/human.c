@@ -388,6 +388,9 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     /* At the top of a jump nothing moves up or down for a moment: still in the air */
     h->aloft = st->airborne ? 0.2f : h->aloft - dt;
     const int flying = h->aloft > 0 && (st->airborne || fabsf(st->vel.y) > 0.05f) && !st->dead && !st->in_water && !lying && !sitting;
+    /* Up to the chest in water he still walks on the bottom */
+    const float depth = SEA_LEVEL + g.s->weather.flood - st->pos.y;
+    const int afloat = st->in_water && depth > 1.1f;
     xform stand = { st->pos, quat_yaw(st->yaw) };
     rig_part whole = { 0 }, upper = { 0 };
     const pak_clip *c;
@@ -407,7 +410,8 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     } else if (h->was_air) h->landed = 0;
     h->was_air = (u8)flying;
     const float speed = sqrtf(st->vel.x * st->vel.x + st->vel.z * st->vel.z);
-    h->swimming = st->in_water && (speed > 0.9f || (h->swimming && speed > 0.4f));
+    h->swimming = afloat && (speed > 0.9f || (h->swimming && speed > 0.4f));
+    h->afloat = lerpf(h->afloat, h->swimming && !st->dead, 1 - expf(-5 * dt));
 
     if (st->dead) {
         static const char *const deaths[] = { "die", "die_2", "die_3", "knockback" };
@@ -428,7 +432,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
             stand.p = v3_sub(st->pos, quat_rotate(stand.q, v3(l->hips.x, l->hips.y - 0.1f - SEAT, l->hips.z)));
         }
     } else if (emote == EMOTE_SIT) whole = (rig_part){ named(h, "sit_ground"), st->doing_time };
-    else if (st->in_water) whole = (rig_part){ named(h, h->swimming ? "swim" : "tread"), g.time };
+    else if (afloat) whole = (rig_part){ named(h, h->swimming ? "swim" : "tread"), g.time };
     else if (flying) {
         c = named(h, "jump_start");
         /* The clip bends the knees first, which is over when the feet have left the ground */
@@ -472,6 +476,8 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     p->shut = lerpf(p->shut, st->dead || st->asleep, ease);
     p->brows = st->dead ? 0 : 8 * smoothf(0.6f, 0.1f, h->hit_for);
     p->eye_yaw = h->gaze_yaw * 0.6f; p->eye_pitch = h->gaze_pitch;
+    /* A swimmer lies in the water with the head out of it */
+    if (h->afloat > 0.01f && (c = named(h, "swim"))) stand.p.y += h->afloat * clampf(depth + 0.05f - lay_of(h, c)->head.y, 0, 1);
     return stand;
 }
 

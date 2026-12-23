@@ -30,7 +30,7 @@ typedef struct human {
     float swing; int was_swinging, was_shooting;
     /* What he is seen doing: the blow that plays, seconds in the air, since landing, since dying, since the last hit */
     const pak_clip *blow_clip; int blow, swimming;
-    float aloft, air, fell, landed, dead_for, hit_for, talk, gaze_yaw, gaze_pitch;
+    float aloft, afloat, air, fell, landed, dead_for, hit_for, talk, gaze_yaw, gaze_pitch;
     u8 was_air, was_dead, hits_seen, hit_way;
     float natural, placed, second;                          /* shares: held as the hand hangs, at a place of its own, by the other hand */
     float skirt[4][2], skirt_v[4][2], splay[2];              /* the coat's panels */
