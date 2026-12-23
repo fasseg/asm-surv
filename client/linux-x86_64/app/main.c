@@ -379,9 +379,8 @@ static void game_keys(const eng_input *in, sim_input *held) {
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
     if (me()->life.dead || g.won > 0) return;
     if (!ui.typing) {
-        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
+        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
         for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && (keys[i].win != WIN_CREW || s->rules.online) && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
-        if (g.win && g.win < WIN_PAUSE && ui_key(K_B)) app_open(g.win == WIN_BUILD ? WIN_NONE : WIN_BUILD);
         if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
     }
     if (ui_key(K_ESC) && !wheel && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */

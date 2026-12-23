@@ -1,5 +1,4 @@
-/* The wheel of emotes: hold B, push the mouse towards one, let go. Let go at once and it is a wave.
- * A tap on B stays what it was, the building window. */
+/* Emotes: a tap on X waves; held it opens a wheel, where the mouse pushes towards one and letting go plays it. */
 #include "ui/screens.h"
 #include <stdio.h>
 
@@ -14,18 +13,19 @@ static int picked(void) {
 }
 
 int emote_keys(const eng_input *in, int allowed) {
-    const int down = in->keys_down[K_B >> 6] >> (K_B & 63) & 1;
+    const int down = in->keys_down[K_X >> 6] >> (K_X & 63) & 1;
     if (!allowed) { at = -1; open_ = 0; busy = down; return 0; }
     if (busy) { busy = down; return 0; }
     if (at < 0) {
-        if (!ui_key(K_B)) return 0;
+        if (!ui_key(K_X)) return 0;
         at = g.time; dx = dy = 0; open_ = 0;
     }
     open_ = g.time - at >= HOLD;
     if (!down) {
         const int wheel = open_;
         at = -1; open_ = 0;
-        if (wheel) { app_cmd(CMD_EMOTE, (u32)picked(), 0, 0); ui_beep(1); } else app_open(WIN_BUILD);
+        app_cmd(CMD_EMOTE, wheel ? (u32)picked() : EMOTE_WAVE, 0, 0);
+        ui_beep(1);
         return wheel;
     }
     if (!open_) return 0;
@@ -58,7 +58,7 @@ void emote_draw(void) {
         name[0] = (char)(name[0] - 32);
         ui_text(cx + sinf(a) * r, cy - cosf(a) * r - 11, 20, fade(on ? C_TEXT : C_DIM, shown), CENTER, name);
     }
-    const char *const how = "Let go of B to do it,  Esc to leave it";
+    const char *const how = "Let go of X to do it,  Esc to leave it";
     const float w = ui_width(how, 16) + 24, y = cy + r + 72;
     ui_box((rect){ cx - w * 0.5f, y - 4, w, 28 }, fade(RGBA(10, 12, 13, 150), shown), 3);
     ui_text(cx, y, 16, fade(C_TEXT, shown), CENTER, how);

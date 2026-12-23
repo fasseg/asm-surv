@@ -13,7 +13,7 @@ void hud_draw(sim *s);
 void hud_event(sim *s, const sim_event *e);
 void hud_reset(void);
 void hud_note(color c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-/* emotes.c: B tapped opens the building window, B held a wheel of emotes */
+/* emotes.c: X tapped waves, held it opens a wheel of emotes */
 int emote_keys(const eng_input *in, int allowed);       /* once a frame. 1: the wheel has the mouse */
 void emote_draw(void);
 /* inventory.c */

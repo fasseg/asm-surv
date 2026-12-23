@@ -225,7 +225,7 @@ You can bring the first in the Stone era. The station is guarded by drones, so p
 
 **"This is not the server you know."** Every server has a key, and the game remembers it. If another one answers at the same address, either the owner set the server up anew or somebody pretends to be it. Ask the owner for the new fingerprint, not over that server, and compare all of it before you trust it.
 
-**In the world.** The world never pauses. Hold B for a wheel of emotes: push the mouse towards wave, point, cheer, clap, shrug or sit and let go. In the console `emote wave` does the same. Everybody looks different: face, hair and shirt come from your key and are the same on every server. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
+**In the world.** The world never pauses. A tap on X waves. Hold X for a wheel of emotes: push the mouse towards wave, point, cheer, clap, shrug or sit and let go. In the console `emote wave` does the same. Everybody looks different: face, hair and shirt come from your key and are the same on every server. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
 
 **Rules on a server**
 
@@ -255,7 +255,7 @@ Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` o
 |---|---|---|---|
 | W A S D | Move | Tab or I | Inventory |
 | Shift | Run | C | Crafting |
-| Ctrl | Crouch, dive | B | Building. Hold it for emotes |
+| Ctrl | Crouch, dive | B | Building |
 | Space | Jump, swim up | N | Research |
 | Left mouse | Hit, shoot, draw a bow | M | Map |
 | Right mouse | Aim | V | Third person |
@@ -264,6 +264,7 @@ Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` o
 | F | Eat or use the held item | F11 | Fullscreen |
 | 1 to 8, wheel | Hotbar | F12 | Screenshot |
 | G | Drop one, with Shift all | Key left of 1 | Console |
+| X | Wave, hold for more emotes | | |
 | Hold Tab | Who is here (with others) | Enter | Chat (with others) |
 
 In the inventory: drag moves, Ctrl-drag takes half, Shift-click moves over, right click uses or wears, G drops the stack, 1 to 8 puts it on the hotbar.
