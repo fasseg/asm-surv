@@ -917,6 +917,31 @@ pub fn planted(s: &Skeleton, clip: &Clip) -> Vec<(usize, Vec3)> {
     if flat.len() >= 4 { flat } else { steps(false) }
 }
 
+/// The frame of a looped clip at which the left foot comes down for its longest stay.
+pub fn lands(s: &Skeleton, clip: &Clip) -> usize {
+    let find = |n: &str| s.bones.iter().position(|b| b.name == n);
+    let (Some(foot), Some(toe)) = (find("foot_l"), find("toe_l")) else { return 0 };
+    let at: Vec<(f32, f32)> = clip.frames.iter().map(|f| { let w = s.world(f); (w[foot].translation.y, w[toe].translation.y) }).collect();
+    let n = at.len();
+    let low = |pick: fn(&(f32, f32)) -> f32| at.iter().map(pick).fold(f32::INFINITY, f32::min);
+    let (heel_low, toe_low) = (low(|a| a.0), low(|a| a.1));
+    let down = |flat: bool| -> Vec<bool> { at.iter().map(|a| (!flat || a.0 < heel_low + 0.012) && a.1 < toe_low + 0.012).collect() };
+    let mut on = down(true);
+    if on.iter().filter(|d| **d).count() < 2 {
+        on = down(false);
+    }
+    let mut best = (0, 0);
+    for f in 0..n {
+        if on[f] && !on[(f + n - 1) % n] {
+            let stay = (0..n).take_while(|k| on[(f + k) % n]).count();
+            if stay > best.1 {
+                best = (f, stay);
+            }
+        }
+    }
+    best.0
+}
+
 /// Metres per second the ground must pass under a looped clip for its planted feet to stand still;
 /// x to the body's right, z backwards. Zero for clips that stay on the spot.
 pub fn ground_speed(s: &Skeleton, clip: &Clip) -> Vec3 {

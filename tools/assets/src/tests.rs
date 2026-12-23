@@ -224,9 +224,9 @@ const MOVES: &[&str] = &[
     "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
 ];
 
-fn people() -> [&'static crate::rig::Skeleton; 3] {
+fn people() -> [&'static crate::rig::Skeleton; 4] {
     let all = &set().skeletons;
-    [&all[chars::BIPED], &all[1], &all[2]]
+    [&all[chars::BIPED], &all[1], &all[2], &all[chars::WOMAN]]
 }
 
 fn joints(s: &crate::rig::Skeleton, frame: &[crate::rig::Key], names: &[&str]) -> Vec<glam::Vec3> {
@@ -236,9 +236,10 @@ fn joints(s: &crate::rig::Skeleton, frame: &[crate::rig::Key], names: &[&str]) -
 
 #[test]
 fn people_have_their_moves() {
-    let [person, heavy, mutant] = people();
+    let [person, heavy, mutant, woman] = people();
     let lacks = |s: &crate::rig::Skeleton, names: &[&str]| names.iter().filter(|n| !s.clips.iter().any(|c| c.name == **n)).map(|n| n.to_string()).collect::<Vec<_>>();
     assert_eq!(lacks(person, MOVES), Vec::<String>::new());
+    assert_eq!(lacks(woman, MOVES), Vec::<String>::new());
     assert_eq!(lacks(heavy, &["walk_back", "walk_left", "walk_right", "run_back", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
     assert_eq!(lacks(mutant, &["scratch", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
     for s in people() {
@@ -298,6 +299,15 @@ fn feet_hold_the_ground() {
 }
 
 #[test]
+fn steps_start_as_the_left_foot_lands() {
+    for s in people() {
+        for c in s.clips.iter().filter(|c| c.looped && crate::moves::speed(s, c) > 0.05 && !c.name.starts_with("turn_")) {
+            assert_eq!(crate::retarget::lands(s, c), 0, "{} {}", s.name, c.name);
+        }
+    }
+}
+
+#[test]
 fn side_steps_do_not_cross() {
     for s in people() {
         for c in s.clips.iter().filter(|c| c.name == "walk_left" || c.name == "walk_right") {
@@ -320,10 +330,10 @@ fn blows_say_when_they_land() {
 
 #[test]
 fn steps_match_the_speeds_of_the_game() {
-    let [person, heavy, mutant] = people();
+    let [person, heavy, mutant, woman] = people();
     // creatures.def and player.c: a person jogs at 4, sprints at 6.5 and sneaks at 2 m/s
-    for (s, walk, run) in [(person, 1.6, 4.0), (heavy, 1.3, 3.9), (mutant, 1.5, 5.8)] {
-        let more: &[(&str, f32)] = if s.name == "biped" { &[("sprint", 6.5), ("crouch_walk", 2.0), ("crouch_back", 2.0)] } else { &[] };
+    for (s, walk, run) in [(person, 1.6, 4.0), (woman, 1.6, 4.0), (heavy, 1.3, 3.9), (mutant, 1.5, 5.8)] {
+        let more: &[(&str, f32)] = if s.name == "biped" || s.name == "biped_woman" { &[("sprint", 6.5), ("crouch_walk", 2.0), ("crouch_back", 2.0)] } else { &[] };
         for (name, want) in [("walk", walk), ("run", run)].into_iter().chain(more.iter().copied()) {
             let c = s.clips.iter().find(|c| c.name == name).unwrap();
             let made = crate::moves::speed(s, c);

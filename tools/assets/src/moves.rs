@@ -247,6 +247,13 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
         }
         _ => all.extend(extras.into_iter().filter(|c| c.name.starts_with("hit_") || c.name == "die_2" || c.name == "idle_2")),
     }
+    // Steps of different clips are blended by how far they are through their cycle: all start as the left foot lands.
+    for c in all.iter_mut().filter(|c| c.looped) {
+        if speed(s, c) > 0.05 && !c.name.starts_with("turn_") {
+            let first = retarget::lands(s, c);
+            c.frames.rotate_left(first);
+        }
+    }
     // The order the game counts on comes first.
     let first = ["idle", "walk", "run", "attack", "hit", "die", "jump", "swing", "aim", "shoot", "crouch"];
     all.sort_by_key(|c| first.iter().position(|n| *n == c.name).unwrap_or(first.len()));
@@ -282,7 +289,7 @@ pub fn describe() -> String {
     use std::fmt::Write;
     let cast = &*crate::models::chars::CAST;
     let mut out = String::new();
-    for (h, who) in [(&cast.survivor, Cast::Person), (&cast.heavy, Cast::Heavy), (&cast.mutant, Cast::Mutant)] {
+    for (h, who) in [(&cast.survivor, Cast::Person), (cast.woman(), Cast::Person), (&cast.heavy, Cast::Heavy), (&cast.mutant, Cast::Mutant)] {
         let s = &h.skeleton;
         let keys: usize = s.clips.iter().map(|c| c.frames.len() * s.bones.len()).sum();
         let _ = writeln!(out, "{}: {} bones, {} clips, {:.1} s, {:.2} MB of keys", s.name, s.bones.len(), s.clips.len(), keys as f32 / s.bones.len() as f32 / FPS, keys as f32 * 32.0 / 1e6);
