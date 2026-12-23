@@ -34,7 +34,6 @@ src leather audio/usc/Red_Foley_Props_1_R12-62-Bridle_and_Leather_Foley.flac
 src axes audio/usc/SSE_WOOD_WOODImpt_Two_people_chopping_a_tree_with_axes.wav
 src axethud audio/usc/Red_Tools_R15-11-Axe_Thuds.flac
 src handtools audio/usc/Red_Tools_R26-21-Metal_Hand_Tools_on_Stone.flac
-src pick audio/usc/Red_Tools_R29-01-Dig_Tunnel_with_Pick_and_Shovel.wav
 src shovel audio/usc/Red_Tools_R08-57-Digging_with_Shovel.flac
 src metalwood audio/usc/Red_Metal_R19-46-Wood_Hitting_Metal_Clang.flac
 src barrel audio/usc/SSE_METAL_METLImpt_Metal_barrel_being_hit_with_wooden_hammer_.flac
@@ -83,7 +82,6 @@ src buzz audio/usc/SSE_ELECTRICITY_ELECBuzz_Tesla_coil_hum.flac
 src flames audio/usc/SSE_FIRE_FIREBrst_Flame_thrower.flac
 src howls audio/usc/SSE_ANIMALS_ANMLWdog_Wolf_howls_with_reverb.flac
 src dog audio/usc/Red_Animals_Dogs_R11-45-Growling_Dog.flac
-src dogattack audio/usc/Red_Animals_Dogs_R01-63-Dog_Snarling_and_Attacking.flac
 src whimper audio/usc/Red_Animals_Dogs_R01-13-Dog_Whimpering.flac
 src pigs audio/usc/Red_Animals_Farm_R01-40-Pigs_Snorting_and_Squealing.flac
 src pigsnorts audio/usc/Red_Animals_Farm_R01-56-Pig_Snorts_and_Squeals.flac
@@ -138,6 +136,17 @@ src windmill audio/usc/SSE_MACHINES_MACHAntq-WINDMILL_Windmill_turning_and_creak
 src waterpump audio/usc/GOLD_39_Miscellaneous_G39-12-Noisy_Water_Pump.flac
 src quietmotor audio/usc/GOLD_40_Motors_G40-09-Quiet_Motor.flac
 src siren audio/usc/SSE_ALARMS_ALRMSirn_Single_air_raid_siren.flac
+src thumps audio/usc/Red_Fights_R24-08-Single_Thumps_or_Whacks.flac
+src digging audio/usc/Red_Tools_R28-57-Dig_Tunnel_with_Pick_and_Shovel.flac
+src barks audio/usc/Red_Animals_Dogs_R01-17-Ferocious_Barks_and_Growls.flac
+src door3 audio/usc/Red_Doors_R09-35-Door_Being_Opened_and_Shut.flac
+src irondoor audio/usc/Red_Impacts_R19-29-Banging_Open_and_Close_Large_Metal_Door.flac
+src ironslam audio/usc/Red_Doors_R09-01-Metal_Door_Slam.flac
+src irongate audio/usc/Red_Doors_R18-37-Sliding_Metal_Door_Closes.flac
+src metalhits audio/usc/SSE_METAL_METLImpt_Metal_hits_against_metal_foley.flac
+src breech audio/usc/SSE_GUNS_GUNMech_Slide_breech_pistol_indoors.flac
+src plunge audio/usc/Red_Water_1_R23-09-Water_Splashes.flac
+src lion2 audio/usc/SSE_ANIMALS_ANMLWcat_Lion_growls_close_up.flac
 src silent audio/ogam/the_world_fell_silent.flac
 src outpost audio/ogam/outpost.flac
 src hopeful audio/ogam/ambientmain_0.ogg
@@ -336,125 +345,211 @@ one jump loud -32 hp 80 lp 3500 fade 0.12 peak -20
 one land loud -23 hp 40 lp 3200 fade 0.14
   bodyfall 1.68 0.40 clean 26 | cloth 7.82 0.24 gain -12
   bodyfall 6.42 0.36 clean 26 | cloth 86.815 0.30 gain -12
-  bodyfall 8.18 0.42 clean 26 | cloth 25.72 0.36 gain -12
+  bodyfall 8.18 0.42 clean 26 | cloth 68.613 0.34 gain -12
 one splash loud -20 hp 60 lp 9000 fade 0.6
-  jumpwater 0.95 1.5
-  jumpwater 4.55 1.45
-  jumpwater 7.02 1.2
+  jumpwater 1.060 1.40 in 0.004
+  plunge 0.425 1.30 pitch 0.85 in 0.004 tau 0.6
+  swimming 0.270 1.00 pitch 0.85 in 0.01 clean 14
+  jumpwater 1.060 1.20 pitch 0.82 in 0.004 | swimming 8.880 0.90 gain -4 in 0.05 clean 14
 one swim loud -27 hp 110 lp 7000 fade 0.4  peak -17
   swimming 2.45 0.95 in 0.08
   swimming 6.55 0.95 in 0.08
   swimming 15.2 1.0 in 0.08
   swimming 24.5 0.9 in 0.08
 one swing loud -27 hp 90 lp 5000 fade 0.1
-  whoosh 2.46 0.24 pitch 0.8
-  whoosh 8.885 0.26 pitch 0.8
-  whoosh 14.455 0.26 pitch 0.8
-  whoosh 17.23 0.28 pitch 0.8
-  whoosh 19.97 0.26 pitch 0.8
+  whoosh 2.460 0.24 pitch 0.8
+  whoosh 4.655 0.24 pitch 0.8
+  whoosh 8.885 0.24 pitch 0.8
+  whoosh 11.550 0.24 pitch 0.8
+  whoosh 14.455 0.24 pitch 0.8
+  whoosh 17.230 0.24 pitch 0.8
+  whoosh 19.970 0.24 pitch 0.8
+  whoosh 22.930 0.24 pitch 0.76
 
 # --- Blows ---
 one hit_wood loud -18 hp 45 lp 7500 fade 0.12 peak -10
-  axethud 1.525 0.38 pitch 0.9 | timber 18.905 0.26 gain -4 pitch 0.8
-  axethud 4.78 0.34 pitch 0.9 | timber 20.635 0.26 gain -4 pitch 0.8
-  axethud 9.26 0.34 pitch 0.9 | timber 30.405 0.26 gain -4 pitch 0.8
-  axethud 10.84 0.32 pitch 0.9 | timber 54.37 0.22 gain -4 pitch 0.8
-one hit_stone loud -18 hp 60 lp 8000 fade 0.15
-  handtools 2.215 0.36 pitch 0.85 | cement 0.98 0.3 gain -8 lp 2500
-  handtools 4.62 0.36 pitch 0.85 | cement 7.32 0.3 gain -8 lp 2500
-  handtools 7.54 0.36 pitch 0.85 | cement 8.66 0.3 gain -8 lp 2500
-  handtools 20.14 0.34 pitch 0.85 | cement 11.21 0.3 gain -8 lp 2500
+  axethud 1.531 0.32 pitch 0.9 | timber 18.913 0.24 gain -5 pitch 0.8
+  axethud 4.783 0.32 pitch 0.9 | timber 30.412 0.24 gain -5 pitch 0.8
+  axethud 9.264 0.32 pitch 0.9 | timber 54.377 0.24 gain -5 pitch 0.8
+  axethud 10.848 0.32 pitch 0.9 | timber 72.928 0.24 gain -5 pitch 0.8
+  axethud 1.531 0.32 pitch 0.98 | timber 79.004 0.24 gain -5 pitch 0.8
+  axethud 4.783 0.32 pitch 0.98 | timber 80.925 0.24 gain -5 pitch 0.8
+  axethud 9.264 0.32 pitch 0.98 | timber 50.069 0.24 gain -5 pitch 0.8
+  axethud 10.848 0.32 pitch 0.98 | timber 35.126 0.24 gain -5 pitch 0.8
+one hit_stone loud -18 hp 60 lp 7000 fade 0.15
+  handtools 2.208 0.32 pitch 0.85 out 0.16 | stonefall 0.214 0.26 gain -7 lp 2200 out 0.2 tau 0.09
+  handtools 4.641 0.32 pitch 0.85 out 0.16 | stonefall 2.642 0.26 gain -7 lp 2200 out 0.2 tau 0.09
+  handtools 7.553 0.32 pitch 0.85 out 0.16 | stonefall 4.543 0.26 gain -7 lp 2200 out 0.2 tau 0.09
+  handtools 17.117 0.32 pitch 0.85 out 0.16 | stonefall 6.663 0.26 gain -7 lp 2200 out 0.2 tau 0.09
+  handtools 20.156 0.32 pitch 0.85 out 0.16 | stonefall 0.214 0.26 gain -7 lp 2200 out 0.2 tau 0.09
+  handtools 4.641 0.32 pitch 1.02 out 0.16 | stonefall 2.642 0.26 gain -7 lp 2200 out 0.2 tau 0.09
 one hit_metal loud -19 hp 50 lp 4500 fade 0.3
-  metalwood 10.01 0.7 pitch 0.8 | timber 18.905 0.2 gain -5
-  metalwood 11.38 0.7 pitch 0.8 | timber 20.635 0.2 gain -5
-  metalwood 17.46 0.7 pitch 0.8 | timber 30.405 0.2 gain -5
-  metalwood 6.405 0.5 pitch 0.8 | timber 54.37 0.2 gain -5
-one hit_flesh loud -18 hp 45 lp 4500 fade 0.15 peak -8
-  punches 0.775 0.34 pitch 0.9
-  punches 3.105 0.34 pitch 0.9
-  punches 5.505 0.34 pitch 0.9
-  punches 7.97 0.32 pitch 0.9
-one hit_dirt loud -20 hp 50 lp 6000 fade 0.15
-  shovel 3.08 0.34 pitch 0.9
-  shovel 7.915 0.32 pitch 0.9
-  shovel 20.005 0.30 pitch 0.9
-  shovel 0.77 0.40 pitch 0.9
-one chop loud -17 hp 45 lp 8000 fade 0.18 peak -7
-  axes 1.77 0.40 pitch 0.92 | timber 18.905 0.24 gain -6 pitch 0.75
-  axes 5.605 0.40 pitch 0.92 | timber 20.635 0.24 gain -6 pitch 0.75
-  axes 9.045 0.22 pitch 0.92 | timber 30.405 0.24 gain -6 pitch 0.75
-  axes 12.885 0.34 pitch 0.92 | timber 54.37 0.24 gain -6 pitch 0.75
-  axes 13.96 0.40 pitch 0.92 | timber 18.905 0.24 gain -6 pitch 0.7
-  axes 14.635 0.40 pitch 0.92 | timber 20.635 0.24 gain -6 pitch 0.7
-one mine loud -18 hp 50 lp 7000 fade 0.2 peak -9
-  pick 1.265 0.45 pitch 0.9 | cement 0.98 0.45 gain -7 lp 3000
-  pick 3.73 0.45 pitch 0.9 | cement 4.21 0.45 gain -7 lp 3000
-  pick 5.91 0.45 pitch 0.9 | cement 7.32 0.45 gain -7 lp 3000
-  pick 7.82 0.45 pitch 0.9 | cement 8.66 0.45 gain -7 lp 3000
-  pick 10.065 0.40 pitch 0.9 | cement 13.25 0.45 gain -7 lp 3000
+  metalwood 10.012 0.60 pitch 0.8 | metalhits 0.571 0.30 gain -9 pitch 0.8 | timber 18.913 0.20 gain -6
+  metalwood 11.389 0.60 pitch 0.8 | metalhits 2.902 0.30 gain -9 pitch 0.8 | timber 30.412 0.20 gain -6
+  metalwood 17.373 0.60 pitch 0.8 | metalhits 5.141 0.30 gain -9 pitch 0.8 | timber 54.377 0.20 gain -6
+  metalwood 6.414 0.60 pitch 0.8 | metalhits 8.066 0.30 gain -9 pitch 0.8 | timber 72.928 0.20 gain -6
+  metalwood 8.309 0.60 pitch 0.8 | metalhits 10.415 0.30 gain -9 pitch 0.8 | timber 79.004 0.20 gain -6
+  metalwood 18.817 0.60 pitch 0.8 | metalhits 12.818 0.30 gain -9 pitch 0.8 | timber 80.925 0.20 gain -6
+one hit_flesh loud -18 hp 45 lp 4000 fade 0.12 peak -8
+  thumps 7.109 0.24 pitch 0.9
+  thumps 8.513 0.24 pitch 0.9
+  thumps 9.992 0.24 pitch 0.9 | punches 5.513 0.20 gain -8 pitch 1.1
+  thumps 12.983 0.24 pitch 0.9
+  thumps 17.173 0.24 pitch 0.9
+  thumps 19.863 0.24 pitch 0.9
+  thumps 21.606 0.24 pitch 0.9 | punches 5.513 0.20 gain -8 pitch 1.1
+  thumps 26.597 0.24 pitch 0.9
+one hit_dirt loud -20 hp 50 lp 5500 fade 0.15
+  shovel 0.779 0.32 pitch 0.9 | thumps 4.662 0.18 gain -7 lp 500 pitch 0.8
+  shovel 3.094 0.32 pitch 0.9 | thumps 7.109 0.18 gain -7 lp 500 pitch 0.8
+  shovel 5.651 0.32 pitch 0.9 | thumps 11.361 0.18 gain -7 lp 500 pitch 0.8
+  shovel 7.926 0.32 pitch 0.9 | thumps 16.004 0.18 gain -7 lp 500 pitch 0.8
+  shovel 13.011 0.32 pitch 0.9 | thumps 4.662 0.18 gain -7 lp 500 pitch 0.8
+  shovel 20.011 0.32 pitch 0.9 | thumps 7.109 0.18 gain -7 lp 500 pitch 0.8
+  shovel 22.719 0.32 pitch 0.9 | thumps 11.361 0.18 gain -7 lp 500 pitch 0.8
+  shovel 25.458 0.32 pitch 0.9 | thumps 16.004 0.18 gain -7 lp 500 pitch 0.8
+one hit_plant loud -24 hp 120 lp 6500 fade 0.12 peak -13
+  leaves 11.420 0.30 clean 26 pitch 1.1 | whoosh 2.478 0.20 gain -9 pitch 1.1
+  leaves 37.394 0.30 clean 26 pitch 1.1 | whoosh 4.681 0.20 gain -9 pitch 1.1
+  leaves 63.373 0.30 clean 26 pitch 1.1 | whoosh 14.469 0.20 gain -9 pitch 1.1
+  leaves 8.050 0.30 clean 26 pitch 1.1 | whoosh 17.246 0.20 gain -9 pitch 1.1
+  leaves 13.460 0.30 clean 26 pitch 1.1 | whoosh 19.985 0.20 gain -9 pitch 1.1
+  leaves 39.440 0.30 clean 26 pitch 1.1 | whoosh 22.943 0.20 gain -9 pitch 1.1
+one chop loud -17 hp 45 lp 8000 fade 0.14 peak -7
+  axes 5.613 0.32 pitch 1.0 | timber 18.913 0.24 gain -6 pitch 0.75
+  axes 1.778 0.32 pitch 0.92 | timber 30.412 0.24 gain -6 pitch 0.75
+  axes 3.061 0.22 pitch 0.92 | timber 54.377 0.24 gain -6 pitch 0.75
+  axes 4.758 0.28 pitch 0.92 | timber 72.928 0.24 gain -6 pitch 0.75
+  axes 5.613 0.32 pitch 0.92 | timber 79.004 0.24 gain -6 pitch 0.75
+  axes 6.923 0.28 pitch 0.92 | timber 80.925 0.24 gain -6 pitch 0.75
+  axes 7.640 0.32 pitch 0.92 | timber 50.069 0.24 gain -6 pitch 0.75
+  axes 13.964 0.32 pitch 1.0 | timber 35.126 0.24 gain -6 pitch 0.75
+  axes 11.917 0.24 pitch 0.92 | timber 18.913 0.24 gain -6 pitch 0.75
+  axes 13.964 0.32 pitch 0.92 | timber 30.412 0.24 gain -6 pitch 0.75
+one mine loud -18 hp 50 lp 7500 fade 0.18 peak -9
+  digging 11.020 0.36 pitch 0.95 clean 20 | handtools 2.208 0.28 gain -5 hp 700 pitch 0.95 | stonefall 0.214 0.30 gain -8 lp 2500 tau 0.1
+  digging 12.711 0.36 pitch 0.95 clean 20 | handtools 4.641 0.28 gain -5 hp 700 pitch 0.95 | stonefall 2.642 0.30 gain -8 lp 2500 tau 0.1
+  digging 16.040 0.36 pitch 0.95 clean 20 | handtools 7.553 0.28 gain -5 hp 700 pitch 0.95 | stonefall 4.543 0.30 gain -8 lp 2500 tau 0.1
+  digging 17.789 0.36 pitch 0.95 clean 20 | handtools 17.117 0.28 gain -5 hp 700 pitch 0.95 | stonefall 6.663 0.30 gain -8 lp 2500 tau 0.1
+  digging 23.196 0.36 pitch 0.95 clean 20 | handtools 20.156 0.28 gain -5 hp 700 pitch 0.95 | stonefall 0.214 0.30 gain -8 lp 2500 tau 0.1
+  digging 24.900 0.36 pitch 0.95 clean 20 | handtools 4.641 0.28 gain -5 hp 700 pitch 0.95 | stonefall 2.642 0.30 gain -8 lp 2500 tau 0.1
+  digging 26.651 0.36 pitch 0.95 clean 20 | handtools 2.208 0.28 gain -5 hp 700 pitch 0.85 | stonefall 4.543 0.30 gain -8 lp 2500 tau 0.1
+  digging 31.753 0.36 pitch 0.95 clean 20 | handtools 4.641 0.28 gain -5 hp 700 pitch 0.85 | stonefall 6.663 0.30 gain -8 lp 2500 tau 0.1
 one tree_fall loud -14 hp 30 lp 9000 fade 1.2
   treefall 5.3 5.0 in 0.05 | treegroan 14.0 1.9 gain -10 in 0.2 out 0.8 | timber 18.905 0.3 at 3.4 gain 0 pitch 0.45
-  treefall2 7.8 5.4 in 0.05 | treegroan 0.9 2.6 gain -10 in 0.2 out 0.8 | timber 20.635 0.3 at 3.6 gain 0 pitch 0.45
+  treefall2 7.8 5.4 in 0.05 | treegroan 0.9 2.6 gain -10 in 0.2 out 0.8 | timber 30.412 0.3 at 3.6 gain 0 pitch 0.45
 one rock_break loud -16 hp 40 lp 8000 fade 0.5
-  stonefall 0.225 1.2 pitch 0.85 | cement 0.98 1.1 gain -4 | rockslide 12.0 1.6 gain -14 out 1.2
-  stonefall 4.53 1.1 pitch 0.85 | cement 7.32 1.1 gain -4 | rockslide 20.0 1.6 gain -14 out 1.2
-  stonefall 2.63 1.2 pitch 0.85 | cement 13.25 1.1 gain -4 | rockslide 28.0 1.6 gain -14 out 1.2
+  stonefall 0.214 1.00 pitch 0.85 | cement 7.331 1.10 gain -4 | rockslide 12.000 1.60 gain -14 out 1.2
+  stonefall 4.543 1.00 pitch 0.85 | cement 0.989 1.10 gain -4 | rockslide 20.000 1.60 gain -14 out 1.2
+  stonefall 2.642 1.00 pitch 0.85 | cement 13.257 1.10 gain -4 | rockslide 28.000 1.60 gain -14 out 1.2
+  stonefall 6.663 1.00 pitch 0.85 | cement 8.671 1.10 gain -4 | rockslide 41.750 1.60 gain -14 out 1.2
 
 # --- Hands, building ---
 one pickup loud -29 hp 90 lp 4500 fade 0.1 peak -20
-  cloth 4.91 0.28 pitch 0.9 | table 7.69 0.2 gain -10 lp 2500
-  cloth 7.82 0.28 pitch 0.9 | table 11.085 0.2 gain -10 lp 2500
-  cloth 86.815 0.32 pitch 0.9 | table 19.395 0.2 gain -10 lp 2500
+  cloth 4.883 0.34 pitch 0.95 in 0.01 | table 7.701 0.18 gain -10 lp 2500 clean 20
+  cloth 7.785 0.34 pitch 0.95 in 0.01 | table 11.096 0.18 gain -10 lp 2500 clean 20
+  cloth 8.986 0.33 pitch 0.95 in 0.01 | table 15.046 0.18 gain -10 lp 2500 clean 20
+  cloth 13.575 0.34 pitch 0.95 in 0.01 | table 3.339 0.18 gain -10 lp 2500 clean 20
+  cloth 14.210 0.30 pitch 0.95 in 0.01 | table 16.550 0.18 gain -10 lp 2500 clean 20
+  cloth 68.613 0.34 pitch 0.95 in 0.01 | table 22.042 0.18 gain -10 lp 2500 clean 20
+  cloth 86.803 0.36 pitch 0.95 in 0.01 | table 7.701 0.18 gain -10 lp 2500 clean 20
+  cloth 87.784 0.32 pitch 0.95 in 0.01 | table 11.096 0.18 gain -10 lp 2500 clean 20
 one drop loud -26 hp 60 lp 4500 fade 0.12 peak -17
-  table 7.69 0.26 pitch 0.85 | cloth 4.91 0.24 gain -10
-  table 11.085 0.28 pitch 0.85 | cloth 7.82 0.24 gain -10
-  table 19.395 0.26 pitch 0.85 | cloth 86.815 0.24 gain -10
+  table 7.701 0.24 pitch 0.85 clean 20 | cloth 4.883 0.34 gain -10
+  table 11.096 0.24 pitch 0.85 clean 20 | cloth 7.785 0.34 gain -10
+  table 15.046 0.24 pitch 0.85 clean 20 | cloth 8.986 0.33 gain -10
+  table 3.339 0.24 pitch 0.85 clean 20 | cloth 13.575 0.34 gain -10
+  table 16.550 0.24 pitch 0.85 clean 20 | cloth 14.210 0.30 gain -10
+  table 22.042 0.24 pitch 0.85 clean 20 | cloth 68.613 0.34 gain -10
 one equip loud -28 hp 80 lp 5000 fade 0.12 peak -20
-  leather 2.40 0.38 | cloth 19.02 0.32 gain -4
-  leather 12.24 0.38 | cloth 68.625 0.32 gain -4
-  leather 31.24 0.40 | cloth 25.72 0.38 gain -4
+  leather 3.901 0.33 clean 24 | cloth 87.784 0.32 gain -3
+  leather 12.277 0.38 clean 24 | cloth 86.803 0.36 gain -3
+  leather 19.435 0.34 clean 24 | cloth 68.613 0.34 gain -3
+  leather 28.732 0.36 clean 24 | cloth 14.210 0.30 gain -3
+  leather 31.274 0.36 clean 24 | cloth 13.575 0.34 gain -3
+  leather 38.958 0.40 clean 24 | cloth 8.986 0.33 gain -3
 one item_break loud -20 hp 50 lp 4500 fade 0.2 peak -10
-  limb 3.28 0.34 | metalwood 10.01 0.35 gain -12
-  limb 9.79 0.36 | metalwood 11.38 0.35 gain -12
+  limb 3.275 0.34 | metalwood 10.012 0.35 gain -12
+  limb 9.793 0.34 | metalwood 11.389 0.35 gain -12
+  limb 12.900 0.34 | metalwood 8.309 0.35 gain -12
 one craft_done loud -25 hp 50 lp 5000 fade 0.2 peak -17
-  table 26.35 0.4 pitch 0.9 | cloth 4.91 0.3 at 0.28 gain -8 | table 7.69 0.3 at 0.42 pitch 0.75 gain -2
+  table 26.362 0.38 pitch 0.9 clean 20 | cloth 4.883 0.30 at 0.28 gain -8 | table 7.701 0.28 at 0.42 pitch 0.75 gain -2 clean 20
+  table 22.042 0.30 pitch 0.85 clean 20 | cloth 7.785 0.30 at 0.24 gain -8 | table 11.096 0.28 at 0.38 pitch 0.75 gain -2 clean 20
+  table 15.046 0.30 pitch 0.85 clean 20 | cloth 86.803 0.30 at 0.26 gain -8 | table 7.701 0.28 at 0.4 pitch 0.8 gain -2 clean 20
 one craft_fail loud -26 hp 50 lp 1800 fade 0.1
-  timber 54.37 0.2 | timber 58.895 0.24 at 0.17 gain -3
+  timber 54.377 0.20 | timber 50.069 0.22 at 0.17 gain -3
 one build_place loud -17 hp 35 lp 7000 fade 0.2
-  timber 18.905 0.34 pitch 0.8 | cement 0.98 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.5
-  timber 20.635 0.34 pitch 0.8 | cement 7.32 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.48
-  timber 30.405 0.36 pitch 0.8 | cement 8.66 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.52
-  timber 80.915 0.38 pitch 0.8 | cement 11.21 0.35 gain -9 lp 3000 | timber 54.37 0.25 gain -3 pitch 0.46
+  timber 18.913 0.34 pitch 0.8 | cement 0.989 0.30 gain -11 lp 2500 tau 0.09 | timber 50.069 0.25 gain -3 pitch 0.5
+  timber 30.412 0.34 pitch 0.8 | cement 7.331 0.30 gain -11 lp 2500 tau 0.09 | timber 72.928 0.25 gain -3 pitch 0.5
+  timber 54.377 0.34 pitch 0.8 | cement 8.671 0.30 gain -11 lp 2500 tau 0.09 | timber 35.126 0.25 gain -3 pitch 0.5
+  timber 72.928 0.34 pitch 0.8 | cement 11.223 0.30 gain -11 lp 2500 tau 0.09 | timber 54.377 0.25 gain -3 pitch 0.5
+  timber 79.004 0.34 pitch 0.8 | cement 13.257 0.30 gain -11 lp 2500 tau 0.09 | timber 50.069 0.25 gain -3 pitch 0.5
+  timber 80.925 0.34 pitch 0.8 | cement 7.331 0.30 gain -11 lp 2500 tau 0.09 | timber 72.928 0.25 gain -3 pitch 0.5
+one build_place_metal loud -18 hp 40 lp 5500 fade 0.25 peak -8
+  metalhits 0.571 0.45 pitch 0.62 tau 0.16 | barrel 1.416 0.36 gain -6 pitch 0.8 lp 2500 tau 0.1 clean 20 | timber 54.377 0.25 gain -3 pitch 0.5
+  metalhits 2.902 0.45 pitch 0.62 tau 0.16 | barrel 2.692 0.36 gain -6 pitch 0.8 lp 2500 tau 0.1 clean 20 | timber 50.069 0.25 gain -3 pitch 0.5
+  metalhits 8.066 0.45 pitch 0.62 tau 0.16 | barrel 5.449 0.36 gain -6 pitch 0.8 lp 2500 tau 0.1 clean 20 | timber 72.928 0.25 gain -3 pitch 0.5
+  metalhits 10.415 0.45 pitch 0.62 tau 0.16 | barrel 8.209 0.36 gain -6 pitch 0.8 lp 2500 tau 0.1 clean 20 | timber 35.126 0.25 gain -3 pitch 0.5
+  metalhits 15.312 0.45 pitch 0.62 tau 0.16 | barrel 12.188 0.36 gain -6 pitch 0.8 lp 2500 tau 0.1 clean 20 | timber 54.377 0.25 gain -3 pitch 0.5
+one build_place_stone loud -17 hp 35 lp 5000 fade 0.25 peak -8
+  stonefall 0.214 0.50 pitch 0.75 tau 0.14 | cement 7.331 0.50 gain -8 lp 3000 tau 0.14 | timber 54.377 0.25 gain -2 pitch 0.45
+  stonefall 2.642 0.50 pitch 0.75 tau 0.14 | cement 0.989 0.50 gain -8 lp 3000 tau 0.14 | timber 50.069 0.25 gain -2 pitch 0.45
+  stonefall 4.543 0.50 pitch 0.75 tau 0.14 | cement 8.671 0.50 gain -8 lp 3000 tau 0.14 | timber 72.928 0.25 gain -2 pitch 0.45
+  stonefall 6.663 0.50 pitch 0.75 tau 0.14 | cement 13.257 0.50 gain -8 lp 3000 tau 0.14 | timber 35.126 0.25 gain -2 pitch 0.45
+  stonefall 8.529 0.50 pitch 0.75 tau 0.14 | cement 11.223 0.50 gain -8 lp 3000 tau 0.14 | timber 54.377 0.25 gain -2 pitch 0.45
 one build_remove loud -19 hp 45 lp 7000 fade 0.2
-  sticks 2.225 0.36 pitch 0.85 | timber 67.235 0.32 at 0.2 pitch 0.8 gain -1 | cement 4.21 0.5 at 0.12 gain -12
-  sticks 0.38 0.32 pitch 0.85 | timber 72.915 0.34 at 0.2 pitch 0.8 gain -1 | cement 9.21 0.5 at 0.12 gain -12
-  sticks 3.92 0.44 pitch 0.85 | timber 78.99 0.32 at 0.2 pitch 0.8 gain -1 | cement 13.25 0.5 at 0.12 gain -12
+  sticks 2.232 0.32 pitch 0.85 | timber 67.242 0.30 at 0.2 pitch 0.8 gain -1 | cement 7.331 0.50 at 0.12 gain -12
+  sticks 0.388 0.32 pitch 0.85 | timber 72.928 0.30 at 0.2 pitch 0.8 gain -1 | cement 0.989 0.50 at 0.12 gain -12
+  sticks 4.001 0.32 pitch 0.85 | timber 79.004 0.30 at 0.2 pitch 0.8 gain -1 | cement 13.257 0.50 at 0.12 gain -12
+  limb 9.793 0.30 gain -2 pitch 0.85 | timber 30.412 0.30 at 0.18 pitch 0.8 | cement 8.671 0.50 at 0.1 gain -12
+  limb 12.900 0.30 gain -2 pitch 0.85 | timber 18.913 0.30 at 0.18 pitch 0.8 | cement 11.223 0.50 at 0.1 gain -12
 one build_collapse loud -13 hp 30 lp 9000 fade 1.5
   collapse1 0.05 4.6 | cement 0.98 1.1 gain -4 | cement 7.32 1.1 at 1.1 gain -6
   collapse2 0.02 5.6 | cement 13.25 1.1 at 0.1 gain -4 | collapse1 0.05 3 gain -8 pitch 0.7
   collapse3 2.95 5.0 | cement 4.21 1.1 gain -4 | cement 11.21 1.1 at 0.9 gain -6
-one door_open loud -23 hp 45 lp 6000 fade 0.2 peak -14
-  door1 0.50 0.9
-  handle 1.40 0.62 gain -8 | door1 0.98 0.4 at 0.6
-one door_close loud -20 hp 40 lp 6000 fade 0.2 peak -11
-  door1 3.46 0.75
-  door2 6.97 0.6
+one door_open loud -25 hp 45 lp 6000 fade 0.2 peak -16
+  door1 0.600 0.75
+  handle 1.524 0.30 gain -4 | door1 0.985 0.40 at 0.16
+  door3 14.026 0.60 clean 20
+  door3 7.995 0.24 gain -3 clean 20 | door1 0.985 0.40 at 0.2 pitch 0.9
+one door_close loud -22 hp 40 lp 6000 fade 0.2 peak -13
+  door1 3.663 0.55
+  door2 6.982 0.60
+  door3 10.859 0.45 clean 20
+  door1 3.663 0.50 pitch 0.9 gain -2 | latches 28.404 0.20 gain -8 at 0.1
+one door_metal_open loud -24 hp 45 lp 5000 fade 0.4 peak -15
+  metalhits 8.066 0.30 gain -6 pitch 0.7 tau 0.1 | irongate 0.120 0.80 at 0.1 pitch 0.8 in 0.05 out 0.5
+  metalhits 10.415 0.30 gain -6 pitch 0.65 tau 0.1 | irongate 0.950 0.80 at 0.12 pitch 0.75 in 0.05 out 0.5
+  metalhits 12.818 0.30 gain -6 pitch 0.7 tau 0.1 | irondoor 2.350 0.75 at 0.1 in 0.05 out 0.5
+one door_metal_close loud -21 hp 38 lp 5000 fade 0.4 peak -11
+  ironslam 1.017 0.75
+  irondoor 3.303 0.60 clean 18
+  irongate 1.920 0.90 clean 18 tau 0.4
 one switch loud -26 hp 90 lp 3500 fade 0.05 peak -16
-  lightswitch 1.54 0.16 pitch 0.8 | table 7.69 0.14 gain -8
-  lightswitch 3.09 0.16 pitch 0.8 | table 11.085 0.14 gain -8
+  lightswitch 1.551 0.16 pitch 0.8 | table 7.701 0.14 gain -8
+  lightswitch 3.096 0.16 pitch 0.8 | table 11.096 0.14 gain -8
+  lightswitch 2.278 0.16 pitch 0.8 | table 15.046 0.14 gain -8
+  lightswitch 3.830 0.16 pitch 0.8 | table 22.042 0.14 gain -8
 one link loud -26 hp 60 lp 4000 fade 0.12
-  latches 10.84 0.38 pitch 0.9
+  latches 10.847 0.36 pitch 0.9
+  latches 43.311 0.36 pitch 0.9
+  latches 49.052 0.36 pitch 0.9
 
 # --- Body ---
-one eat loud -27 hp 120 lp 6500 fade 0.15 peak -19
-  chewing 5.60 1.0 dn 10 nf -48
-  chewing 7.42 0.95 dn 10 nf -48
-  chewing 8.75 1.0 dn 10 nf -48
-one drink loud -27 hp 150 lp 7000 fade 0.25 peak -19
-  bottle 16.25 1.3 dn 10 nf -48
-  bottle 6.75 1.2 dn 10 nf -48
+one eat loud -27 hp 150 lp 6500 fade 0.15 peak -19
+  chewing 5.600 1.00 clean 18 in 0.01
+  chewing 7.420 1.00 clean 18 in 0.01
+  chewing 8.750 1.00 clean 18 in 0.01
+  chewing 2.000 1.00 clean 18 in 0.01
+  chewing 3.600 1.00 clean 18 in 0.01
+one drink loud -27 hp 180 lp 6000 fade 0.25 peak -19
+  bottle 16.070 1.20 clean 18 in 0.03
+  bottle 6.620 1.20 clean 18 in 0.03
+  bottle 1.820 1.20 clean 18 in 0.03
+  bottle 17.870 1.20 clean 18 in 0.03
 one heal loud -29 hp 90 lp 5000 fade 0.4
-  cloth 25.72 0.4 pitch 0.9 | cloth 68.625 0.35 at 0.38 pitch 0.9 | cloth 11.44 0.32 at 0.72 | breathing 2.75 1.1 at 0.6 gain -9 in 0.15
+  cloth 7.188 0.42 pitch 0.9 | cloth 68.613 0.36 at 0.38 pitch 0.9 | cloth 11.440 0.34 at 0.72 | breathing 2.750 1.10 at 0.6 gain -9 in 0.15
+  cloth 86.803 0.42 pitch 0.9 | cloth 13.575 0.36 at 0.38 pitch 0.9 | cloth 7.785 0.34 at 0.72 | breathing 6.100 1.10 at 0.6 gain -9 in 0.15
 one hurt loud -21 hp 90 lp 6500 fade 0.1
   grunts2 1.525 0.34 pitch 0.96
   grunts2 14.03 0.38 pitch 0.96
@@ -462,7 +557,7 @@ one hurt loud -21 hp 90 lp 6500 fade 0.1
   paingrunts 5.685 0.38
   paingrunts 13.535 0.45
 one death loud -19 hp 60 lp 6500 fade 0.4
-  moans 9.55 1.0 | bodyfall 1.57 0.5 at 0.85 gain -2 | cloth 25.72 0.4 at 0.8 gain -12
+  moans 9.55 1.0 | bodyfall 1.57 0.5 at 0.85 gain -2 | cloth 86.803 0.36 at 0.8 gain -12
 one breath_cold loud -31 hp 150 lp 6000 fade 0.4
   breathing 2.75 1.25 in 0.15
   breathing 6.10 1.1 in 0.15
@@ -470,13 +565,13 @@ one cough loud -23 hp 90 lp 6500 fade 0.12
   coughs 2.03 0.48
   coughs 0.37 0.62
 one heartbeat loud -24 hp 28 lp 260 fade 0.1
-  heart 8.57 0.25 dn 10 nf -45 | heart 9.66 0.25 at 0.27 gain -4 dn 10 nf -45
+  heart 8.57 0.25 clean 14 | heart 9.66 0.25 at 0.27 gain -4 clean 14
 one geiger loud -29 hp 200 lp 5000 fade 0.04
-  geigercounter 1.10 0.22
-  geigercounter 1.39 0.18
+  geigercounter 1.104 0.055
+  geigercounter 1.383 0.18
   geigercounter 1.75 0.16
-  geigercounter 2.01 0.24
-  geigercounter 2.30 0.14
+  geigercounter 2.012 0.11
+  geigercounter 2.293 0.09
   geigercounter 6.93 0.10
 
 # --- Interface: cloth, paper, wood ---
@@ -487,7 +582,7 @@ one ui_click loud -33 hp 70 lp 1800 fade 0.05
 one ui_open loud -31 hp 80 lp 3800 fade 0.15 peak -24
   pages 2.57 0.36 | leather 2.40 0.3 gain -8
 one ui_close loud -31 hp 80 lp 3200 fade 0.12 peak -24
-  pages 7.75 0.32 | table 7.69 0.2 at 0.14 gain -8
+  pages 7.72 0.34 | table 7.69 0.2 at 0.14 gain -8
 one ui_error loud -28 hp 45 lp 900 fade 0.08
   timber 54.37 0.16 | timber 54.37 0.18 at 0.14 gain -2 pitch 0.92
 one message loud -30 hp 100 lp 4200 fade 0.2 peak -22
@@ -499,63 +594,73 @@ one skill_up loud -26 hp 45 lp 2200 fade 1.2 ch 2
 
 # --- Weapons ---
 one bow_draw loud -29 hp 80 lp 4500 fade 0.15
-  woodwork 10.6 0.8 gain -4 lp 2500 in 0.1 pitch 0.7 | leather 31.24 0.5 gain -4 in 0.05
-  woodwork 13.7 0.8 gain -4 lp 2500 in 0.1 pitch 0.7 | leather 2.40 0.5 gain -4 in 0.05
+  woodwork 10.600 0.80 gain -4 lp 2500 in 0.1 out 0.3 pitch 0.7 | leather 31.240 0.50 gain -4 in 0.05 clean 24
+  woodwork 13.700 0.80 gain -4 lp 2500 in 0.1 out 0.3 pitch 0.7 | leather 2.400 0.50 gain -4 in 0.05 clean 24
+  woodwork 11.600 0.80 gain -4 lp 2500 in 0.1 out 0.3 pitch 0.7 | leather 12.240 0.50 gain -4 in 0.05 clean 24
 one bow_release loud -20 hp 55 lp 7000 fade 0.15 peak -11
   plucked 9.665 0.30 pitch 0.8 | whoosh 8.885 0.24 gain -6
   plucked 13.38 0.30 pitch 0.8 | whoosh 14.455 0.24 gain -6
   plucked 38.63 0.30 pitch 0.8 | whoosh 17.23 0.24 gain -6
 one arrow_hit loud -20 hp 50 lp 7000 fade 0.25
-  arrowwood 5.93 0.5
-  arrowwood 7.955 0.5
-  arrowwood 10.04 0.5
-one dry_fire loud -25 hp 90 lp 5000 fade 0.08 peak -13
-  dryfire 4.045 0.2
+  arrowwood 2.566 0.45
+  arrowwood 5.996 0.45
+  arrowwood 7.968 0.45
+  arrowwood 10.051 0.45
+  arrowwood 12.632 0.45
+one dry_fire loud -25 hp 90 lp 5000 fade 0.06 peak -13
+  dryfire 1.540 0.17
+  dryfire 4.053 0.17
+  dryfire 2.615 0.17
+  dryfire 5.123 0.17
 one reload loud -23 hp 70 lp 6500 fade 0.15 peak -13
-  clip 4.56 0.55 | clip 5.70 0.4 at 0.62
+  clip 4.578 0.55 | clip 5.786 0.32 at 0.62
+  breech 1.610 0.55 | clip 1.379 0.20 at 0.6 gain 2 | breech 0.226 0.20 at 0.82 gain -2
+  clip 4.802 0.30 | breech 5.246 0.60 at 0.36 gain 2
 one ricochet loud -23 hp 150 lp 6000 fade 0.4
   ricochets 1.78 1.1
   ricochets 5.19 0.9
-  ricochets 9.66 1.1
+  ricochets 9.645 1.1
   ricochets 11.49 1.1
 one shot_pistol loud -9 hp 45 lp 11000 sat 7 fade 0.8
-  rifle 0.13 1.3 pitch 1.18 tau 0.45 | crisp 9.77 0.3 gain -4 pitch 1.7 tau 0.05
-  rifle 4.30 1.3 pitch 1.18 tau 0.45 | crisp 24.72 0.3 gain -4 pitch 1.7 tau 0.05
-  rifle 12.84 1.3 pitch 1.18 tau 0.45 | crisp 3.17 0.3 gain -4 pitch 1.7 tau 0.05
-one shot_rifle loud -8 hp 38 lp 11000 sat 8 fade 1.2
-  rifle 8.69 2.2 | crisp 9.77 0.5 gain 0 pitch 1.3 tau 0.09
-  rifle 17.03 2.2 | crisp 24.72 0.5 gain 0 pitch 1.3 tau 0.09
-  rifle 20.52 2.2 | crisp 3.17 0.5 gain 0 pitch 1.3 tau 0.09
-one shot_shotgun loud -7.5 hp 34 lp 9000 sat 9 fade 1.2
-  crisp 9.77 1.6 pitch 1.05 tau 0.22 | rifle 8.69 2.2 pitch 0.75 gain -1
-  crisp 24.72 1.6 pitch 1.05 tau 0.22 | rifle 17.03 2.2 pitch 0.75 gain -1
-  crisp 3.17 1.6 pitch 1.05 tau 0.22 | rifle 20.52 2.2 pitch 0.75 gain -1
-one shot_sniper loud -7 hp 32 lp 12000 sat 9 fade 2
-  rifle 8.69 2.4 pitch 0.88 gain 2 | crisp 9.77 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
-  rifle 17.03 2.4 pitch 0.88 gain 2 | crisp 24.72 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
-  rifle 20.52 2.4 pitch 0.88 gain 2 | crisp 3.17 0.6 pitch 1.2 tau 0.1 | pistolfar 0.9 4.0 at 0.12 gain -6 in 0.1 out 2.6
+  rifle 0.142 1.30 pitch 1.18 tau 0.16 in 0.004 | rifle 0.142 1.30 pitch 1.18 gain -14 in 0.03 | crisp 9.781 0.30 gain -2 pitch 1.7 tau 0.05 in 0.004
+  rifle 4.309 1.30 pitch 1.18 tau 0.16 in 0.004 | rifle 4.309 1.30 pitch 1.18 gain -14 in 0.03 | crisp 24.723 0.30 gain -2 pitch 1.7 tau 0.05 in 0.004
+  rifle 12.846 1.30 pitch 1.18 tau 0.16 in 0.004 | rifle 12.846 1.30 pitch 1.18 gain -14 in 0.03 | crisp 3.178 0.30 gain -2 pitch 1.7 tau 0.05 in 0.004
+one shot_rifle loud -8 hp 38 lp 11000 sat 7 fade 1.2
+  rifle 8.761 2.20 tau 0.2 in 0.004 | rifle 8.761 2.20 gain -13 in 0.03 | crisp 9.781 0.50 gain 0 pitch 1.3 tau 0.08 in 0.004
+  rifle 17.026 2.20 tau 0.2 in 0.004 | rifle 17.026 2.20 gain -13 in 0.03 | crisp 24.723 0.50 gain 0 pitch 1.3 tau 0.08 in 0.004
+  rifle 20.526 2.20 tau 0.2 in 0.004 | rifle 20.526 2.20 gain -13 in 0.03 | crisp 3.178 0.50 gain 0 pitch 1.3 tau 0.08 in 0.004
+  rifle 4.309 2.20 tau 0.2 in 0.004 | rifle 4.309 2.20 gain -13 in 0.03 | crisp 9.781 0.50 gain 0 pitch 1.3 tau 0.08 in 0.004
+one shot_shotgun loud -7.5 hp 34 lp 9000 sat 8 fade 1.2
+  crisp 9.781 1.60 pitch 1.05 tau 0.18 in 0.004 | rifle 8.761 2.20 pitch 0.75 gain -1 tau 0.2 in 0.004 | rifle 8.761 2.20 pitch 0.75 gain -14 in 0.03
+  crisp 24.723 1.60 pitch 1.05 tau 0.18 in 0.004 | rifle 17.026 2.20 pitch 0.75 gain -1 tau 0.2 in 0.004 | rifle 17.026 2.20 pitch 0.75 gain -14 in 0.03
+  crisp 3.178 1.60 pitch 1.05 tau 0.18 in 0.004 | rifle 20.526 2.20 pitch 0.75 gain -1 tau 0.2 in 0.004 | rifle 20.526 2.20 pitch 0.75 gain -14 in 0.03
+one shot_sniper loud -7 hp 32 lp 12000 sat 8 fade 2
+  rifle 8.761 2.40 pitch 0.88 gain 2 tau 0.24 in 0.004 | rifle 8.761 2.40 pitch 0.88 gain -10 in 0.03 | crisp 9.781 0.60 pitch 1.2 tau 0.1 in 0.004 | pistolfar 1.020 4.00 at 0.12 gain -12 in 0.2 out 2.6
+  rifle 17.026 2.40 pitch 0.88 gain 2 tau 0.24 in 0.004 | rifle 17.026 2.40 pitch 0.88 gain -10 in 0.03 | crisp 24.723 0.60 pitch 1.2 tau 0.1 in 0.004 | pistolfar 1.020 4.00 at 0.12 gain -12 in 0.2 out 2.6
+  rifle 20.526 2.40 pitch 0.88 gain 2 tau 0.24 in 0.004 | rifle 20.526 2.40 pitch 0.88 gain -10 in 0.03 | crisp 3.178 0.60 pitch 1.2 tau 0.1 in 0.004 | pistolfar 1.020 4.00 at 0.12 gain -12 in 0.2 out 2.6
 one turret loud -11 hp 45 lp 9000 sat 8 fade 0.4
-  rifle 8.69 0.8 pitch 1.05 tau 0.16 | barrel 2.68 0.4 gain -12 lp 3000
-  rifle 17.03 0.8 pitch 1.05 tau 0.16 | barrel 5.44 0.4 gain -12 lp 3000
-  rifle 20.52 0.8 pitch 1.05 tau 0.16 | barrel 8.2 0.4 gain -12 lp 3000
+  rifle 8.761 0.80 pitch 1.05 tau 0.12 in 0.004 | barrel 2.692 0.40 gain -12 lp 3000 clean 18
+  rifle 4.309 0.80 pitch 1.0 tau 0.12 in 0.004 | barrel 5.449 0.40 gain -12 lp 3000 clean 18
+  rifle 20.526 0.80 pitch 1.05 tau 0.12 in 0.004 | barrel 8.209 0.40 gain -12 lp 3000 clean 18
+  rifle 12.846 0.80 pitch 0.95 tau 0.12 in 0.004 | barrel 1.416 0.40 gain -12 lp 3000 clean 18
 one explosion loud -6 hp 26 lp 10000 sat 8 fade 2.5
-  crisp 3.17 3.8 pitch 0.8 | debris 8.26 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
-  crisp 9.77 3.8 pitch 0.75 | debris 25.4 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
-  crisp 24.72 3.8 pitch 0.8 | debris 1.71 5.2 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+  crisp 3.178 3.8 pitch 0.8 | debris 8.26 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+  crisp 9.781 3.8 pitch 0.75 | debris 25.4 5.5 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
+  crisp 24.723 3.8 pitch 0.8 | debris 1.71 5.2 gain -5 out 3 | longboom 0.41 4 gain -4 out 3
 
 # Energy: real sparks and arcs over a dull blow
 one laser loud -14 hp 60 lp 6500 sat 4 fade 0.25
-  hotsparks 0.15 0.6 tau 0.12 | lightning 7.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 9.77 0.3 gain -8 pitch 1.3 tau 0.05
-  hotsparks 2.86 0.6 tau 0.12 | lightning 0.1 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 24.72 0.3 gain -8 pitch 1.3 tau 0.05
-  hotsparks 0.15 0.6 tau 0.12 pitch 0.9 | lightning 13.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 3.17 0.3 gain -8 pitch 1.3 tau 0.05
+  hotsparks 0.15 0.6 tau 0.12 | lightning 7.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 9.781 0.3 gain -8 pitch 1.3 tau 0.05
+  hotsparks 2.86 0.6 tau 0.12 | lightning 0.05 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 24.723 0.3 gain -8 pitch 1.3 tau 0.05
+  hotsparks 0.15 0.6 tau 0.12 pitch 0.9 | lightning 13.0 0.5 tau 0.1 gain -2 pitch 0.8 | crisp 3.178 0.3 gain -8 pitch 1.3 tau 0.05
 one plasma loud -12 hp 40 lp 5500 sat 5 fade 0.5
-  flames 6.6 1.2 tau 0.35 | crisp 9.77 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.6
-  flames 17.7 1.2 tau 0.35 | crisp 24.72 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 14.6 0.8 gain -8 tau 0.2 pitch 0.6
-  flames 0.7 1.2 tau 0.35 | crisp 3.17 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.65
+  flames 6.6 1.2 tau 0.35 | crisp 9.781 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.6
+  flames 17.7 1.2 tau 0.35 | crisp 24.723 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 14.6 0.8 gain -8 tau 0.2 pitch 0.6
+  flames 0.7 1.2 tau 0.35 | crisp 3.178 0.8 gain -3 pitch 0.8 tau 0.12 | discharge 2.6 0.8 gain -8 tau 0.2 pitch 0.65
 one coilgun loud -8.5 hp 32 lp 9000 sat 8 fade 1
-  rifle 8.69 1.8 pitch 0.8 | lightning 0.05 1.5 tau 0.3 gain -3 | crisp 9.77 0.8 pitch 0.9 tau 0.1
-  rifle 17.03 1.8 pitch 0.8 | lightning 7.0 1.5 tau 0.3 gain -3 | crisp 24.72 0.8 pitch 0.9 tau 0.1
-  rifle 20.52 1.8 pitch 0.8 | lightning 0.05 1.5 tau 0.3 gain -3 pitch 0.9 | crisp 3.17 0.8 pitch 0.9 tau 0.1
+  rifle 8.761 1.8 pitch 0.8 tau 0.3 | lightning 0.05 1.5 tau 0.3 gain -3 | crisp 9.781 0.8 pitch 0.9 tau 0.1
+  rifle 17.026 1.8 pitch 0.8 tau 0.3 | lightning 7.0 1.5 tau 0.3 gain -3 | crisp 24.723 0.8 pitch 0.9 tau 0.1
+  rifle 20.526 1.8 pitch 0.8 tau 0.3 | lightning 0.05 1.5 tau 0.3 gain -3 pitch 0.9 | crisp 3.178 0.8 pitch 0.9 tau 0.1
 one tesla loud -13 hp 60 lp 7000 sat 5 fade 0.4
   lightning 0.05 0.9 tau 0.3 | panel 3.0 0.8 gain -4
   lightning 7.0 0.9 tau 0.3 | panel 5.0 0.8 gain -4
@@ -572,24 +677,34 @@ one wolf_growl loud -21 hp 70 lp 5000 fade 0.4
   dog 14.6 1.7 pitch 0.8 in 0.1
   dog 24.6 1.7 pitch 0.8 in 0.1
 one wolf_attack loud -17 hp 80 lp 6500 fade 0.15
-  dogattack 13.0 0.75 pitch 0.82 in 0.01
-  dogattack 38.12 0.75 pitch 0.82 in 0.01
-  dogattack 58.79 0.7 pitch 0.82 in 0.01
-one wolf_die loud -20 hp 100 lp 5500 fade 0.4
-  whimper 2.39 0.62 pitch 0.72 in 0.01
-  whimper 6.95 0.66 pitch 0.72 in 0.01
-one boar_grunt loud -22 hp 70 lp 5000 fade 0.15
-  pigs 8.47 0.5 pitch 0.75
-  pigs 13.505 0.5 pitch 0.75
-  pigs 22.375 0.5 pitch 0.75
-  pigs 28.30 0.5 pitch 0.75
-one boar_attack loud -18 hp 80 lp 6000 fade 0.2
-  pigsnorts 0.90 1.1 pitch 0.8 in 0.02
-  pigsnorts 2.60 1.1 pitch 0.8 in 0.02
-  pigsqueal 1.22 0.6 pitch 0.72 in 0.02
-one boar_die loud -19 hp 80 lp 5500 fade 0.6
-  pigsqueal 2.20 1.4 pitch 0.7 in 0.04
-  pigsqueal 6.05 1.2 pitch 0.7 in 0.04
+  barks 0.080 0.50 pitch 0.82 in 0.008 out 0.15 clean 20
+  barks 5.035 0.45 pitch 0.82 in 0.008 out 0.12 clean 20
+  barks 9.190 0.52 pitch 0.82 in 0.008 out 0.15 clean 20
+  barks 18.450 0.54 pitch 0.82 in 0.008 out 0.18 clean 20
+  barks 19.170 0.56 pitch 0.82 in 0.008 out 0.18 clean 20
+  barks 20.000 0.60 pitch 0.82 in 0.008 out 0.2 clean 20
+one wolf_die loud -20 hp 100 lp 5500 fade 0.3
+  whimper 0.630 0.76 pitch 0.72 in 0.01
+  whimper 2.375 0.62 pitch 0.72 in 0.01
+  whimper 6.885 0.75 pitch 0.72 in 0.01
+one boar_grunt loud -22 hp 70 lp 5000 fade 0.12
+  pigs 0.150 0.48 pitch 0.75 clean 18 in 0.01
+  pigs 0.738 0.32 pitch 0.75 clean 18 in 0.01
+  pigs 7.291 0.34 pitch 0.75 clean 18 in 0.01
+  pigs 8.475 0.34 pitch 0.75 clean 18 in 0.01
+  pigs 14.715 0.35 pitch 0.75 clean 18 in 0.01
+  pigs 17.301 0.33 pitch 0.75 clean 18 in 0.01
+  pigs 22.375 0.29 pitch 0.75 clean 18 in 0.01
+  pigs 23.114 0.45 pitch 0.75 clean 18 in 0.01
+one boar_attack loud -18 hp 80 lp 5000 fade 0.2
+  pigs 17.732 0.83 pitch 0.75 in 0.015 clean 18
+  pigs 24.781 0.95 pitch 0.75 in 0.015 clean 18
+  pigs 34.880 0.67 pitch 0.75 in 0.015 clean 18
+  pigsnorts 0.860 1.20 pitch 0.8 in 0.02 out 0.3
+one boar_die loud -19 hp 80 lp 5000 fade 0.5
+  pigsqueal 2.165 1.95 pitch 0.7 in 0.03 clean 18
+  pigsqueal 6.120 0.60 pitch 0.7 in 0.02 out 0.3 clean 18
+  pigs 33.330 1.35 pitch 0.75 in 0.03 clean 18
 one deer_call loud -23 hp 150 lp 7000 fade 0.4
   elkcalf 0.22 1.8 pitch 0.9 in 0.03
   elkcalf 3.5 2.0 pitch 0.9 in 0.03
@@ -601,59 +716,67 @@ one bear_roar loud -14 hp 45 lp 6000 fade 0.7
   bearroar 0.25 1.8 pitch 0.72 in 0.05 | grizzly 9.2 2.6 gain -8 in 0.1
   bearroar 3.25 2.6 pitch 0.72 in 0.05 | grizzly 24.7 3.0 gain -8 in 0.1
   bearroar 6.95 2.2 pitch 0.72 in 0.05 | grizzly 29.4 2.6 gain -8 in 0.1
-one bear_attack loud -14 hp 50 lp 6500 fade 0.25
-  lion 5.55 0.9 pitch 0.82 in 0.01
-  lion 19.29 0.8 pitch 0.82 in 0.01
-  lion 28.54 0.9 pitch 0.82 in 0.01
+one bear_attack loud -14 hp 50 lp 6500 fade 0.3
+  lion 5.930 0.95 pitch 0.82 in 0.01 clean 18
+  lion 19.190 1.10 pitch 0.82 in 0.01 clean 18
+  lion 21.950 1.00 pitch 0.82 in 0.01 clean 18
+  lion2 0.405 1.10 pitch 0.8 in 0.01 out 0.4 clean 18
 one bear_die loud -16 hp 45 lp 5000 fade 1.2
   bigcat 10.9 3.0 in 0.1
   bigcat 33.0 3.0 in 0.1
-one crawler_hiss loud -23 hp 120 lp 6500 fade 0.3
-  rattle 8.73 0.9 pitch 0.7 dn 8 nf -50 in 0.03
-  rattle 11.18 1.0 pitch 0.7 dn 8 nf -50 in 0.03
-  rattle 31.17 0.9 pitch 0.7 dn 8 nf -50 in 0.03
-one crawler_attack loud -19 hp 70 lp 6500 fade 0.12
-  hiss 3.5 0.4 pitch 0.9 in 0.03 | sticks 2.225 0.3 at 0.12 gain -3 pitch 1.2
-  hiss 4.5 0.4 pitch 0.9 in 0.03 | sticks 0.38 0.3 at 0.12 gain -3 pitch 1.2
-  hiss 16.5 0.4 pitch 0.9 in 0.03 | sticks 3.92 0.3 at 0.12 gain -3 pitch 1.2
+one crawler_hiss loud -23 hp 120 lp 6500 fade 0.35
+  rattle 8.730 1.15 pitch 0.7 clean 18 in 0.02
+  rattle 4.890 0.60 pitch 0.7 clean 18 in 0.02
+  rattle 31.150 1.00 pitch 0.7 clean 18 in 0.02
+  rattle 28.390 1.00 pitch 0.7 clean 18 in 0.02
+one crawler_attack loud -19 hp 70 lp 5000 fade 0.2
+  hiss 3.500 0.50 pitch 0.9 in 0.03 out 0.25 | sticks 2.232 0.30 at 0.12 gain -3 pitch 1.2
+  hiss 4.500 0.50 pitch 0.9 in 0.03 out 0.25 | sticks 0.388 0.30 at 0.12 gain -3 pitch 1.2
+  hiss 16.500 0.50 pitch 0.9 in 0.03 out 0.25 | sticks 4.001 0.30 at 0.12 gain -3 pitch 1.2
 one crawler_die loud -20 hp 70 lp 5500 fade 0.6
-  hiss 4.6 1.5 pitch 0.7 in 0.02 | sticks 2.225 0.4 at 0.3 gain -4 pitch 0.8
-  hiss 17.6 1.5 pitch 0.7 in 0.02 | sticks 3.92 0.4 at 0.3 gain -4 pitch 0.8
-one mutant_moan loud -20 hp 60 lp 5000 fade 0.6
-  werewolf2 6.28 1.5 pitch 0.8 in 0.05
-  werewolf2 22.60 1.4 pitch 0.8 in 0.05
-  moans 3.0 1.4 pitch 0.68 in 0.05
-  werewolf2 33.78 1.4 pitch 0.8 in 0.05
-one mutant_attack loud -16 hp 60 lp 6000 fade 0.2
-  werewolf 22.96 1.0 pitch 0.85 in 0.01
-  werewolf 1.35 1.0 pitch 0.85 in 0.01
-  mutant 19.77 0.7 pitch 0.85 in 0.01
-one mutant_die loud -18 hp 55 lp 5000 fade 1
-  moans 9.55 1.5 pitch 0.6 in 0.02 | bodyfall 1.57 0.5 at 1.3 gain -4
-  wheeze 7.05 1.9 pitch 0.75 in 0.05 | bodyfall 6.36 0.5 at 1.5 gain -4
-one human_shout loud -18 hp 100 lp 6000 fade 0.25
-  shouts 1.98 1.2 pitch 0.95 in 0.01
-  shouts 3.28 1.2 pitch 0.95 in 0.01
-  shouts 6.03 1.2 pitch 0.95 in 0.01
-  shouts 7.60 1.3 pitch 0.95 in 0.01
+  hiss 4.6 1.5 pitch 0.7 in 0.02 | sticks 2.232 0.3 at 0.3 gain -4 pitch 0.8
+  hiss 17.6 1.5 pitch 0.7 in 0.02 | sticks 4.001 0.3 at 0.3 gain -4 pitch 0.8
+one mutant_moan loud -20 hp 60 lp 5000 fade 0.35
+  werewolf2 6.285 1.42 pitch 0.8 in 0.03 out 0.35
+  werewolf2 22.480 1.50 pitch 0.8 in 0.03 out 0.35
+  moans 2.865 1.08 pitch 0.68 in 0.03 out 0.35
+  werewolf2 25.465 1.03 pitch 0.78 in 0.03 out 0.35
+  werewolf2 39.725 0.92 pitch 0.78 in 0.03 out 0.35
+  werewolf2 43.335 1.60 pitch 0.8 in 0.03 out 0.35
+one mutant_attack loud -16 hp 60 lp 6000 fade 0.3
+  werewolf 22.900 1.20 pitch 0.85 in 0.008 out 0.3
+  werewolf 1.310 1.20 pitch 0.85 in 0.008 out 0.3
+  mutant 12.800 1.20 pitch 0.85 in 0.008 out 0.3
+  werewolf2 51.745 0.70 pitch 0.85 in 0.008 out 0.3
+  werewolf2 52.825 1.00 pitch 0.85 in 0.008 out 0.3
+one mutant_die loud -18 hp 55 lp 5000 fade 0.5
+  moans 9.565 0.95 pitch 0.6 in 0.02 | bodyfall 8.152 0.45 at 1.3 gain -5
+  wheeze 7.050 1.90 pitch 0.75 in 0.05 | bodyfall 1.652 0.45 at 1.5 gain -5
+one human_shout loud -18 hp 100 lp 6000 fade 0.12
+  shouts 1.900 1.27 pitch 0.95 in 0.008
+  shouts 3.165 1.20 pitch 0.95 in 0.008
+  shouts 4.375 1.45 pitch 0.95 in 0.008
+  shouts 6.020 1.46 pitch 0.95 in 0.008
+  shouts 7.500 1.23 pitch 0.95 in 0.008
+  shouts 8.735 1.42 pitch 0.95 in 0.008
 one human_attack loud -20 hp 90 lp 6500 fade 0.1
   fighters 7.41 0.28
   fighters 10.605 0.32
   grunts 3.485 0.28
   grunts 7.145 0.28
 one human_die loud -19 hp 80 lp 6000 fade 0.4
-  paingrunts 13.535 0.5 | bodyfall 1.57 0.5 at 0.55 gain -3
-  grunts 2.0 0.75 | bodyfall 6.36 0.45 at 0.7 gain -3
-  moans 9.55 0.95 pitch 1.05 | bodyfall 8.08 0.5 at 0.8 gain -3
+  paingrunts 13.535 0.5 | bodyfall 1.652 0.4 at 0.45 gain -6
+  grunts 2.0 0.75 | bodyfall 6.431 0.34 at 0.6 gain -7
+  moans 9.55 0.95 pitch 1.05 | bodyfall 8.152 0.4 at 0.8 gain -6
 one drone_alert loud -23 hp 90 lp 3500 fade 0.3
   steadymotor 1.9 1.6 pitch 2 in 0.1 | lightswitch 1.54 0.14 gain -4 | lightswitch 3.09 0.14 at 0.5 gain -4
 one drone_shoot loud -15 hp 55 lp 7500 sat 6 fade 0.25
-  rifle 8.69 0.6 pitch 1.3 tau 0.1 | panel 3.0 0.4 gain -8
-  rifle 17.03 0.6 pitch 1.3 tau 0.1 | panel 5.0 0.4 gain -8
-  rifle 20.52 0.6 pitch 1.3 tau 0.1 | panel 9.0 0.4 gain -8
+  rifle 8.761 0.6 pitch 1.3 tau 0.1 | panel 3.0 0.4 gain -8
+  rifle 4.309 0.6 pitch 1.2 tau 0.1 | panel 5.0 0.4 gain -8
+  rifle 20.526 0.6 pitch 1.3 tau 0.1 | panel 9.0 0.4 gain -8
 one drone_die loud -14 hp 40 lp 7000 sat 5 fade 0.9
-  crisp 9.77 1.6 pitch 1.2 tau 0.3 | panel 11.0 1.8 gain -8 out 1 | metalwood 10.01 0.8 at 0.5 gain -8 lp 3500
-  crisp 24.72 1.6 pitch 1.2 tau 0.3 | panel 17.0 1.8 gain -8 out 1 | metalwood 11.38 0.8 at 0.45 gain -8 lp 3500
+  crisp 9.781 1.6 pitch 1.2 tau 0.3 | panel 11.0 1.8 gain -8 out 1 | metalwood 10.01 0.8 at 0.5 gain -8 lp 3500
+  crisp 24.723 1.6 pitch 1.2 tau 0.3 | panel 17.0 1.8 gain -8 out 1 | metalwood 11.38 0.8 at 0.45 gain -8 lp 3500
 
 # --- Signals, thunder ---
 one raid_horn loud -16 hp 45 lp 3500 fade 1.5
@@ -686,7 +809,7 @@ loop dust loud -25 hp 45 lp 6500 len 40 cross 4 ch 2 rate 32000
   sandstorm 4 46 wide 9 gain -4 | desertwind 0.3 19 wide 1.5
 loop blizzard loud -25 hp 45 lp 6500 len 42 cross 5 ch 2 rate 32000
   winter 3 47 wide 14 gain -2 | chill 40 47 wide 25 gain -3
-loop rain loud -28 hp 90 lp 9000 len 38 cross 3 ch 2 rate 32000
+loop rain loud -28 hp 90 lp 9000 len 36 cross 3 ch 2 rate 32000
   steadyrain 1 40 wide 2.7
 loop rain_roof loud -30 hp 50 lp 5000 len 36 cross 3 ch 2 rate 32000
   flatroof 0.2 21 wide 3.4
@@ -699,11 +822,11 @@ loop day loud -32 hp 90 lp 9000 len 44 cross 5 ch 2 rate 32000
 loop marsh loud -31 hp 70 lp 7500 len 44 cross 4 ch 2 rate 32000 peak -12
   toads 3 48 gain -9 | paintpot 20 48 gain -5 | windtrees 150 48 gain -6 lp 2500
 loop cave loud -31 hp 35 lp 6000 len 32 cross 4 ch 2 rate 32000
-  hollow 2 37 wide 1.4 lp 700 | drips 3.2 46 gain -2 hp 500 dn 14 nf -48 pan 0.4
+  hollow 2 37 wide 1.4 lp 700 | drips 3.2 46 gain -2 hp 500 clean 16 pan 0.4
 
 # --- Fires and machines: mono, they stand in the world ---
-loop campfire loud -30 hp 60 lp 9000 len 25 cross 2 rate 32000 peak -9
-  smallfire 1.2 26.3
+loop campfire loud -30 hp 60 lp 9000 len 24 cross 2 rate 32000 peak -9
+  smallfire 1.2 26.1
 loop forge loud -28 hp 40 lp 8000 len 40 cross 3 rate 32000 peak -6
   largefire 3 44 | furnace 0.6 21.8 gain -4
 loop flame loud -21 hp 40 lp 8000 len 30 cross 3 rate 32000 peak -5
@@ -716,11 +839,11 @@ loop wind_turbine loud -29 hp 35 lp 2200 len 24 cross 2 rate 32000
   steadymotor 6 11 pitch 0.5 | windmill 0.3 13.7 gain -8
 loop pump loud -29 hp 45 lp 4500 len 18 cross 2 rate 32000 peak -8
   waterpump 0.9 20.5
-loop electric_hum loud -35 hp 40 lp 1400 len 29 cross 3 rate 32000
-  buzz 6 34
+loop electric_hum loud -35 hp 40 lp 1400 len 29.966 cross 0.6 rate 32000
+  buzz 8 31
 loop drone_hum loud -26 hp 60 lp 5000 len 14 cross 1.5 rate 32000
   quietmotor 1.5 25 pitch 1.55 | steadymotor 6 11 pitch 1.3 gain -6
 loop alarm loud -24 hp 120 lp 2500 len 26 cross 3 rate 32000
   siren 5 34
 loop craft loud -28 hp 80 lp 5000 len 14 cross 0.8 rate 32000 peak -10
-  woodwork 7.6 15.6 dn 8 nf -50 | whittle 3.2 15.6 gain -4 dn 8 nf -50
+  woodwork 7.6 15.6 clean 12 | whittle 3.2 15.6 gain -4 clean 12

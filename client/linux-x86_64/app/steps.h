@@ -20,3 +20,4 @@ void steps_creature(const sim *s, u32 index, const step_body *b, float dt);
 void steps_unseen(const sim *s, u32 who, vec3 feet, float carries);   /* the simulation's step, for somebody without a body here */
 void steps_jump(const sim *s, u32 who, vec3 feet);
 void steps_land(const sim *s, u32 who, vec3 feet, float fall);   /* fall: m/s */
+const char *steps_struck(const sim *s, vec3 at, u32 index, u16 kind);   /* the sound of a blow or a bullet on the ground or on a prop */

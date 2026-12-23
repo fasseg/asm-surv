@@ -15,7 +15,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { RATE = 48000, VOICES = 64, TAILS = 16, RING = 4096, MAX_SOUNDS = 1024, MAX_DATA = 1024, LATE_STOPS = 256 };
+enum { RATE = 48000, VOICES = 64, TAILS = 16, RING = 4096, MAX_SOUNDS = 2048, MAX_DATA = 2048, LATE_STOPS = 256 };
 #define STEAL_FADE 0.03f
 #define LOOP_FADE 0.08f                 /* loops fade in, one-shots keep their attack */
 #define GLIDE 0.25f                     /* how far gains move to their target per block: about 20 ms */
@@ -25,7 +25,7 @@ enum { RATE = 48000, VOICES = 64, TAILS = 16, RING = 4096, MAX_SOUNDS = 1024, MA
 
 /* --- registry, main thread --- */
 
-typedef struct sound { char name[40]; int first, count; u8 recent[6]; } sound;   /* recent: its last variants, the newest first */
+typedef struct sound { char name[40]; int first, count; float echo; u8 recent[6]; } sound;   /* recent: its last variants, the newest first */
 static sound g_sounds[MAX_SOUNDS]; static int g_sound_count;
 static sound_data g_data[MAX_DATA]; static int g_data_count;
 static char g_paths[MAX_DATA][160];     /* of what is streamed, relative to the sound folder */
@@ -38,11 +38,12 @@ static rng g_rng;
 
 typedef enum op { OP_PLAY, OP_SET, OP_STOP, OP_LISTENER } op;
 typedef struct command {
-    u8 op, bus, spatial, loop, dry;
+    u8 op, bus, spatial, loop;
     u32 handle;
     const sound_data *snd;
     stream *file;
     vec3 pos;
+    float echo;
     float volume, pitch, range;        /* range is the fade time for OP_STOP, pitch the yaw for OP_LISTENER */
     i64 time;
 } command;
@@ -61,7 +62,8 @@ typedef struct voice {
     const sound_data *snd;             /* 0 = free */
     stream *file;                      /* when it comes from disk */
     u32 handle;
-    u8 bus, spatial, loop, fresh, dry;
+    u8 bus, spatial, loop, fresh;
+    float echo;                        /* how much of it the open land answers; a room always answers */
     u64 at;
     vec3 pos;
     float volume, pitch, range;
@@ -126,7 +128,7 @@ static int start_voice(const command *c) {
         tail->handle = 0;
         tail->fade_step = maxf(tail->fade_step, tail->fade * MIX_BLOCK / (RATE * STEAL_FADE));
     }
-    *best = (voice){ .snd = c->snd, .file = c->file, .handle = c->handle, .bus = c->bus, .spatial = c->spatial, .loop = c->loop, .fresh = 1, .dry = c->dry,
+    *best = (voice){ .snd = c->snd, .file = c->file, .handle = c->handle, .bus = c->bus, .spatial = c->spatial, .loop = c->loop, .fresh = 1, .echo = c->echo,
                      .pos = c->pos, .volume = c->volume, .pitch = c->pitch, .range = c->range, .fade = 1, .rise = c->loop ? 0 : 1 };
     return 1;
 }
@@ -174,7 +176,7 @@ static void aim_voice(const voice *v, float *left, float *right, float *wet, flo
         /* Air swallows the highs, and so does the back of the head */
         *cutoff = OPEN_CUTOFF * powf(0.09f, minf(distance / v->range, 1)) * (1 - 0.6f * smoothf(0, 1, -front));
     }
-    if (v->dry) *wet *= atomic_load_explicit(&g_muffle, memory_order_relaxed);
+    *wet *= v->echo + (1 - v->echo) * atomic_load_explicit(&g_muffle, memory_order_relaxed);
     if (v->bus == BUS_AMBIENT) {
         const float m = atomic_load_explicit(&g_muffle, memory_order_relaxed);
         *cutoff *= powf(0.025f, m);
@@ -386,6 +388,16 @@ static int find_sound(const char *name) {
     return -1;
 }
 
+/* Only what is loud comes back from hills and walls far off. Of a tool or a blow a little does, of what hands do nothing. */
+static float echo_of(const char *name) {
+    static const char *const loud[] = { "shot_", "turret", "coilgun", "plasma", "laser", "tesla", "explosion", "drone_shoot", "drone_die", "tree_fall", "rock_break", "build_collapse",
+                                        "wolf_howl", "deer_call", "bear_roar", "human_shout", "mutant_moan", "raid_horn", "alarm" };
+    static const char *const some[] = { "chop", "mine", "hit_wood", "hit_stone", "hit_metal", "build_", "door_metal", "ricochet", "drone_alert" };
+    for (size_t i = 0; i < COUNT(loud); i++) if (!strncmp(name, loud[i], strlen(loud[i]))) return 1;
+    for (size_t i = 0; i < COUNT(some); i++) if (!strncmp(name, some[i], strlen(some[i]))) return 0.3f;
+    return 0;
+}
+
 static void add_sound(const char *name, int first, int count) {
     int i = find_sound(name);
     if (i < 0) {
@@ -395,6 +407,7 @@ static void add_sound(const char *name, int first, int count) {
     }
     g_sounds[i].first = first;
     g_sounds[i].count = count;
+    g_sounds[i].echo = echo_of(name);
     memset(g_sounds[i].recent, 255, sizeof g_sounds[i].recent);
 }
 
@@ -593,7 +606,7 @@ static u32 play(int id, audio_bus bus, int spatial, int loop, int dry, vec3 pos,
         snprintf(path, sizeof path, "%s/%s", g_dir, g_paths[s->first + k]);
         if (!(file = stream_open(path, loop))) return 0;
     }
-    const command c = { .op = OP_PLAY, .bus = (u8)bus, .spatial = (u8)spatial, .loop = (u8)loop, .dry = (u8)dry, .handle = g_next_handle, .snd = snd, .file = file,
+    const command c = { .op = OP_PLAY, .bus = (u8)bus, .spatial = (u8)spatial, .loop = (u8)loop, .echo = dry ? 0 : s->echo, .handle = g_next_handle, .snd = snd, .file = file,
                         .pos = pos, .volume = volume, .pitch = pitch, .range = maxf(range, 1), .time = g_offline ? 0 : now_ns() };
     if (!post(&c)) { if (file) atomic_store(&file->state, STREAM_DROPPED); return 0; }
     if (++g_next_handle == 0) g_next_handle = 1;

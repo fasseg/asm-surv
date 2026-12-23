@@ -109,6 +109,17 @@ static int underfoot(const sim *s, vec3 feet, int *also) {
     return grounds[kind];
 }
 
+const char *steps_struck(const sim *s, vec3 at, u32 index, u16 kind) {
+    int on = ON_DIRT;
+    if (kind == BODY_PROP && index < (u32)s->layout->prop_count) on = made_of(s->c->models[s->layout->props[index].model].id);
+    else if (kind == BODY_LOOT) { if (index < (u32)s->layout->loot_count && v3_dist(s->layout->loot[index].pos, at) < 3) on = ON_METAL; }   /* else a carcass */
+    else if (kind == BODY_TERRAIN) {
+        const int below = (int)terrain_ground(s->ground, at.x, at.z);
+        if ((below == GROUND_ROCK || below == GROUND_RUBBLE) && eng_env_get()->snow_cover <= 0.4f) on = ON_ROCK;
+    }
+    return on == ON_METAL ? "hit_metal" : on == ON_WOOD ? "hit_wood" : on == ON_ROCK || on == ON_CONCRETE ? "hit_stone" : "hit_dirt";
+}
+
 /* --- how it sounds --- */
 static int bank(int on, int tread) {
     static int ids[ON_COUNT][TREAD_COUNT], known;

@@ -14,8 +14,9 @@ static int g_fails;
 static const char *const needed[] = {
 #define STEPS(s) "footstep_" s
     STEPS("sand"), STEPS("dirt"), STEPS("grass"), STEPS("rock"), STEPS("snow"), STEPS("mud"), STEPS("metal"), STEPS("wood"), STEPS("water"),
-    "jump", "land", "splash", "swim", "swing", "hit_wood", "hit_stone", "hit_metal", "hit_flesh", "hit_dirt", "chop", "mine", "tree_fall", "rock_break", "pickup", "drop",
-    "craft_loop", "craft_done", "craft_fail", "build_place", "build_remove", "build_collapse", "door_open", "door_close", "switch", "link", "eat", "drink", "heal", "equip",
+    "jump", "land", "splash", "swim", "swing", "hit_wood", "hit_stone", "hit_metal", "hit_flesh", "hit_dirt", "hit_plant", "chop", "mine", "tree_fall", "rock_break", "pickup", "drop",
+    "craft_loop", "craft_done", "craft_fail", "build_place", "build_place_metal", "build_place_stone", "build_remove", "build_collapse", "door_open", "door_close",
+    "door_metal_open", "door_metal_close", "switch", "link", "eat", "drink", "heal", "equip",
     "item_break", "research_done", "skill_up", "ui_open", "ui_close", "ui_click", "ui_hover", "ui_error", "message", "bow_draw", "bow_release", "arrow_hit",
     "shot_pistol", "shot_rifle", "shot_shotgun", "shot_sniper", "dry_fire", "reload", "laser", "plasma", "coilgun", "tesla", "flame_loop", "explosion", "ricochet",
     "wolf_howl", "wolf_growl", "wolf_attack", "wolf_die", "boar_grunt", "boar_attack", "boar_die", "deer_call", "deer_die", "bear_roar", "bear_attack", "bear_die",
@@ -186,6 +187,17 @@ static void test_mixer(void) {
     printf("echo after a blow: %g, dry %g, dry in a room %g\n", (double)echo[0], (double)echo[1], (double)echo[2]);
     CHECK(echo[0] > 1e-4f && echo[1] < echo[0] * 0.05f && echo[2] > 1e-5f);
     audio_muffle(0); settle();
+    /* What hands do does not come back from the hills, a shot does */
+    static const struct { const char *name; int answers; } calls[] = { { "pickup", 0 }, { "eat", 0 }, { "reload", 0 }, { "door_open", 0 }, { "swing", 0 }, { "hit_flesh", 0 }, { "shot_pistol", 1 }, { "wolf_howl", 1 } };
+    settle();
+    for (size_t i = 0; i < COUNT(calls); i++) {
+        const u32 call = audio_play_at(audio_sound(calls[i].name), BUS_SFX, v3(0, 0, -2), 1, 1, 60);
+        for (int k = 0; k < 1000 && audio_playing(call); k++) audio_render(g_out, 480);
+        CHECK(call && !audio_playing(call));
+        level(4800, &l, &r);
+        if (calls[i].answers ? l < 6e-5f : l > 4e-5f) { printf("%s echoes at %g\n", calls[i].name, (double)l); g_fails++; }
+        settle();
+    }
     v = audio_loop(rain, BUS_AMBIENT, 1, 1);
     /* No clicks when a loop starts, changes volume or stops */
     audio_stop(v, 0.2f); level(48000, &l, &r);
@@ -352,6 +364,25 @@ static void test_recordings(void) {
             free(s.mem);
         }
         if (count < 8) { printf("%d steps of %s%s\n", count, grounds[i / COUNT(treads)], treads[i % COUNT(treads)]); g_fails++; }
+    }
+    /* What is done all day: several takes, each landing with the blow and not with whatever came before it on the tape */
+    static const struct { const char *name; int takes; } blows[] = {
+        { "chop", 8 }, { "mine", 8 }, { "hit_wood", 8 }, { "hit_flesh", 8 }, { "hit_dirt", 8 }, { "hit_stone", 6 }, { "hit_metal", 6 }, { "hit_plant", 6 }, { "build_place", 6 }, { "build_place_metal", 5 },
+        { "build_place_stone", 5 }, { "shot_pistol", 3 }, { "shot_rifle", 4 }, { "shot_shotgun", 3 }, { "shot_sniper", 3 }, { "turret", 4 }, { "arrow_hit", 5 }, { "dry_fire", 4 }, { "door_close", 4 } };
+    for (size_t i = 0; i < COUNT(blows); i++) {
+        int count = 0;
+        for (;; count++) {
+            char path[256];
+            snprintf(path, sizeof path, "%s/%s_%d.wav", dir, blows[i].name, count + 1);
+            sound_data s = { 0 };
+            if (access(path, R_OK) || sound_load_wav(&s, path, 0)) break;
+            int top = 0, first = 0;
+            for (u32 k = 0; k < s.frames; k++) top = maxi(top, abs(s.data[k]));
+            while (abs(s.data[first]) < top / 4) first++;
+            if (first > (int)s.rate * 30 / 1000) { printf("%s begins after %d ms\n", path, first * 1000 / (int)s.rate); g_fails++; }
+            free(s.mem);
+        }
+        if (count < blows[i].takes) { printf("%d takes of %s\n", count, blows[i].name); g_fails++; }
     }
     CHECK(audio_sound("step_weight") >= 0 && audio_sound("step_gear") >= 0);
     for (size_t i = 0; i < COUNT(needed); i++) {

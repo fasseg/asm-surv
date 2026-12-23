@@ -214,6 +214,13 @@ static const char *shot_sound(const content *c, u16 item) {
     if (strstr(id, "rifle")) return "shot_rifle";
     return "shot_pistol";
 }
+/* The wooden sound has the bare name */
+static const char *piece_sound(const content *c, u16 def, const char *wooden) {
+    static char name[48];
+    const int tier = def < c->piece_count ? c->pieces[def].tier : 0;
+    snprintf(name, sizeof name, "%s%s", wooden, tier == 0 ? "" : tier == 2 ? "_stone" : "_metal");
+    return name;
+}
 static void node_felled(const sim *s, u32 node) {
     const node_spawn *n = &s->layout->nodes[node];
     const node_def *d = &s->c->nodes[n->type];
@@ -266,7 +273,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_HIT_NODE: {
         const node_def *d = &c->nodes[e->id];
         const int chop = d->tool == TOOL_CHOP, mine = d->tool == TOOL_MINE;
-        sound_at(chop ? "chop" : mine ? "mine" : "hit_dirt", e->pos, 1, 60);
+        sound_at(chop ? "chop" : mine ? "mine" : d->tool == TOOL_CUT ? "hit_plant" : d->tool == TOOL_HAMMER || d->tool == TOOL_WIRE ? "hit_metal" : "hit_dirt", e->pos, 1, 60);
         fx_burst(BURST_CHIPS, e->pos, back, 0.8f, chop ? 0xff40607c : mine ? 0xff868a8e : 0xff3c6440);
         if (mine) fx_burst(BURST_SPARKS, e->pos, back, 0.4f, 0xff60b0ff);
         break; }
@@ -280,7 +287,7 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_HIT_PIECE: case EV_HIT_GROUND: {
         const vec3 n = e->kind == EV_HIT_GROUND ? e->pos2 : back;
         fx_burst(BURST_CHIPS, e->pos, n, 0.6f, 0xff808488);
-        sound_at(e->kind == EV_HIT_GROUND ? "hit_dirt" : e->id < c->piece_count && c->pieces[e->id].tier == 0 ? "hit_wood" : e->id < c->piece_count && c->pieces[e->id].tier == 2 ? "hit_stone" : "hit_metal", e->pos, 0.9f, 50);
+        sound_at(e->kind == EV_HIT_GROUND ? steps_struck(s, e->pos, e->index, e->id) : e->id < c->piece_count && c->pieces[e->id].tier == 0 ? "hit_wood" : e->id < c->piece_count && c->pieces[e->id].tier == 2 ? "hit_stone" : "hit_metal", e->pos, 0.9f, 50);
         break; }
     case EV_CREATURE_DIED: sound_at(creature_sound(&c->creatures[e->id], "die"), e->pos, 1, 70);
         if (c->creatures[e->id].mind == MIND_DRONE) fx_burst(BURST_EXPLOSION, e->pos, up, 0.4f, 0);
@@ -338,11 +345,11 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_JUMP: steps_jump(s, g.me, e->pos); break;
     case EV_LAND: steps_land(s, g.me, e->pos, e->value); land_dip = clampf(e->value * 0.012f, 0, 0.16f); break;
     case EV_SPLASH: sound_at("splash", e->pos, 1, 50); fx_burst(BURST_SPLASH, v3(e->pos.x, SEA_LEVEL + s->weather.flood, e->pos.z), up, 1, 0); break;
-    case EV_PIECE_PLACED: sound_at("build_place", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 0.8f, 0x50808890); break;
+    case EV_PIECE_PLACED: sound_at(piece_sound(c, e->id, "build_place"), e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 0.8f, 0x50808890); break;
     case EV_PIECE_REMOVED: sound_at("build_remove", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 1, 0x50808890); break;
     case EV_PIECE_COLLAPSED: sound_at("build_collapse", e->pos, 1, 120); fx_burst(BURST_DUST, v3_add(e->pos, up), up, 3, 0x80808890); break;
-    case EV_PIECE_UPGRADED: sound_at("build_place", e->pos, 1, 50); fx_burst(BURST_SPARKS, v3_add(e->pos, up), up, 1, 0xff70c0ff); break;
-    case EV_DOOR: sound_at(e->value > 0 ? "door_open" : "door_close", e->pos, 1, 30); break;
+    case EV_PIECE_UPGRADED: sound_at(piece_sound(c, e->id, "build_place"), e->pos, 1, 50); fx_burst(BURST_SPARKS, v3_add(e->pos, up), up, 1, 0xff70c0ff); break;
+    case EV_DOOR: sound_at(e->id < c->piece_count && c->pieces[e->id].tier ? e->value > 0 ? "door_metal_open" : "door_metal_close" : e->value > 0 ? "door_open" : "door_close", e->pos, 1, 30); break;
     case EV_SWITCH: sound_at("switch", e->pos, 1, 20); break;
     case EV_LINKED: sound_at("link", e->pos, 1, 20); break;
     case EV_EAT: sound("eat", BUS_SFX, 1); break;
