@@ -167,6 +167,77 @@ static void test_costs(void) {
     free_sim(s);
 }
 
+/* Furniture beside walls and other furniture: pushed clear, not refused */
+static void test_furniture_slides(void) {
+    for (int turn = 0; turn < 3; turn++) {
+        sim *s = make_sim(flat);
+        CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) >= 0 && put(s, "wall_wood", v3(0, Y, -1.5f), 0) >= 0 && put(s, "wall_wood", v3(-1.5f, Y, 0), Q) >= 0);
+        const float yaw = (float)turn * 0.4f;
+        const vec3 eye = v3(1.2f, Y + 1.6f, 1.2f);
+        /* On the floor right in the corner, and at the wall just above it */
+        const vec3 at[] = { { -1.3f, Y, -1.3f }, { -1.35f, Y, 0 }, { 0, Y + 0.3f, -1.4f }, { -1.3f, Y + 0.2f, -1.4f } };
+        for (int i = 0; i < 4; i++) {
+            const placement p = aim(s, "chest", eye, at[i], yaw);
+            CHECK(p.ok && fabsf(p.pos.y - Y) < 0.01f && p.pos.x > -1.5f && p.pos.z > -1.5f && hypotf(p.pos.x - at[i].x, p.pos.z - at[i].z) < 1.2f, "turn %d, %d: %s at %.2f %.2f %.2f", turn, i, p.why, (double)p.pos.x, (double)p.pos.y, (double)p.pos.z);
+        }
+        /* A second one beside the first */
+        placement p = aim(s, "chest", eye, at[0], yaw);
+        CHECK(put(s, "chest", p.pos, p.yaw) >= 0, "%s", last_message(s));
+        const vec3 first = p.pos;
+        p = aim(s, "chest", eye, v3_add(first, v3(0.5f, 0, 0)), yaw);
+        CHECK(p.ok && v3_dist(p.pos, first) > 0.5f, "%s", p.why);
+        CHECK(put(s, "chest", p.pos, p.yaw) >= 0, "%s", last_message(s));
+        free_sim(s);
+    }
+}
+
+/* The next foundation goes to the side they look at, not to the one they stand on */
+static void test_far_side(void) {
+    static const float way[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+    for (int from = 0; from < 4; from++) for (int to = 0; to < 4; to++) for (int far = 0; far < 3; far++) {
+        if (from == to) continue;
+        sim *s = make_sim(flat);
+        CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) >= 0);
+        const float back = 2.3f, out = (float[]){ 1.0f, 1.45f, 2.2f }[far];
+        stand(s, way[from][0] * back, 10, way[from][1] * back);
+        const vec3 eye = v3(way[from][0] * back, 11.65f, way[from][1] * back);
+        const placement p = aim(s, "foundation_wood", eye, v3(way[to][0] * out, far < 2 ? Y : 10, way[to][1] * out), 0);
+        CHECK(p.ok && v3_dist(p.pos, v3(way[to][0] * 3, Y, way[to][1] * 3)) < 0.05f, "from side %d to side %d, %.1f m out: %s at %.1f %.1f", from, to, (double)out, p.why, (double)p.pos.x, (double)p.pos.z);
+        free_sim(s);
+    }
+}
+
+/* What the building help says rests on a piece is what falls when it goes, and that takes a second click */
+static void test_removal_warns(void) {
+    int most = 0;
+    for (int i = 0;; i++) {
+        sim *s = make_sim(flat);
+        house(s, v3(0, Y, 0), 0.7f, 2, 2, 2, "wood");
+        put(s, "table", v3(0, Y, 0), 0);
+        run(s, 0.3f);
+        if (i >= s->piece_top) { free_sim(s); break; }
+        if (!s->pieces[i].used) { free_sim(s); continue; }
+        const int rests = build_rests(s, (u32)i), before = alive_count(s);
+        most = maxi(most, rests);
+        const vec3 at = s->pieces[i].pos;
+        stand(s, at.x, at.y, at.z);
+        const sim_cmd go = { .kind = CMD_REMOVE_PIECE, .a = (u32)i };
+        build_command(s, 0, &go);
+        if (rests) {
+            CHECK(alive_count(s) == before && strstr(last_message(s), "on this"), "piece %d: %s", i, last_message(s));
+            s->tick += (TEAR_SECONDS + 1) * SIM_HZ;                  /* too late */
+            build_command(s, 0, &go);
+            CHECK(alive_count(s) == before);
+            build_command(s, 0, &go);
+        }
+        CHECK(alive_count(s) == before - 1, "piece %d stays: %s", i, last_message(s));
+        run(s, 4);
+        CHECK(before - 1 - alive_count(s) == rests, "piece %d: %d said to rest on it, %d fell", i, rests, before - 1 - alive_count(s));
+        free_sim(s);
+    }
+    CHECK(most >= 3, "%d at most", most);
+}
+
 static void test_house_and_collapse(void) {
     sim *s = make_sim(flat);
     const int door = house(s, v3(0, Y, 0), 0.7f, 3, 3, 2, "wood");
@@ -589,6 +660,9 @@ int main(void) {
     test_snap();
     test_ground();
     test_costs();
+    test_furniture_slides();
+    test_far_side();
+    test_removal_warns();
     test_house_and_collapse();
     test_spans();
     test_rooms();

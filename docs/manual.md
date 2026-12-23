@@ -112,7 +112,7 @@ The Resource scanner marks ore and wrecks within 80 m on the compass while you h
 
 ## Building
 
-B opens the list. The left button places, the wheel turns by 15 degrees, R by 90. **Q switches the tool**: place, power line, water pipe, item belt, repair, upgrade, remove. A module is 3 x 3 m, a storey 3 m high.
+B opens the list. The left button places, the wheel turns by 15 degrees, R by 90. **Q switches the tool**: place, power line, water pipe, item belt, repair, upgrade, remove. A module is 3 x 3 m, a storey 3 m high. The next foundation goes to the side of the last one you look at. Furniture that touches a wall or another piece slides clear of it by itself.
 
 - Foundations need fairly flat ground (up to 1.5 m difference) without trees and rocks.
 - Walls, doorways and windows stand on foundations, floors or the wall below.
@@ -129,7 +129,7 @@ B opens the list. The left button places, the wheel turns by 15 degrees, R by 90
 | Concrete | 1500 | 90 % | Concrete building |
 | Composite | 3200 | 100 % | Composite building |
 
-Upgrading costs the full price of the better piece and makes it whole again. Repairing costs at most 60 % of the price. Removing returns half of it, less if the piece is damaged. Acid rain, dust and storms wear down everything without a roof above it, machines included.
+Upgrading costs the full price of the better piece and makes it whole again. Repairing costs at most 60 % of the price. Removing returns half of it, less if the piece is damaged. The building help says how many other pieces rest on what you look at and would fall with it; such a piece goes at the second click within 5 seconds. Acid rain, dust and storms wear down everything without a roof above it, machines included.
 
 ## Power, water and item networks
 

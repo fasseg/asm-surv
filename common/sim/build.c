@@ -434,7 +434,7 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
 
 typedef struct socket { vec3 pos; float yaw, score; } socket;
 enum { SPIN_ANY, SPIN_FLIP, SPIN_FIXED };
-typedef struct snapper { const piece_def *d; vec3 origin, dir, aim; float reach_t, yaw; socket best[12]; int count; } snapper;
+typedef struct snapper { const piece_def *d; vec3 origin, dir, aim; float reach_t, yaw; int on_piece; socket best[12]; int count; } snapper;
 
 static float ray_distance(const snapper *q, vec3 p) {
     const float t = clampf(v3_dot(v3_sub(p, q->origin), q->dir), 0, q->reach_t + 0.3f);
@@ -449,7 +449,15 @@ static void socket_add(snapper *q, const part *base, vec3 local, float turn, int
     socket k = { .pos = to_world(base, local), .yaw = base->yaw + turn };
     const vec3 middle = piece_middle(q->d, k.pos);
     k.score = minf(v3_dist(q->aim, k.pos), minf(ray_distance(q, middle) + 0.3f, ray_distance(q, k.pos) + 0.15f)) + 0.03f * v3_dist(q->origin, middle);
-    if (k.score > 1.9f || minf(v3_dist(q->origin, k.pos), v3_dist(q->origin, middle)) > REACH) return;
+    float most = 1.9f;
+    if (q->d->shape == SHAPE_FOUNDATION) {
+        /* The side they look at, over whatever they stand next to: where the view meets the height of the plate */
+        const float t = q->dir.y < -0.05f ? (k.pos.y - q->origin.y) / q->dir.y : -1;
+        const vec3 at = t > 0 && t < q->reach_t ? v3_mad(q->origin, q->dir, t) : q->aim;
+        k.score = hypotf(at.x - k.pos.x, at.z - k.pos.z);
+        if (q->on_piece) most = MODULE + 0.3f;
+    }
+    if (k.score > most || minf(v3_dist(q->origin, k.pos), v3_dist(q->origin, middle)) > REACH) return;
     if (spin != SPIN_FIXED) {
         const float step = spin == SPIN_ANY ? PI_F * 0.5f : PI_F;
         k.yaw += roundf((q->yaw - k.yaw) / step) * step;
@@ -518,12 +526,69 @@ static void finish(const sim *s, u32 who, const piece_def *d, placement *out) {
     if (!out->why) out->why = "";
 }
 
+/* Furniture that touches a wall or another piece is moved clear of it, the shortest way and by half its size at most:
+ * so it goes into a corner without aiming to the centimetre. Returns whether it moved. */
+static int slide_clear(const sim *s, const piece_def *d, vec3 *pos, float yaw) {
+    int n, moved = 0;
+    const box *boxes = model_boxes(s->c, d, &n);
+    for (int round = 0; round < 6; round++) {
+        u32 bodies[64];
+        const int hits = n ? phys_overlap(s->phys, *pos, yaw, boxes, n, BODY_BIT(BODY_PIECE), 0.03f, bodies, COUNT(bodies)) : 0;
+        const phys_body *b = 0;
+        for (int i = 0; i < hits && i < (int)COUNT(bodies) && !b; i++) {
+            const phys_body *const k = phys_get(s->phys, bodies[i]);
+            if (alive(s, k->owner) && !(s->c->pieces[s->pieces[k->owner].def].shape == SHAPE_DOOR && s->pieces[k->owner].open)) b = k;
+        }
+        if (!b) return moved;
+        int m;
+        const piece_def *const o = &s->c->pieces[s->pieces[b->owner].def];
+        const box *const theirs = model_boxes(s->c, o, &m);
+        const part self = part_make(d, *pos, yaw), other = part_make(o, b->pos, b->yaw);
+        float need[4] = { 0 };                                   /* to +x, -x, +z, -z of the other */
+        for (int i = 0; i < n; i++) {
+            float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
+            for (int c = 0; c < 4; c++) {
+                const vec3 l = to_local(&other, to_world(&self, v3_add(boxes[i].center, v3(c & 1 ? boxes[i].half.x : -boxes[i].half.x, 0, c & 2 ? boxes[i].half.z : -boxes[i].half.z))));
+                lo[0] = minf(lo[0], l.x); hi[0] = maxf(hi[0], l.x); lo[1] = minf(lo[1], l.z); hi[1] = maxf(hi[1], l.z);
+            }
+            const float y = pos->y + boxes[i].center.y - b->pos.y;
+            for (int k = 0; k < m; k++) {
+                const vec3 c = theirs[k].center, h = theirs[k].half;
+                if (fabsf(y - c.y) >= boxes[i].half.y + h.y - 0.03f) continue;
+                if (lo[1] < c.z + h.z && hi[1] > c.z - h.z) { need[0] = maxf(need[0], c.x + h.x - lo[0]); need[1] = maxf(need[1], hi[0] - c.x + h.x); }
+                if (lo[0] < c.x + h.x && hi[0] > c.x - h.x) { need[2] = maxf(need[2], c.z + h.z - lo[1]); need[3] = maxf(need[3], hi[1] - c.z + h.z); }
+            }
+        }
+        int way = 0;
+        for (int i = 1; i < 4; i++) if (need[i] < need[way]) way = i;
+        vec3 lo, hi;
+        model_bounds(s->c, d, &lo, &hi);
+        if (need[way] <= 0 || need[way] > 0.5f * maxf(hi.x - lo.x, hi.z - lo.z) + 0.1f) return 0;
+        const float by = (need[way] + 0.01f) * (way & 1 ? -1.0f : 1.0f);
+        *pos = to_world(&(part){ .pos = *pos, .s = other.s, .c = other.c }, way < 2 ? v3(by, 0, 0) : v3(0, 0, by));
+        moved = 1;
+    }
+    return 0;
+}
+/* Where furniture was meant to stand, or right next to it */
+static void settle(const sim *s, u32 who, const piece_def *d, placement *out) {
+    finish(s, who, d, out);
+    placement aside = *out;
+    if (out->ok || !slide_clear(s, d, &aside.pos, aside.yaw)) return;
+    ray_hit down;                                                /* the floor may be another there */
+    const u32 kinds = BODY_BIT(BODY_TERRAIN) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP);
+    if (!phys_raycast(s->phys, v3_add(aside.pos, v3(0, 0.3f, 0)), v3(0, -1, 0), 0.6f, kinds, PHYS_NONE, &down)) return;
+    aside.pos = down.pos;
+    finish(s, who, d, &aside);
+    if (aside.ok) *out = aside;
+}
+
 static void place_prop(const sim *s, u32 who, const piece_def *d, const ray_hit *hit, int has_hit, vec3 far_point, placement *out) {
     const u32 kinds = BODY_BIT(BODY_TERRAIN) | BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP);
     vec3 lo, hi, from = far_point;
     model_bounds(s->c, d, &lo, &hi);
     if (has_hit) {
-        if (hit->normal.y > 0.7f) { out->pos = hit->pos; finish(s, who, d, out); return; }
+        if (hit->normal.y > 0.7f) { out->pos = hit->pos; settle(s, who, d, out); return; }
         if (hit->kind != BODY_TERRAIN && fabsf(hit->normal.y) < 0.3f && is_mountable(s->c, d)) {
             out->yaw = atan2f(-hit->normal.x, -hit->normal.z);       /* the front, local -z, looks away from the wall */
             out->pos = v3_mad(hit->pos, hit->normal, hi.z + 0.01f);
@@ -535,7 +600,7 @@ static void place_prop(const sim *s, u32 who, const piece_def *d, const ray_hit 
         from = v3_mad(hit->pos, hit->normal, maxf(maxf(hi.x, -lo.x), maxf(hi.z, -lo.z)) + 0.15f);
     }
     ray_hit down;
-    if (phys_raycast(s->phys, v3_add(from, v3(0, 0.05f, 0)), v3(0, -1, 0), REACH, kinds, PHYS_NONE, &down)) { out->pos = down.pos; finish(s, who, d, out); return; }
+    if (phys_raycast(s->phys, v3_add(from, v3(0, 0.05f, 0)), v3(0, -1, 0), REACH, kinds, PHYS_NONE, &down)) { out->pos = down.pos; settle(s, who, d, out); return; }
     out->pos = from;
     out->why = "Too far away";
 }
@@ -550,6 +615,7 @@ void build_snap(const sim *s, u32 who, int piece_def_index, vec3 origin, vec3 di
     const int has_hit = phys_raycast(s->phys, origin, dir, REACH, kinds, PHYS_NONE, &hit);
     snapper q = { .d = d, .origin = origin, .dir = dir, .yaw = yaw, .reach_t = has_hit ? hit.t : 4.5f };
     q.aim = has_hit ? hit.pos : v3_mad(origin, dir, 4.5f);
+    q.on_piece = has_hit && hit.kind == BODY_PIECE;
     out->pos = q.aim;
     if (d->shape == SHAPE_PROP) {
         place_prop(s, who, d, &hit, has_hit, q.aim, out);
@@ -584,6 +650,57 @@ void build_snap(const sim *s, u32 who, int piece_def_index, vec3 origin, vec3 di
     }
     finish(s, who, d, &p);
     *out = p;
+}
+
+/* What falls with a piece: everything it carries, straight or by way of others, that nothing else holds well enough.
+ * Those are few next to the whole base, so this looks at them alone, against the stability of what stays. */
+int build_rests(const sim *s, u32 gone) {
+    enum { MOST = 1024, JOINTS = 24 };
+    typedef struct joint { u16 from; u8 rel; } joint;
+    if (!alive(s, gone)) return 0;
+    struct { u16 at[MAX_PIECES]; u32 index[MOST]; float value[MOST]; joint joints[MOST][JOINTS]; u8 count[MOST]; } *const w = malloc(sizeof *w);
+    if (!w) die("out of memory");
+    memset(w->at, 0xff, sizeof w->at);                           /* piece: its place in index, or NONE16 */
+    int n = 1, loose = 0;
+    w->index[0] = gone; w->at[gone] = 0;
+    for (int i = 0; i < n; i++) {                                /* everything that hangs on it in some way */
+        const part a = part_of(s, w->index[i]);
+        u32 list[256];
+        const int near_by = nearby_pieces(s, a.pos, 4.5f, list, COUNT(list));
+        for (int k = 0; k < near_by && n < MOST; k++) {
+            const part b = part_of(s, list[k]);
+            if (w->at[list[k]] != NONE16 || !relation(s->c, &a, &b) || stands_on_ground(s, b.d, b.pos) || touches_ruin(s, b.d, b.pos)) continue;
+            w->at[list[k]] = (u16)n;
+            w->index[n++] = list[k];
+        }
+    }
+    for (int i = 1; i < n; i++) {
+        const part b = part_of(s, w->index[i]);
+        w->value[i] = 0; w->count[i] = 0;
+        u32 list[256];
+        const int near_by = nearby_pieces(s, b.pos, 4.5f, list, COUNT(list));
+        for (int k = 0; k < near_by; k++) {
+            if (list[k] == gone || list[k] == w->index[i]) continue;
+            const part a = part_of(s, list[k]);
+            const int rel = relation(s->c, &a, &b);
+            if (!rel) continue;
+            const u16 at = w->at[list[k]];
+            if (at == NONE16) w->value[i] = maxf(w->value[i], carry(a.d, s->pieces[list[k]].stability, b.d, rel));
+            else if (w->count[i] < JOINTS) w->joints[i][w->count[i]++] = (joint){ at, (u8)rel };
+        }
+    }
+    for (int again = 1; again;) {
+        again = 0;
+        for (int i = 1; i < n; i++) for (int k = 0; k < w->count[i]; k++) {
+            const joint j = w->joints[i][k];
+            if (w->value[j.from] <= MIN_STABILITY) continue;
+            const float v = carry(&s->c->pieces[s->pieces[w->index[j.from]].def], w->value[j.from], &s->c->pieces[s->pieces[w->index[i]].def], j.rel);
+            if (v > w->value[i] + 1e-5f) { w->value[i] = v; again = 1; }
+        }
+    }
+    for (int i = 1; i < n; i++) loose += w->value[i] <= MIN_STABILITY;
+    free(w);
+    return loose;
 }
 
 /* --- creating and removing --- */
@@ -1113,6 +1230,16 @@ static void cmd_use(sim *s, u32 who, u32 i, int trusted) {
     me->open_container = v->container == NONE16 ? NONE32 : v->container;
 }
 
+/* What others rest on goes at the second click only, and the first one says so */
+static int torn(sim *s, u32 who, u32 i) {
+    player *const p = &s->players[who];
+    const int rests = build_rests(s, i);
+    if (!rests || (p->tear == i && s->tick < p->tear_until && rests <= p->tear_rests)) { p->tear_until = 0; return 1; }
+    p->tear = i; p->tear_rests = (u16)rests; p->tear_until = s->tick + TEAR_SECONDS * SIM_HZ;
+    sim_message(s, who, rests == 1 ? "1 piece rests on this. Click again to remove both" : "%d pieces rest on this. Click again to remove them all", rests);
+    return 0;
+}
+
 void build_command(sim *s, u32 who, const sim_cmd *cmd) {
     switch (cmd->kind) {
     case CMD_BUILD: cmd_build(s, who, cmd); break;
@@ -1125,7 +1252,7 @@ void build_command(sim *s, u32 who, const sim_cmd *cmd) {
         if (!in_reach(s, who, cmd->a)) break;
         if (s->c->pieces[s->pieces[cmd->a].def].device == DEVICE_CLIMATE_CORE) refuse(s, who, "This has to stay");
         else if (!cmd->trusted && !sim_may(s, who, cmd->a, RIGHT_CHANGE)) refuse(s, who, "This is not yours");
-        else piece_destroy(s, cmd->a, who);
+        else if (cmd->trusted || torn(s, who, cmd->a)) piece_destroy(s, cmd->a, who);
         break;
     case CMD_USE_PIECE: cmd_use(s, who, cmd->a, cmd->trusted); break;
     case CMD_CLOSE: s->players[who].open_device = s->players[who].open_container = NONE32; break;

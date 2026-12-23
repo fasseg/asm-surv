@@ -115,6 +115,7 @@ typedef struct player {
     u32 seat;                              /* piece they sit or lie on, + 1 */
     float seat_yaw; vec3 stood;            /* where the body faces meanwhile, and where it goes back to */
     u64 seat_pause;                        /* no seat and no bed again before this tick */
+    u32 tear; u16 tear_rests; u64 tear_until;   /* the piece they were warned about, how many rest on it, and until when a second click takes it. Not saved */
 } player;
 
 /* Somebody who has joined this world at some time: who they are, their crew, and while they are away all that is theirs.
@@ -513,6 +514,8 @@ float piece_reach(const sim *s, u32 who, u32 piece);
 float build_reach(const sim *s, u32 who, int def, vec3 pos);
 #define PIECE_REACH 7.5f                   /* using, mending and removing work within this */
 #define BUILD_REACH 7.0f                   /* and building within this */
+enum { TEAR_SECONDS = 5 };                 /* for the second click that removes what others rest on */
+int build_rests(const sim *s, u32 index);  /* how many other pieces fall when this one goes */
 /* bases: build.c */
 void base_join(sim *s, u32 piece);                                           /* a new piece finds its base or founds one */
 void base_end(sim *s, u32 base);                                             /* frees the slot of a base that has nothing left */

@@ -436,6 +436,15 @@ static void build_help(sim *s) {
             if (d->upgrade_to == NONE16) ui_text(cx, y + 20, 15, C_TEXT, CENTER, "Nothing better to upgrade to");
             else cost_line(s, cx, y + 20, s->c->pieces[d->upgrade_to].cost, s->c->pieces[d->upgrade_to].cost_count, 15);
         }
+        if (g.build_tool == BUILD_REMOVE) {
+            static u32 of = NONE32;                              /* counted a few times a second, not every frame */
+            static float at;
+            static int rests;
+            if (of != me()->target.index || g.time > at + 0.3f || g.time < at) { of = me()->target.index; at = g.time; rests = build_rests(s, of); }
+            char text[80];
+            snprintf(text, sizeof text, rests == 1 ? "%d piece rests on this and falls with it. Click twice" : "%d pieces rest on this and fall with it. Click twice", rests);
+            if (rests && !piece_refused(s, of, whose, sizeof whose)) plated(cx, ui.h * 0.5f + 62, 16, C_BAD, text);
+        }
         if (g.build_tool >= BUILD_LINK_POWER && g.build_tool <= BUILD_LINK_ITEM && p->device != NONE16) {
             const net_info n = network_info(s, p->device, (link_kind)(g.build_tool - BUILD_LINK_POWER));
             if (g.build_tool == BUILD_LINK_POWER) ui_textf(cx, y + 20, 15, C_ACCENT, CENTER, "Grid: %.0f W made, %.0f W used, %.0f of %.0f Wh stored, %d devices", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, n.devices);
