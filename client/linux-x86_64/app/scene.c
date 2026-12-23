@@ -37,6 +37,7 @@ static u8 swung[MAX_PLAYERS];                                /* a blow has begun
 static vis ghost; static int ghost_model = -1;
 static float bob_phase, bob_amount, swing_t = 1, swing_time = 1, kick, land_dip, zoom = 1, shake;
 static u8 shown_gone[MAX_NODES];
+static u8 down_wait[MAX_NODES];    /* felled by an event, counts the looks until its state agrees */
 static sim *attached;
 
 /* --- sound --- */
@@ -167,7 +168,7 @@ void scene_attach(sim *s) {
     steps_reset();
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
-    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts);
+    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(down_wait, 0, sizeof down_wait); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts);
     ghost = (vis){ 0 };
     ghost_model = -1;
     for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
@@ -645,8 +646,14 @@ void scene_after_tick(sim *s) {
     if (v3_dist(player_prev, me()->body.pos) > 5) arrived(s);
     /* A share of the nodes each tick, regrowth is slow */
     const int n = s->layout->node_count, part = (int)(s->tick % 16);
-    for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_NODE_GONE) { shown_gone[s->events[i].index] = 1; stream_node_changed(s->events[i].index); }
-    for (int i = part; i < n; i += 16) if (shown_gone[i] != s->nodes[i].gone) { shown_gone[i] = s->nodes[i].gone; stream_node_changed((u32)i); }
+    /* Online the event can come before the node's state: the node stays down until the state agrees, at most five seconds */
+    for (int i = 0; i < s->event_count; i++) if (s->events[i].kind == EV_NODE_GONE) { const u32 k = s->events[i].index; shown_gone[k] = down_wait[k] = 1; stream_node_down(k, 1); }
+    for (int i = part; i < n; i += 16) {
+        if (down_wait[i]) {
+            if (!s->nodes[i].gone && ++down_wait[i] <= 20) continue;
+            down_wait[i] = 0; shown_gone[i] = s->nodes[i].gone; stream_node_down((u32)i, 0);
+        } else if (shown_gone[i] != s->nodes[i].gone) { shown_gone[i] = s->nodes[i].gone; stream_node_changed((u32)i); }
+    }
 }
 
 /* --- per-frame sync --- */

@@ -522,6 +522,7 @@ static u32 *cell_first[STATIC_KINDS][RINGS];                   /* CELL_COUNT + 1
 static u32 *cell_items[STATIC_KINDS][RINGS];
 static u8 loaded[RINGS][CELL_COUNT];
 static vis *node_vis, *prop_vis;
+static u8 node_down[MAX_NODES];   /* felled by an event the node's state has not caught up with */
 static u8 *node_ring;
 static const sim *world;
 
@@ -538,7 +539,7 @@ static int ring_of(int model, float scale) {
 static vis node_create(u32 i) {
     const node_spawn *n = &world->layout->nodes[i];
     const node_def *d = &world->c->nodes[n->type];
-    const int gone = world->nodes[i].gone;
+    const int gone = world->nodes[i].gone || node_down[i];
     if (gone && d->stump_model == NONE16) return (vis){ 0 };
     /* Slight colour variation keeps forests from looking stamped */
     const u32 h = hash_u32(i * 7919 + 13);
@@ -575,6 +576,7 @@ void stream_reset(const sim *s) {
         if (!node_vis || !prop_vis || !node_ring) die("out of memory");
     }
     memset(node_vis, 0, MAX_NODES * sizeof *node_vis);
+    memset(node_down, 0, sizeof node_down);
     memset(prop_vis, 0, MAX_PROPS * sizeof *prop_vis);
     if (!s) return;
     static u8 rings[MAX_NODES];
@@ -725,3 +727,4 @@ void stream_node_changed(u32 node) {
     vis_free(&node_vis[node]);
     node_vis[node] = node_create(node);
 }
+void stream_node_down(u32 node, int down) { node_down[node] = down != 0; stream_node_changed(node); }
