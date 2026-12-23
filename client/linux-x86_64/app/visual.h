@@ -42,7 +42,9 @@ void gait_follow(rig_motion *m, gait_ease *e, vec3 vel, float yaw, float hp, flo
 
 /* People (person.c): bodies with the bones and clips of a person go by their velocity, with steps to the side and
    backwards, and do things on top of that. All of it is asked for anew every frame. */
-typedef struct rig_part { const pak_clip *clip; float time; u8 keep; } rig_part;   /* clip 0 = nothing. keep: arms an upper clip leaves alone, 1 left, 2 right */
+/* clip 0 = nothing. keep: arms an upper clip leaves alone, 1 left, 2 right. cut: it goes on where the one before left off,
+   with the body put elsewhere for it, so nothing is faded */
+typedef struct rig_part { const pak_clip *clip; float time; u8 keep, cut; } rig_part;
 typedef struct rig_person {
     rig_part whole;                                         /* instead of going: lying, sitting, falling, dying */
     rig_part upper; float legs;                             /* on top, from the chest up; legs: how much of it the legs do too while standing */

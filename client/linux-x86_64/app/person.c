@@ -150,7 +150,7 @@ static void going(const rig *r, const kind *k, int skeleton, pace v, bone_pose *
 
 /* --- on top of going --- */
 static void ask(rig_part part[2], float *fade, rig_part now, float dt, float seconds_, int begun) {
-    if (now.clip != part[0].clip || now.keep != part[0].keep) { part[1] = part[0]; *fade = begun ? 0 : 1; }
+    if (now.clip != part[0].clip || now.keep != part[0].keep) { part[1] = part[0]; *fade = begun && !now.cut ? 0 : 1; }
     part[0] = now;
     part[1].time += dt;
     *fade = minf(1, *fade + dt / seconds_);
