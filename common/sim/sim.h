@@ -514,6 +514,7 @@ float piece_reach(const sim *s, u32 who, u32 piece);
 float build_reach(const sim *s, u32 who, int def, vec3 pos);
 #define PIECE_REACH 7.5f                   /* using, mending and removing work within this */
 #define BUILD_REACH 7.0f                   /* and building within this */
+#define DRINK_COOLS 0.015f                 /* degrees a point of drink takes off an overheated body */
 #define USE_REACH 3.2f                     /* E works on what is looked at within this */
 #define AIM_REACH 6.5f                     /* a piece is looked at from as far as it can be placed: to name, link, mend or remove it */
 static inline int target_far(const sim_target *t) { return t->kind == BODY_PIECE && t->distance > USE_REACH; }

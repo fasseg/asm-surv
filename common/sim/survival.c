@@ -159,8 +159,8 @@ int consume_item(sim *s, u32 who, u32 slot) {
     l->water = clampf(l->water + d->drink, 0, 100);
     l->stamina = clampf(l->stamina + d->stamina * q, 0, 100);
     /* Hot food helps the cold, a cold drink the overheated */
-    if (d->warmth > 0) l->body_temp += minf(d->warmth, maxf(37 - l->body_temp, 0));
-    else l->body_temp += maxf(d->warmth, minf(37 - l->body_temp, 0));
+    const float warmth = d->warmth > 0 ? d->warmth : d->warmth - DRINK_COOLS * d->drink;
+    l->body_temp += warmth > 0 ? minf(warmth, maxf(37 - l->body_temp, 0)) : maxf(warmth, minf(37 - l->body_temp, 0));
     l->toxicity = clampf(l->toxicity - d->cure_toxin * q, 0, 100);
     l->radiation = clampf(l->radiation - d->cure_radiation * q, 0, 100);
     l->infection = clampf(l->infection - d->cure_infection * q, 0, 100);
@@ -217,22 +217,27 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     l->wetness = clampf(l->wetness + wet * dt, 0, 100);
 
     float feel = air - 0.1f * l->wetness;
-    if (!l->sheltered && !closed && air < 20) feel -= 0.3f * s->weather.wind;
+    const int open = !l->sheltered && !closed;
+    if (open && air < 20) feel -= 0.3f * s->weather.wind;
+    /* On hot days the sun burns down on whoever has no roof */
+    if (open) feel += 6 * maxf(sun_height(s->time), 0) * clampf(1.2f - s->weather.cloud, 0, 1) * clampf((air - 28) / 6, 0, 1);
     const float effort = p->sprinting ? 4 : 0;
-    const float low = 15 - effort - g->cold, high = 33 - effort + g->heat - 0.2f * g->cold;
+    const float low = 15 - effort - g->cold, high = 33 - effort + g->heat - 0.2f * g->cold - (l->water <= 0 ? 4 : 0);     /* the dry do not sweat */
     float balance = 37;
     if (feel < low) balance -= 0.28f * (low - feel);
     else if (feel > high) balance += 0.2f * (feel - high);
     if (l->infection > 40) balance += 0.02f * (l->infection - 40);
     /* Driving snow takes the warmth away several times as fast as still cold, unless there is a roof, a fire or fur */
-    const float bitten = l->sheltered || closed ? 0 : s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
+    const float bitten = !open ? 0 : s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
+    /* And so does a burning sun heat it up */
+    const float burnt = open ? clampf((feel - high - 4) / 8, 0, 1) : 0;
     /* Warming up is much quicker than cooling down */
     const int away = fabsf(balance - 37) > fabsf(l->body_temp - 37);
-    l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f / (1 + 2 * bitten) : 70.0f)));
+    l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f / (1 + 2 * maxf(bitten, burnt)) : 70.0f)));
     l->body_temp = weather_spares(s, who) ? clampf(l->body_temp, 35.5f, 38.5f) : clampf(l->body_temp, 25, 43);
     const float below = 35 - l->body_temp;
     if (below > 0) drain(s, who, 0.06f * (below + 4 * bitten * minf(below, 2.5f)) * dt);
-    if (l->body_temp > 39) drain(s, who, 0.12f * (l->body_temp - 39) * dt);
+    if (l->body_temp > 39) drain(s, who, 0.3f * (l->body_temp - 39) * dt);
 }
 
 static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt) {
@@ -313,7 +318,7 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
     const float work = l->sleeping ? 0.6f : 1 + (speed > 1 ? 0.3f : 0) + (p->sprinting ? 1.2f : 0);
     l->food = maxf(l->food - FOOD_PER_S * work * (1 + 0.15f * maxf(36.5f - l->body_temp, 0)) * dt, 0);
-    l->water = maxf(l->water - WATER_PER_S * work * (1 + 0.6f * maxf(l->body_temp - 37.3f, 0) + (l->air_temp > 32 ? 0.5f : 0)) * dt, 0);
+    l->water = maxf(l->water - WATER_PER_S * work * (1 + 1.2f * maxf(l->body_temp - 37.3f, 0) + (l->air_temp > 32 ? 0.5f : 0)) * dt, 0);
     if (l->food <= 0) drain(s, who, 0.10f * dt);
     if (l->water <= 0) drain(s, who, 0.20f * dt);
 

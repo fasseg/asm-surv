@@ -343,6 +343,7 @@ static void drink_raw(sim *s, u32 who) {
     }
     if (l->water > 95) { sim_message(s, who, "You are not thirsty"); return; }
     l->water = minf(l->water + 15, 100);
+    l->body_temp -= clampf(l->body_temp - 37, 0, DRINK_COOLS * 15);
     l->toxicity = minf(l->toxicity + 5, 100);
     if (rng_f(&s->rng) < 0.3f) l->infection = minf(l->infection + 8, 100);
     sim_emit_by(s, who, EV_DRINK, at, NONE32, NONE16, 0.3f);

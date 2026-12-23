@@ -4,8 +4,8 @@
 #include "players_fixture.h"
 
 enum { OPEN, ROOFED, INDOORS };
-typedef struct setup { const char *what; int place, fire; const char *worn[4]; } setup;
-typedef struct course { float sign, hurt, dead, at120, at240, toxins; } course;       /* seconds until the screen shows it, a tenth of the health is gone, the end */
+typedef struct setup { const char *what; int place, fire; const char *worn[4]; int sips, wade; } setup;     /* sips: a flask of clean water a minute. wade: into the pond for ten seconds of every sixty */
+typedef struct course { float sign, hurt, dead, at120, at240, toxins, water; } course;       /* seconds until the screen shows it, a tenth of the health is gone, the end */
 
 static u32 put(sim *s, driver *d, const char *id, vec3 pos, float yaw) {
     s->players[0].body.pos = v3_add(pos, v3(2.4f, 0.05f, 2.4f)); s->players[0].body.vel = v3(0, 0, 0);
@@ -23,7 +23,8 @@ static course endure(weather_kind kind, double day, biome where, const setup *u)
     for (int i = 0; i < C.creature_count; i++) { density[i] = C.creatures[i].density; C.creatures[i].density = 0; }
     for (int i = 0; i < TERRAIN_N * TERRAIN_N; i++) s->ground->biome[i] = (u8)where;
     s->layout->poi_count = s->layout->node_count = s->layout->loot_count = 0;
-    s->time = (day + 0.1) * DAY_SECONDS;                       /* about ten in the morning */
+    s->time = (day + (kind == WEATHER_HEAT_WAVE || kind == WEATHER_CLEAR ? 0.17 : 0.1)) * DAY_SECONDS;      /* about ten in the morning, heat from noon on */
+    if (day != floor(day)) s->time = day * DAY_SECONDS;
     player *const p = &s->players[0];
     p->cheats.build_free = p->cheats.god = 1;
     const vec3 o = ground_at(s, 0, 0), f = v3_add(o, v3(0, 0.3f, 0));
@@ -40,21 +41,24 @@ static course endure(weather_kind kind, double day, biome where, const setup *u)
     p->cheats.god = 0;
     p->life = (survival){ .health = 100, .stamina = 100, .food = 90, .water = 90, .body_temp = 37 };
     weather_force(&s->weather, kind, 480);
-    course c = { 999, 999, 999, 0, 0, 0 };
+    course c = { 999, 999, 999, 0, 0, 0, 0 };
     for (int t = 0; t < 420 * SIM_HZ && !p->life.dead; t++) {
         if (fire != NONE32) s->containers[s->devices[s->pieces[fire].device].container].slot[0] = stack_make(&C, item_of("log"), 5, 50);
+        if (u->sips && t % (60 * SIM_HZ) == 59 * SIM_HZ) { p->bag[0] = stack_make(&C, item_of("clean_water"), 1, 50); order(&d, 0, (sim_cmd){ .kind = CMD_USE_ITEM, .a = 0, .slots = NO_SLOTS }); }
+        if (u->wade && t % (60 * SIM_HZ) < 10 * SIM_HZ && t > 60 * SIM_HZ) p->life.wetness = minf(p->life.wetness + 40 * SIM_DT, 100);
         tick(s, &d);
         const survival *l = &p->life;
         const float now = (float)t * SIM_DT;
-        if (c.sign > 900 && (l->body_temp < 35.6f || l->toxicity > 4)) c.sign = now;       /* as hud.c shows it */
+        if (c.sign > 900 && (l->body_temp < 35.6f || l->body_temp > 38.4f || l->toxicity > 4)) c.sign = now;       /* as hud.c shows it */
         if (c.hurt > 900 && l->health < 90) c.hurt = now;
         if (t == 120 * SIM_HZ) c.at120 = l->health;
         if (t == 240 * SIM_HZ) c.at240 = l->health;
         c.toxins = maxf(c.toxins, l->toxicity);
+        if (t == 240 * SIM_HZ) c.water = l->water;
     }
     if (p->life.dead) c.dead = (float)(s->tick) * SIM_DT;
-    if (getenv("WEATHER_TABLE")) printf("%-10s day %4.0f %-28s air %5.1f body %4.1f | sign %4.0f s, -10 health %4.0f s, dead %4.0f s | health at 2 min %3.0f, at 4 min %3.0f, toxins up to %3.0f\n", weather_names[kind], day + 1, u->what,
-        (double)p->life.air_temp, (double)p->life.body_temp, (double)c.sign, (double)c.hurt, (double)c.dead, (double)c.at120, (double)c.at240, (double)c.toxins);
+    if (getenv("WEATHER_TABLE")) printf("%-10s day %4.0f %-28s air %5.1f body %4.1f | sign %4.0f s, -10 health %4.0f s, dead %4.0f s | health at 2 min %3.0f, at 4 min %3.0f, toxins up to %3.0f, water at 4 min %3.0f\n", weather_names[kind], day + 1, u->what,
+        (double)p->life.air_temp, (double)p->life.body_temp, (double)c.sign, (double)c.hurt, (double)c.dead, (double)c.at120, (double)c.at240, (double)c.toxins, (double)c.water);
     for (int i = 0; i < C.creature_count; i++) C.creatures[i].density = density[i];
     sim_destroy(s);
     return c;
@@ -102,6 +106,25 @@ int main(void) {
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &indoors, 99, 99);
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &mask, 75, 25);
     safe(WEATHER_DUST_STORM, 7, BIOME_DESERT, &filter, 88, 65);
+#define LIGHT { "hood_fiber", "tunic_fiber", "trousers_fiber", "sandals" }
+    static const setup light = { .what = "fibre clothes", .worn = LIGHT }, light_sips = { .what = "fibre clothes, water", .worn = LIGHT, .sips = 1 }, sips = { .what = "water to drink", .sips = 1 }, wade = { .what = "into the water", .wade = 1 },
+        shade_light = { .what = "fibre clothes, a roof", .worn = LIGHT, .place = ROOFED, .sips = 1 }, dust = { .what = "dust coat", .worn = { "coat_dust" } }, cooled = { .what = "cooling suit", .worn = { "suit_cooling" } }, shade_sips = { .what = "a roof, water", .place = ROOFED, .sips = 1 };
+    /* The desert at noon in a heat wave: as deadly as a blizzard, and thirst comes with it */
+    const course heat = harsh(WEATHER_HEAT_WAVE, 7, BIOME_DESERT), drier = endure(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &light);
+    CHECK(heat.water < 35 && drier.water > heat.water + 20, "water left after four minutes: %.0f, in light clothes %.0f", (double)heat.water, (double)drier.water);
+    const setup *const helps[] = { &roof, &indoors, &light, &light_sips, &shade_light, &shade_sips, &cooled };
+    for (size_t i = 0; i < COUNT(helps); i++) safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, helps[i], 99, 99);
+    safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &sips, 95, 75);
+    safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &wade, 98, 88);
+    safe(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &dust, 98, 90);
+    CHECK(endure(WEATHER_HEAT_WAVE, 7, BIOME_DESERT, &fur).dead < 240, "fur in the desert");
+    CHECK(endure(WEATHER_HEAT_WAVE, 7.6, BIOME_DESERT, &bare).sign > 900, "hot at night");
+    /* A forest is warm in a heat wave, no more. An ordinary day in the desert's hot season wants a roof or light clothes, in the first season neither */
+    safe(WEATHER_HEAT_WAVE, 7, BIOME_FOREST, &bare, 99, 97);
+    safe(WEATHER_CLEAR, 7, BIOME_DESERT, &bare, 95, 70);
+    safe(WEATHER_CLEAR, 7, BIOME_DESERT, &roof, 99, 99);
+    safe(WEATHER_CLEAR, 7, BIOME_DESERT, &light, 99, 99);
+    CHECK(endure(WEATHER_CLEAR, 1, BIOME_DESERT, &bare).sign > 900 && endure(WEATHER_CLEAR, 7, BIOME_FOREST, &bare).sign > 900, "an ordinary day is too hot");
     if (g_fails) { printf("weather: %d failures\n", g_fails); return 1; }
     puts("weather: ok");
     return 0;
