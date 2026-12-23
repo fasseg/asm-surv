@@ -286,7 +286,9 @@ int person_step(rig *r, int skeleton, int clip, float time, float dt, int pose) 
         if (!p->uppers[i].clip || w < 0.001f) continue;
         pose_sample(skeleton, p->uppers[i].clip, p->uppers[i].time, other);
         for (int b = 0; b < bones; b++) {
-            const float share = p->uppers[i].keep & k->arm[b] ? 0 : w * lerpf(k->upper[b], 1, below);
+            float share = p->uppers[i].keep & k->arm[b] ? 0 : w * lerpf(k->upper[b], 1, below);
+            /* What fades out makes way for what fades in, not for how he goes: the arms do not drop between two clips */
+            if (i && p->uppers[0].clip && !(p->uppers[0].keep & k->arm[b])) share /= 1 - up * lerpf(k->upper[b], 1, p->legs_of[0] * (1 - v.moving) * legs);
             if (share > 0.001f) pose_blend(&local[b], &other[b], 1, share);
         }
     }
