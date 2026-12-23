@@ -12,9 +12,21 @@ Only at game level: nothing scans, watches or runs on a player's machine. Four l
 | Reaching through walls, foreign crates | Reach, line of sight and ownership checked for every command |
 | Opening, taking apart or wiring what is another's | `sim_may` in `check.c`: locks (private, crew, everybody), crews, base holders. `REFUSE_NOT_YOURS` is what no correct client sends; `REFUSE_LOCKED` is what a lock set a moment ago explains |
 | Griefing inside the rules (claims, floods, doorways, stations, traps, noise, holding somebody in the world) | See "Griefing" in `docs/design.md`: each has a rule in the simulation, tried in `tests/test_rules.c` |
-| Macro floods | `guard_take_command`: rates for actions, bags, building, chat |
+| Macro floods | `guard_take_command`: rates for actions, bags, building, chat, emotes |
+| Sitting and lying as a way through walls or out of a fight | `common/sim/doing.c`: see below |
 | Broken values, crashes | Inputs are cleaned at the entrance, decoding is bounds checked and fuzzed |
 | Predicting loot, crits and spread | The dice use a secret seed. The world seed is public, every client needs it for the map |
+
+**Chairs, beds and emotes** are for show, with these rules (tried in `tests/test_doing.c`):
+- An emote is a number from a list, one a second after the first five. Not while dead, asleep, swimming or in the air.
+- A chair is taken from at most 2 m, a bed from 2.5 m (the hand reaches further), on the same floor, and only if a body could
+  walk there: nine lines from knee to head must be free, so not through walls, windows or bars. Locks count as for doors.
+  Asleep without a free way to the bed, one lies on the spot.
+- Getting up puts the body back exactly where it stood, or, if a wall is there by now, beside the seat with a free way to it.
+- For 2 seconds after getting up no seat and no bed takes the body.
+- The body that sits or lies is as big a target as one that stands, along the bed even bigger. Armour, damage and the look
+  back work as always; the chair gives no cover against a blast. The first blow ends sitting.
+- One person per chair. Logging out, dying or losing the chair frees it.
 
 ## 2. Hide: what is not sent cannot be shown
 - Only what is near is sent. Crate contents only while open, other players' bags, health and research never.

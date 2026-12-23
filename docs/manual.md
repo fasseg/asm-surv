@@ -49,6 +49,8 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 - Food spoils, shown by a small bar. Stale food may infect you. A powered Refrigerator stops the clock.
 - You can carry 40 kg, more with a pack: Back basket 10, Hide pack 18, Large backpack 30. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run.
 
+**Sitting.** E on a chair sits down, any step gets up again. While you sit, sleep or wave, you see yourself from outside.
+
 **Sleep** works only at night, in a bed, when no enemy is hunting you and you are not too cold. Time then runs 40 times faster. You wake at about 06:30 or when something is wrong.
 
 ## Crafting
@@ -223,7 +225,7 @@ You can bring the first in the Stone era. The station is guarded by drones, so p
 
 **"This is not the server you know."** Every server has a key, and the game remembers it. If another one answers at the same address, either the owner set the server up anew or somebody pretends to be it. Ask the owner for the new fingerprint, not over that server, and compare all of it before you trust it.
 
-**In the world.** The world never pauses. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
+**In the world.** The world never pauses. Hold B for a wheel of emotes: push the mouse towards wave, point, cheer, clap, shrug or sit and let go. In the console `emote wave` does the same. Everybody looks different: face, hair and shirt come from your key and are the same on every server. Enter opens the chat, Tab in it switches between everybody and your crew. A tap on Tab opens the inventory, holding it shows who is here. Names appear over people you can see within about 30 m. Crew members are blue on the compass and the map. Esc, Players has the mute buttons, and for whoever runs the server kick and ban.
 
 **Rules on a server**
 
@@ -245,7 +247,7 @@ The game saves every 5 minutes (Settings, Game) and when you leave. F5 saves at 
 
 The key left of 1 opens the console. `help` lists all commands, Tab completes them.
 Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` or `tp`.
-`build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
+`look 1234` gives you another face, hair and shirt, `look 0` your own again (on a server only for admins). `build.free` and `craft.free` remove the costs, `weather clear` ends a storm.
 
 ## Keys
 
@@ -253,7 +255,7 @@ Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` o
 |---|---|---|---|
 | W A S D | Move | Tab or I | Inventory |
 | Shift | Run | C | Crafting |
-| Ctrl | Crouch, dive | B | Building |
+| Ctrl | Crouch, dive | B | Building. Hold it for emotes |
 | Space | Jump, swim up | N | Research |
 | Left mouse | Hit, shoot, draw a bow | M | Map |
 | Right mouse | Aim | V | Third person |

@@ -88,7 +88,7 @@ The [player manual](docs/manual.md) explains everything. In short:
 |---|---|---|---|
 | W A S D, Shift, Ctrl, Space | move, run, crouch, jump | Tab, C, B, N, M | inventory, crafting, building, research, map |
 | Mouse left, right | hit or shoot, aim | 1 to 8, wheel | hotbar |
-| E, F, R, G | use, eat or apply, reload, drop | V | third person |
+| E, F, R, G | use, eat or apply, reload, drop | V, hold B | third person, emotes |
 | F5, F9 | save, load | F11, F12 | fullscreen, screenshot |
 
 The key left of 1 opens the console. With others, **Enter** opens the chat holding **Tab** shows who is here, **O** opens your crew and **L** changes who may use the door or crate you look at.

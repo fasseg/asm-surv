@@ -633,7 +633,7 @@ bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on avera
 # Part two: the game on top
 
 `common/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `server/main.c` (the dedicated server)
-and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 4. What
+and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 5. What
 is still open is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
 directly, the replay digest of `tests/test_replay.c` is unchanged.
 
@@ -667,7 +667,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | `PM_SHOTS` | s → c | unreliable | what flies, burns or lies armed near you: up to 48, with every snapshot while there is any | 863 |
 | `PM_MATES` | s → c | unreliable | where the people of your crew are, to the metre, once a second, wherever they are | 83 |
 | `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 53 each, 11 to 15 typically |
-| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts) | 313, 494, 109, 14, 22, 263, 456, 60 |
+| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing) | 313, 494, 109, 14, 22, 263, 456, 60, 45 |
 | `PM_FOLK` | s → c | state | who is who: up to 96 people (index, name, crew, slot while in the world), crews (members, founder, name) or bases (holder, size) | 22, 55, 4 each |
 | `PM_THINGS` | s → c | bulk | what stands and lies in one 256 m square: pieces (with owner, lock, base), devices (with their user), links, containers from outside, drops, changed nodes; or "gone" | 32, 18, 6, 19, 40, 7 each; 30,000 a message |
 | `PM_SETTLED` | s → c | bulk | all that is near you has been told: after joining and after every larger load | 1 |
@@ -743,12 +743,18 @@ Measured, two clients, 40 s of walking, turning, strafing, jumping (`test_online
 type 8 | tick 32 | newest input taken 32 | own body, exact | [own numbers] | [sky] | entities ... | 0
 entity:  1 | kind 1 | index | groups 1..16 | the groups' bits
 groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOOK yaw 11, pitch 9
-         GEAR held item, what is worn (creature: its kind)                    ACT 8 flags, 4 bits of animation,
-         16 = gone                                                                 players: draw 4, loaded 1
+         GEAR players: look 32, held item, what is worn. Creature: its kind   ACT creature: 8 flags, 4 bits of animation
+         16 = gone                                                                 player: 9 flags, draw 4, loaded 1, blows 8, side 2,
+                                                                                   does something 1: what 4, argument 3, since 16
 ```
 
 - **Per client baseline**: for every entity and group the server remembers the hash of what that client was last
   sent (`replica`). A group goes out when its hash differs. A group that did not change costs nothing.
+- **What somebody does** (emote, eating, sitting ...) goes as the low 16 bits of the tick it began, never as time gone by,
+  which would be news in every snapshot. The receiver completes the tick when the group arrives; a thing that has lasted
+  longer than 18 minutes shows a wrong, but harmless, moment of its clip to who comes into view then.
+- **One's own body at rest**: `proto_self` says in one bit that the body sits or lies, so the prediction never walks it off;
+  how and where comes with `PM_OWN`, on change only.
 - **Loss**: each snapshot carries a tag; the transport says delivered or lost (section 7). What was in a lost one and
   has not been sent again since is marked to go again (`lost`). No acknowledgement numbers of our own, no full
   snapshot ever. Tested at 30% loss: a single change, "gone" and "back" all arrive, 0.58 s at worst
@@ -768,8 +774,9 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
 | | Sent to a client |
 |---|---|
 | its own body, health, hunger, weight, spawn | yes, exact |
-| other players: place, look, held and worn item, pose, bow draw, loaded or not | within 250 m and not hidden |
+| other players: place, view, held and worn item, pose, bow draw, loaded or not, asleep, what they are seen doing and since when, the side a blow came from | within 250 m and not hidden |
 | other players: health, bag, research, skills, name of what they craft | never. A hit shows as a counter going up |
+| other players: the number their face, hair and shirt are drawn from | with the above. It is a hash of the public key without a secret, so that a player looks the same on every server; who collects such numbers can tell that it is the same player |
 | creatures: place, kind, clip | within 250 m and not hidden |
 | creatures: health, target, mode | never |
 | pieces, devices, links, containers from outside, drops, felled trees and mined rocks | by 256 m squares of the map around the player (`things.c`); health and stability included |
@@ -899,6 +906,7 @@ have got, at a place never in her sight; the other client is told nothing).
 | `test_online_proto` | round trips, exact values, ranges, canonical inputs, fuzz of every decoder |
 | `test_online_join` | join, walk at three link qualities with the numbers of section 17, leaving |
 | `test_online_world` | copies against the server's truth (things, bodies, creatures, clock, sky, own numbers, events once, who is who and every right asked on both sides); what flies; chests, crafting, sleep, death; hiding; secrets; corrections; look back; decoy; 30% loss; talk; the admin's console; joining a world of 30,000 pieces |
+| `test_online_doing` | looks, emotes, chair, bed, blows, running, swimming: the server, her own copy and his copy of her agree, at 0 and 60 ms with 4% loss; nothing is sent while nothing changes; emotes are rationed |
 | `test_online_people` | crews, invitations, locks and claims asked on the copies; crew talk and crew positions to the crew alone; the body that stays and coming back into it; kick, ban, unban, the ban file; cases to admins and wardens; new keys per address; the world saved, loaded and joined again |
 | `test_online_play` | the play bot's game through a client, the guard and the server's door; the copy compared on the way |
 | `test_online_crowd` | 128 fake players: bandwidth against 25 kB/s down and 4 kB/s up, tick cost, nobody suspected for playing, also on a bad line |
