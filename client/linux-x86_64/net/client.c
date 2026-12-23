@@ -384,8 +384,7 @@ static void thing_apply(client *cl, int kind, const net_thing *m) {
             if (loot) { k->looted = 0; break; }         /* as the seed made it */
             const u32 body = k->body;
             *k = (container){ .body = body };
-            box_body(s, i);
-            while (s->container_top > s->layout->loot_count && !s->containers[s->container_top - 1].used) s->container_top--;
+            box_body(s, i);                             /* the top stays, as in the world itself: the picture of this one is taken away below it */
             break;
         }
         const int fresh = !k->used || k->kind != m->box.kind || k->owner != m->box.owner;

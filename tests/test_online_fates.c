@@ -249,6 +249,8 @@ static void test_remains(void) {
         online_run(&O, 3 * SIM_HZ);
         CHECK(!S->containers[k].used && !wa->containers[k].used && wa->containers[k].body == PHYS_NONE && !wb->containers[k].used, "shut, and gone for everybody within three seconds: %d on the server, %d at hers, %d at his",
               S->containers[k].used, wa->containers[k].used, wb->containers[k].used);
+        /* the scene takes a picture away only below the top: a copy that lowered it kept the topmost bag on the ground */
+        CHECK(wa->container_top > k && wb->container_top > k, "the copies keep their top over the bag that went: %d and %d, bag %d", wa->container_top, wb->container_top, k);
     }
     CHECK(slots_count(ada->bag, BAG_SLOTS, plank) == 15 && places(A, at) == 1 && v3_dist(at[0], far_) < 3, "she has her 15 planks, and one place is left: %d planks, %d places", slots_count(ada->bag, BAG_SLOTS, plank), places(A, at));
     /* she dies there once more with all of it: the new bag takes a number that was an emptied one's, and is a place again */
