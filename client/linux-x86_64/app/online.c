@@ -29,6 +29,13 @@ int online_say(int kind, const char *text) { return o.cl ? client_say(o.cl, kind
 int online_chat(proto_chat *out) { return o.cl ? client_chat_next(o.cl, out) : 0; }
 int online_admin(const char *line) { return o.cl ? client_admin(o.cl, line) : -1; }
 int online_aiming(u32 who) { return o.cl && (client_acts(o.cl, who) & ACT_AIM) != 0; }
+u32 online_own_look(const char *key) {
+    sec_identity id;
+    if (!key || sec_identity_load(&id, key, 1)) return 0;
+    const u32 look = sim_look_of(id.pk);
+    sec_wipe(&id, sizeof id);
+    return look;
+}
 int online_hosting(void) { return o.on && o.hosting; }
 sim *online_world(void) { return o.on && o.sv && g.mode == MODE_GAME ? server_sim(o.sv) : 0; }
 online_stage online_stage_now(void) {

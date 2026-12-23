@@ -218,6 +218,7 @@ static const char *prompt(sim *s, char *name, size_t size) {
         if (d->device == DEVICE_CLIMATE_CORE) return "E  Repair the core";
         if (d->device == DEVICE_STATION) return "E  Use";
         if (d->device != DEVICE_NONE) return d->slots ? "E  Open" : "E  Switch";
+        if (piece_is_seat(c, p->def)) return me()->doing == DOING_SIT ? "E  Get up" : "E  Sit down";
         return d->slots ? "E  Open" : 0; }
     case BODY_LOOT: {
         const container *k = &s->containers[t->index];
@@ -373,7 +374,8 @@ void hud_draw(sim *s) {
         if (i == 1) ui_gradient((rect){ 0, ui.h - d, ui.w, d }, o, c, 0);
     }
     for (int i = 0; i < note_count;) { notes[i].age += ui.dt; if (notes[i].age > 6) { memmove(notes + i, notes + i + 1, sizeof *notes * (size_t)(note_count - i - 1)); note_count--; } else i++; }
-    if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.43f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
+    if (me()->life.sleeping) { ui_head(ui.w * 0.5f, ui.h * 0.16f, 64, 0.08f, C_TEXT, CENTER, "SLEEPING"); clock_box(s); return; }
+    if (!g.win) emote_draw();
     if (g.scope > 0.02f && !g.win) scope_view(g.scope);
     if (set.hud <= 0 || me()->life.dead) return;
     compass(s);

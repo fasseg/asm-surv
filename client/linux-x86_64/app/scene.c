@@ -666,26 +666,33 @@ static void devices_frame(const sim *s, float dt) {
 }
 
 /* --- the player's own body and hands --- */
-static human_state human_of(const player *p, vec3 feet) {
+static human_state human_of(const sim *s, const player *p, vec3 feet, float alpha) {
     const item_stack *h = &p->bag[p->hotbar];
     human_state st = { .pos = feet, .vel = p->body.vel, .yaw = p->yaw, .pitch = p->pitch, .hp = p->life.health, .held = stack_empty(h) ? NONE16 : h->item,
-        .airborne = !p->body.grounded && fabsf(p->body.vel.y) > 1.5f, .crouching = p->crouching, .draw = maxf(p->draw, 0), .aiming = p->draw > 0, .empty = !stack_empty(h) && !h->charge, .dead = p->life.dead };
+        .airborne = !p->body.grounded && fabsf(p->body.vel.y) > 1.5f, .crouching = p->crouching, .draw = maxf(p->draw, 0), .aiming = p->draw > 0, .empty = !stack_empty(h) && !h->charge, .dead = p->life.dead,
+        .look = p->look, .sprinting = p->sprinting, .in_water = p->in_water, .asleep = p->life.sleeping, .hits = p->hits, .hit_from = p->hit_from, .doing = p->doing, .doing_arg = p->doing_arg };
+    if (p->doing) st.doing_time = maxf((float)(i64)(s->tick - p->doing_since) + alpha, 0) * SIM_DT;
+    if (p->doing == DOING_EMOTE && p->doing_arg >= EMOTE_COUNT) st.doing_arg = 0;      /* a server may say anything */
+    if (player_rests(p)) st.yaw = p->seat_yaw;
     for (int i = 0; i < WEAR_COUNT; i++) st.worn[i] = stack_empty(&p->worn[i]) ? NONE16 : p->worn[i].item;
     return st;
 }
 
-static void self_frame(const sim *s, vec3 feet, float dt) {
+int scene_outside(void) { const player *p = me(); return g.third_person || p->life.dead || p->life.sleeping || p->doing == DOING_EMOTE || player_rests(p); }
+
+static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
     const player *p = me();
     const item_stack *h = &p->bag[p->hotbar];
     const int item = stack_empty(h) ? NONE16 : h->item;
     swing_t = minf(1, swing_t + dt / swing_time);
     kick = maxf(0, kick - dt * 7);
     land_dip = maxf(0, land_dip - dt * 0.5f);
-    if (g.third_person || p->life.dead) {
+    if (scene_outside()) {
         const item_def *d = item == NONE16 ? 0 : &s->c->items[item];
-        human_state st = human_of(p, feet);
-        st.yaw = g.yaw;
-        st.pitch = g.pitch;
+        human_state st = human_of(s, p, feet, alpha);
+        if (!player_rests(p)) st.yaw = g.yaw;
+        st.pitch = p->life.sleeping ? 0 : g.pitch;
+        st.talk = online_talks(g.me);
         st.swinging = swing_t < 1;
         st.shooting = kick > 0;
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
@@ -799,7 +806,8 @@ static void others_frame(const sim *s, float alpha, float dt) {
         const float dist = here ? v3_dist(feet, g.eye) : 0;
         person_here[i] = 0;
         if (!here || dist > 320) { if (h->shown) human_free(h); if ((int)i < crowd_count && i != g.me) { person_here[i] = 1; person_head[i] = crowd_head[i]; } continue; }
-        human_state st = human_of(p, feet);
+        human_state st = human_of(s, p, feet, alpha);
+        st.talk = online_talks(i);
         st.swinging = p->swing > 0;
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
@@ -887,9 +895,9 @@ static void env_frame(const sim *s, float dt, int snap) {
         const survival *l = &me()->life;
         const float weak = 1 - smoothf(5, 40, l->health);
         e->saturation -= 0.6f * weak + 0.25f * smoothf(30, 90, l->radiation);
-        e->vignette += 0.5f * weak + g.hurt * 0.5f + (l->sleeping ? 1.5f : 0);
+        e->vignette += 0.5f * weak + g.hurt * 0.5f + (l->sleeping ? 0.7f : 0);
         e->grain += smoothf(20, 90, l->radiation) * 4;
-        if (l->sleeping) e->exposure = -3;
+        if (l->sleeping) e->exposure = -1.5f;                /* dark, but one sees where one lies */
     }
     /* Lightning during heavy rain */
     static float flash, wait = 9, thunder = -1;
@@ -1026,16 +1034,16 @@ void scene_frame(sim *s, float alpha, float dt) {
         g.eye = v3_add(feet, v3(sinf(bob_phase * 0.5f) * 0.02f * bob * cosf(g.yaw), lerpf(eye_prev, eye_now, alpha) + sinf(bob_phase) * 0.026f * bob - land_dip, -sinf(bob_phase * 0.5f) * 0.02f * bob * sinf(g.yaw)));
         g.eye_yaw = g.yaw + shake * shake * sinf(g.time * 47) * 0.04f;
         g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);
-        if (g.third_person || p->life.dead) {
+        if (scene_outside()) {
             g.eye_yaw += g.third_angle;
-            const int dead = p->life.dead;                     /* from above, clear of the bags of those who fell here before */
+            const int dead = p->life.dead || p->life.sleeping;                     /* from above, clear of the bags of those who fell here before */
             if (dead) g.eye_pitch = minf(g.eye_pitch, -0.55f);
             const vec3 back = v3_mul(look_dir(g.eye_yaw, g.eye_pitch), -1);
             ray_hit hit;
             float d = dead ? 4.4f : 3.4f;
             const float aside = dead || g.third_angle != 0 ? 0 : 0.35f;
             const vec3 from = v3_add(dead ? v3_add(feet, v3(0, 1.7f, 0)) : g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
-            if (phys_raycast(s->phys, from, back, d, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
+            if (phys_raycast(s->phys, from, back, d, BODY_SOLID, p->seat && p->seat <= (u32)s->piece_top ? s->pieces[p->seat - 1].body : PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
             g.eye = v3_mad(from, back, d);
             g.eye.y = maxf(g.eye.y, terrain_height(s->ground, g.eye.x, g.eye.z) + 0.2f);
         }
@@ -1053,7 +1061,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         loose_frame(s, alpha, dt);
         swim_frame(dt);
         devices_frame(s, dt);
-        self_frame(s, feet, dt);
+        self_frame(s, feet, alpha, dt);
         crowd_frame(s, dt);
         others_frame(s, alpha, dt);
         ghost_frame(s);

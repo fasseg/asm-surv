@@ -38,6 +38,7 @@ static inline player *me(void) { return &g.s->players[g.me]; }
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n);
 void app_command(const sim_cmd *cmd);
 void app_open(window w);
+u32 app_own_look(void);                /* what goes with this machine's key, 0 without one */
 void app_follow_opened(void);          /* after every tick: a chest or station that opened gets its window */
 
 /* scene.c */
@@ -46,7 +47,9 @@ void scene_attach(sim *s);                                 /* a new or loaded wo
 void scene_before_tick(const sim *s);
 void scene_after_tick(sim *s);                             /* events to sounds and particles */
 void scene_frame(sim *s, float alpha, float dt);           /* camera, instances, weather, lights */
+int scene_outside(void);                                    /* the camera shows the player: by choice, or because he sits, lies, waves or is dead */
 int scene_person(u32 who, vec3 *head);                     /* another player's head as shown in this frame. 0: not to be seen */
+float online_talks(u32 who);                               /* ui/online.c: seconds a chat line of theirs still shows */
 void scene_line(vec3 a, vec3 b, u32 color, float width);
 void scene_crowd(int count);                               /* up to 128 dressed people ahead of the player, to measure with. 0 removes them */
 

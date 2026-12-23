@@ -643,6 +643,8 @@ void online_loading(void) {
 static chat_log talk; static chat_rate rate; static char line[CHAT_TEXT]; static int to_crew, talk_fresh, just_opened; static float talk_scroll, hushed_until; static float list_shown, tab_at = -1;
 enum { TALK_WIDE = 480, TALK_SECONDS = 14 };
 
+static float talk_until[MAX_PLAYERS];
+float online_talks(u32 who) { return who < MAX_PLAYERS && online_now.on ? maxf(talk_until[who] - g.time, 0) : 0; }
 int online_chatting(void) { return focus == F_CHAT && online_now.on && g.mode == MODE_GAME; }
 void online_hushed(float seconds) { hushed_until = maxf(hushed_until, g.time + seconds); }
 void online_heard(talk_kind kind, u32 who, const char *text) {
@@ -650,6 +652,7 @@ void online_heard(talk_kind kind, u32 who, const char *text) {
     if (kind != TALK_NEWS && (!p || book_muted(&book, p->id, p->name))) return;
     if (!chat_add(&talk, kind, p ? p->name : "", text, p && who == g.me, g.time)) return;
     talk_fresh = 1;
+    if (kind != TALK_NEWS) talk_until[who] = g.time + clampf(0.06f * (float)strlen(text), 1.5f, 6);      /* as long as it takes to say it */
     if (kind != TALK_NEWS && who != g.me) audio_play(audio_sound("message"), BUS_UI, 0.25f, 1.15f);
 }
 
@@ -954,7 +957,7 @@ int online_keys(const eng_input *in) {
 
 void online_hud(sim *s) {
     static u32 world;                                   /* a new one: nothing of the last is left */
-    if (!online_now.on) { if (world) { world = 0; talk = (chat_log){ 0 }; list_shown = hushed_until = 0; memset(tag_shown, 0, sizeof tag_shown); if (focus == F_CHAT) focus = F_NONE; } return; }
+    if (!online_now.on) { if (world) { world = 0; talk = (chat_log){ 0 }; list_shown = hushed_until = 0; memset(tag_shown, 0, sizeof tag_shown); memset(talk_until, 0, sizeof talk_until); if (focus == F_CHAT) focus = F_NONE; } return; }
     static char told[sizeof online_now.note];
     if (!world) { world = 1; chat_rate_reset(&rate, g.time); told[0] = 0; }
     if (online_now.note[0] && strcmp(told, online_now.note)) { memcpy(told, online_now.note, sizeof told); online_heard(TALK_NEWS, NOBODY, told); }

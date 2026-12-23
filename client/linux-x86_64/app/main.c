@@ -374,21 +374,23 @@ static void build_click(void) {
 static void game_keys(const eng_input *in, sim_input *held) {
     sim *s = g.s;
     #define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
+    const int wheel = emote_keys(in, !g.win && !online_chatting() && !me()->life.sleeping && !me()->life.dead && g.won <= 0);
     if (online_keys(in)) return;
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
     if (me()->life.dead || g.won > 0) return;
     if (!ui.typing) {
-        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_B, WIN_BUILD }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
+        const struct { int key; window win; } keys[] = { { K_TAB, WIN_INVENTORY }, { K_I, WIN_INVENTORY }, { K_C, WIN_CRAFT }, { K_N, WIN_RESEARCH }, { K_M, WIN_MAP }, { K_O, WIN_CREW } };
         for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && (keys[i].win != WIN_CREW || s->rules.online) && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
+        if (g.win && g.win < WIN_PAUSE && ui_key(K_B)) app_open(g.win == WIN_BUILD ? WIN_NONE : WIN_BUILD);
         if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) app_open(WIN_NONE);
     }
-    if (ui_key(K_ESC) && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
+    if (ui_key(K_ESC) && !wheel && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
         if (g.building && !g.win) g.building = 0;
         else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.win == WIN_PLAYERS) g.win = WIN_PAUSE;
         else app_open(g.win ? WIN_NONE : WIN_PAUSE);
     }
     if (g.win) return;
-    const float speed = 0.0022f * set.sensitivity * g.fov / maxf(set.fov, 1);
+    const float speed = wheel ? 0 : 0.0022f * set.sensitivity * g.fov / maxf(set.fov, 1);
     g.yaw -= in->mouse_dx * speed;
     g.pitch = clampf(g.pitch - in->mouse_dy * speed * (set.invert_y > 0 ? -1 : 1), -1.55f, 1.55f);
     if (g.yaw > PI_F) g.yaw -= 2 * PI_F;
@@ -398,6 +400,7 @@ static void game_keys(const eng_input *in, sim_input *held) {
     held->jump = (u8)DOWN(K_SPACE);
     held->sprint = (u8)DOWN(K_LSHIFT);
     held->crouch = (u8)DOWN(K_LCTRL);
+    if (wheel) return;                                    /* walking goes on, the mouse is busy */
     if (g.building) {
         if (in->wheel != 0) g.build_yaw += (in->wheel > 0 ? 1.0f : -1.0f) * PI_F / 12;
         if (ui_key(K_R)) {
@@ -439,12 +442,15 @@ static void common_keys(const eng_input *in) {
 /* --- the frame --- */
 static double tick_ms, left_over; static float save_timer;
 
+u32 app_own_look(void) { return online_own_look(net.key); }
 void app_enter_world(sim *s, u32 who) {
     g.s = s;
     g.me = who;
     g.yaw = me()->yaw;
     g.pitch = me()->pitch;
     g.mode = MODE_GAME;
+    if (!me()->look) me()->look = app_own_look();      /* alone nobody asked for the key so far */
+    person_look(me());
     g.link_from = NONE32;
     g.build_def = -1;
     g.cmd_count = 0;
@@ -563,7 +569,7 @@ static void on_update(void *user, const eng_frame *f) {
     float alpha = 1;
     if (g.mode == MODE_GAME) {
         sim_input held = { 0 };
-        if (!g.console) game_keys(in, &held);
+        if (!g.console) game_keys(in, &held); else emote_keys(in, 0);
         if (online_active()) {
             alpha = online_ticks(&held, dt);
             save_timer += dt;

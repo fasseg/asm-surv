@@ -29,6 +29,7 @@ int online_chat(proto_chat *out);               /* 1: the next unread line */
 int online_admin(const char *line);             /* a console line for the server, answered as CHAT_SERVER; 0 sent */
 int online_aiming(u32 who);                     /* another player has his sights up */
 /* for the screens in ui/online.c, which are told the rest through its online_ended, online_joined and online_heard */
+u32 online_own_look(const char *key);           /* the look that goes with the key in that file, the one servers see. 0: no key */
 int online_hosting(void);
 online_stage online_stage_now(void);
 void online_cancel(void);                       /* stops joining, at once or as soon as the world in the making lets go */
