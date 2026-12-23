@@ -784,6 +784,9 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
     v->up = lerpf(v->up, watching ? clampf(atan2f(to.y, maxf(flat, 0.3f)), -0.6f, 0.5f) * much : 0, slow);
     m->look_yaw = v->side;
     m->look_pitch = v->up;
+    /* Teeth and claws square up to whoever they are about to strike */
+    const float reach = player_active(s, k->target) ? v3_dist(pos, s->players[k->target].body.pos) - d->attack_range : 1e9f;
+    m->fight = lerpf(m->fight, !dead && !d->flying && d->attack_range < 4 && (k->mode == CM_CHASE || k->mode == CM_ATTACK || k->mode == CM_RAID) && k->target_piece == NONE32 && reach < 2.5f, slow);
     /* Four legs and the dead lie along the slope, people stand upright. Not on floors. */
     vec3 up = v3(0, 1, 0);
     if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f)
