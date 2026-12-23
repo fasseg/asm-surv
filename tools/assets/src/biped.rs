@@ -227,9 +227,11 @@ impl<'a> Animator<'a> {
     }
 
     fn rest(&self) -> Pose {
-        if let Some(base) = self.base {
-            return base;
-        }
+        self.base.unwrap_or_else(|| self.stand())
+    }
+
+    /// Standing by the style alone, square to the front.
+    fn stand(&self) -> Pose {
         let y = self.style;
         let foot = |s: f32| FootPose {
             at: vec3(s * y.stance, 0.0, s * 0.05),
@@ -602,6 +604,50 @@ impl<'a> Animator<'a> {
             p
         };
         self.keyed("attack", &[(0.0, start), (0.16, strike(1, 1.0)), (0.3, strike(1, 0.0)), (0.48, strike(0, 1.0)), (0.62, strike(0, 0.0)), (1.0, start)])
+    }
+
+    /// Squared up to what it is about to strike: low and leaning in, the claws up in front of the chest. `sway` -1..1 has
+    /// the weight on the left or the right foot, `bob` -1..1 is the knees giving, `paw` what each claw works by itself.
+    fn fight_pose(&self, sway: f32, bob: f32, paw: [f32; 2]) -> Pose {
+        let shoulder = self.bind[self.s.find("upper_arm_r")] - self.bind[self.s.find("chest")];
+        let mut p = self.stand();
+        p.hips += vec3(0.085 * sway, -0.09 + 0.035 * bob, 0.02);
+        p.hips_rot = euler(-3.0, 6.0 * sway, 3.5 * sway) * p.hips_rot;
+        p.spine = euler(-2.0, -2.0 * sway, 0.0) * p.spine;
+        p.chest = euler(-2.0 + 3.0 * bob, -5.0 * sway, -3.0 * sway) * p.chest;
+        p.neck = euler(6.0, 0.0, 0.0) * p.neck;
+        p.head = euler(9.0 - 2.0 * bob, 1.5 * sway, 2.0 * sway) * p.head;
+        p.feet[0].at += vec3(-0.02, 0.0, -0.15);
+        p.feet[1].at += vec3(0.03, 0.0, 0.12);
+        p.feet[1].rot = euler(0.0, -20.0, 0.0);
+        p.knees = 0.3;
+        p.shrug = 6.0;
+        for i in 0..2 {
+            let s = if i == 0 { -1.0 } else { 1.0 };
+            let w = paw[i];
+            p.hands[i] = HandPose {
+                at: vec3(s * (shoulder.x.abs() + 0.03 + 0.03 * w), shoulder.y + 0.04 + 0.1 * w, -0.4 - 0.1 * w),
+                aim: euler(40.0 + 16.0 * w, s * 22.0, s * -42.0),
+                elbow: vec3(s, -1.0, 0.2),
+                curl: 0.3 + 0.1 * w,
+            };
+        }
+        p
+    }
+
+    /// Between two blows: it shifts from foot to foot and its claws work, each in its turn.
+    pub fn fight(&self) -> Clip {
+        self.frames("fight", true, (1.6 * FPS) as usize, |t| {
+            let a = t * TAU;
+            self.fight_pose(a.sin(), (2.0 * a).cos(), [(a + 0.9).sin(), (a + 0.9 + PI).sin()])
+        })
+    }
+
+    /// Its own clips start from that stance and come back to it.
+    pub fn squared(mut self) -> Self {
+        let stance = self.fight_pose(0.0, 0.0, [0.0; 2]);
+        self.base = Some(stance);
+        self
     }
 
     fn shot(&self, name: &str, tail: f32) -> Clip {
@@ -1277,7 +1323,7 @@ impl<'a> Animator<'a> {
     /// Into a bed from beside it and out of it again: he sits down on its edge with the back to it, swings the legs up to
     /// his left and lies down as `lay` lies. The clips' own place is where he stands beside the bed. `height`: what he lies
     /// on above the floor, `half`: half the width of the bed.
-    pub fn bed_moves(&self, names: [&str; 2], lay: &[Key], height: f32, half: f32) -> [Clip; 2] {
+    pub fn bed_moves(&self, names: [&str; 3], lay: &[Key], height: f32, half: f32) -> [Clip; 3] {
         let s = self.s;
         let find = |n: &str| s.find(n);
         let low = height < 0.3;
@@ -1338,9 +1384,17 @@ impl<'a> Animator<'a> {
         }
         swing.hips.y += 0.02;
         swing.hands[1] = self.hand_on(&swing, 1, vec3(0.46, height + 0.035, middle - 0.12), vec3(1.0, 0.0, -0.4), Vec3::NEG_Y, vec3(0.6, 0.2, 1.0), 0.08);
+        // Who jumps up throws himself forwards off the edge
+        let mut off = down;
+        off.hips += vec3(0.0, 0.04, -0.1);
+        off.hips_rot = euler(-8.0, 0.0, 0.0) * off.hips_rot;
+        off.chest = euler(-8.0, 0.0, 0.0) * off.chest;
+        off.head = euler(10.0, 0.0, 0.0) * off.head;
         [
             self.keyed(names[0], &[(0.0, stand), (0.5, down), (0.95, seat), (1.08, seat), (1.7, swing), (2.3, lie)]),
             self.keyed(names[1], &[(0.0, lie), (0.65, swing), (1.25, seat), (1.38, seat), (1.82, down), (2.3, stand)]),
+            // In a hurry: one move, no sitting, and up into the first step
+            self.keyed(names[2], &[(0.0, lie), (0.36, swing), (0.7, seat.mix(&down, 0.35)), (0.96, off), (1.25, stand)]),
         ]
     }
 

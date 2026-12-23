@@ -249,6 +249,8 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
     }
     let idle = all.iter().find(|c| c.name == "idle").expect("in every list").clone();
     let own = Animator::new(h, style).based(&idle.frames[0]);
+    // A mutant strikes from its fighting stance and comes back to it
+    let fighter = (cast == Cast::Mutant).then(|| Animator::new(h, style).squared());
     if style.armed {
         for c in &mut all {
             if matches!(source(cast, &c.name), Some("Idle_Loop" | WALK | RUN)) {
@@ -256,7 +258,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
             }
         }
     }
-    let ours = own.clips();
+    let ours = fighter.as_ref().unwrap_or(&own).clips();
     all.extend(ours.into_iter().filter(|c| OWN.contains(&&*c.name) && (cast == Cast::Person || c.name == "attack")));
     if cast != Cast::Mutant {
         let slow = style.walk / 1.6;
@@ -264,6 +266,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
         all.push(own.side_step("walk_right", 1.0, SIDE * slow));
     } else {
         // The library's dead shuffle at half a metre a second; what hunts the player walks, with their arms and their stoop.
+        all.extend(fighter.iter().map(Animator::fight));
         let arms = retarget::fitted(&fits, &take("", SHAMBLE, LOOP));
         let walk = all.iter_mut().find(|c| c.name == "walk").expect("listed");
         let n = walk.frames.len();
@@ -288,7 +291,7 @@ pub fn clips(h: &Human, style: Style, cast: Cast) -> Vec<Clip> {
             all.push(own.sit_ground());
             all.extend(own.sit_ground_moves());
             // A bed is got into from its side, a roll on the ground as well; from the other side the other way round.
-            for (names, height, half) in [(["bed_in", "bed_out"], BED_HEIGHT, BED_HALF), (["roll_in", "roll_out"], ROLL_HEIGHT, ROLL_HALF)] {
+            for (names, height, half) in [(["bed_in", "bed_out", "bed_up"], BED_HEIGHT, BED_HALF), (["roll_in", "roll_out", "roll_up"], ROLL_HEIGHT, ROLL_HALF)] {
                 for clip in own.bed_moves(names, &lay.frames[0], height, half) {
                     all.push(mirrored(s, &clip, &format!("{}_l", clip.name)));
                     all.push(clip);

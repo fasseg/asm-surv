@@ -407,6 +407,62 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
             ])
         }
     };
+    // Between two blows: low in front, the weight rocking, eyes on what it is after. Wolves snarl and feint, what gores
+    // lowers its head and paws the ground, a bear sways and swings its head.
+    let threat = b.looped("threat", 1.6, |t| {
+        let a = t * TAU;
+        let (s, c, quick) = (a.sin(), a.cos(), (2.0 * a).sin());
+        let mut p = b.rest();
+        match m.attack {
+            Attack::Bite => {
+                // Feints: twice a round it starts forwards and snaps
+                let feint = blip(t, 0.3, 0.12) + blip(t, 0.8, 0.12);
+                p.root = vec3(0.05 * s, -0.07 + 0.015 * quick, 0.04 + 0.03 * c - 0.09 * feint);
+                p.root_rot = euler(-5.0 + 1.5 * c, 5.0 * s, 2.5 * s);
+                p.turns = with_ears(vec![
+                    ("chest", euler(1.5 * quick, 5.0 * s, 0.0)),
+                    ("neck", euler(-12.0 + 3.0 * c + 6.0 * feint, -9.0 * s, 0.0)),
+                    ("head", euler(14.0 + 5.0 * feint, -9.0 * s, 9.0 * s)),
+                    ("jaw", euler(-20.0 - 8.0 * (3.0 * a).sin().max(0.0) + 18.0 * (blip(t, 0.36, 0.05) + blip(t, 0.86, 0.05)), 0.0, 0.0)),
+                    ("tail", euler(16.0, 7.0 * quick, 0.0)),
+                ]);
+                // A front paw comes down again a little further on
+                p.feet[0].at = vec3(0.0, 0.08, -0.07) * blip(t, 0.3, 0.1);
+                p.feet[1].at = vec3(0.0, 0.08, -0.07) * blip(t, 0.8, 0.1);
+            }
+            Attack::Gore => {
+                // The head is up where the tusks show; now and then it dips and hooks upwards
+                let (scrape, dip, toss) = (blip(t, 0.3, 0.16), blip(t, 0.66, 0.1), blip(t, 0.8, 0.1));
+                p.root = vec3(0.04 * s, -0.035 + 0.012 * quick, 0.03 + 0.03 * c);
+                p.root_rot = euler(-2.0 + c - 3.0 * dip + 4.0 * toss, 3.0 * s, 2.5 * s);
+                p.turns = with_ears(vec![
+                    ("chest", euler(1.2 * quick, 4.0 * s, 0.0)),
+                    ("neck", euler(-2.0 + 3.0 * c - 16.0 * dip + 12.0 * toss, -10.0 * s, 0.0)),
+                    ("head", euler(12.0 - 12.0 * dip + 12.0 * toss, -10.0 * s, 9.0 * s)),
+                    ("jaw", euler(-8.0 - 5.0 * quick.max(0.0) - 12.0 * toss, 0.0, 0.0)),
+                    ("tail", euler(14.0, 14.0 * quick, 0.0)),
+                ]);
+                // It paws the ground
+                p.feet[0] = Foot { at: vec3(0.0, 0.11 * (scrape * PI).sin(), -0.08 + 0.24 * scrape), heel: 0.0, toe: -18.0 * scrape };
+            }
+            Attack::Maul => {
+                let huff = blip(t, 0.25, 0.14) + blip(t, 0.75, 0.14);
+                p.root = vec3(0.09 * s, -0.04 + 0.02 * quick, 0.03 * c);
+                p.root_rot = euler(-2.0 + 2.0 * huff, 4.0 * s, 5.0 * s);
+                p.turns = vec![
+                    ("chest", euler(2.0 * quick, 5.0 * s, 0.0)),
+                    ("neck", euler(-12.0 + 3.0 * quick + 8.0 * huff, -17.0 * s, 0.0)),
+                    ("head", euler(8.0 + 6.0 * huff, -14.0 * (a - 0.5).sin(), 10.0 * s)),
+                    ("jaw", euler(-14.0 - 20.0 * huff, 0.0, 0.0)),
+                    ("ear_l", euler(-20.0, 0.0, 0.0)), ("ear_r", euler(-20.0, 0.0, 0.0)),
+                ];
+                // The paw on the side it leans away from comes off the ground and claws at the air
+                p.feet[0] = Foot { at: vec3(0.0, 0.16, -0.12) * blip(t, 0.25, 0.14), heel: 0.0, toe: -25.0 * blip(t, 0.25, 0.14) };
+                p.feet[1] = Foot { at: vec3(0.0, 0.16, -0.12) * blip(t, 0.75, 0.14), heel: 0.0, toe: -25.0 * blip(t, 0.75, 0.14) };
+            }
+        }
+        p
+    });
     let mut flinch = shifted(0.07, -0.06, 3.0, with_ears(vec![("spine", euler(0.0, 9.0, 5.0)), ("neck", euler(12.0, -16.0, 0.0)), ("head", euler(8.0, -12.0, 10.0)), ("jaw", euler(-18.0, 0.0, 0.0)), ("tail", euler(-14.0, 0.0, 0.0))]));
     flinch.root_rot = euler(3.0, 5.0, 4.0);
     let mut sway = shifted(0.04, -0.03, -1.0, with_ears(vec![("spine", euler(0.0, -4.0, -2.0)), ("neck", euler(-6.0, 6.0, 0.0)), ("head", euler(-4.0, 5.0, -4.0))]));
@@ -443,7 +499,7 @@ pub fn quadruped(b: &mut Rig, m: &Moves) {
     let die = b.keyed("die", &[
         (0.0, rest), (0.3, kneel), (0.62, side(76.0, 0.2, 0.0)), (0.74, side(89.0, 0.7, 0.02)), (0.9, side(86.0, 0.95, -0.006)), (1.25, flat.clone()), (1.4, flat),
     ]);
-    b.skeleton.clips = vec![idle, walk, run, attack, hit, die];
+    b.skeleton.clips = vec![idle, walk, run, attack, hit, die, threat];
 }
 
 #[cfg(test)]

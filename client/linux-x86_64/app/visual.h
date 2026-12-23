@@ -31,6 +31,7 @@ typedef struct rig_motion {
     float arms;                                             /* both arms at the shoulders, on top of aim */
     float crouch;                                           /* 0..1, only for bodies with that clip */
     vec3 flinch;                                            /* jolt of the chest: pitch, yaw, roll */
+    float fight;                                            /* 0..1 squared up to what it is about to strike */
     int flying;
     float fwd, right, spin;                                 /* from gait_follow: m/s ahead and to the right of where the body faces, rad/s of its turning */
 } rig_motion;

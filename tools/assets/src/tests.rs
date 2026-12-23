@@ -235,7 +235,7 @@ const MOVES: &[&str] = &[
     "reload_mag", "reload_rounds", "reload_breech", "hit_head", "hit_front", "hit_back", "hit_left", "hit_right", "knockback", "die_2", "die_3",
     "pickup", "pickup_table", "eat", "drink", "interact", "open", "work", "kneel_in", "work_kneel", "kneel_out", "chop", "plant", "water", "push", "carry", "drive",
     "sit_in", "sit", "sit_talk", "sit_out", "sit_ground", "sit_ground_in", "sit_ground_out", "lie_in", "sleep", "sleep_ground", "lie_out",
-    "bed_in", "bed_out", "bed_in_l", "bed_out_l", "roll_in", "roll_out", "roll_in_l", "roll_out_l",
+    "bed_in", "bed_out", "bed_in_l", "bed_out_l", "roll_in", "roll_out", "roll_in_l", "roll_out_l", "bed_up", "bed_up_l", "roll_up", "roll_up_l",
     "wave_l", "point_l", "salute_l", "drink_l", "eat_l", "pickup_l", "clap_one", "clap_one_l",
     "wave", "point", "cheer", "clap", "shrug", "salute", "dance", "yes", "no", "talk", "fold_arms",
 ];
@@ -257,7 +257,7 @@ fn people_have_their_moves() {
     assert_eq!(lacks(person, MOVES), Vec::<String>::new());
     assert_eq!(lacks(woman, MOVES), Vec::<String>::new());
     assert_eq!(lacks(heavy, &["walk_back", "walk_left", "walk_right", "run_back", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
-    assert_eq!(lacks(mutant, &["scratch", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
+    assert_eq!(lacks(mutant, &["scratch", "fight", "hit_back", "hit_left", "hit_right", "die_2", "die_3"]), Vec::<String>::new());
     for s in people() {
         assert_eq!(s.bones[0].name, "hips", "{}", s.name);
         for c in &s.clips {

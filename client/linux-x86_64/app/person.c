@@ -167,7 +167,9 @@ static void creature_asks(rig *r, int skeleton, int clip) {
     /* Every other one of those that can claws with both hands */
     if (clip == CLIP_ATTACK && (!(p->who & 1) || !(c = skeleton_clip(skeleton, "scratch")))) c = skeleton_clip(skeleton, "attack");
     if (clip == CLIP_HIT) c = skeleton_clip(skeleton, "hit");
-    p->upper = (rig_part){ c, r->time };
+    /* Between two blows it stays squared up to its prey, on its own clock */
+    const int tense = !c && clip != CLIP_DIE && r->motion.fight > 0.5f && (c = skeleton_clip(skeleton, "fight"));
+    p->upper = (rig_part){ c, tense ? p->idle_time : r->time };
     p->legs = 1;
     p->shut = clip == CLIP_DIE;
     p->brows = clip == CLIP_HIT ? 8 : 0;

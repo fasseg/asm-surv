@@ -443,6 +443,21 @@ fn crawler_clips(b: &mut Rig) {
         ];
         p
     });
+    // Between two blows: reared a little, the front legs up and feeling for the prey, the jaws working
+    let threat = b.looped("threat", 1.2, |t| {
+        let a = t * TAU;
+        let (s, c, quick) = (a.sin(), a.cos(), (3.0 * a).sin());
+        let mut p = b.rest();
+        p.root = vec3(0.04 * s, 0.03 + 0.02 * (2.0 * a).sin(), 0.05 + 0.03 * c);
+        p.root_rot = euler(8.0 + 3.0 * c, 6.0 * s, 4.0 * s);
+        p.feet[0].at = vec3(0.04, 0.22 + 0.12 * s, -0.12 - 0.08 * c);
+        p.feet[1].at = vec3(-0.04, 0.22 - 0.12 * s, -0.12 + 0.08 * c);
+        p.turns = vec![
+            ("neck", euler(4.0, 9.0 * s, 0.0)), ("head", euler(8.0 + 4.0 * quick, 10.0 * s, 8.0 * c)),
+            ("jaw", euler(-24.0 - 18.0 * quick.max(0.0), 0.0, 0.0)), ("tail", euler(24.0, 18.0 * s, 0.0)), ("tail_tip", euler(26.0, 26.0 * c, 0.0)),
+        ];
+        p
+    });
     let (walk, run) = (cycle(b, "walk", &gait(0.5, 1.6, 0.09), 5.0), cycle(b, "run", &gait(0.24, 5.4, 0.12), 8.0));
     let rest = b.rest();
     let pose = |root: Vec3, pitch: f32, turns: Vec<(&'static str, glam::Quat)>| {
@@ -485,7 +500,7 @@ fn crawler_clips(b: &mut Rig) {
     jump.root_rot = euler(0.0, 0.0, 75.0);
     jump.floating = 0.8;
     let die = b.keyed("die", &[(0.0, rest), (0.2, jump), (0.42, over(0.1, 0.0)), (0.6, over(0.75, 0.0)), (0.72, over(0.55, 0.0)), (1.05, over(1.0, 0.0)), (1.3, over(1.0, 0.0))]);
-    b.skeleton.clips = vec![idle, walk, run, attack, hit, die];
+    b.skeleton.clips = vec![idle, walk, run, attack, hit, die, threat];
 }
 
 fn hull(body: &Sculpture, cell: f32) -> MeshData {

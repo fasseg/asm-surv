@@ -372,7 +372,11 @@ static void rig_sample(const rig *r, int skeleton, int clip, float time, bone_po
     if (walk < 1 || !any) {
         /* Rotors turn as one, everything else breathes at its own pace */
         const float t = r->motion.flying && idle ? r->phase * (float)idle->frame_count / 30 : time;
-        pose_sample(skeleton, idle, t, any ? other : local);
+        bone_pose *still = any ? other : local, tense[MAX_BONES_PER_RIG];
+        pose_sample(skeleton, idle, t, still);
+        /* Nothing stands around in front of what it is about to bite */
+        const pak_clip *threat = r->motion.fight > 0.01f ? skeleton_clip(skeleton, "threat") : 0;
+        if (threat) { pose_sample(skeleton, threat, time, tense); pose_blend(still, tense, bones, smoothf(0, 1, r->motion.fight)); }
         if (any) pose_blend(local, other, bones, 1 - walk);
     }
     if (r->motion.crouch > 0.01f) {
