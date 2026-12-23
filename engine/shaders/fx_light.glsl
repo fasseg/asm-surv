@@ -98,15 +98,16 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     // Indoors the sky's light comes through openings, from no side in particular
     const vec4 indoor = indoorLight(fx, s.pos, s.geoN);
     const vec3 around = vec3(fx.state.v[ST_AMBIENT_MEAN], fx.state.v[ST_AMBIENT_MEAN + 1], fx.state.v[ST_AMBIENT_MEAN + 2]);
-    const vec3 up = mix(around, ambientCube(fx, s.n), indoor.a) * indoor.a + indoor.rgb;
+    const float sky = indoor.a * fx.env.ambient;
+    const vec3 up = mix(around, ambientCube(fx, s.n), indoor.a) * sky + indoor.rgb;
     if (fx.gfx.debugView == 8) return vec3(indoor.a) * 0.5 + indoor.rgb;
     const vec3 rd = reflect(-s.v, s.n);
     // Reflections see the sky, the clouds and the lit ground, blurred as the surface is rough
-    const vec3 mirror = (envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0)) * indoor.a + indoor.rgb;
+    const vec3 mirror = (envMap(rd, s.roughness) + fx.env.flash * vec3(0.6, 0.7, 1.0)) * sky + indoor.rgb;
     const float specAo = clamp(pow(nv + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     // Baked occlusion is from the sky: light that is already inside loses less to it
     const float ao = max(s.ao, 0.3 - 0.3 * indoor.a);
-    vec3 color = s.emissive + (diffuse * up * ao + mirror * (f0 * ab.x + ab.y) * specAo) * fx.env.ambient;
+    vec3 color = s.emissive + diffuse * up * ao + mirror * (f0 * ab.x + ab.y) * specAo;
 
     const float nl = dot(s.n, g.sunDir);
     if (nl > 0.0 || s.translucent > 0.0) {

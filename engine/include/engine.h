@@ -171,7 +171,7 @@ void eng_gpu_memory_get(eng_gpu_memory *out);  /* asks the driver: for a command
 void eng_gpu_memory_limit(uint64_t bytes);
 
 typedef struct eng_env {             /* the world's look, read every frame. Colours are linear */
-    float sun_color[3], ambient;     /* light of whatever eng_sun_set points at: sun or moon */
+    float sun_color[3], ambient;     /* light of whatever eng_sun_set points at: sun or moon. ambient scales the sky's light, 1 as its picture is */
     float fog_color[3], fog_density; /* density per metre at fog_base */
     float fog_falloff, fog_base, cloud_cover, cloud_dark;
     float wind[2], wind_strength, water_level;

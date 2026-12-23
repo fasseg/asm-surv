@@ -1179,14 +1179,18 @@ static void env_frame(const sim *s, float dt, int snap) {
         l = v3_norm(l);
         eng_sun_set((const float[3]){ l.x, l.y, l.z });
     } else {
-        const float k = 1.1f * smoothf(-0.03f, -0.25f, h) * (1 - 0.85f * gloom);
+        /* The moon is up early and well above the horizon: a low one leaves the ground in the dark and all in long
+           shadows. It lights the ground the same all night, however high it stands */
+        const vec3 moon = v3_norm(v3(-dir.x, clampf(-dir.y, 0.6f, 0.75f), -dir.z + 0.3f));
+        const float k = 0.7f * smoothf(-0.03f, -0.14f, h) * (1 - 0.85f * gloom) * 0.85f / moon.y;
         e->sun_color[0] = k * 0.62f; e->sun_color[1] = k * 0.78f; e->sun_color[2] = k * 1.1f;
-        const vec3 moon = v3_norm(v3(-dir.x, maxf(-dir.y, 0.25f), -dir.z + 0.3f));
         eng_sun_set((const float[3]){ moon.x, moon.y, moon.z });
     }
     e->sky_sun[0] = dir.x; e->sky_sun[1] = dir.y; e->sky_sun[2] = dir.z;
     e->stars = smoothf(-0.02f, -0.2f, h) * (1 - gloom);
-    e->ambient = 1;
+    /* With the sun low and gone the sky lights the ground more than its picture says: dusk is not darker than night,
+       and by night what the moon does not reach is still seen, the own hands too */
+    e->ambient = 1 + 2.5f * smoothf(0.3f, -0.2f, h);
     ease(&e->fog_density, fogs[b] + w->rain * 0.0035f + w->dust * 0.035f + w->snow * 0.022f + (w->kind == WEATHER_OVERCAST ? 0.001f : 0) + 0.0015f * low, t);
     ease(&e->fog_falloff, lerpf(b == BIOME_MARSH ? 0.09f : 0.025f, 0.006f, maxf(w->dust, w->snow)), t);
     e->fog_base = 0;
