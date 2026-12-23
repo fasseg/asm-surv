@@ -47,7 +47,7 @@ pub fn render(model: &Model, previews: &Previews) -> Vec<u8> {
     let to_view = basis.transpose();
     let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     // Hands are far apart in the bind pose, one glove is enough.
-    let shown = |p: &Vec3| !["wear_gloves", "wear_gauntlets"].contains(&model.name.as_str()) || p.x > 0.0;
+    let shown = |p: &Vec3| !["wear_gloves", "wear_gauntlets"].iter().any(|n| model.name.starts_with(n)) || p.x > 0.0;
     for p in model.parts.iter().flat_map(|p| &p.mesh.pos).filter(|p| shown(p)) {
         let v = to_view * *p;
         (lo, hi) = (lo.min(v), hi.max(v));

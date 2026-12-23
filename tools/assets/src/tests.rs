@@ -108,9 +108,9 @@ fn skeletons_and_clips_are_complete() {
         }
         let player = m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");
         if player {
-            // human.c colours these by their place
-            let first: Vec<&str> = m.parts.iter().take(3).map(|p| Mat::get(p.mat).name.trim_end_matches("_w")).collect();
-            assert_eq!(first, ["0_shirt", "1_iris", "2_face_hair"], "{}", m.name);
+            // human.c colours these and leaves them out by their place
+            let first: Vec<&str> = m.parts.iter().take(8).map(|p| Mat::get(p.mat).name.trim_end_matches("_w")).collect();
+            assert_eq!(first, ["0_shirt", "1_iris", "2_face_hair", "eyes_white", "human_teeth", "human_tongue", "mouth", "shoes_1"], "{}", m.name);
         }
         if m.name.starts_with("hair_") {
             assert_eq!(m.parts.len(), 1, "{}", m.name);
@@ -124,6 +124,20 @@ fn skeletons_and_clips_are_complete() {
             assert!(s.bones.len() >= body.len() && s.bones.iter().zip(body).all(|(a, b)| a.name == b.name), "{}", m.name);
             let wearer = if m.name.ends_with("_w") { chars::WOMAN } else { chars::BIPED };
             assert!(m.name.starts_with("wear_coat") || m.skeleton == Some(wearer), "{}", m.name);
+        }
+    }
+}
+
+#[test]
+fn styles_change_something() {
+    for def in crate::defs::load().unwrap() {
+        let name = def.name.strip_suffix("_w").unwrap_or(&def.name);
+        let Some((base, _)) = name.split_once('-') else { continue };
+        let style = crate::models::wear::style(name);
+        assert!(!style.is_empty(), "{name} looks like {base}");
+        let used: Vec<String> = crate::models::raw(base).parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect();
+        for (from, _) in style {
+            assert!(used.iter().any(|u| u == from), "{name}: {base} has no {from}, only {used:?}");
         }
     }
 }

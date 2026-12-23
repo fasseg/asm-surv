@@ -327,7 +327,7 @@ item gunpowder {
 item steel_ingot {
   name "Steel ingot"
   desc "Iron with the right breath of carbon."
-  model item_ingot
+  model item_ingot_steel
   weight 0.8
   kind material
   era industrial
@@ -413,7 +413,7 @@ item lithium_ore {
 item lithium {
   name "Lithium"
   desc "Soft metal salt for cells. Keep it from water."
-  model item_powder
+  model item_lithium
   weight 0.2
   kind material
   era electronic
@@ -442,7 +442,7 @@ item titanium_ingot {
 item carbon_fiber {
   name "Carbon fibre"
   desc "Threads stronger than steel."
-  model item_cloth
+  model item_carbon_fiber
   weight 0.1
   kind material
   era electronic
@@ -461,7 +461,7 @@ item uranium_ore {
 item deuterium {
   name "Deuterium"
   desc "Heavy hydrogen, the fuel of small suns."
-  model item_rod
+  model item_deuterium
   weight 0.5
   kind material
   era fusion
@@ -471,7 +471,7 @@ item deuterium {
 item superalloy_ingot {
   name "Superalloy ingot"
   desc "Titanium, steel and patience at 3000 degrees."
-  model item_ingot_titanium
+  model item_ingot_super
   weight 0.6
   kind material
   era fusion
@@ -480,7 +480,7 @@ item superalloy_ingot {
 item nanoweave {
   name "Nanoweave"
   desc "Fabric that hardens when struck."
-  model item_cloth
+  model item_nanoweave
   weight 0.1
   kind material
   era fusion
@@ -583,7 +583,7 @@ item filter_basic {
 item electronic_scrap {
   name "Electronic scrap"
   desc "Dead boards with live parts."
-  model item_circuit
+  model item_scrap_boards
   weight 0.3
   kind component
   era scrap
@@ -592,7 +592,7 @@ item electronic_scrap {
 item climate_part_1 {
   name "Woven intake lining"
   desc "Climate station repair 1: keeps grit out of the main intake."
-  model item_cloth
+  model item_intake_lining
   weight 6
   kind component
   era stone
@@ -603,7 +603,7 @@ item climate_part_1 {
 item climate_part_2 {
   name "Condenser coil"
   desc "Climate station repair 2: copper coils that draw water from the air."
-  model item_wire
+  model item_condenser
   weight 10
   kind component
   era scrap
@@ -614,7 +614,7 @@ item climate_part_2 {
 item steel_plate {
   name "Steel plate"
   desc "Rolled flat and stamped true."
-  model item_plate
+  model item_plate_steel
   weight 1.2
   kind component
   era industrial
@@ -641,7 +641,7 @@ item electric_motor {
 item engine {
   name "Combustion engine"
   desc "Burns fuel, makes noise, does work."
-  model item_motor
+  model item_engine
   weight 8
   kind component
   era industrial
@@ -660,7 +660,7 @@ item lens {
 item heating_element {
   name "Heating element"
   desc "A coil that glows."
-  model item_wire
+  model item_heating_element
   weight 0.3
   kind component
   era industrial
@@ -669,7 +669,7 @@ item heating_element {
 item insulation {
   name "Insulation"
   desc "Fibre and foam against heat and cold."
-  model item_cloth
+  model item_insulation
   weight 0.2
   kind component
   era industrial
@@ -678,7 +678,7 @@ item insulation {
 item climate_part_3 {
   name "Pressure regulator"
   desc "Climate station repair 3: steel valves for the stratospheric duct."
-  model item_box
+  model item_regulator
   weight 14
   kind component
   era industrial
@@ -698,7 +698,7 @@ item circuit_basic {
 item circuit_advanced {
   name "Integrated circuit"
   desc "Thousands of switches on one chip."
-  model item_circuit
+  model item_chip
   weight 0.1
   kind component
   era electronic
@@ -707,7 +707,7 @@ item circuit_advanced {
 item processor {
   name "Processor"
   desc "Thinks faster than you do."
-  model item_circuit
+  model item_processor
   weight 0.1
   kind component
   era electronic
@@ -716,7 +716,7 @@ item processor {
 item capacitor {
   name "Capacitor"
   desc "Holds a charge and lets go all at once."
-  model item_cell
+  model item_capacitor
   weight 0.2
   kind component
   era electronic
@@ -725,7 +725,7 @@ item capacitor {
 item magnet_coil {
   name "Magnet coil"
   desc "Wound tight for coilguns and motors."
-  model item_wire
+  model item_magnet_coil
   weight 0.6
   kind component
   era electronic
@@ -743,7 +743,7 @@ item sensor {
 item laser_diode {
   name "Laser diode"
   desc "Coherent light from a crumb of crystal."
-  model item_circuit
+  model item_laser_diode
   weight 0.1
   kind component
   era electronic
@@ -752,7 +752,7 @@ item laser_diode {
 item servo {
   name "Servo"
   desc "Precise muscle for machines and frames."
-  model item_motor
+  model item_servo
   weight 0.8
   kind component
   era electronic
@@ -761,7 +761,7 @@ item servo {
 item filter_advanced {
   name "Membrane filter"
   desc "Stops spores, toxins and fine dust."
-  model item_filter
+  model item_filter_membrane
   weight 0.2
   kind component
   era electronic
@@ -770,7 +770,7 @@ item filter_advanced {
 item titanium_plate {
   name "Titanium plate"
   desc "Light armour stock."
-  model item_plate
+  model item_plate_titanium
   weight 0.7
   kind component
   era electronic
@@ -779,7 +779,7 @@ item titanium_plate {
 item composite_plate {
   name "Composite plate"
   desc "Layered carbon, stiff and light."
-  model item_plate
+  model item_plate_composite
   weight 0.5
   kind component
   era electronic
@@ -788,7 +788,7 @@ item composite_plate {
 item climate_part_4 {
   name "Control matrix"
   desc "Climate station repair 4: the mind that steers the cloud fleet."
-  model item_circuit
+  model item_control_matrix
   weight 8
   kind component
   era electronic
@@ -799,7 +799,7 @@ item climate_part_4 {
 item superconductor {
   name "Superconductor"
   desc "Current without loss."
-  model item_wire
+  model item_superconductor
   weight 0.3
   kind component
   era fusion
@@ -808,7 +808,7 @@ item superconductor {
 item plasma_core {
   name "Plasma core"
   desc "A bottled storm."
-  model item_cell
+  model item_plasma_core
   weight 1
   kind component
   era fusion
@@ -827,7 +827,7 @@ item fuel_rod {
 item climate_part_5 {
   name "Atmospheric fusion core"
   desc "Climate station repair 5: power to turn the sky around."
-  model item_cell
+  model item_fusion_core
   weight 20
   kind component
   era fusion
@@ -880,7 +880,7 @@ item blade {
 item spear_head {
   name "Spear head"
   desc "Leaf-shaped and mean."
-  model item_blade
+  model item_spear_head
   weight 0.3
   kind part
   era scrap
@@ -910,7 +910,7 @@ item wooden_haft {
 item wrapped_grip {
   name "Wrapped grip"
   desc "Cord and hide over wood."
-  model item_cloth
+  model item_wrapped_grip
   weight 0.1
   kind part
   era stone
@@ -921,7 +921,7 @@ item wrapped_grip {
 item barbs {
   name "Bone barbs"
   desc "Tears on the way out."
-  model bone_pile
+  model item_barbs
   weight 0.1
   kind part
   era stone
@@ -933,7 +933,7 @@ item barbs {
 item steel_haft {
   name "Steel haft"
   desc "Hollow, wrapped and hard to break."
-  model item_haft
+  model item_haft_steel
   weight 0.7
   kind part
   era industrial
@@ -957,7 +957,7 @@ item polymer_grip {
 item composite_haft {
   name "Composite haft"
   desc "Swings like it is not there."
-  model item_haft
+  model item_haft_composite
   weight 0.3
   kind part
   era electronic
@@ -970,7 +970,7 @@ item composite_haft {
 item pipe_barrel {
   name "Pipe barrel"
   desc "Plumbing with ambitions."
-  model item_pipe
+  model item_pipe_barrel
   weight 0.8
   kind part
   era scrap
@@ -982,7 +982,7 @@ item pipe_barrel {
 item crude_receiver {
   name "Crude receiver"
   desc "Nail, spring and hope."
-  model item_receiver
+  model item_receiver_crude
   weight 0.7
   kind part
   era scrap
@@ -1003,7 +1003,7 @@ item rifled_barrel {
 item heavy_barrel {
   name "Heavy barrel"
   desc "Long, stiff and slow to heat."
-  model item_barrel
+  model item_barrel_heavy
   weight 1.9
   kind part
   era industrial
@@ -1026,7 +1026,7 @@ item steel_receiver {
 item auto_receiver {
   name "Automatic receiver"
   desc "Keeps going while you hold on."
-  model item_receiver
+  model item_receiver_auto
   weight 1.3
   kind part
   era industrial
@@ -1061,7 +1061,7 @@ item suppressor {
 item extended_magazine {
   name "Extended magazine"
   desc "More before you need more."
-  model item_box
+  model item_magazine
   weight 0.4
   kind part
   era industrial
@@ -1085,7 +1085,7 @@ item holo_sight {
 item energy_receiver {
   name "Energy receiver"
   desc "Feeds a weapon from a cell."
-  model item_circuit
+  model item_energy_receiver
   weight 0.9
   kind part
   era electronic
@@ -1095,7 +1095,7 @@ item energy_receiver {
 item coil_barrel {
   name "Coil barrel"
   desc "Magnets in sequence."
-  model item_wire
+  model item_coil_barrel
   weight 1.6
   kind part
   era electronic
@@ -1105,7 +1105,7 @@ item coil_barrel {
 item focus_barrel {
   name "Focusing barrel"
   desc "Mirrors and lenses in a sealed tube."
-  model item_barrel
+  model item_barrel_focus
   weight 0.9
   kind part
   era electronic
@@ -1139,7 +1139,7 @@ item energy_cell {
 item cell_dense {
   name "High-density cell"
   desc "Two and a half times the charge."
-  model item_cell
+  model item_cell_dense
   weight 0.5
   kind part
   era fusion
@@ -1151,7 +1151,7 @@ item cell_dense {
 item cell_fusion {
   name "Micro-fusion cell"
   desc "A thumb-sized power plant."
-  model item_cell
+  model item_cell_fusion
   weight 0.8
   kind part
   era fusion
@@ -1632,7 +1632,7 @@ item pipe_pistol {
 item scattergun {
   name "Pipe scattergun"
   desc "Two pipes and a prayer."
-  model wpn_shotgun
+  model wpn_shotgun-pipe
   weight 1.4
   kind weapon
   era scrap
@@ -2235,7 +2235,7 @@ item rocket {
 item rail_slug {
   name "Rail slug"
   desc "A dart of superalloy."
-  model item_ingot
+  model item_rail_slug
   weight 0.15
   kind ammo
   era fusion
@@ -2262,7 +2262,7 @@ item hood_fiber {
 item hood_fur {
   name "Fur hood"
   desc "Warm ears, poor hearing."
-  model wear_hood
+  model wear_hood-fur
   weight 0.6
   kind wearable
   wear head
@@ -2277,7 +2277,7 @@ item hood_fur {
 item helmet_bone {
   name "Bone helmet"
   desc "Scares deer. Stops a claw."
-  model wear_helmet_scrap
+  model wear_helmet_scrap-bone
   weight 1.1
   kind wearable
   wear head
@@ -2315,7 +2315,7 @@ item helmet_combat {
 item helmet_lamp {
   name "Miner's helmet"
   desc "Light where you look."
-  model wear_helmet_combat
+  model wear_helmet_combat-lamp
   weight 1.3
   kind wearable
   wear head
@@ -2328,7 +2328,7 @@ item helmet_lamp {
 item helmet_composite {
   name "Composite helmet"
   desc "Half the weight, all the comfort."
-  model wear_helmet_combat
+  model wear_helmet_combat-composite
   weight 0.9
   kind wearable
   wear head
@@ -2387,7 +2387,7 @@ item goggles {
 item dust_mask {
   name "Filter mask"
   desc "Charcoal and cloth, tied tight."
-  model wear_bandana
+  model wear_bandana-filter
   weight 0.2
   kind wearable
   wear face
@@ -2415,7 +2415,7 @@ item gasmask {
 item respirator {
   name "Membrane respirator"
   desc "Clean air for days."
-  model wear_gasmask
+  model wear_gasmask-membrane
   weight 0.5
   kind wearable
   wear face
@@ -2430,7 +2430,7 @@ item respirator {
 item night_goggles {
   name "Night goggles"
   desc "The dark turns green."
-  model wear_goggles
+  model wear_goggles-night
   weight 0.4
   kind wearable
   wear face
@@ -2443,7 +2443,7 @@ item night_goggles {
 item tunic_fiber {
   name "Woven tunic"
   desc "Light and airy."
-  model wear_vest
+  model wear_vest-fiber
   weight 0.5
   kind wearable
   wear torso
@@ -2457,7 +2457,7 @@ item tunic_fiber {
 item vest_hide {
   name "Hide vest"
   desc "Stiff leather over the ribs."
-  model wear_vest
+  model wear_vest-hide
   weight 1.6
   kind wearable
   wear torso
@@ -2470,7 +2470,7 @@ item vest_hide {
 item coat_fur {
   name "Fur coat"
   desc "For the Frost. Not for running."
-  model wear_coat
+  model wear_coat-fur
   weight 3.2
   kind wearable
   wear torso
@@ -2501,7 +2501,7 @@ item coat_dust {
 item coat_rain {
   name "Rubber raincoat"
   desc "Acid beads and rolls off."
-  model wear_coat
+  model wear_coat-rain
   weight 1.6
   kind wearable
   wear torso
@@ -2531,7 +2531,7 @@ item armor_scrap {
 item coat_insulated {
   name "Insulated parka"
   desc "Foam and cloth against a blizzard."
-  model wear_coat
+  model wear_coat-parka
   weight 2.4
   kind wearable
   wear torso
@@ -2580,7 +2580,7 @@ item hazmat_suit {
 item armor_composite {
   name "Composite armour"
   desc "Stops rifles, forgives sprints."
-  model wear_plate_armor
+  model wear_plate_armor-composite
   weight 5
   kind wearable
   wear torso
@@ -2595,7 +2595,7 @@ item armor_composite {
 item suit_cooling {
   name "Cooling suit"
   desc "Pumped water against the Scorch."
-  model wear_hazmat
+  model wear_hazmat-cooling
   weight 3
   kind wearable
   wear torso
@@ -2610,7 +2610,7 @@ item suit_cooling {
 item suit_nano {
   name "Nanoweave suit"
   desc "Thin as a shirt until it is hit."
-  model wear_vest
+  model wear_vest-nano
   weight 1.5
   kind wearable
   wear torso
@@ -2649,7 +2649,7 @@ item exosuit {
 item hand_wraps {
   name "Hand wraps"
   desc "Saves a few blisters."
-  model wear_gloves
+  model wear_gloves-wraps
   weight 0.1
   kind wearable
   wear hands
@@ -2687,7 +2687,7 @@ item gauntlets_scrap {
 item gloves_insulated {
   name "Insulated gloves"
   desc "Warm to well below zero."
-  model wear_gloves
+  model wear_gloves-wool
   weight 0.4
   kind wearable
   wear hands
@@ -2702,7 +2702,7 @@ item gloves_insulated {
 item gloves_hazmat {
   name "Sealed gloves"
   desc "Taped at the wrist."
-  model wear_gloves
+  model wear_gloves-sealed
   weight 0.4
   kind wearable
   wear hands
@@ -2717,7 +2717,7 @@ item gloves_hazmat {
 item gauntlets_power {
   name "Power gauntlets"
   desc "A grip like a vice."
-  model wear_gauntlets
+  model wear_gauntlets-power
   weight 1.6
   kind wearable
   wear hands
@@ -2733,7 +2733,7 @@ item gauntlets_power {
 item trousers_fiber {
   name "Woven trousers"
   desc "Mostly holes, politely arranged."
-  model wear_trousers
+  model wear_trousers-fiber
   weight 0.4
   kind wearable
   wear legs
@@ -2747,7 +2747,7 @@ item trousers_fiber {
 item trousers_hide {
   name "Hide trousers"
   desc "Thorns give up first."
-  model wear_trousers
+  model wear_trousers-hide
   weight 1.2
   kind wearable
   wear legs
@@ -2789,7 +2789,7 @@ item trousers_insulated {
 item greaves_combat {
   name "Combat leg armour"
   desc "Knee plates that bend with you."
-  model wear_leg_armor
+  model wear_leg_armor-combat
   weight 3
   kind wearable
   wear legs
@@ -2803,7 +2803,7 @@ item greaves_combat {
 item exo_legs {
   name "Exo leg frame"
   desc "Run all day, carry a fridge."
-  model wear_leg_armor
+  model wear_leg_armor-exo
   weight 5
   kind wearable
   wear legs
@@ -2820,7 +2820,7 @@ item exo_legs {
 item sandals {
   name "Fibre sandals"
   desc "Hot sand, cool feet."
-  model wear_boots
+  model wear_boots-fiber
   weight 0.2
   kind wearable
   wear feet
@@ -2864,7 +2864,7 @@ item boots_rubber {
 item boots_insulated {
   name "Insulated boots"
   desc "Toes stay attached."
-  model wear_boots
+  model wear_boots-wool
   weight 1.3
   kind wearable
   wear feet
@@ -2879,7 +2879,7 @@ item boots_insulated {
 item boots_combat {
   name "Combat boots"
   desc "Steel toes, long miles."
-  model wear_boots
+  model wear_boots-combat
   weight 1.5
   kind wearable
   wear feet
@@ -2894,7 +2894,7 @@ item boots_combat {
 item boots_exo {
   name "Exo boots"
   desc "Springs in every step."
-  model wear_boots_sealed
+  model wear_boots_sealed-exo
   weight 2
   kind wearable
   wear feet
@@ -2911,7 +2911,7 @@ item boots_exo {
 item basket {
   name "Back basket"
   desc "Woven, light, creaking."
-  model wear_backpack_small
+  model wear_backpack_small-basket
   weight 0.8
   kind wearable
   wear back
@@ -2923,7 +2923,7 @@ item basket {
 item pack_hide {
   name "Hide pack"
   desc "Room for a deer and the tools to thank it."
-  model wear_backpack_small
+  model wear_backpack_small-hide
   weight 1.4
   kind wearable
   wear back
@@ -3458,7 +3458,7 @@ item old_book {
 item lab_notes {
   name "Lab notes"
   desc "Climate station staff, last winter."
-  model item_book
+  model item_lab_notes
   weight 0.1
   kind misc
   era industrial
@@ -3468,7 +3468,7 @@ item lab_notes {
 item data_drive {
   name "Data drive"
   desc "Terabytes from a drowned world."
-  model item_circuit
+  model item_data_drive
   weight 0.1
   kind misc
   era electronic
@@ -3478,7 +3478,7 @@ item data_drive {
 item drone_brain {
   name "Drone brain"
   desc "Still humming its last order."
-  model item_circuit
+  model item_drone_brain
   weight 0.4
   kind misc
   era electronic

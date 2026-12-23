@@ -79,7 +79,8 @@ thing held_find(int model, xform *inside, float *size) {
     static const char *const flat[] = { "grip_flat_03", "grip_flat_08", "grip_flat_14", "grip_flat_20", "grip_flat_26" };
     const pak_model *m = &g_assets.models[model];
     *inside = at(0, 0, 0); *size = 1;
-    for (size_t i = 0; i < COUNT(things); i++) if (!strcmp(things[i].model, m->name)) {
+    const size_t kind = strcspn(m->name, "-");                  /* wpn_shotgun-pipe is held like wpn_shotgun */
+    for (size_t i = 0; i < COUNT(things); i++) if (!strncmp(things[i].model, m->name, kind) && !things[i].model[kind]) {
         thing k = things[i];
         if (has_clip(k.model)) { k.right = k.model; if (k.left && k.style != HOLD_BOW) k.left = k.model; }
         return k;

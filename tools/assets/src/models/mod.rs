@@ -12,12 +12,13 @@ pub mod hairline;
 mod finds;
 mod items;
 mod nature;
+mod parts;
 mod ruins;
 mod shell;
 mod structures;
 mod supplies;
 mod vehicles;
-mod wear;
+pub mod wear;
 mod weapons;
 
 use rayon::prelude::*;
@@ -39,7 +40,7 @@ pub struct Set {
 type Builder = fn(&mut B, &str) -> bool;
 
 /// Categories in order, each returns false for names it does not know.
-const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build, finds::build, supplies::build];
+const BUILDERS: &[Builder] = &[structures::build, weapons::build, items::build, chars::build, animals::build, nature::build, ruins::build, devices::build, wear::build, furniture::build, arms::build, finds::build, supplies::build, parts::build];
 /// Structures, ruins, devices and furniture, with the share of triangles that shading may add. Bases repeat their pieces often.
 const WEATHERED: [(usize, f32); 4] = [(0, 0.5), (6, 1.0), (7, 0.7), (9, 0.3)];
 
@@ -50,6 +51,10 @@ fn painted(name: &str) -> Option<Options> {
     }
     if let Some((size, paint, version)) = wear::paint(name) {
         return Some(Options { near: false, paint: Some((paint, version)), ..Options::new(size, 0.8) });
+    }
+    // Posed parts of several materials, a draw each for everybody who wears them
+    if matches!(name, "wear_gauntlets" | "wear_leg_armor") {
+        return Some(Options { near: false, ..Options::new(1024, 0.8) });
     }
     // Scans with textures of their own are left out by the baker.
     let (size, wear) = match name {
@@ -86,7 +91,8 @@ pub fn build_all(names: &[&str]) -> Set {
             // Hers are made from his
             let hers = name.strip_prefix("wear_").is_some_and(|n| n.ends_with("_w") && n != "jeans_w");
             let name = &if hers { &name[..name.len() - 2] } else { *name };
-            let mut b = B::new(name);
+            let (base, style) = name.split_once('-').map_or((*name, &[][..]), |n| (n.0, wear::style(name)));
+            let mut b = B::new(base);
             if let Some(id) = name.strip_prefix("scan:") {
                 // For looking at the sources in previews
                 b.scan(id, &[], 20000, glam::Affine3A::IDENTITY);
@@ -94,7 +100,7 @@ pub fn build_all(names: &[&str]) -> Set {
             }
             let builder = (0..BUILDERS.len()).find(|i| {
                 b.wear = if WEATHERED.iter().any(|w| w.0 == *i) { 0.8 } else { 0.0 };
-                BUILDERS[*i](&mut b, name)
+                BUILDERS[*i](&mut b, base)
             });
             if builder.is_none() {
                 eprintln!("warning: {name} is a stand-in");
@@ -102,6 +108,7 @@ pub fn build_all(names: &[&str]) -> Set {
                 stand_in(&mut b, boxes);
             }
             let mut model = b.finish(name);
+            wear::restyle(&mut model, style);
             if std::env::var_os("ASSETS_COUNT").is_some() {
                 let list: Vec<String> = model.parts.iter().map(|p| format!("{} {}", crate::mats::Mat::get(p.mat).name, p.mesh.idx.len() / 3)).collect();
                 eprintln!("{name}: {} before weathering: {}", model.triangles(), list.join(", "));
@@ -110,7 +117,7 @@ pub fn build_all(names: &[&str]) -> Set {
             if let Some(&(_, spend)) = WEATHERED.iter().find(|w| Some(w.0) == builder) {
                 crate::bake::weather(&mut model, spend);
             }
-            if let Some(o) = painted(name) {
+            if let Some(o) = painted(base) {
                 worn::bake(&mut model, o);
             }
             if hers {

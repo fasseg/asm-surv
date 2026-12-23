@@ -9,6 +9,8 @@ use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 use super::chars::{BIPED, CAST, WOMAN, on_bone};
 use crate::worn::{Paint, Touch};
 use crate::noise::{fbm, noise};
+use crate::scan::simplify;
+use crate::mats::Mat;
 use crate::human::{FACE, Human, hand_bones};
 use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
@@ -33,7 +35,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wear_plate_armor" => plates(b, h),
         "wear_hazmat" => hazmat(b, h),
         "wear_exosuit" => exosuit(b, h),
-        "wear_gloves" => gloves(b, h, "leather_dark", 0.004),
+        "wear_gloves" => gloves(b, h, "leather", 0.004),
         "wear_gauntlets" => gauntlets(b, h),
         "wear_trousers" => trousers(b, h),
         "wear_leg_armor" => leg_armor(b, h),
@@ -76,6 +78,65 @@ pub fn build(b: &mut B, name: &str) -> bool {
 }
 
 /// Texture size and painting of what is sewn.
+/// `wear_coat-fur` is the coat in other materials, on the same mesh. An empty name leaves that part away.
+pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
+    match name {
+        "wear_vest-fiber" => &[("canvas_olive", "burlap"), ("canvas_grey", "rope"), ("canvas_tan", "linen"), ("plastic_black", "")],
+        "wear_vest-hide" => &[("canvas_olive", "leather_tan"), ("canvas_grey", "leather_dark"), ("canvas_tan", "fur_brown"), ("plastic_black", "")],
+        "wear_vest-nano" => &[("canvas_olive", "neoprene"), ("canvas_grey", "composite_dark"), ("canvas_tan", "glow_cyan"), ("plastic_black", "composite")],
+        "wear_coat-fur" => &[("leather_tan", "fur_dark")],
+        "wear_coat-rain" => &[("leather_tan", "plastic_yellow"), ("leather_dark", "rubber"), ("brass", "plastic_black")],
+        "wear_coat-parka" => &[("leather_tan", "linen_red"), ("leather_dark", "canvas_grey"), ("brass", "steel_dark")],
+        "wear_gloves-wraps" => &[("leather", "linen"), ("steel_dark", "")],
+        "wear_gloves-wool" => &[("leather", "wool_grey")],
+        "wear_gloves-sealed" => &[("leather", "plastic_yellow"), ("steel_dark", "plastic_black")],
+        "wear_boots-fiber" => &[("leather", "burlap"), ("rubber", "straw")],
+        "wear_boots-wool" => &[("leather", "wool_grey")],
+        "wear_boots-combat" => &[("leather", "leather_dark"), ("rope", "plastic_black")],
+        "wear_trousers-fiber" => &[("canvas_olive", "burlap"), ("leather", "linen"), ("leather_dark", "rope")],
+        "wear_trousers-hide" => &[("canvas_olive", "leather_tan"), ("leather", "leather_dark")],
+        "wear_leg_armor-combat" => &[("rust_light", "plastic_olive"), ("sheet", "plastic_olive"), ("iron_raw", "gunmetal"), ("leather_dark", "canvas_grey")],
+        "wear_leg_armor-exo" => &[("rust_light", "composite"), ("sheet", "composite_dark"), ("iron_raw", "titanium"), ("leather_dark", "rubber")],
+        "wear_helmet_combat-lamp" => &[("plastic_olive", "plastic_yellow"), ("canvas_olive", "plastic_black"), ("label", "")],
+        "wear_helmet_combat-composite" => &[("plastic_olive", "composite_dark"), ("canvas_olive", "plastic_black"), ("gunmetal", "titanium"), ("label", "")],
+        "wear_helmet_scrap-bone" => &[("rust", "bone"), ("rust_light", "bone"), ("sheet", "bone"), ("iron_raw", "leather_dark"), ("steel_dark", "antler")],
+        "wear_plate_armor-composite" => &[("rust_light", "composite"), ("sheet", "composite_dark"), ("iron_raw", "titanium"), ("canvas_grey", "neoprene")],
+        "wear_hood-fur" => &[("linen", "fur_dark")],
+        "wear_hazmat-cooling" => &[("hazmat", "cotton_plain"), ("paint_yellow", "plastic_blue"), ("label", "")],
+        "wear_goggles-night" => &[("brass", "composite_dark"), ("lens", "glow_green"), ("leather_dark", "canvas_olive")],
+        "wear_gauntlets-power" => &[("rust_light", "composite"), ("sheet", "titanium"), ("iron_raw", "glow_cyan"), ("leather_dark", "rubber")],
+        "wear_gasmask-membrane" => &[("rubber", "plastic_grey"), ("paint_olive", "plastic_blue"), ("plastic_black", "plastic_white")],
+        "wear_boots_sealed-exo" => &[("rubber", "composite"), ("plastic_yellow", "rubber")],
+        "wear_bandana-filter" => &[("linen_red", "wool_grey")],
+        "wear_backpack_small-hide" => &[("canvas_olive", "leather_tan"), ("leather", "leather_dark")],
+        "wear_backpack_small-basket" => &[("canvas_olive", "straw"), ("steel", "wood_dark")],
+        "arms_sleeve_coat-fur" => &[("leather_tan", "fur_dark")],
+        "arms_sleeve_coat-rain" => &[("leather_tan", "plastic_yellow")],
+        "arms_sleeve_coat-parka" => &[("leather_tan", "linen_red")],
+        "arms_sleeve_hazmat-cooling" => &[("hazmat", "cotton_plain")],
+        "arms_gloves-wraps" => &[("leather", "linen")],
+        "arms_gloves-wool" => &[("leather", "wool_grey")],
+        "arms_gloves-sealed" => &[("leather", "plastic_yellow")],
+        "arms_gauntlets-power" => &[("leather_dark", "rubber"), ("gunmetal", "titanium")],
+        "wpn_shotgun-pipe" => &[("gunmetal", "rust_light"), ("steel_dark", "iron_raw"), ("steel_bright", "steel"), ("wood_handle", "wood_dark"), ("leather", "burlap"), ("leather_dark", "rope"), ("rubber", "leather"), ("plastic_black", "rust_dark")],
+        _ => &[],
+    }
+}
+
+pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
+    model.parts.retain_mut(|p| {
+        let was = Mat::get(p.mat);
+        let Some((_, name)) = style.iter().find(|s| s.0 == was.name) else { return true };
+        if name.is_empty() {
+            return false;
+        }
+        p.mat = Mat::by_name(name);
+        let k = was.tile / Mat::get(p.mat).tile;
+        p.mesh.uv.iter_mut().for_each(|uv| *uv *= k);
+        true
+    });
+}
+
 pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
     let h = &CAST.survivor;
     let y = |bone: &str| joint(h, bone).y;
@@ -370,7 +431,7 @@ fn hood(b: &mut B, h: &Human, mat: &str) {
         (-0.6, 1.4, -0.12), (-0.95, 1.42, -0.16), (-1.15, 1.58, -0.22), (-1.36, 1.86, -0.18), (-1.55, 2.15, -0.12),
     ];
     // Finer than drawn, for a round opening
-    let rows: Vec<(f32, f32, f32)> = crate::mb::spline(&rows.map(|(y, r, z)| vec3(y, r, z)), 3).iter().map(|p| (p.x, p.y, p.z)).collect();
+    let rows: Vec<(f32, f32, f32)> = crate::mb::spline(&rows.map(|(y, r, z)| vec3(y, r, z)), 2).iter().map(|p| (p.x, p.y, p.z)).collect();
     let (top, bottom) = (0.93f32, -0.82f32);
     let open = |y: f32| {
         let f = (y - (top + bottom) * 0.5) / ((top - bottom) * 0.5);
@@ -608,7 +669,7 @@ fn gasmask(b: &mut B, h: &Human) {
     let (c, half) = head(h);
     let top = h.eye(true).y + 0.045;
     let face = keep_in(h, FACE, |p| p.z < c.z - 0.012 && p.y < top && p.y > c.y - half.y * 0.98 && p.x.abs() < half.x * 1.02);
-    let m = h.shell("body", &face, &|_| 0.012, 14);
+    let m = lighter(&h.shell("body", &face, &|_| 0.012, 14), 2600);
     b.mat("rubber").add(m);
     let mouth = vec3(0.0, c.y - half.y * 0.5, h.support(Vec3::NEG_Z, &|p| (p.y - (c.y - half.y * 0.5)).abs() < 0.02 && p.x.abs() < 0.02).z);
     on_bone(b, h, "head", |b| {
@@ -1028,6 +1089,32 @@ fn exosuit(b: &mut B, h: &Human) {
     boots(b, h, "composite_dark", 0.2, 0.016);
 }
 
+/// A shell with fewer triangles. Its corners are apart, for flat uvs, and are joined to do it.
+fn lighter(m: &MeshData, target: usize) -> MeshData {
+    let mut whole = MeshData::default();
+    let mut known: HashMap<([i32; 3], [i32; 3]), u32> = HashMap::new();
+    for &i in &m.idx {
+        let (p, n) = (m.pos[i as usize], m.nrm[i as usize]);
+        let at = *known.entry(((p * 20_000.0).round().as_ivec3().to_array(), (n * 50.0).round().as_ivec3().to_array())).or_insert_with(|| {
+            whole.skin.push(m.skin[i as usize]);
+            whole.push(p, n, Vec2::ZERO)
+        });
+        whole.idx.push(at);
+    }
+    let few = simplify(&whole, target);
+    let mut out = MeshData::default();
+    for t in few.idx.as_chunks::<3>().0 {
+        let v = t.map(|i| i as usize);
+        let c = (few.pos[v[1]] - few.pos[v[0]]).cross(few.pos[v[2]] - few.pos[v[0]]).normalize_or(Vec3::Y);
+        for v in v {
+            out.skin.push(few.skin[v]);
+            let at = out.push(few.pos[v], few.nrm[v], crate::mb::planar_uv(few.pos[v], c));
+            out.idx.push(at);
+        }
+    }
+    out
+}
+
 fn gloves(b: &mut B, h: &Human, mat: &str, thick: f32) {
     let wrist = joint(h, "hand_r");
     let elbow = joint(h, "lower_arm_r");
@@ -1036,7 +1123,8 @@ fn gloves(b: &mut B, h: &Human, mat: &str, thick: f32) {
     let bones: Vec<&str> = hands.iter().map(String::as_str).chain(["lower_arm_l", "lower_arm_r", "twist_l", "twist_r"]).collect();
     // Beyond the cuff, measured along the arm: the thumb hangs further in than the wrist.
     let keep = keep_in(h, &bones, |p| (p.with_x(p.x.abs()) - elbow).dot(arm) > 0.82 * arm.length_squared());
-    let m = h.shell("body", &keep, &|_| thick, 1);
+    // His bare hand has more detail than leather shows
+    let m = lighter(&h.shell("body", &keep, &|_| thick, 1), 2800);
     b.mat(mat).add(m);
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let p = joint(h, &format!("hand_{s}")).lerp(joint(h, &format!("lower_arm_{s}")), 0.14);

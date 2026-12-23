@@ -102,9 +102,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "item_canister" => {
             b.scan_in("metal_jerrycan_green", &[], 4000, ry(0.0), vec3(0.0, 0.16, 0.0), Vec3::splat(0.16));
         }
-        "item_box" => {
-            b.scan_in("cardboard_box_01", &[], 1500, ry(8.0), vec3(0.0, 0.1, 0.0), Vec3::splat(0.14));
-        }
         "item_paper" => {
             for i in 0..5 {
                 let turn = b.rng.range(-22.0, 22.0);

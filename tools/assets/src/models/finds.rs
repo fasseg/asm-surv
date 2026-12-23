@@ -355,11 +355,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "ore_titanium" => ore(b, "rock_dark", "ore_titanium"),
         "ore_lithium" => ore(b, "rock", "crystal_pink"),
         "ore_uranium" => ore(b, "rock_dark", "glow_green"),
-        "ingot" => ingots(b, "steel"),
         "ingot_copper" => ingots(b, "copper"),
         "ingot_bronze" => ingots(b, "brass"),
         "ingot_iron" => ingots(b, "iron_raw"),
-        "ingot_titanium" => ingots(b, "titanium"),
         "cement" => {
             b.scan("cement_bag", &[], 800, t(0.0, 0.0, 0.0) * glam::Affine3A::from_scale(Vec3::splat(0.5)));
         }

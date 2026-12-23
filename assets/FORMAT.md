@@ -84,8 +84,10 @@ and then the skirt's, which `client/linux-x86_64/app/human.c` moves.
 
 Players: `char_<man|woman>_<face>_<skin>` with four faces and three skins, and `hair_<man|woman>_<0..5>` worn like clothes.
 `hair_*_cap` lies flat and goes under hoods and helmets. `wear_*_w` is the gear for her, on the skeleton `biped_woman`
-(`wear_coat_w`: `coat_woman`). The first three parts of a player are the shirt, the irises and the brows, lashes and beard.
-Those and the hair are light grey: the game tints the instances by the look (`look_of` in `common/sim/sim.h`, the colours
+(`wear_coat_w`: `coat_woman`). A name with a dash, like `wear_coat-fur`, `arms_sleeve_coat-fur` or `wpn_shotgun-pipe`,
+is the model before the dash in other materials on the same mesh (`style` in `models/wear.rs`); the game treats it
+like that model, and in first person the arms take the style of the garment. The first parts of a player are the shirt, the irises, the brows, lashes and beard,
+the whites of the eyes, teeth, tongue, mouth and shoes: the game leaves out what cannot be seen. The first three and the hair are light grey: the game tints the instances by the look (`look_of` in `common/sim/sim.h`, the colours
 are in `human.c`). `arms_first_person`, `arms_bare` (her sleeve) and `arms_sleeve_shirt` are tinted in the same way.
 Parts with the same geometry share it, so several meshes may name the same vertices and parts the same skin vertices.
 

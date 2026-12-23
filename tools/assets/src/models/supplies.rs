@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
-use super::finds::{around, ingots, lump, lying};
+use super::finds::{around, lump, lying};
 use crate::mb::{B, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -91,8 +91,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "acid" => {
             b.mat("glass_amber").lathe(&[(0.0, 0.0), (0.04, 0.0), (0.044, 0.005), (0.044, 0.115), (0.038, 0.135), (0.0165, 0.15), (0.0155, 0.165)], 30, TAU);
             b.mat("plastic_black").lathe(&[(0.0195, 0.16), (0.0195, 0.187), (0.017, 0.19), (0.0, 0.19)], 22, TAU);
-            around(b, 0.0444, 0.03, 0.05, 150.0, "hazard");
-            around(b, 0.0444, 0.052, 0.095, 110.0, "danger");
+            around(b, 0.0444, 0.035, 0.06, 190.0, "hazard");
+            around(b, 0.0444, 0.062, 0.09, 110.0, "paper");
         }
         "iodine" => {
             for (x, z, s) in [(-0.012f32, 0.0f32, 1.0f32), (0.032, 0.016, 0.8)] {
@@ -242,7 +242,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
-        "ingot_aluminium" => ingots(b, "aluminium"),
         _ => return false,
     }
     true
@@ -336,7 +335,6 @@ fn injectors(b: &mut B, liquid: &str, cap: &str) {
     }
 }
 
-/// Rolled down at the rim, so that one sees what is in it.
 /// Plant fibre woven tight, swollen with what is in it, tied off at the neck, hung from a loop.
 fn water_bag(b: &mut B) {
     let shape = |f: f32| (f * PI).sin().max(0.0).powf(0.62) * (1.0 - 0.42 * f) * 0.112;
@@ -366,7 +364,8 @@ fn water_bag(b: &mut B) {
     b.cable(&[vec3(0.018, 0.194, 0.02), vec3(0.034, 0.18, 0.05), vec3(0.03, 0.15, 0.083)], 0.0036, 6);
 }
 
-fn open_sack(b: &mut B, cloth: &str, heap: &str, lumps: Option<&str>) {
+/// Rolled down at the rim, so that one sees what is in it.
+pub fn open_sack(b: &mut B, cloth: &str, heap: &str, lumps: Option<&str>) {
     let ring = |r: f32, y: f32| -> Vec<Vec3> {
         (0..26).rev().map(|i| i as f32 / 26.0 * TAU).map(|a| {
             let fold = 1.0 + 0.045 * (a * 5.0 + y * 40.0).sin();

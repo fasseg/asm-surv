@@ -86,16 +86,22 @@ static void take(const sim *s, int item) {
 }
 
 static void dress(const player *p, const content *c) {
-    static const struct { const char *worn, *arms; } sleeves[] = { { "wear_coat", "arms_sleeve_coat" }, { "wear_hazmat", "arms_sleeve_hazmat" }, { "wear_exosuit", "arms_sleeve_exo" } };
+    static const struct { const char *worn, *arms; int hand; } covers[] = { { "wear_coat", "arms_sleeve_coat", 0 }, { "wear_hazmat", "arms_sleeve_hazmat", 0 }, { "wear_exosuit", "arms_sleeve_exo", 0 },
+        { "wear_gloves", "arms_gloves", 1 }, { "wear_gauntlets", "arms_gauntlets", 1 } };
     const look_parts l = look_of(p->look);
+    static char arms[2][40];                                   /* in the style of the garment, like coat-fur */
     const char *sleeve = l.woman ? "arms_bare" : "arms_sleeve_shirt", *glove = 0;             /* she wears short sleeves */
     for (int i = 0; i < WEAR_COUNT; i++) {
         if (stack_empty(&p->worn[i])) continue;
         const int m = c->items[p->worn[i].item].model;
         if (m >= c->model_count) continue;
         const char *id = c->models[m].id;
-        for (size_t k = 0; k < COUNT(sleeves); k++) if (!strcmp(id, sleeves[k].worn)) sleeve = sleeves[k].arms;
-        if (!strcmp(id, "wear_gloves")) glove = "arms_gloves"; else if (!strcmp(id, "wear_gauntlets")) glove = "arms_gauntlets";
+        const size_t kind = strcspn(id, "-");
+        for (size_t k = 0; k < COUNT(covers); k++) if (!strncmp(id, covers[k].worn, kind) && !covers[k].worn[kind]) {
+            const int hand = covers[k].hand;
+            snprintf(arms[hand], sizeof arms[hand], "%s%s", covers[k].arms, id + kind);
+            *(hand ? &glove : &sleeve) = arms[hand];
+        }
     }
     const int want = assets_model(sleeve), hand = glove ? assets_model(glove) : -1;
     if (want != h.sleeve_model) { rig_free(&h.sleeve); h.sleeve_model = want; if (want >= 0) rig_create(&h.sleeve, want, TINT_INDOOR); }

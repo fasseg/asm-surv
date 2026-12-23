@@ -880,7 +880,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0),
-        "arms_sleeve_coat" => sleeves(b, "canvas_olive", 0.0105, 0.0085, 0.75),
+        "arms_sleeve_coat" => sleeves(b, "leather_tan", 0.0105, 0.0085, 0.75),
         "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6),
         "arms_sleeve_exo" => {
             sleeves(b, "neoprene", 0.005, 0.0012, 1.4);
