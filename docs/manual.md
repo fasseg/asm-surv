@@ -204,7 +204,7 @@ A season lasts 6 days: Thaw, Scorch, Storm, Frost.
 
 Nights are 3 to 8 degrees colder than this, in the desert 10 to 14. Make fur clothes before day 19, when the first Frost begins.
 
-Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (poison the lungs) and **blizzards** (9 degrees colder with strong wind). A **flood** raises the sea by 1.7 m, so do not build at the waterline.
+Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (choke you and poison the lungs) and **blizzards** (9 degrees colder, and driving snow cools you three times as fast). Whoever stays out in one unprotected feels it within a minute or two and is dead after three to five. Any roof stops acid, dust and driving snow. Against a blizzard a fire next to you or a full set of fur also helps, against acid a Rubber raincoat with Rubber boots, against dust a mask and a Duster. A **flood** raises the sea by 1.7 m, so do not build at the waterline.
 
 ## Death
 

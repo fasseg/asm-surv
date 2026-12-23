@@ -4,6 +4,7 @@
 #define FOOD_PER_S (100 / (2 * DAY_SECONDS))   /* a full bar lasts two idle days, water one */
 #define WATER_PER_S (100 / DAY_SECONDS)
 #define FIRE_REACH 5.0f
+#define SNUG 26.0f                             /* cold protection of a whole set of fur: a blizzard gets no hold on whoever wears it */
 
 typedef struct gear { float armor, cold, heat, water, dust, toxin, radiation; } gear; /* cold and heat in degrees, the rest in 0..1 */
 
@@ -223,11 +224,14 @@ static void temperature_tick(sim *s, u32 who, const gear *g, const room *r, cons
     if (feel < low) balance -= 0.28f * (low - feel);
     else if (feel > high) balance += 0.2f * (feel - high);
     if (l->infection > 40) balance += 0.02f * (l->infection - 40);
+    /* Driving snow takes the warmth away several times as fast as still cold, unless there is a roof, a fire or fur */
+    const float bitten = l->sheltered || closed ? 0 : s->weather.snow * (1 - clampf(g->cold / SNUG, 0, 1)) * (1 - clampf(fire / 10, 0, 1));
     /* Warming up is much quicker than cooling down */
     const int away = fabsf(balance - 37) > fabsf(l->body_temp - 37);
-    l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f : 70.0f)));
+    l->body_temp += (balance - l->body_temp) * (1 - expf(-dt / (away ? 300.0f / (1 + 2 * bitten) : 70.0f)));
     l->body_temp = weather_spares(s, who) ? clampf(l->body_temp, 35.5f, 38.5f) : clampf(l->body_temp, 25, 43);
-    if (l->body_temp < 35) drain(s, who, 0.06f * (35 - l->body_temp) * dt);
+    const float below = 35 - l->body_temp;
+    if (below > 0) drain(s, who, 0.06f * (below + 4 * bitten * minf(below, 2.5f)) * dt);
     if (l->body_temp > 39) drain(s, who, 0.12f * (l->body_temp - 39) * dt);
 }
 
@@ -238,8 +242,11 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
     const biome b = at_camp(s, pos) ? BIOME_FOREST : terrain_biome(s->ground, pos.x, pos.z);   /* nobody camps in marsh gas */
     const int spared = weather_spares(s, who);
     const float open = spared ? 0 : r && r->airtight ? 1 - clampf(r->clean, 0, 1) : 1;
-    const float toxin = biome_toxicity(&s->weather, b, pos.y) * open;
-    const float dust = l->sheltered ? 0 : s->weather.dust * 0.5f * open;
+    /* A roof keeps most of the acid off, walls around it the rest. Marsh gas creeps in through every gap */
+    weather around = s->weather;
+    around.acid *= r ? 0 : l->sheltered ? 0.2f : 1;
+    const float toxin = biome_toxicity(&around, b, pos.y) * open;
+    const float dust = l->sheltered ? 0 : s->weather.dust * 0.8f * open;
     const float exposure = toxin * (1 - g->toxin) + dust * (1 - g->dust);
     /* The body copes with a little all the time, so mild places are liveable */
     l->toxicity = clampf(l->toxicity + (exposure * 0.6f - 0.06f - 0.001f * l->toxicity) * dt, 0, 100);
@@ -252,7 +259,7 @@ static void poison_tick(sim *s, u32 who, const gear *g, const room *r, float dt)
         const float load = (v->v[STAT_toxin] > 0 ? toxin : 0) + (v->v[STAT_dust] > 0 ? dust : 0);
         if (load > 0.01f && rng_f(&s->rng) < load * 0.5f * dt) wear_down(s, who, mask, 1);
     }
-    if (!l->sheltered && !spared && s->weather.acid > 0) drain(s, who, 0.35f * s->weather.acid * (1 - g->water) * dt);
+    if (!l->sheltered && !spared) drain(s, who, (0.5f * s->weather.acid * (1 - g->water) + 0.4f * s->weather.dust * (1 - g->dust)) * dt);
 
     const float radiation = biome_radiation(b) * (1 - g->radiation) * (r && r->airtight ? 0.4f : 1);
     l->radiation = clampf(l->radiation + (radiation * 0.5f - 0.001f * l->radiation) * dt, 0, 100);
