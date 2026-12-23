@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include "app/human.h"
 #include "app/hands.h"
+#include "app/xform.h"
 #include "app/online.h"
 #include "app/steps.h"
 #include <stdlib.h>
@@ -24,11 +25,16 @@ static u16 drop_item[MAX_DROPS]; static u8 shot_kind[MAX_PROJECTILES];
 static vec3 shot_prev[MAX_PROJECTILES];
 /* What flew in the last frame. kind + 1, 0 = nothing. shown: where it was drawn; aside: from there to where it is, because
    shots leave the eye and are seen to leave the barrel, which is ahead of the eye by that much */
-static struct { u8 kind, from; vec3 pos, vel, shown, aside; float ahead; } flying[MAX_PROJECTILES];
+static struct { u8 kind, from; u16 item; vec3 pos, vel, shown, aside; float ahead; } flying[MAX_PROJECTILES];
 /* Balls of plasma fired a moment ago. Online one is told with the snapshots, when it may have landed long since: until the true
    one turns up its double flies from `from` along `way`. eye, dir: its true way, by which its end is known */
 static struct bolt { vec3 from, way, eye, dir; float speed, reach, flown; u64 tick; u8 used, twin, machine; } bolts[48]; static int bolt_next;
 static faller fallers[16];
+/* Arrows and spears that came down. The game leaves most of them there to be picked up and breaks the rest: one that stays
+   stands in the ground where it went in, one that broke in wood or flesh is seen there for a while */
+typedef enum came_down { INTO_GROUND, INTO_WOOD, INTO_FLESH, OFF_HARD } came_down;
+static struct landing { vis v; u8 used, into, settled; u16 item; u32 creature; int bone; vec3 hit; xform at; float age; } landings[32]; static int landing_next;
+static struct { u8 stands; u16 count; float seen; vec3 hit; xform at; } lying[MAX_DROPS];
 
 static vec3 player_prev; static float eye_prev, eye_now;
 static human self;
@@ -168,7 +174,7 @@ void scene_attach(sim *s) {
     steps_reset();
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
-    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(down_wait, 0, sizeof down_wait); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts);
+    memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone); memset(down_wait, 0, sizeof down_wait); memset(flying, 0, sizeof flying); memset(bolts, 0, sizeof bolts); memset(landings, 0, sizeof landings); memset(lying, 0, sizeof lying);
     ghost = (vis){ 0 };
     ghost_model = -1;
     for (int i = 0; i < MAX_CREATURES; i++) creatures[i].body.slot = -1;
@@ -299,6 +305,15 @@ static fx_gun gun_of(const content *c, u16 item) {
     for (size_t i = 0; item < c->item_count && i < COUNT(kinds); i++) if (strstr(c->items[item].id, kinds[i].id)) return kinds[i].gun;
     return GUN_PISTOL;
 }
+static float water_level(const sim *s) { return SEA_LEVEL + s->weather.flood; }
+/* Shots go on below the water, but what one sees of them ends with a splash where they went in */
+static vec3 to_water(const sim *s, vec3 from, vec3 to, float splash) {
+    const float level = water_level(s);
+    if (from.y <= level || to.y >= level) return to;
+    const vec3 in = v3_lerp(from, to, (from.y - level) / (from.y - to.y));
+    if (splash > 0 && v3_dist(in, g.eye) < 140) fx_burst(BURST_SPLASH, in, v3(0, 1, 0), splash, 0);
+    return in;
+}
 /* How far a shot gets before the world or a creature stops it */
 static float shot_reach(const sim *s, vec3 from, vec3 dir, float most) {
     ray_hit hit;
@@ -324,7 +339,7 @@ static void tracers(const sim *s, fx_gun gun, vec3 from, vec3 eye, vec3 dir, int
         if (h->kind != EV_HIT_GROUND && h->kind != EV_HIT_PIECE && h->kind != EV_HIT_NODE) continue;
         const vec3 to = v3_sub(h->pos, eye);
         if (v3_len(to) > most || v3_dot(v3_norm(to), dir) < loose) continue;
-        fx_shot(gun, from, h->pos);
+        fx_shot(gun, from, to_water(s, eye, h->pos, 0.6f));
         n++;
     }
     for (int i = 0; i < s->projectile_top && n < MOST; i++) {
@@ -332,14 +347,14 @@ static void tracers(const sim *s, fx_gun gun, vec3 from, vec3 eye, vec3 dir, int
         if (!p->used || p->kind != PROJ_BULLET || p->from_player != by || (by == 1 && p->owner != owner)) continue;
         const vec3 way = v3_norm(p->vel);
         if (v3_dist(p->pos, eye) > v3_len(p->vel) * SIM_DT * 1.6f + 0.5f || v3_dot(way, dir) < loose) continue;
-        fx_shot(gun, from, v3_mad(eye, way, shot_reach(s, eye, way, most)));
+        fx_shot(gun, from, to_water(s, eye, v3_mad(eye, way, shot_reach(s, eye, way, most)), 0.6f));
         n++;
     }
     static rng dice = { 5 };
     for (const int want = gun == GUN_SHOTGUN ? 4 : 1; n < want; n++) {
         const float wide = gun == GUN_SHOTGUN ? 0.05f : 0.004f;
         const vec3 way = v3_norm(v3_add(dir, v3(rng_range(&dice, -wide, wide), rng_range(&dice, -wide, wide), rng_range(&dice, -wide, wide))));
-        fx_shot(gun, from, v3_mad(eye, way, shot_reach(s, eye, way, most)));
+        fx_shot(gun, from, to_water(s, eye, v3_mad(eye, way, shot_reach(s, eye, way, most)), 0.6f));
     }
 }
 
@@ -416,11 +431,37 @@ static int plasma_burst(const sim *s, vec3 pos) {
     return seen;
 }
 
+/* Where on a creature's body a line comes in, and the bone there, -1 = it has none */
+static vec3 flesh_at(const sim *s, u32 index, vec3 from, vec3 dir, int *which) {
+    const creature *k = &s->creatures[index];
+    const creature_vis *v = &creatures[index];
+    const creature_def *d = &s->c->creatures[k->def];
+    const vec3 mid = v3_add(k->body.pos, v3(0, d->height * 0.5f, 0));
+    *which = -1;
+    /* Flesh is around the bones: the first the line comes to was hit, or else the one it passes closest */
+    vec3 bone = mid;
+    float off = 1e9f, first = 1e9f, flesh = maxf(d->radius * 0.45f, 0.1f);
+    const int skeleton = v->on ? g_assets.models[v->body.v.model].skeleton : -1;
+    const int bones = skeleton >= 0 && v->body.slot >= 0 ? (int)g_assets.skeletons[skeleton].bone_count : 0;
+    for (int i = 1; i < bones; i++) {
+        const vec3 p = v3_add(v->shown, v3_mul(quat_rotate(v->faces, v->body.global[i].pos), v->scale)), to = v3_sub(p, from);
+        const float t = v3_dot(to, dir);
+        /* legs and jaws only when nothing better is there */
+        const float gap = v3_len(v3_mad(to, dir, -t)) + 0.4f * maxf(d->height * 0.35f - (p.y - k->body.pos.y), 0);
+        if (t <= 0) continue;
+        const float in = gap < flesh ? t - sqrtf(flesh * flesh - gap * gap) : 1e9f;
+        if (in < first || (first > 1e8f && gap < off)) { first = in; off = gap; bone = p; *which = i; }
+    }
+    if (!bones) flesh = maxf(d->radius * 0.6f, d->height * 0.4f);
+    const vec3 to = v3_sub(bone, from), on = v3_mad(from, dir, v3_dot(to, dir));
+    const float gap = v3_dist(on, bone);
+    return gap < flesh ? v3_mad(on, dir, -sqrtf(flesh * flesh - gap * gap)) : v3_mad(v3_mad(bone, v3_norm(v3_sub(on, bone)), flesh * 0.7f), dir, -flesh * 0.7f);
+}
+
 static struct { vec3 from, to; u64 tick; } last_beam;
 /* Events tell a creature's middle. This finds where on its body the blow or the shot came in, and the way out of the wound */
 static vec3 wound(const sim *s, const sim_event *e, vec3 *out) {
     const creature *k = &s->creatures[e->index];
-    const creature_vis *v = &creatures[e->index];
     const creature_def *d = &s->c->creatures[k->def];
     const vec3 mid = v3_add(k->body.pos, v3(0, d->height * 0.5f, 0));
     vec3 from = e->who < MAX_PLAYERS ? eye_of(s, e->who) : v3_add(mid, v3(0, -1, 0)), dir = e->who < MAX_PLAYERS ? look_of_player(s, e->who) : v3(0, 1, 0);
@@ -437,23 +478,9 @@ static vec3 wound(const sim *s, const sim_event *e, vec3 *out) {
             best = off; from = v3_mad(flying[i].pos, way, -0.5f); dir = way;
         }
     }
-    /* Flesh is around the bones: the one nearest to the line was hit */
-    vec3 bone = mid;
-    float off = 1e9f, flesh = maxf(d->radius * 0.45f, 0.1f);
-    const int skeleton = v->on ? g_assets.models[v->body.v.model].skeleton : -1;
-    const int bones = skeleton >= 0 && v->body.slot >= 0 ? (int)g_assets.skeletons[skeleton].bone_count : 0;
-    for (int i = 1; i < bones; i++) {
-        const vec3 p = v3_add(v->shown, v3_mul(quat_rotate(v->faces, v->body.global[i].pos), v->scale)), to = v3_sub(p, from);
-        const float t = v3_dot(to, dir);
-        /* legs and jaws only when nothing better is there */
-        const float gap = v3_len(v3_mad(to, dir, -t)) + 0.4f * maxf(d->height * 0.35f - (p.y - k->body.pos.y), 0);
-        if (t > 0 && gap < off) { off = gap; bone = p; }
-    }
-    if (!bones) flesh = maxf(d->radius * 0.6f, d->height * 0.4f);
-    const vec3 to = v3_sub(bone, from), on = v3_mad(from, dir, v3_dot(to, dir));
-    const float gap = v3_dist(on, bone);
     *out = v3_norm(v3_add(v3_mul(dir, -1), v3(0, 0.35f, 0)));
-    return gap < flesh ? v3_mad(on, dir, -sqrtf(flesh * flesh - gap * gap)) : v3_mad(v3_mad(bone, v3_norm(v3_sub(on, bone)), flesh * 0.7f), dir, -flesh * 0.7f);
+    int bone;
+    return flesh_at(s, e->index, from, dir, &bone);
 }
 
 static void creature_struck(const sim *s, const sim_event *e, int machine) {
@@ -468,8 +495,8 @@ static void creature_struck(const sim *s, const sim_event *e, int machine) {
 
 /* A blow or a bullet on the ground, a wall or a wreck */
 static void thing_struck(const sim *s, const sim_event *e, vec3 n) {
-    if (e->pos.y < SEA_LEVEL + s->weather.flood - 0.05f) {      /* what goes on below is not seen, only where it went in */
-        if (e->pos.y > SEA_LEVEL + s->weather.flood - 2) fx_burst(BURST_SPLASH, v3(e->pos.x, SEA_LEVEL + s->weather.flood, e->pos.z), v3(0, 1, 0), 0.7f, 0);
+    if (e->pos.y < water_level(s) - 0.05f) {                   /* what goes on below is not seen. A shot's splash is made on its way in, see to_water */
+        if (e->who < MAX_PLAYERS && v3_dist(e->pos, eye_of(s, e->who)) < 3.5f) (void)to_water(s, eye_of(s, e->who), e->pos, 0.7f);
         return;
     }
     if (flown_into(s, e->pos) == PROJ_FLAME + 1) { fx_burst(BURST_FIRE, v3_mad(e->pos, n, 0.15f), n, 0.5f, 0); return; }
@@ -479,6 +506,13 @@ static void thing_struck(const sim *s, const sim_event *e, vec3 n) {
         stuff = !strcmp(how, "hit_metal") ? STUFF_METAL : !strcmp(how, "hit_wood") ? STUFF_WOOD : !strcmp(how, "hit_stone") ? STUFF_STONE : STUFF_DIRT;
     } else { const int tier = e->id < s->c->piece_count ? s->c->pieces[e->id].tier : 1; stuff = tier == 0 ? STUFF_WOOD : tier == 2 ? STUFF_STONE : STUFF_METAL; }
     fx_impact(stuff, e->pos, n, 1, stuff == STUFF_DIRT ? ground_color(s, e->pos) : 0);
+}
+
+/* What stops a blow or a shot at a tree is wider than its bark */
+static vec3 at_bark(const sim *s, const node_spawn *n, vec3 at) {
+    const float off = hypotf(at.x - n->pos.x, at.z - n->pos.z), trunk = 0.15f * n->scale;
+    if (s->c->models[s->c->nodes[n->type].model].height * n->scale <= 3 || off <= trunk) return at;
+    return v3(lerpf(n->pos.x, at.x, trunk / off), at.y, lerpf(n->pos.z, at.z, trunk / off));
 }
 
 static void on_event(sim *s, const sim_event *e) {
@@ -526,10 +560,7 @@ static void on_event(sim *s, const sim_event *e) {
         const fx_stuff stuff = stuff_of_node(d, &color);
         const node_spawn *n = &s->layout->nodes[e->index];
         const int tree = chop && s->c->models[d->model].height * n->scale > 3;
-        vec3 at = e->pos;
-        const float off = hypotf(at.x - n->pos.x, at.z - n->pos.z), trunk = 0.15f * n->scale;
-        if (tree && off > trunk) { at.x = lerpf(n->pos.x, at.x, trunk / off); at.z = lerpf(n->pos.z, at.z, trunk / off); }      /* what stops the blow is wider than the bark */
-        fx_impact(stuff, at, v3_norm(v3_add(back, v3(0, 0.4f, 0))), e->value > 0 ? 1.6f : 0.6f, color);     /* a tool that is no good for it only scratches */
+        fx_impact(stuff, chop ? at_bark(s, n, e->pos) : e->pos, v3_norm(v3_add(back, v3(0, 0.4f, 0))), e->value > 0 ? 1.6f : 0.6f, color);     /* a tool that is no good for it only scratches */
         if (tree && leafy(d))
             fx_burst(BURST_LEAVES, v3_add(s->layout->nodes[e->index].pos, v3(0, 1.4f, 0)), up, 0.15f, 0xff34506a);
         break; }
@@ -591,16 +622,19 @@ static void on_event(sim *s, const sim_event *e) {
                 if (e->who == g.me || e->who == NOBODY) kick = maxf(kick, 0.3f);
             }
             if (!jump) fx_muzzle(kind, from, dir, size);
-            fx_shot(kind, from, e->pos2);
-            fx_burst(BURST_ENERGY, e->pos2, back, 0.5f, kind == GUN_TESLA ? 0xffffb090 : 0xff4058ff);
+            const vec3 end = to_water(s, e->pos, e->pos2, 0);
+            fx_shot(kind, from, end);
+            fx_burst(BURST_ENERGY, end, back, 0.5f, kind == GUN_TESLA ? 0xffffb090 : 0xff4058ff);
+            if (end.y != e->pos2.y) fx_burst(BURST_SMOKE, v3_add(end, v3(0, 0.1f, 0)), up, 0.2f, 0x50e8e8e8);      /* steam */
             const float red[3] = { 16, 3, 2 }, blue[3] = { 6, 8, 20 };
-            fx_flash(e->pos2, 6, kind == GUN_TESLA ? blue : red, 0.1f);
+            fx_flash(end, 6, kind == GUN_TESLA ? blue : red, 0.1f);
             last_beam.from = e->pos; last_beam.to = e->pos2; last_beam.tick = s->tick;
         }
         if (e->index == NONE32) sound(shot_sound(c, e->id), BUS_SFX, 0.8f); else sound_at("laser", e->pos, 1, 120);
         break; }
     case EV_EXPLOSION:
         if (plasma_burst(s, e->pos)) fx_burst(BURST_ENERGY, e->pos, up, 2.5f, 0xffffb050);
+        else if (e->pos.y < water_level(s) - 0.4f) fx_burst(BURST_SPLASH, v3(e->pos.x, water_level(s), e->pos.z), up, clampf(e->value * 1.2f, 3, 8), 0);
         else fx_burst(BURST_EXPLOSION, e->pos, up, clampf(e->value / 5, 0.4f, 2), 0);
         sound_at("explosion", e->pos, 1, 300);
         shake = maxf(shake, clampf(1.4f - near / (e->value * 5 + 1), 0, 1)); break;
@@ -825,8 +859,96 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
     }
 }
 
+static int missile_model(const sim *s, int kind, u16 item) {
+    static int arrow = -2, spear;
+    if (arrow == -2) { arrow = content_find_model(s->c, "ammo_arrow"); spear = content_find_model(s->c, "wpn_spear_stone"); }
+    return item < s->c->item_count ? s->c->items[item].model : kind == PROJ_SPEAR ? spear : arrow;
+}
+static float missile_tip(int content_model) {                  /* from its origin to its point */
+    const u16 m = content_model >= 0 ? g_assets.model_of[content_model] : NONE16;
+    return m == NONE16 ? 0.4f : -g_assets.models[m].bounds_min[2];
+}
+static quat missile_faces(vec3 vel) { return quat_mul(quat_yaw(atan2f(-vel.x, -vel.z)), quat_axis(v3(1, 0, 0), atan2f(vel.y, hypotf(vel.x, vel.z)))); }
+
+static void missile_landed(const sim *s, int kind, u16 item, vec3 pos, vec3 vel) {
+    const float speed = v3_len(vel), reach = speed * SIM_DT * 3 + 0.3f;
+    if (speed < 8 || v3_dist(pos, g.eye) > 120) return;
+    const vec3 dir = v3_mul(vel, 1 / speed);
+    ray_hit hit;
+    const int solid = phys_raycast(s->phys, pos, dir, reach, BODY_SOLID, PHYS_NONE, &hit), model = missile_model(s, kind, item);
+    struct landing l = { .used = 1, .item = item, .into = OFF_HARD, .hit = hit.pos, .bone = -1 };
+    float near = solid ? hit.t : reach;
+    int met = solid;
+    for (int i = 0; i < s->creature_top; i++) {
+        const creature *k = &s->creatures[i];
+        if (!k->used || !creatures[i].on) continue;
+        const creature_def *d = &s->c->creatures[k->def];
+        const vec3 to = v3_sub(v3_add(k->body.pos, v3(0, d->height * 0.5f, 0)), pos);
+        const float t = clampf(v3_dot(to, dir), 0, reach), r = maxf(d->radius, d->height * 0.5f) + 0.1f;
+        if (t - r > near || v3_len(v3_mad(to, dir, -t)) > r) continue;
+        near = t - r; met = 1;
+        l.creature = (u32)i;
+        l.into = d->mind == MIND_DRONE ? OFF_HARD : INTO_FLESH;
+    }
+    if (!met) return;                                          /* a person, or its time was up */
+    if (l.into == INTO_FLESH) l.hit = flesh_at(s, l.creature, v3_mad(pos, dir, -1), dir, &l.bone);
+    else if (solid && near == hit.t && (item >= s->c->item_count || s->c->items[item].damage_type != DMG_BLUNT)) switch (hit.kind) {
+    case BODY_TERRAIN: { const ground on = terrain_ground(s->ground, hit.pos.x, hit.pos.z); l.into = on == GROUND_ROCK || on == GROUND_RUBBLE ? OFF_HARD : INTO_GROUND; break; }
+    case BODY_NODE:
+        if (hit.owner >= (u32)s->layout->node_count || s->c->nodes[s->layout->nodes[hit.owner].type].tool != TOOL_CHOP) break;
+        l.into = INTO_WOOD;
+        l.hit = at_bark(s, &s->layout->nodes[hit.owner], l.hit);
+        break;
+    case BODY_PIECE: l.into = hit.owner < (u32)s->piece_top && s->pieces[hit.owner].used && s->c->pieces[s->pieces[hit.owner].def].tier == 0 ? INTO_WOOD : OFF_HARD; break;
+    default: break;
+    }
+    /* A flat shot into the ground turns up a little, or the grass would hide it */
+    vec3 way = dir;
+    if (l.into == INTO_GROUND && way.y > -0.45f) { const float flat = 0.893f / maxf(hypotf(way.x, way.z), 0.01f); way = v3(way.x * flat, -0.45f, way.z * flat); }
+    l.at = (xform){ v3_mad(l.hit, way, (kind == PROJ_SPEAR ? 0.16f : 0.09f) - missile_tip(model)), missile_faces(way) };
+    if (l.into == INTO_FLESH) {
+        const creature_vis *v = &creatures[l.creature];
+        const xform body = l.bone < 0 ? (xform){ v->shown, v->faces } : mul((xform){ v->shown, v->faces }, (xform){ v3_mul(v->body.global[l.bone].pos, v->scale), v->body.global[l.bone].rot });
+        l.at = mul(inv(body), l.at);
+    }
+    struct landing *const to = &landings[landing_next];
+    landing_next = (landing_next + 1) % (int)COUNT(landings);
+    vis_free(&to->v);
+    *to = l;
+    if (l.into != OFF_HARD && model >= 0) to->v = vis_create_content(model, l.at.p, 0, 1, TINT_DEFAULT);
+}
+/* Where it is now, or that it is over. What the game left there to be picked up takes its place */
+static void landings_frame(const sim *s, float dt) {
+    for (size_t n = 0; n < COUNT(landings); n++) {
+        struct landing *l = &landings[n];
+        if (!l->used) continue;
+        l->age += dt;
+        int over = l->age > (l->into == INTO_FLESH ? 90 : 25);
+        if (!l->settled) {
+            for (int i = 0; i < MAX_DROPS && !over; i++) {
+                const drop *d = &s->drops[i];
+                if (!d->used || d->stack.item != l->item || g.time - lying[i].seen > 1 || v3_dist(d->pos, l->hit) > 1.5f) continue;
+                if (l->into == INTO_GROUND && !lying[i].stands && d->stack.count == 1) { lying[i].stands = 1; lying[i].hit = d->pos; lying[i].at = l->at; vis_move(&drops[i], l->at.p, l->at.q, 1); }
+                over = 1;
+            }
+            if (!over && l->age > (s->rules.online ? 0.5f : 0)) {
+                l->settled = 1;
+                if (l->into == INTO_GROUND || l->into == OFF_HARD) { fx_impact(STUFF_WOOD, l->hit, v3(0, 1, 0), 0.7f, 0); over = 1; }
+            }
+        }
+        xform at = l->at;
+        if (l->into == INTO_FLESH && !over) {
+            const creature_vis *v = &creatures[l->creature];
+            if (!v->on || !s->creatures[l->creature].used) over = 1;
+            else at = mul(l->bone < 0 ? (xform){ v->shown, v->faces } : mul((xform){ v->shown, v->faces }, (xform){ v3_mul(v->body.global[l->bone].pos, v->scale), v->body.global[l->bone].rot }), at);
+        }
+        if (over) { vis_free(&l->v); l->used = 0; } else if (l->v.count) vis_move(&l->v, at.p, at.q, 1);
+    }
+}
+
 /* What a shot that is gone ran into: an arrow sticks, a bullet may glance off metal and rock */
 static void shot_ended(const sim *s, int i, int kind, vec3 pos, vec3 vel) {
+    if (kind == PROJ_ARROW || kind == PROJ_SPEAR) missile_landed(s, kind, flying[i].item, pos, vel);
     if (kind == PROJ_PLASMA && v3_dist(pos, g.eye) < 120) {    /* burns out on whatever stopped it, be it a body */
         ray_hit wall;
         const float reach = v3_len(vel) * SIM_DT * 2 + 0.3f;
@@ -872,8 +994,11 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (d->used && fall[i] > 1.5f && speed < fall[i] * 0.4f && v3_dist(d->pos, g.eye) < 25) sound_at("drop", d->pos, clampf(fall[i] * 0.16f, 0.25f, 0.8f), 25);
         fall[i] = speed;
         if (!d->used) continue;
-        if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; }
-        if (v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f) {
+        if (!drops[i].count) { drops[i] = vis_create_content(s->c->items[d->stack.item].model, d->pos, (float)i, 1, TINT_DEFAULT); drop_item[i] = d->stack.item; lying[i].stands = 0; lying[i].count = 0; }
+        if (d->stack.count != lying[i].count) { if (d->stack.count > lying[i].count) lying[i].seen = g.time; lying[i].count = d->stack.count; }      /* one more fell onto the pile */
+        const int fell = lying[i].stands && v3_dist(d->pos, lying[i].hit) > 0.7f;       /* what it stood in is gone */
+        if (fell) lying[i].stands = 0;
+        if (!lying[i].stands && (fell || v3_dot(d->vel, d->vel) > 1e-4f || d->age < 0.1f)) {
             const quat turn = quat_yaw((float)i);
             if (s->c->items[d->stack.item].kind == ITEM_WEARABLE) vis_move(&drops[i], v3_sub(d->pos, quat_rotate(turn, worn_middle(&drops[i], 0))), turn, 1);   /* stands on the ground */
             else vis_move(&drops[i], v3_add(d->pos, v3(0, 0.04f, 0)), quat_mul(turn, quat_axis(v3(0, 0, 1), 1.45f)), 1);
@@ -883,12 +1008,12 @@ static void loose_frame(const sim *s, float alpha, float dt) {
     if (!ready) {
         ready = 1;
         for (size_t i = 0; i < COUNT(models); i++) models[i] = -1;
-        models[PROJ_ARROW] = content_find_model(s->c, "ammo_arrow"); models[PROJ_SPEAR] = content_find_model(s->c, "wpn_spear_stone");
+        models[PROJ_ROCKET] = content_find_model(s->c, "item_rocket");
         models[PROJ_GRENADE] = content_find_model(s->c, "wpn_grenade"); models[PROJ_MOLOTOV] = content_find_model(s->c, "wpn_molotov"); models[PROJ_MINE] = content_find_model(s->c, "wpn_mine");
     }
     for (int i = 0; i < MAX_PROJECTILES; i++) {
         const projectile *p = &s->projectiles[i];
-        if (shots[i].count && (!p->used || shot_kind[i] != p->kind)) vis_free(&shots[i]);
+        if (shots[i].count && (!p->used || shot_kind[i] != p->kind || flying[i].item != p->item)) vis_free(&shots[i]);
         if (flying[i].kind && (!p->used || p->kind + 1 != flying[i].kind)) { shot_ended(s, i, flying[i].kind - 1, flying[i].pos, flying[i].vel); flying[i].kind = 0; }
         if (!p->used) continue;
         const int fresh = !flying[i].kind || v3_dist(flying[i].pos, p->pos) > v3_len(p->vel) * dt * 3 + 1;     /* another one may have the slot at once */
@@ -910,25 +1035,29 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         }
         const float flown = v3_dist(at, eye), out = maxf(flown - flying[i].ahead, 0);
         const vec3 pos = v3_mad(v3_mad(at, flying[i].aside, clampf(1 - flown / 14, 0, 1)), dir, maxf(flying[i].ahead - flown, 0)), last = fresh ? pos : flying[i].shown;
-        flying[i].kind = (u8)(p->kind + 1); flying[i].pos = p->pos; flying[i].vel = p->vel; flying[i].shown = pos;
-        const int model = p->kind == PROJ_SPEAR && !stack_empty(&p->thrown) ? s->c->items[p->thrown.item].model : p->kind <= PROJ_FIRE ? models[p->kind] : -1;
+        flying[i].kind = (u8)(p->kind + 1); flying[i].item = p->item; flying[i].pos = p->pos; flying[i].vel = p->vel; flying[i].shown = pos;
+        const int missile = p->kind == PROJ_ARROW || p->kind == PROJ_SPEAR, model = missile ? missile_model(s, p->kind, p->item) : p->kind <= PROJ_FIRE ? models[p->kind] : -1;
+        const vec3 seen_to = p->kind == PROJ_BULLET || p->kind == PROJ_FIRE || p->kind == PROJ_MINE ? pos : to_water(s, last, pos, p->kind == PROJ_FLAME || p->kind == PROJ_PLASMA ? 0 : missile ? 0.8f : 1.6f);
+        const int below = pos.y < water_level(s);
         if (!shots[i].count && model >= 0) { shots[i] = vis_create_content(model, pos, 0, 1, TINT_DEFAULT); shot_kind[i] = p->kind; }
         if (shots[i].count) {
             const float flat = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
-            const quat q = flat + fabsf(p->vel.y) > 0.1f ? quat_mul(quat_yaw(atan2f(-p->vel.x, -p->vel.z)), quat_axis(v3(1, 0, 0), atan2f(p->vel.y, flat))) : quat_yaw((float)i);
+            const quat q = flat + fabsf(p->vel.y) > 0.1f ? missile_faces(p->vel) : quat_yaw((float)i);
             /* What leaves the own hand must not fill the view */
-            const int thrown = p->kind == PROJ_ARROW || p->kind == PROJ_GRENADE || p->kind == PROJ_MOLOTOV || p->kind == PROJ_MINE;
+            const int thrown = missile || p->kind == PROJ_ROCKET || p->kind == PROJ_GRENADE || p->kind == PROJ_MOLOTOV || p->kind == PROJ_MINE;
             const float near = thrown && !g.third_person && p->from_player && who == g.me && flat > 0.1f ? smoothf(0.4f, 1.5f, v3_dist(pos, player_eye(s, g.me))) : 1;
             vis_move(&shots[i], pos, q, maxf(near, 0.01f));
         }
         /* Bullets are too fast to be followed: their tracers were drawn when they were fired */
-        if (p->kind == PROJ_PLASMA) fx_bolt(p->from_player ? GUN_PLASMA : GUN_DRONE, last, pos);
-        if ((p->kind == PROJ_ARROW || p->kind == PROJ_SPEAR) && v3_dot(p->vel, p->vel) > 25 && flown > 1.2f) fx_streak(last, pos, 0xb0ffffff, 0.016f, 0, 0, 0.45f);
-        if (p->kind == PROJ_ROCKET) { fx_smoke(pos, 1, dt * 6, 0x90b0b0b0); fx_fire(pos, 0.3f, dt * 2); }
-        if (p->kind == PROJ_FLAME) fx_jet(pos, p->vel, out, dt);
+        if (below && last.y < water_level(s)) continue;        /* nothing burns or shows down there */
+        if (p->kind == PROJ_PLASMA) fx_bolt(p->from_player ? GUN_PLASMA : GUN_DRONE, last, seen_to);
+        if (missile && v3_dot(p->vel, p->vel) > 25) fx_missile(last, seen_to, dir, missile_tip(model), flown);
+        if (p->kind == PROJ_ROCKET && !below) fx_rocket(last, pos, dir, dt);
+        if (p->kind == PROJ_FLAME) { if (below) fx_burst(BURST_SMOKE, v3_add(seen_to, v3(0, 0.15f, 0)), v3(0, 1, 0), 0.1f, 0x40e8e8e8); else fx_jet(pos, p->vel, out, dt); }
         if (p->kind == PROJ_FIRE || p->kind == PROJ_MOLOTOV) fx_fire(pos, p->kind == PROJ_FIRE ? 1.6f : 0.2f, dt);
     }
     bolts_fly(dt);
+    landings_frame(s, dt);
     for (size_t i = 0; i < COUNT(fallers); i++) {
         faller *f = &fallers[i];
         if (!f->v.count) continue;
@@ -1427,6 +1556,20 @@ static void dead_view(const sim *s, vec3 head, float yaw, float *turn, float *pi
     }
 }
 
+/* How much of the sky is seen from the eye: under a roof one look a frame, each another way, evened out over a second */
+static float sky_seen(const sim *s, float dt) {
+    static float seen = 1, turn;
+    float now = 1;
+    if (me()->life.sheltered) {
+        turn = fmodf(turn + 0.618034f, 64);
+        const float up = fmodf(turn * 7.31f, 1), flat = sqrtf(1 - up * up), way = turn * 2 * PI_F;
+        ray_hit hit;
+        now = phys_raycast(s->phys, g.eye, v3(cosf(way) * flat, up, sinf(way) * flat), 40, BODY_SOLID, PHYS_NONE, &hit) ? 0 : 1;
+    }
+    seen += (now - seen) * minf(dt * 3, 1);
+    return seen;
+}
+
 void scene_frame(sim *s, float alpha, float dt) {
     g.hurt = maxf(0, g.hurt - dt * 1.2f);
     static int was;
@@ -1490,6 +1633,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         overlays(s);
     }
     const eng_env *e = eng_env_get();
+    fx_open(s ? sky_seen(s, dt) : 1);
     fx_frame(g.eye, v3(e->wind[0] * e->wind_strength, 0, e->wind[1] * e->wind_strength), g.freeze ? 0 : dt);
     lights_frame(s);
     const eng_camera cam = { { g.eye.x, g.eye.y, g.eye.z }, g.eye_yaw, g.eye_pitch, g.fov * PI_F / 180, 0.02f };   /* close enough for a stock at the cheek */

@@ -16,7 +16,7 @@ static eng_sprite sprites[ENG_MAX_SPRITES];
 static eng_line lines[ENG_MAX_LINES]; static u32 line_count;
 enum { SMOKE, SPARK, CHIP, RING, FLAME };
 static vec3 eye_at;
-static float day = 1;                                       /* 0..1. What is bright enough for noon blinds at night */
+static float day = 1, open_sky = 1;                         /* 0..1. What is bright enough for noon blinds at night or in a dark room */
 
 /* What is new is shown at least once, however long the frame took: a flash must not be over before it was drawn */
 static float aged(float age, float dt) { return age + (age > 0 ? dt : minf(dt, 0.016f)); }
@@ -47,6 +47,10 @@ static u32 shade(u32 color, float k) {
 static u32 hot(u32 color) { return color | (color >> 1 & 0x7f7f7f) | 0x808080; }
 
 /* The fire at one's own barrel goes with it: the hands jump with the shot, and the eye may turn */
+/* The first metres of a jet of fire, from the nozzle to where fx_jet has its clouds: a cone without a gap, made anew every frame */
+enum { MAX_ROOTS = 16, ROOT_PARTS = 22 };
+typedef struct root { vec3 at, dir; float size, left; } root;
+static root roots[MAX_ROOTS];
 static vec3 own_tip;
 void fx_follow(vec3 tip) {
     const vec3 way = v3_sub(tip, own_tip);
@@ -54,7 +58,8 @@ void fx_follow(vec3 tip) {
     own_tip = tip;
 }
 
-void fx_reset(void) { part_count = streak_count = flash_count = 0; }
+void fx_reset(void) { part_count = streak_count = flash_count = 0; memset(roots, 0, sizeof roots); }
+void fx_open(float sky) { open_sky = smoothf(0, 0.4f, sky); }
 
 void fx_flash(vec3 pos, float radius, const float rgb[3], float seconds) {
     int at = flash_count;
@@ -63,7 +68,8 @@ void fx_flash(vec3 pos, float radius, const float rgb[3], float seconds) {
         for (int i = 1; i < flash_count; i++) if (v3_dist(flashes[i].pos, eye_at) > v3_dist(flashes[at].pos, eye_at)) at = i;
         if (v3_dist(flashes[at].pos, eye_at) <= v3_dist(pos, eye_at)) return;
     } else flash_count++;
-    flashes[at] = (flash){ pos, radius, { rgb[0], rgb[1], rgb[2] }, seconds, 0 };
+    const float dim = lerpf(0.4f, 1, day);
+    flashes[at] = (flash){ pos, radius, { rgb[0] * dim, rgb[1] * dim, rgb[2] * dim }, seconds, 0 };
 }
 void fx_streak(vec3 a, vec3 b, u32 color, float width, float glow, float speed, float seconds) {
     if (streak_count < MAX_STREAKS) streaks[streak_count++] = (streak){ a, b, color, width, glow, speed, seconds, 0 };
@@ -92,14 +98,24 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
         EACH(26) { particle *p = add(pos, v3_mul(sphere(), R(2, 7)), R(0.25f, 0.7f), R(0.4f, 1.1f), FLAME, 0xff3080ff); p->glow = 22; p->drag = 4; p->grow = 1.5f; }
         EACH(20) { particle *p = add(pos, v3_add(v3_mul(sphere(), R(1, 4)), v3(0, 1.5f, 0)), R(2, 5), R(0.6f, 1.4f), SMOKE, 0xb0282828); p->grow = 0.9f; p->drag = 1.6f; }
         EACH(40) { particle *p = add(pos, v3_mul(v3_add(sphere(), v3(0, 0.6f, 0)), R(4, 13)), R(0.5f, 1.4f), R(0.012f, 0.03f), SPARK, 0xff50a0ff); p->gravity = 9.8f; p->glow = 18; p->stretch = 0.03f; }
-        add(pos, v3(0, 0, 0), 0.35f, 0.5f, RING, 0x80c0d0ff)->grow = 26;
-        const float c[3] = { 60, 32, 12 };
-        fx_flash(pos, 24, c, 0.3f);
+        add(pos, v3(0, 0, 0), 0.35f, 0.5f, RING, 0x40d8dce0)->grow = 26;
+        const float c[3] = { 150, 80, 30 };
+        fx_flash(v3_add(v3_mad(pos, n, 0.5f), v3(0, 0.8f, 0)), 26, c, 0.35f);
         break; }
-    case BURST_SPLASH:
-        EACH(20) { particle *p = add(pos, v3(R(-1.5f, 1.5f), R(1, 4), R(-1.5f, 1.5f)), R(0.4f, 0.9f), R(0.015f, 0.05f), CHIP, 0xa0e0d8c8); p->gravity = 9.8f; }
-        add(pos, v3(0, 0, 0), 0.9f, 0.2f, RING, 0x60e0e0d8)->grow = 2;
-        break;
+    case BURST_SPLASH: {                                       /* a jet and drops out of the hole, a ring that runs away on the surface */
+        const float tall = sqrtf(much);
+        EACH(9) {
+            particle *p = add(pos, v3(R(-0.35f, 0.35f), R(1.2f, 4.2f) * tall, R(-0.35f, 0.35f)), R(0.25f, 0.6f), maxf(R(0.02f, 0.045f) * tall, seen(pos) * 0.6f), SMOKE, 0xc8f0ece4);
+            p->grow = 0.12f; p->gravity = 9.8f; p->stretch = 0.6f;
+        }
+        EACH(16) { particle *p = add(pos, v3(R(-1.3f, 1.3f) * tall, R(1, 3.8f) * tall, R(-1.3f, 1.3f) * tall), R(0.35f, 0.85f), maxf(R(0.003f, 0.008f), seen(pos) * 0.35f), CHIP, 0xe0f4f0e8); p->gravity = 9.8f; p->stretch = 0.35f; }
+        EACH(3) { particle *p = add(v3_add(pos, v3(0, 0.1f, 0)), v3(R(-0.3f, 0.3f), R(0.3f, 0.8f), R(-0.3f, 0.3f)), R(0.5f, 1), 0.10f * tall, SMOKE, 0x58f0ece8); p->grow = 0.4f; p->drag = 2; }
+        /* Lying flat: along a level way it is as wide to the side */
+        for (int i = 0; i < 2; i++) {
+            particle *p = add(v3_add(pos, v3(0, 0.03f, 0)), v3_mul(v3_norm(v3(eye_at.x - pos.x, 0, eye_at.z - pos.z)), 0.01f), i ? 1.3f : 0.6f, 0.04f * tall, RING, i ? 0x30e8e4dc : 0x58f0ece8);
+            p->stretch = 1e-3f; p->drag = 0; p->grow = (i ? 0.55f : 0.9f) * minf(tall, 2);
+        }
+        break; }
     case BURST_ENERGY:
         EACH(18) { particle *p = add(pos, v3_mul(sphere(), R(1, 5)), R(0.12f, 0.35f), clampf(R(0.006f, 0.016f), seen(pos) * 0.8f, 0.008f + seen(pos) * 2), SPARK, color); p->glow = 24; p->drag = 3; p->stretch = 0.5f; }
         break;
@@ -110,6 +126,19 @@ void fx_burst(burst kind, vec3 pos, vec3 n, float much, u32 color) {
 }
 
 /* --- shots --- */
+static void roots_frame(float dt) {
+    for (int n = 0; n < MAX_ROOTS; n++) {
+        root *k = &roots[n];
+        if (k->left <= 0) continue;
+        const float weak = smoothf(0, 0.06f, k->left);
+        for (int i = 0; i < ROOT_PARTS; i++) {
+            const float t = ((float)i + R(0, 1)) / ROOT_PARTS, far = 2.6f * t * sqrtf(t), wide = 0.020f + 0.060f * far;
+            particle *p = add(v3_mad(v3_mad(k->at, k->dir, far * k->size), sphere(), wide * 0.3f * k->size), v3(0, 0, 0), 1, wide * R(0.85f, 1.25f) * k->size, FLAME, fade(i % 3 ? 0xff3c88ff : 0xff80d0ff, weak * (1 - 0.6f * t * t)));
+            p->glow = glare(22); p->once = 1;
+        }
+        k->left -= dt;
+    }
+}
 /* core: half width of the ball of light. tongue, wide: length and half width of the flame ahead. color: 0xAABBGGRR, its light too */
 typedef struct flare { float core, tongue, wide; u8 petals, sparks, smoke; u32 color; float light, reach; } flare;
 static const flare flares[GUN_COUNT] = {
@@ -163,10 +192,13 @@ void fx_muzzle(fx_gun gun, vec3 at, vec3 dir, float size) {
         particle *p = add(v3_mad(at, dir, 0.08f * size), v3_add(v3_mul(cone(dir, 0.3f), R(0.4f, 1.8f) * size), v3(0, 0.15f, 0)), R(0.4f, 1), 0.05f * size, SMOKE, 0x38b4b4b4);
         p->grow = 0.35f * size; p->drag = 3;
     }
-    for (int i = gun == GUN_FLAME ? 12 : 0; i > 0; i--) {      /* the thin root of the jet, up to where fx_jet has its first cloud */
-        const float far = R(0, 1.6f);
-        particle *p = add(v3_mad(at, dir, far * size), v3_mul(cone(dir, 0.06f), R(2, 9)), R(0.07f, 0.16f), (0.022f + 0.05f * far) * size, FLAME, i % 3 ? 0xff3078ff : 0xff70c8ff);
-        p->glow = glare(30); p->grow = 0.25f; p->stretch = 0.1f;
+    if (gun == GUN_FLAME) {                                    /* its root burns on until the next burst of fuel, see roots_frame */
+        int to = 0;
+        for (int i = 0; i < MAX_ROOTS; i++) {
+            if (roots[i].left > 0 && v3_dist(roots[i].at, at) < 1) { to = i; break; }
+            if (roots[i].left < roots[to].left) to = i;
+        }
+        roots[to] = (root){ at, dir, size, 0.15f };
     }
     /* A little ahead: right at the barrel it would only bleach the hands */
     if (v3_dist(at, eye_at) < 90) light_flash(v3_add(v3_mad(at, dir, 0.7f), v3(0, 0.12f, 0)), f->color, f->light, f->reach, 0.085f);
@@ -207,12 +239,50 @@ void fx_bolt(fx_gun gun, vec3 from, vec3 to) {
     const u32 color = flares[gun].color;
     const vec3 dir = v3_norm(v3_sub(to, from));
     /* The ball, its short tail, and what stays in the air so that the eye finds the way back */
-    particle *p = add(to, v3(0, 0, 0), 1, maxf(0.16f, seen(to) * 2.2f), SPARK, color);
+    particle *p = add(to, v3(0, 0, 0), 1, maxf(minf(0.16f, v3_dist(to, eye_at) * 0.04f), seen(to) * 2.2f), SPARK, color);
     p->glow = glare(30); p->once = 1;
-    p = add(to, v3(0, 0, 0), 1, maxf(0.06f, seen(to)), SPARK, 0xffe8e8ff);
+    p = add(to, v3(0, 0, 0), 1, maxf(minf(0.06f, v3_dist(to, eye_at) * 0.015f), seen(to)), SPARK, 0xffe8e8ff);
     p->glow = glare(60); p->once = 1;
     fx_streak(v3_mad(to, dir, -1.3f), to, color, 0.05f, 30, 0, 0);
     fx_streak(from, v3_mad(to, v3_sub(to, from), 0.35f), fade(color, 0.6f), 0.030f, 14, 0, 0.22f);       /* a little further, so that the next one joins it */
+}
+
+/* The model of an arrow is thinner than a ray of the picture some metres off, and from behind there is only its feathers:
+   a strip as long as its shaft and a pale dot take over there. Lit by the world like the model, so they never glow */
+void fx_missile(vec3 from, vec3 to, vec3 dir, float half, float flown) {
+    const float far = v3_dist(to, eye_at), wide = seen(to) * 0.3f, end_on = fabsf(v3_dot(dir, v3_mul(v3_sub(to, eye_at), 1 / maxf(far, 0.1f))));
+    if (far > 160) return;
+    particle *p;
+    if (wide > 0.005f) {
+        p = add(to, dir, 1, wide, CHIP, fade(0xffb8d0dc, smoothf(0.005f, 0.012f, wide)));
+        p->once = 1; p->stretch = maxf(half / wide - 1, 0.01f);
+    }
+    if (far > 3) {
+        p = add(v3_mad(to, dir, -half * 0.7f), v3(0, 0, 0), 1, seen(to) * 2.2f, SPARK, fade(0xfff8f8f4, smoothf(0.93f, 0.995f, end_on) * smoothf(3, 7, far)));
+        p->once = 1; p->glow = 0.12f * (1 - day);              /* at night it would sink into the dark: as if it caught the moon */
+    }
+    if (flown > 2) fx_streak(v3_mad(from, dir, -half), v3_mad(to, dir, -half), 0x84ffffff, 0.014f, 0.08f * (1 - day), 0, 0.35f);
+}
+
+void fx_rocket(vec3 from, vec3 to, vec3 dir, float dt) {
+    const vec3 tail = v3_mad(to, dir, -0.35f);
+    const float len = v3_dist(from, to);
+    particle *p = add(tail, v3(0, 0, 0), 1, maxf(0.20f, seen(tail) * 2.4f), SPARK, 0xff58a8ff);
+    p->glow = glare(26); p->once = 1;
+    p = add(v3_mad(tail, dir, -0.22f), dir, 1, maxf(0.06f, seen(tail)), FLAME, 0xffa0dcff);
+    p->glow = glare(60); p->once = 1; p->stretch = 4;
+    /* Smoke all along the way, not where it happens to be when a frame is drawn */
+    for (int i = number(minf(len * 2, 8)); i > 0; i--) {
+        const vec3 at = v3_mad(v3_lerp(from, to, R(0, 1)), dir, -0.7f);
+        const float clear = smoothf(3, 14, v3_dist(at, eye_at));                 /* who fired it looks along the whole trail and wants to see the hit */
+        p = add(at, v3_mad(v3_mul(sphere(), 0.3f), dir, -R(0.5f, 2)), R(0.4f, 0.7f) + clear * R(0.3f, 1.2f), R(0.05f, 0.10f), SMOKE, fade(0x90989ca0, 0.25f + 0.75f * clear));
+        p->grow = 0.10f + 0.22f * clear; p->drag = 2.5f; p->gravity = -0.1f;
+    }
+    for (int i = number(40 * dt); i > 0; i--) {
+        p = add(tail, v3_mad(v3_mul(sphere(), 1.4f), dir, -R(2, 7)), R(0.12f, 0.35f), 0.008f, SPARK, 0xff58a8ff);
+        p->glow = glare(30); p->stretch = 0.15f; p->gravity = 4;
+    }
+    light_flash(tail, 0xff58a8ff, 18, 9, 0.05f);
 }
 
 void fx_jet(vec3 pos, vec3 vel, float far, float dt) {
@@ -271,9 +341,14 @@ void fx_impact(fx_stuff stuff, vec3 pos, vec3 n, float much, u32 color) {
         puffs(pos, n, 3.5f * k, 0.05f, 0.5f, fade(color, 0.5f));
         break;
     case STUFF_STONE:
-        if (!color) color = 0xff80909a;
-        bits(pos, n, 11 * k, 0.004f, 0.013f, 3.2f, 0.5f, shade(color, 0.85f));
-        puffs(pos, n, 5 * k, 0.08f, 1.8f, fade(color, 0.6f));
+        if (!color) {                                          /* a wall of concrete is as light as its dust: dark chips and a dark, dense cloud show on it */
+            bits(pos, n, 14 * k, 0.010f, 0.026f, 2.8f, 0.4f, 0xff40464a);
+            bits(pos, n, 8 * k, 0.008f, 0.020f, 3.2f, 0.4f, 0xffc4ccd0);
+            puffs(pos, n, 9 * k, 0.11f, 1.8f, 0xd05e5e5c);
+        } else {
+            bits(pos, n, 11 * k, 0.004f, 0.013f, 3.2f, 0.5f, shade(color, 0.85f));
+            puffs(pos, n, 5 * k, 0.08f, 1.8f, fade(color, 0.6f));
+        }
         sparks(pos, n, 2 * k, 4);
         break;
     case STUFF_METAL: {
@@ -389,7 +464,7 @@ static u32 streaks_frame(u32 n, float dt) {
 void fx_frame(vec3 eye, vec3 wind, float dt) {
     static sort_key order[MAX_PARTICLES];
     eye_at = eye;
-    day = clampf(eng_env_get()->sun_color[0] / 12, 0, 1);
+    day = clampf(eng_env_get()->sun_color[0] / 12, 0, 1) * open_sky;
     for (int i = 0; i < part_count;) {
         particle *p = &parts[i];
         if (p->once) { if (p->once++ == 1) i++; else *p = parts[--part_count]; continue; }      /* made anew every frame */
@@ -404,14 +479,17 @@ void fx_frame(vec3 eye, vec3 wind, float dt) {
         p->rot += p->spin * dt;
         i++;
     }
+    roots_frame(dt);
     for (int i = 0; i < part_count; i++) { const vec3 d = v3_sub(parts[i].pos, eye); order[i] = (sort_key){ v3_dot(d, d), (u32)i }; }
     qsort(order, (size_t)part_count, sizeof *order, by_distance);
     for (int i = 0; i < part_count; i++) {
         const particle *p = &parts[order[i].i];
         const float t = p->age / p->life;
         const float a = p->kind == SMOKE ? smoothf(0, 0.15f, t) * (1 - t) : p->kind == CHIP ? 1 - smoothf(0.8f, 1, t) : 1 - t * t;
+        /* What the world lights is lit as under the open sky: too much for smoke in a dark room */
+        const float lit = p->glow < 1 && order[i].d < 100 ? lerpf(0.35f, 1, open_sky) : 1;
         sprites[i] = (eng_sprite){ { p->pos.x, p->pos.y, p->pos.z }, p->size, { p->vel.x, p->vel.y, p->vel.z }, p->rot,
-            (p->color & 0xffffff) | (u32)((float)(p->color >> 24) * a) << 24, p->glow * (1 - t), p->kind, p->stretch };
+            (shade(p->color, lit) & 0xffffff) | (u32)((float)(p->color >> 24) * a) << 24, p->glow * (1 - t), p->kind, p->stretch };
     }
     eng_sprites_set(sprites, streaks_frame((u32)part_count, dt));
     for (int i = 0; i < flash_count;) { flashes[i].age = aged(flashes[i].age, dt); if (flashes[i].age >= flashes[i].life) flashes[i] = flashes[--flash_count]; else i++; }
