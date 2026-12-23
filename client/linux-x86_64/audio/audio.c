@@ -25,7 +25,7 @@ enum { RATE = 48000, VOICES = 64, TAILS = 16, RING = 4096, MAX_SOUNDS = 1024, MA
 
 /* --- registry, main thread --- */
 
-typedef struct sound { char name[40]; int first, count, last; } sound;
+typedef struct sound { char name[40]; int first, count; u8 recent[6]; } sound;   /* recent: its last variants, the newest first */
 static sound g_sounds[MAX_SOUNDS]; static int g_sound_count;
 static sound_data g_data[MAX_DATA]; static int g_data_count;
 static char g_paths[MAX_DATA][160];     /* of what is streamed, relative to the sound folder */
@@ -38,7 +38,7 @@ static rng g_rng;
 
 typedef enum op { OP_PLAY, OP_SET, OP_STOP, OP_LISTENER } op;
 typedef struct command {
-    u8 op, bus, spatial, loop;
+    u8 op, bus, spatial, loop, dry;
     u32 handle;
     const sound_data *snd;
     stream *file;
@@ -61,7 +61,7 @@ typedef struct voice {
     const sound_data *snd;             /* 0 = free */
     stream *file;                      /* when it comes from disk */
     u32 handle;
-    u8 bus, spatial, loop, fresh;
+    u8 bus, spatial, loop, fresh, dry;
     u64 at;
     vec3 pos;
     float volume, pitch, range;
@@ -126,7 +126,7 @@ static int start_voice(const command *c) {
         tail->handle = 0;
         tail->fade_step = maxf(tail->fade_step, tail->fade * MIX_BLOCK / (RATE * STEAL_FADE));
     }
-    *best = (voice){ .snd = c->snd, .file = c->file, .handle = c->handle, .bus = c->bus, .spatial = c->spatial, .loop = c->loop, .fresh = 1,
+    *best = (voice){ .snd = c->snd, .file = c->file, .handle = c->handle, .bus = c->bus, .spatial = c->spatial, .loop = c->loop, .fresh = 1, .dry = c->dry,
                      .pos = c->pos, .volume = c->volume, .pitch = c->pitch, .range = c->range, .fade = 1, .rise = c->loop ? 0 : 1 };
     return 1;
 }
@@ -174,6 +174,7 @@ static void aim_voice(const voice *v, float *left, float *right, float *wet, flo
         /* Air swallows the highs, and so does the back of the head */
         *cutoff = OPEN_CUTOFF * powf(0.09f, minf(distance / v->range, 1)) * (1 - 0.6f * smoothf(0, 1, -front));
     }
+    if (v->dry) *wet *= atomic_load_explicit(&g_muffle, memory_order_relaxed);
     if (v->bus == BUS_AMBIENT) {
         const float m = atomic_load_explicit(&g_muffle, memory_order_relaxed);
         *cutoff *= powf(0.025f, m);
@@ -394,7 +395,7 @@ static void add_sound(const char *name, int first, int count) {
     }
     g_sounds[i].first = first;
     g_sounds[i].count = count;
-    g_sounds[i].last = -1;
+    memset(g_sounds[i].recent, 255, sizeof g_sounds[i].recent);
 }
 
 static int is_loop(const char *name) { return strstr(name, "_loop") != 0; }
@@ -571,12 +572,15 @@ static int post(const command *c) {
 
 int audio_sound(const char *name) { return g_on ? resolve(name) : -1; }
 
-static u32 play(int id, audio_bus bus, int spatial, int loop, vec3 pos, float volume, float pitch, float range) {
+static u32 play(int id, audio_bus bus, int spatial, int loop, int dry, vec3 pos, float volume, float pitch, float range) {
     if (!g_on || id < 0 || id >= g_sound_count || (u32)bus >= BUS_COUNT || !(volume >= 0) || !(pitch > 0)) return 0;
     sound *s = &g_sounds[id];
+    /* None of the last half of them again */
+    const int barred = mini(s->count / 2, (int)COUNT(s->recent));
     int k = (int)rng_below(&g_rng, (u32)s->count);
-    if (k == s->last) k = (k + 1) % s->count;
-    s->last = k;
+    for (int i = 0; i < barred; i++) if (s->recent[i] == k) { k = (k + 1) % s->count; i = -1; }
+    memmove(s->recent + 1, s->recent, sizeof s->recent - 1);
+    s->recent[0] = (u8)mini(k, 255);
     const sound_data *snd = &g_data[s->first + k];
     loop = loop || snd->loop;
     if (bus == BUS_SFX && !loop) { /* no two steps alike */
@@ -589,16 +593,17 @@ static u32 play(int id, audio_bus bus, int spatial, int loop, vec3 pos, float vo
         snprintf(path, sizeof path, "%s/%s", g_dir, g_paths[s->first + k]);
         if (!(file = stream_open(path, loop))) return 0;
     }
-    const command c = { .op = OP_PLAY, .bus = (u8)bus, .spatial = (u8)spatial, .loop = (u8)loop, .handle = g_next_handle, .snd = snd, .file = file,
+    const command c = { .op = OP_PLAY, .bus = (u8)bus, .spatial = (u8)spatial, .loop = (u8)loop, .dry = (u8)dry, .handle = g_next_handle, .snd = snd, .file = file,
                         .pos = pos, .volume = volume, .pitch = pitch, .range = maxf(range, 1), .time = g_offline ? 0 : now_ns() };
     if (!post(&c)) { if (file) atomic_store(&file->state, STREAM_DROPPED); return 0; }
     if (++g_next_handle == 0) g_next_handle = 1;
     return c.handle;
 }
 
-u32 audio_play(int id, audio_bus bus, float volume, float pitch) { return play(id, bus, 0, 0, v3(0, 0, 0), volume, pitch, 1); }
-u32 audio_play_at(int id, audio_bus bus, vec3 pos, float volume, float pitch, float range) { return play(id, bus, 1, 0, pos, volume, pitch, range); }
-u32 audio_loop(int id, audio_bus bus, float volume, float pitch) { return play(id, bus, 0, 1, v3(0, 0, 0), volume, pitch, 1); }
+u32 audio_play(int id, audio_bus bus, float volume, float pitch) { return play(id, bus, 0, 0, 0, v3(0, 0, 0), volume, pitch, 1); }
+u32 audio_play_at(int id, audio_bus bus, vec3 pos, float volume, float pitch, float range) { return play(id, bus, 1, 0, 0, pos, volume, pitch, range); }
+u32 audio_play_dry(int id, vec3 pos, float volume, float pitch, float range) { return play(id, BUS_SFX, 1, 0, 1, pos, volume, pitch, range); }
+u32 audio_loop(int id, audio_bus bus, float volume, float pitch) { return play(id, bus, 0, 1, 0, v3(0, 0, 0), volume, pitch, 1); }
 
 int audio_playing(u32 handle) {
     if (!g_on || !handle) return 0;

@@ -3,6 +3,7 @@
 #include "app/human.h"
 #include "app/hands.h"
 #include "app/online.h"
+#include "app/steps.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
@@ -156,6 +157,7 @@ void scene_attach(sim *s) {
     human_free(&self); hands_hide();
     scene_crowd(0, 0);
     for (int i = 0; i < MAX_PLAYERS; i++) human_free(&others[i]);
+    steps_reset();
     vis_reset();
     memset(pieces, 0, sizeof pieces); memset(containers, 0, sizeof containers); memset(creatures, 0, sizeof creatures);
     memset(drops, 0, sizeof drops); memset(shots, 0, sizeof shots); memset(fallers, 0, sizeof fallers); memset(shown_gone, 0, sizeof shown_gone);
@@ -188,10 +190,6 @@ void scene_attach(sim *s) {
 }
 
 /* --- events --- */
-static const char *ground_sound(int kind) {
-    static const char *const names[GROUND_COUNT] = { "footstep_sand", "footstep_dirt", "footstep_grass", "footstep_dirt", "footstep_rock", "footstep_snow", "footstep_mud", "footstep_rock" };
-    return names[clampi(kind, 0, GROUND_COUNT - 1)];
-}
 static const char *creature_sound(const creature_def *d, const char *what) {
     static char name[48];
     const char *kind = d->mind == MIND_DRONE ? "drone" : d->mind == MIND_HUMAN ? "human" : strstr(d->id, "wolf") ? "wolf" : strstr(d->id, "boar") ? "boar"
@@ -246,15 +244,9 @@ static void on_event(sim *s, const sim_event *e) {
     case EV_SWING: sound_at("swing", e->pos, 0.7f, 25); return;
     case EV_PLAYER_HURT: if (e->value >= 2) sound_at("hurt", e->pos, 0.9f, 40); return;
     case EV_PLAYER_DIED: sound_at("death", e->pos, 1, 60); return;
-    case EV_FOOTSTEP: {
-        const phys_body *b = e->index == PHYS_NONE ? 0 : phys_get(s->phys, e->index);
-        const char *name = ground_sound(e->id);
-        if (s->players[e->who].in_water) name = "footstep_water";
-        else if (b && b->kind == BODY_PIECE && s->pieces[b->owner].used) { const u8 tier = c->pieces[s->pieces[b->owner].def].tier; name = tier == 0 ? "footstep_wood" : tier == 2 ? "footstep_rock" : "footstep_metal"; }
-        sound_at(name, e->pos, clampf(0.25f + e->value * 0.03f, 0.2f, 0.7f), 30);
-        return; }
-    case EV_JUMP: sound_at("jump", e->pos, 0.4f, 20); return;
-    case EV_LAND: sound_at("land", e->pos, clampf(e->value / 12, 0.2f, 1), 30); return;
+    case EV_FOOTSTEP: if (!others[e->who].shown) steps_unseen(s, e->who, e->pos, e->value); return;      /* else his feet are heard, see steps.h */
+    case EV_JUMP: steps_jump(s, e->who, e->pos); return;
+    case EV_LAND: steps_land(s, e->who, e->pos, e->value); return;
     case EV_RELOAD: sound_at("reload", e->pos, 1, 25); return;
     case EV_EAT: sound_at("eat", e->pos, 1, 15); return;
     case EV_DRINK: sound_at("drink", e->pos, 1, 15); return;
@@ -342,15 +334,9 @@ static void on_event(sim *s, const sim_event *e) {
         shake = maxf(shake, clampf(1.4f - near / (e->value * 5 + 1), 0, 1)); break;
     case EV_PLAYER_HURT: g.hurt = minf(1, g.hurt + 0.25f + e->value * 0.02f); if (e->value >= 2) { sound("hurt", BUS_SFX, 0.9f); shake = maxf(shake, 0.25f); } break;
     case EV_PLAYER_DIED: sound("death", BUS_SFX, 1); break;
-    case EV_FOOTSTEP: {
-        const phys_body *b = e->index == PHYS_NONE ? 0 : phys_get(s->phys, e->index);
-        const char *name = ground_sound(e->id);
-        if (me()->in_water) name = "footstep_water";
-        else if (b && b->kind == BODY_PIECE) { const u8 tier = c->pieces[s->pieces[b->owner].def].tier; name = tier == 0 ? "footstep_wood" : tier == 2 ? "footstep_rock" : "footstep_metal"; }
-        sound(name, BUS_SFX, clampf(0.25f + e->value * 0.03f, 0.2f, 0.7f));
-        break; }
-    case EV_JUMP: sound("jump", BUS_SFX, 0.4f); break;
-    case EV_LAND: sound("land", BUS_SFX, clampf(e->value / 12, 0.2f, 1)); land_dip = clampf(e->value * 0.012f, 0, 0.16f); break;
+    case EV_FOOTSTEP: break;                                   /* one's own feet are heard, see steps.h */
+    case EV_JUMP: steps_jump(s, g.me, e->pos); break;
+    case EV_LAND: steps_land(s, g.me, e->pos, e->value); land_dip = clampf(e->value * 0.012f, 0, 0.16f); break;
     case EV_SPLASH: sound_at("splash", e->pos, 1, 50); fx_burst(BURST_SPLASH, v3(e->pos.x, SEA_LEVEL + s->weather.flood, e->pos.z), up, 1, 0); break;
     case EV_PIECE_PLACED: sound_at("build_place", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 0.8f, 0x50808890); break;
     case EV_PIECE_REMOVED: sound_at("build_remove", e->pos, 1, 50); fx_burst(BURST_DUST, e->pos, up, 1, 0x50808890); break;
@@ -549,6 +535,7 @@ static void creatures_frame(const sim *s, float alpha, float dt) {
         rig_update(&v->body, clips[mini(k->anim, 5)], k->anim_time, dt, at, q, scale, (frame + (u32)i) % (u32)every == 0 || v->body.fade == 0);
         vec3 hp; quat hq;
         if (v->weapon.count && !rig_bone(&v->body, "grip_r", at, q, scale, &hp, &hq)) vis_move(&v->weapon, hp, hq, 1);
+        steps_creature(s, (u32)i, &(step_body){ .r = &v->body, .feet = at, .yaw = yaw, .who = (u32)i, .grounded = k->body.grounded, .still = k->mode == CM_DEAD }, dt);
         if (k->burn > 0) fx_fire(v3_add(pos, v3(0, d->height * 0.4f, 0)), 0.8f, dt);
         if (d->mind == MIND_DRONE && k->mode != CM_DEAD) loop_want(LOOP_DRONE, pos);
     }
@@ -701,12 +688,14 @@ static void self_frame(const sim *s, vec3 feet, float alpha, float dt) {
         st.aiming |= g.aiming && d && d->attack > ATTACK_MELEE;
         hands_hide();
         human_show(&self, s->c, &st, dt, 1);
+        steps_own(s, &self.body, feet, st.yaw, dt);
         if (item != NONE16 && !strcmp(s->c->models[d->model].id, "tool_torch") && self.tip_shown && !p->life.dead) fx_torch(self.tip, p->body.vel, 0.6f, dt);
         return;
     }
     if (self.shown) human_free(&self);
+    steps_own(s, 0, feet, g.yaw, dt);
     const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
-    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f), .zoom = zoom, .dip = land_dip, .building = g.building,
+    const hands_view v = { .speed = speed, .bob_phase = bob_phase, .bob = minf(bob_amount, 1.2f) * 0.7f, .zoom = zoom, .dip = land_dip, .building = g.building,
         .hidden = g.scope > 0.5f || (!set.hud && item == NONE16) };      /* a clean picture */
     hands_frame(s, &v, dt);
     const item_stack *held_now = &me()->bag[me()->hotbar];
@@ -817,6 +806,7 @@ static void others_frame(const sim *s, float alpha, float dt) {
         st.shooting = other_shot[i] > 0; other_shot[i] = maxf(0, other_shot[i] - dt);
         st.aiming |= online_aiming(i) && st.held != NONE16 && s->c->items[st.held].attack > ATTACK_MELEE;
         human_show(h, s->c, &st, dt, human_due(h, dist * scope, i, frame));
+        steps_player(s, i, &(step_body){ .r = &h->body, .feet = feet, .yaw = st.yaw, .who = p->look, .grounded = p->body.grounded, .crouching = p->crouching, .still = st.dead || st.asleep || player_rests(p) }, dt);
         person_at(i, h, &st);
         carried_frame(s, h, p, feet, dist, dt);
     }
@@ -1033,9 +1023,9 @@ void scene_frame(sim *s, float alpha, float dt) {
         const float speed = sqrtf(p->body.vel.x * p->body.vel.x + p->body.vel.z * p->body.vel.z);
         const float moving = p->body.grounded ? clampf(speed / 5, 0, 1.3f) : 0;
         bob_amount += (moving - bob_amount) * minf(dt * 8, 1);
-        bob_phase += dt * (5 + speed * 1.1f);
+        bob_phase = steps_own_bob();
         shake = maxf(0, shake - dt * 1.6f);
-        const float bob = set.head_bob * bob_amount;
+        const float bob = set.head_bob * bob_amount * 0.6f;         /* the feet are quick, a wider bob would shake */
         g.eye = v3_add(feet, v3(sinf(bob_phase * 0.5f) * 0.02f * bob * cosf(g.yaw), lerpf(eye_prev, eye_now, alpha) + sinf(bob_phase) * 0.026f * bob - land_dip, -sinf(bob_phase * 0.5f) * 0.02f * bob * sinf(g.yaw)));
         g.eye_yaw = g.yaw + shake * shake * sinf(g.time * 47) * 0.04f;
         g.eye_pitch = clampf(g.pitch + shake * shake * sinf(g.time * 39 + 1) * 0.04f, -1.55f, 1.55f);

@@ -173,6 +173,20 @@ static void test_mixer(void) {
     audio_muffle(0); audio_volume(BUS_AMBIENT, 0); settle(); level(4800, &l, &r); CHECK(l < 1e-5f);
     audio_volume(BUS_AMBIENT, 0.5f); audio_master(0.5f); level(9600, &l2, &r2); CHECK(l2 > 0);
     audio_volume(BUS_AMBIENT, 1); audio_master(1);
+    /* A dry sound has no echo in the open, but one in a room */
+    float echo[3];
+    for (int i = 0; i < 3; i++) {
+        const int chop = audio_sound("chop_1");
+        audio_stop(v, 0); audio_muffle(i == 2); settle();
+        const u32 blow = i ? audio_play_dry(chop, v3(0, 0, -2), 1, 1, 60) : audio_play_at(chop, BUS_SFX, v3(0, 0, -2), 1, 1, 60);
+        for (int k = 0; k < 200 && audio_playing(blow); k++) audio_render(g_out, 480);
+        CHECK(!audio_playing(blow));
+        level(4800, &echo[i], &r);
+    }
+    printf("echo after a blow: %g, dry %g, dry in a room %g\n", (double)echo[0], (double)echo[1], (double)echo[2]);
+    CHECK(echo[0] > 1e-4f && echo[1] < echo[0] * 0.05f && echo[2] > 1e-5f);
+    audio_muffle(0); settle();
+    v = audio_loop(rain, BUS_AMBIENT, 1, 1);
     /* No clicks when a loop starts, changes volume or stops */
     audio_stop(v, 0.2f); level(48000, &l, &r);
     v = audio_loop(wind, BUS_AMBIENT, 1, 1);
@@ -237,6 +251,27 @@ static void test_files(void) {
     float l, r;
     audio_play(audio_sound("chop"), BUS_UI, 0.1f, 1); /* quiet enough for the compressor */
     level(256, &l, &r); level(3000, &l, &r); CHECK(fabsf(l - 0.125f * 0.7071f) < 0.004f);
+    /* Of six variants, told apart by how loud they are, none comes again within three */
+    for (int i = 0; i < 6; i++) {
+        char path[64];
+        static i16 soft[4410];
+        for (int k = 0; k < 4410; k++) soft[k] = (i16)(tone[2 * k] >> (i + 1));
+        snprintf(path, sizeof path, "build/tests/sounds/pick_%d.wav", i + 1);
+        write_wav(path, soft, 4410, 1, 48000);
+    }
+    audio_shutdown();
+    CHECK(audio_init_offline("build/tests/sounds") == 0);
+    int before[3] = { -1, -1, -1 }, seen = 0;
+    for (int i = 0; i < 200; i++) {
+        const u32 one = audio_play(audio_sound("pick"), BUS_UI, 0.2f, 1);
+        level(256, &l, &r); level(2000, &l, &r);
+        while (audio_playing(one)) audio_render(g_out, 480);
+        const int which = (int)roundf(-log2f(maxf(l * 1.41f, 1e-9f)));
+        if (which == before[0] || which == before[1] || which == before[2]) { printf("variant %d again, after %d %d %d (%g)\n", which, before[0], before[1], before[2], (double)l); g_fails++; }
+        before[2] = before[1]; before[1] = before[0]; before[0] = which;
+        seen |= 1 << (which & 31);
+    }
+    CHECK(__builtin_popcount((unsigned)seen) == 6);
     /* Damaged files must not crash the loader */
     u8 file[600];
     f = fopen("build/tests/sounds/custom_1.wav", "rb");
@@ -301,6 +336,24 @@ static void test_recordings(void) {
     CHECK(audio_init_offline(dir) == 0);
     printf("recordings load in %.2f s\n", seconds() - t);
     audio_listener(v3(0, 0, 0), 0);
+    /* Steps: enough of them, and all in time: the foot is down when the file begins */
+    static const char *const grounds[] = { "sand", "dirt", "grass", "forest", "rock", "snow", "mud", "gravel", "wood", "metal", "concrete", "composite", "water" }, *const treads[] = { "", "_run", "_soft" };
+    for (size_t i = 0; i < COUNT(grounds) * COUNT(treads); i++) {
+        int count = 0;
+        for (;; count++) {
+            char path[256];
+            snprintf(path, sizeof path, "%s/footstep_%s%s_%d.wav", dir, grounds[i / COUNT(treads)], treads[i % COUNT(treads)], count + 1);
+            sound_data s = { 0 };
+            if (access(path, R_OK) || sound_load_wav(&s, path, 0)) break;
+            int top = 0, first = 0;
+            for (u32 k = 0; k < s.frames; k++) top = maxi(top, abs(s.data[k]));
+            while (abs(s.data[first]) < top / 4) first++;
+            if (first > (int)s.rate * 45 / 1000 || s.frames > s.rate / 2) { printf("%s begins after %d ms\n", path, first * 1000 / (int)s.rate); g_fails++; }
+            free(s.mem);
+        }
+        if (count < 8) { printf("%d steps of %s%s\n", count, grounds[i / COUNT(treads)], treads[i % COUNT(treads)]); g_fails++; }
+    }
+    CHECK(audio_sound("step_weight") >= 0 && audio_sound("step_gear") >= 0);
     for (size_t i = 0; i < COUNT(needed); i++) {
         char path[256];
         const int bare = (int)strlen(needed[i]) - (strstr(needed[i], "_loop") ? 5 : 0);
