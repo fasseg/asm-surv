@@ -79,8 +79,9 @@ static void take(const sim *s, int item) {
     const item_def *d = &s->c->items[item];
     const int model = d->model < MAX_MODELS ? g_assets.model_of[d->model] : NONE16;
     if (model == NONE16) return;
-    rig_create(&h.held, model, TINT_INDOOR);
-    h.thing = held_find(model, &h.inside, &h.size);
+    const int shown = assets_carried(model);
+    rig_create(&h.held, shown, TINT_INDOOR);
+    h.thing = held_find(shown, &h.inside, &h.size);
     /* A crossbow's next bolt comes in the second hand. Other rounds have no model of a single one */
     if (h.thing.tip.x > 0 && d->ammo != NONE16) h.round = vis_create_content(s->c->items[d->ammo].model, v3(0, -1000, 0), 0, 1, TINT_INDOOR);
 }
@@ -197,7 +198,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     h.fetch = maxf(0, h.fetch - dt / 0.55f);
     const float draw = maxf(p->draw, 0);
     h.draw += (draw - h.draw) * minf(1, dt * (draw < h.draw ? 60 : 22));
-    h.pulled += (h.draw - h.pulled) * (draw < h.pulled ? 1 - expf(-dt * 7) : 1);       /* the hand stays back for a moment */
+    if (h.fetch <= 0.7f) h.pulled += (h.draw - h.pulled) * (draw < h.pulled ? 1 - expf(-dt * 7) : 1);     /* after a shot it leaves from where it let go */
     h.full = h.draw > 0.96f ? h.full + dt : 0;
     const int aiming = bow ? draw > 0 || v->zoom > 1.05f || h.fired < 0.45f : sling ? v->zoom > 1.05f && p->reload <= 0 : gun && v->zoom > 1.05f && p->reload <= 0;
     h.aim += ((aiming ? 1.0f : 0.0f) - h.aim) * minf(1, dt * 11);
@@ -312,14 +313,15 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     if (bow) {
         left = hand_on(it, a, 0);
         /* The other one pulls the string, lets go and gets the next arrow */
-        const float gone = sinf(clampf(1 - h.fetch, 0, 1) * PI_F), open = smoothf(0, 0.05f, h.fired) * smoothf(0.35f, 0.9f, h.fetch);
+        const float open = smoothf(0, 0.05f, h.fired) * smoothf(0.35f, 0.9f, h.fetch);
         const xform string = mul(it, at(k->left_at.x, k->left_at.y, k->left_at.z + DRAW_LENGTH * h.pulled + 0.03f * open));
         hold_clip(k->left, b);
         fingers(pose, b, 1, 1);
-        if (open > 0) { bone_pose o[MAX_BONES_PER_RIG]; fingers(pose, hold_clip("grip_open", o), 1, open * 0.8f); }
+        if (open > 0) { bone_pose o[MAX_BONES_PER_RIG]; fingers(pose, hold_clip("grip_open", o), 1, open * 0.35f); }
         right = hand_on(string, b, 1);
         xform quiver = at(0.34f, -0.5f, 0.0f); quiver.q = right.q;
-        right = mix(right, quiver, ease(gone));
+        /* Down and back from beside the cheek, never forward past the eye */
+        right = mix(right, quiver, smoothf(1.3f, 0.95f, h.fetch) * smoothf(0, 0.45f, h.fetch));
         /* It comes to the string to draw: with the bow at rest the arm would cross the picture */
         right = mix(quiver, right, ease(clampf(h.aim * 1.6f, 0, 1)));
     } else {

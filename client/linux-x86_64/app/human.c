@@ -86,7 +86,7 @@ static void dress(human *h, const content *c, const human_state *st) {
         h->thing = (thing){ .style = HOLD_NOTHING };
         h->draw = h->pulled = h->full = h->fetch = h->whirl = h->spin = 0; h->fired = 10; h->cocked = !st->empty;
         const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
-        if (model != NONE16) { rig_create(&h->held, model, TINT_DEFAULT); h->thing = held_find(model, &h->inside, &h->size); }
+        if (model != NONE16) { const int shown = assets_carried(model); rig_create(&h->held, shown, TINT_DEFAULT); h->thing = held_find(shown, &h->inside, &h->size); }
         /* From outside a pistol is aimed with the other hand around the first */
         if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.03f, 0.003f); }
     }
@@ -129,7 +129,7 @@ static void leave_out(human *h, const human_state *st) {
     h->open = size > (h->open ? OPEN * 0.9f : OPEN) || (h->fine && (st->talk > 0 || st->dead));
     const int suit = wears(h, WEAR_TORSO, "wear_hazmat") || wears(h, WEAR_TORSO, "wear_exosuit");
     const int closed = suit || (!h->fine && wears(h, WEAR_TORSO, "wear_coat"));
-    const int shod = wears(h, WEAR_FEET, "wear_boots") || wears(h, WEAR_FEET, "wear_boots_sealed") || wears(h, WEAR_TORSO, "wear_hazmat");
+    const int shod = wears(h, WEAR_FEET, "wear_sandals") || wears(h, WEAR_FEET, "wear_boots") || wears(h, WEAR_FEET, "wear_boots_sealed") || wears(h, WEAR_TORSO, "wear_hazmat");
     u64 out = 0;
     if (closed) out |= 1u << PART_SHIRT;
     if (!h->fine) out |= 1u << PART_IRIS | 1u << PART_EYES;
@@ -224,7 +224,10 @@ static int place_of(const human *h, const human_state *st, int armed, place *out
         *out = (place){ { 0.36f, -0.36f - 0.02f * run, -0.18f - 0.035f * step }, { 80 - 6 * run + 5 * step, 0, -8 } };
         if (k->style == HOLD_LAMP) *out = (place){ { 0.3f, -0.6f, -0.24f - 0.03f * step }, { out->r.x + 6, 0, 0 } };   /* hangs from its handle */
         return 1;
-    case HOLD_POWER: out->p.y -= 0.12f; return 1;
+    case HOLD_POWER:                                           /* a saw is held close, or the other hand does not get to its handle */
+        out->p.y -= 0.12f;
+        if (k->left) { out->p.x -= 0.1f; out->p.y -= 0.05f; out->p.z += 0.2f; }
+        return 1;
     case HOLD_HEAVY: if (swinging) return 0; *out = (place){ { 0.2f, -0.62f, -0.2f }, { 38, 52, 0 } }; return 1;
     case HOLD_LONG:                                            /* across the body, the muzzle up and away */
         if (armed || st->shooting || st->doing == DOING_RELOAD) return 0;
@@ -279,6 +282,12 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
     const xform grip = grip_of(clip, main);
     xform it = mix(of_bone(&was[bones.arm[main][GRIP]]), mul(of_bone(&was[bones.arm[main][HAND]]), grip), h->natural);
     if (h->placed > 0.001f) it = mix(it, mul(eye, place_frame(spot)), h->placed);
+    if (k->left && k->style == HOLD_POWER && h->second > 0.001f) {      /* short arms, or a blow far out: nearer until both hands are on it */
+        clip_pose(k->left, other);
+        const vec3 from = all[bones.arm[0][UPPER]].pos, to = mul(mul(it, (xform){ k->left_at, degrees(k->left_turn.x, k->left_turn.y, k->left_turn.z) }), inv(grip_of(other, 0))).p;
+        const float far = v3_dist(to, from), most = (v3_len(bones.rest[0][LOWER]) + v3_len(bones.rest[0][HAND])) * 0.97f;
+        if (far > most) it.p = v3_mad(it.p, v3_sub(from, to), (1 - most / far) * h->second);
+    }
     const int free_hand = k->style == HOLD_NOTHING;
     const float held = free_hand ? h->placed : maxf(1 - h->natural, h->placed);
     reach(all, main, mul(it, inv(grip)), held > 0.999f ? 1 : held);
@@ -296,7 +305,7 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
             at_it.q = NO_TURN;
         }
         xform hand = mul(mul(it, at_it), inv(grip2));
-        if (!gun && !bow) {                                    /* slides along the haft as far as the arm goes */
+        if (!gun && !bow && k->style != HOLD_POWER) {                                    /* slides along the haft as far as the arm goes */
             const vec3 from = all[bones.arm[0][UPPER]].pos;
             const float most = (v3_len(bones.rest[0][LOWER]) + v3_len(bones.rest[0][HAND])) * 0.99f;
             for (int i = 0; i < 8 && v3_dist(hand.p, from) > most; i++) { at_it.p.z += 0.045f; hand = mul(mul(it, at_it), inv(grip2)); }
@@ -307,7 +316,7 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
         }
         reach(all, !main, hand, h->second > 0.98f ? 1 : h->second);
         fingers(all, was, !main, clip, h->second);
-        if (open > 0) { memcpy(was, all, sizeof was); fingers(all, was, !main, clip_pose("grip_open", other), open * 0.8f); }
+        if (open > 0) { memcpy(was, all, sizeof was); fingers(all, was, !main, clip_pose("grip_open", other), open * 0.35f); }
     }
     h->held_at = it;
 }
