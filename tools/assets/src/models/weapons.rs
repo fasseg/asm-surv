@@ -1305,9 +1305,7 @@ fn launcher(b: &mut B) {
     b.mat("steel_dark").bx([-0.014, 0.012, -0.1], [0.014, 0.032, 0.05], 0.003);
     b.at(t(0.0, -0.005, -0.24), |b| pistol_grip(b, "wood_handle", 0.03, 0.09));
     b.mat("leather").bx([-0.04, 0.012, 0.2], [0.04, 0.03, 0.34], 0.006);
-    b.mat("steel_dark").cube(vec3(-0.055, 0.12, -0.12), vec3(0.004, 0.04, 0.004), 0.001);
-    b.mat("gunmetal").pipe(vec3(-0.055, 0.15, -0.02), vec3(-0.055, 0.15, -0.16), 0.016, 0.003, 16);
-    b.mat("lens").cyl(vec3(-0.055, 0.15, -0.15), vec3(-0.055, 0.15, -0.152), 0.013, 0.013, 14);
+    red_dot(b, 0.1165, -0.08);
     b.mat("label").at(t(0.0465, 0.07, 0.05) * ry(90.0), |b| {
         b.decal(Vec3::ZERO, vec3(0.07, 0.0, 0.0), vec3(0.0, 0.012, 0.0), label("hazard"));
     });
@@ -1346,23 +1344,28 @@ fn coilgun(b: &mut B) {
     }
     pistol_grip(b, "plastic_black", 0.03, 0.105);
     trigger(b, 0.012);
-    // Capacitor bank
+    // Capacitor bank, lying down to keep out of the line of sight
     for i in 0..3 {
-        let z = 0.09 - 0.042 * i as f32;
+        let z = 0.096 - 0.06 * i as f32;
         for s in [1.0f32, -1.0] {
-            b.mat("plastic_blue").cyl(vec3(s * 0.019, 0.085, z), vec3(s * 0.019, 0.135, z), 0.016, 0.016, 14);
-            b.mat("steel").cyl(vec3(s * 0.019, 0.134, z), vec3(s * 0.019, 0.138, z), 0.0145, 0.014, 14);
+            let at = |z| vec3(s * 0.0172, 0.1005, z);
+            b.mat("plastic_blue").cyl(at(z + 0.026), at(z - 0.024), 0.016, 0.016, 18);
+            b.mat("steel").cyl(at(z + 0.0285), at(z - 0.0265), 0.0142, 0.0142, 18);
         }
+        b.mat("rust_dark").bx([-0.0355, 0.082, z - 0.004], [0.0355, 0.1, z + 0.004], 0.001);
+        b.bx([-0.02, 0.1155, z - 0.004], [0.02, 0.1175, z + 0.004], 0.0006);
     }
     for (i, m) in ["plastic_red", "plastic_yellow", "plastic_black"].iter().enumerate() {
         let x = -0.012 + 0.012 * i as f32;
-        b.mat(m).cable(&[vec3(x, 0.138, 0.0), vec3(x * 2.0, 0.15, -0.06), vec3(x * 1.6, 0.1, -0.13), vec3(x, 0.078, -0.19 - 0.08 * i as f32)], 0.0028, 6);
+        b.mat(m).cable(&[vec3(x * 1.5, 0.1, -0.048), vec3(x * 2.0, 0.116, -0.085), vec3(x * 1.6, 0.1, -0.135), vec3(x, 0.078, -0.19 - 0.08 * i as f32)], 0.0028, 6);
     }
     b.mat("screen").at(t(-0.0245, 0.05, 0.06) * ry(-90.0), |b| {
         b.decal(Vec3::ZERO, vec3(0.022, 0.0, 0.0), vec3(0.0, 0.017, 0.0), screen(6));
     });
     stock(b, "wood_handle", -0.125, 0.016, 0.066, 0.036);
     screws(b, &[(-0.11, 0.025), (0.14, 0.025), (0.14, 0.072), (-0.11, 0.072)], 0.024);
+    iron_sights(b, 0.13, 0.036, -0.59);
+    b.bx([-0.0025, 0.055, -0.598], [0.0025, 0.128, -0.582], 0.001);
     b.mat("glow_cyan").cyl(vec3(0.0, 0.052, -0.615), vec3(0.0, 0.052, -0.622), 0.006, 0.006, 10);
 }
 
@@ -1437,6 +1440,9 @@ fn plasma_rifle(b: &mut B) {
     for s in [1.0f32, -1.0] {
         b.cube(vec3(s * 0.0315, 0.09, 0.02), vec3(0.0007, 0.003, 0.04), 0.0);
     }
+    b.mat("composite_dark").bx([-0.0072, 0.108, 0.012], [0.0072, 0.1235, 0.088], 0.002);
+    rail(b, 0.088, 0.012, 0.124);
+    red_dot(b, 0.132, 0.05);
     screws(b, &[(-0.09, 0.06), (0.05, 0.055)], 0.031);
 }
 

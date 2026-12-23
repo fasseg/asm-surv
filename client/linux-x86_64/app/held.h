@@ -16,7 +16,9 @@ typedef struct thing {
     const char *model; style style;
     const char *left; vec3 left_at, left_turn;              /* where and how the second hand holds it */
     float sight;                                            /* height of the line of sight above the grip, 0 = as it is */
-    float out;                                              /* aiming: how far the grip is before the eye, 0 = as usual */
+    float out;                                              /* aiming: how far the grip is before the eye, 0 = as usual. The stock passes below it */
+    float above, front;                                     /* aiming: the eye is so far above the sights, the one this far before the grip stays in the middle */
+    float low;                                              /* aiming: a hand on top of the stock goes down out of the picture */
     float kick;                                             /* recoil, 1 = a rifle */
     reload_kind reload; vec3 port;                          /* where the second hand puts the ammunition */
     float travel;                                           /* of the bolt or slide, metres */
@@ -26,7 +28,7 @@ typedef struct thing {
     vec3 tip, nock; float bend;                             /* the string's end and middle, how far the limbs go (radians) */
 } thing;
 
-typedef struct style_places { place rest, run, back, hit, after; const char *right; } style_places;
+typedef struct style_places { place rest, run, back, hit, after; const char *right; place aside; } style_places;
 extern const style_places styles[HOLD_COUNT];
 
 /* What a pak model is, how it sits in the grip and how much smaller things without a grip are drawn. */

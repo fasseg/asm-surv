@@ -218,7 +218,10 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
     /* The item's place, piece by piece */
     place now = add_place(styles[k->style].rest, k->rest, 1);
     now = add_place(now, styles[k->style].run, ease(h.run));
+    const float over = maxf(h.period, h.contact + 0.35f);
+    now = add_place(now, styles[k->style].aside, 1 - smoothf(0, 0.1f, h.swing) * smoothf(over, over - 0.3f, h.swing));
     place aimed = { { 0, k->sight > 0 ? -k->sight : -0.15f, k->out > 0 ? -k->out : k->style == HOLD_PISTOL ? -0.46f : -0.29f }, { 0, 0, 0 } };
+    if (k->above > 0) { aimed.p.y -= k->above; aimed.r.x = atan2f(k->above, k->front) * 180 / PI_F; }
     if (bow) aimed = (place){ { 0.045f, -0.105f, -0.60f }, { 5, 8, 12 } };     /* the hand at the string goes past the cheek */
     if (sling) aimed = (place){ { 0.25f, 0.0f, -0.44f }, { 18, 4, -8 } };
     now = mix_place(now, aimed, ease(clampf(h.aim, 0, 1)));
@@ -312,6 +315,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
         right = mix(quiver, right, ease(clampf(h.aim * 1.6f, 0, 1)));
     } else {
         right = hand_on(it, a, 1);
+        right.p.y -= k->low * ease(clampf(h.aim, 0, 1));
         if (let_go > 0) { bone_pose o[MAX_BONES_PER_RIG]; fingers(pose, hold_clip("grip_open", o), 1, let_go); }
         if (k->left) {
             hold_clip(k->left, b);
@@ -319,6 +323,7 @@ void hands_frame(const sim *s, const hands_view *v, float dt) {
             xform spot = { k->left_at, degrees(k->left_turn.x, k->left_turn.y, k->left_turn.z) };
             const xform hold = hand_on(mul(it, spot), b, 0);
             left = hold;
+            left.p.y -= 0.4f * k->low * ease(clampf(h.aim, 0, 1));
         }
         if (r < 1) {                                           /* to the port and back */
             hold_clip(crossbow && r < 0.46f ? "grip_string" : k->reload == RELOAD_ROUNDS ? "grip_carry_10" : "grip_wide", b);
