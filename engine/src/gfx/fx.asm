@@ -5,13 +5,12 @@
 %include "fx.inc"
 
 extern g_camera, g_splits, g_texel_scale, write_descriptor, targets_shadow_create, targets_shadow_destroy, gfx_idle
-extern g_mesh_table, g_mesh_table_gpu, g_dyn_vertex, g_dyn_vertex_end, g_dyn_mesh_end, scene_gpu_changed
-extern swapchain_vsync, g_dyn_bin_end
+extern g_dyn_mesh_end, swapchain_vsync
 
 section .bss
 alignb 32
 global g_fx, g_fx_images, g_fog_images, g_fx_frame, g_fx_gpu, g_env, g_fx_fresh, g_fx_cut, g_terrain_n
-global g_skin_job_count, g_skin_jobs, g_grass_cells, g_rw, g_rh, g_gi_images
+global g_grass_cells, g_rw, g_rh, g_gi_images
 g_fx:             resb fx_params_size    ; CPU copy, uploaded every frame
 alignb 8
 g_fx_images:      resb FX_IMAGES * gpu_image_size
@@ -32,17 +31,11 @@ g_terrain_n:      resd 1                ; 0: no ground is drawn
 g_terrain_size:   resd 1                ; what terrain_buffer was made for
 g_grass_cells:    resd 1                 ; per side, a multiple of 8
 frame_counter:    resd 1
-bone_count:       resd 1
-skin_lost:        resd 1                 ; said once
 gi_live:          resd 1                 ; the cells hold light
-g_skin_job_count: resd 1
 alignb 32
 g_env:            resb eng_env_size
-g_skin_jobs:      resb MAX_SKIN_JOBS * skin_job_size
-bones:            resb MAX_BONES * 48
 roof:             resd 1024
 cover:            resd COVER_WORDS       ; follows roof, uploaded with it
-dyn_info:         resd DYN_MESHES * 4    ; src vertex, dst vertex, count, first skin vertex
 
 section .rodata
 align 4
@@ -77,7 +70,6 @@ half:             dd 0.5
 min_scale:        dd 0.35
 split_near:       dd 0.07                ; cascade ends as shares of the shadow distance
 split_mid:        dd 0.27
-sphere_slack:     dd 1.6                 ; poses reach beyond the bind pose
 halton_third:     dd 0.33333334
 align 16
 gi_half:          dd 0.5, 0.5, 0.5, 0.5
@@ -86,8 +78,6 @@ align 16
 gi_low:           dd GI_W / 2, 12, GI_W / 2, 0   ; cells from the window's corner to the camera's block of four
 
 section .data
-align 32
-bones_before:     dd -1                  ; first bone of the last eng_skin_pose
 align 32
 global g_gfx
 g_gfx:                                   ; medium settings until the game says otherwise
@@ -557,12 +547,12 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   upload [rel quads], [r13 + fx_params.quad_count], eng_quad_size, FXF_QUADS
   lea rax, [rel g_skin_jobs]
   upload rax, [rel g_skin_job_count], skin_job_size, FXF_JOBS
-  lea rax, [rel bones]
-  upload rax, [rel bone_count], 48, FXF_BONES
+  lea rax, [rel g_skin_bones]
+  upload rax, [rel g_skin_bone_count], 48, FXF_BONES
   lea rax, [rel roof]
   upload rax, 1024 + COVER_WORDS, 4, FXF_ROOF
-  mov dword [rel bone_count], 0          ; g_skin_job_count is cleared once recorded
-  mov dword [rel bones_before], -1
+  mov dword [rel g_skin_bone_count], 0     ; g_skin_job_count is cleared once recorded
+  mov dword [rel g_skin_bones_before], -1
 
   mov rdi, rdx
   mov rsi, r13
@@ -826,141 +816,4 @@ proc eng_skin_vertices_set, 0, rbx, r12
   mov [rel g_fx + fx_params.skin_vertices], rax
 .done:
   return
-endproc
-
-; u32 eng_skin_create(u32 mesh, u32 skin_first, u32 vertex_count)
-; Copies the mesh entry, pointing it at fresh vertices and reserved draw slots.
-proc eng_skin_create, 0, rbx, r12
-  mov eax, [rel g_scene + eng_scene.mesh_count]
-  cmp eax, [rel g_dyn_mesh_end]
-  jae .full
-  cmp edi, eax
-  jae .full
-  mov ecx, [rel g_dyn_vertex]
-  mov r8d, ecx
-  add r8d, edx
-  cmp r8d, [rel g_dyn_vertex_end]
-  ja .full
-  mov ebx, eax
-  mov r9, [rel g_mesh_table]
-  imul r10d, edi, 96
-  imul r11d, ebx, 96
-  lea r10, [r9 + r10]                    ; source entry
-  lea r11, [r9 + r11]                    ; new entry
-  mov eax, [r10 + 28]
-  cmp eax, [rel g_opaque_bins]
-  jb .has_slots
-  mov eax, [rel g_dyn_bin + 4]
-  cmp eax, [rel g_dyn_bin_end + 4]
-  jae .full
-.has_slots:
-  ; dyn_info
-  mov eax, [rel g_dyn_mesh_end]
-  sub eax, ebx
-  dec eax
-  shl eax, 4
-  lea r12, [rel dyn_info]
-  add r12, rax
-  mov eax, [r10 + 16]
-  mov [r12], eax
-  mov [r12 + 4], ecx
-  mov [r12 + 8], edx
-  mov [r12 + 12], esi
-  mov [rel g_dyn_vertex], r8d
-  lea rsi, [rel g_dyn_bin]
-  mov eax, [rsi]
-  add dword [rsi], LODS
-  mov edi, [r10 + 28]
-  cmp edi, [rel g_opaque_bins]
-  jb .slots
-  sub dword [rsi], LODS
-  mov eax, [rsi + 4]
-  add dword [rsi + 4], LODS
-.slots:
-  mov rsi, r10
-  mov rdi, r11
-  mov r8d, ecx
-  mov ecx, 24
-  rep movsd
-  mov [r11 + 28], eax
-  mov [r11 + 16], r8d
-  vmovss xmm0, [r11 + 12]
-  vmulss xmm0, xmm0, [rel sphere_slack]
-  vmovss [r11 + 12], xmm0
-  mov rdi, [rel g_mesh_table_gpu]
-  imul eax, ebx, 96
-  add rdi, rax
-  mov rsi, r11
-  mov ecx, 24
-  rep movsd
-  sfence
-  inc dword [rel g_scene + eng_scene.mesh_count]
-  mov edi, STALE_MOVED | STALE_MESHES
-  call scene_gpu_changed
-  mov eax, ebx
-  return
-.full:
-  mov eax, ENG_NO_MESH
-  return
-endproc
-
-; void eng_skin_pose(const u32 *meshes, u32 mesh_count, const float *bones, u32 bone_count)
-; bones 0: those of the call before, as for clothes on a body.
-proc eng_skin_pose, 0, rbx, r12
-  mov r8, rdi
-  mov r11d, esi
-  mov r9d, [rel g_skin_job_count]
-  lea r10d, [r9 + rsi]
-  cmp r10d, MAX_SKIN_JOBS
-  ja .lost
-  mov ebx, [rel bones_before]            ; first bone
-  test rdx, rdx
-  jz .jobs
-  mov ebx, [rel bone_count]
-  lea eax, [rbx + rcx]
-  cmp eax, MAX_BONES
-  ja .lost
-  mov [rel bone_count], eax
-  mov [rel bones_before], ebx
-  mov rsi, rdx
-  imul eax, ebx, 48
-  lea rdi, [rel bones]
-  add rdi, rax
-  imul ecx, ecx, 12
-  rep movsd
-.jobs:
-  cmp ebx, -1
-  je .done
-  mov [rel g_skin_job_count], r10d
-  shl r9d, 5
-  lea rdi, [rel g_skin_jobs]
-  add rdi, r9
-.mesh:
-  test r11d, r11d
-  jz .done
-  mov eax, [rel g_dyn_mesh_end]
-  sub eax, [r8]
-  dec eax
-  cmp eax, DYN_MESHES
-  jae .bad
-  shl eax, 4
-  lea r12, [rel dyn_info]
-  vmovups xmm0, [r12 + rax]
-  vmovups [rdi], xmm0
-  mov [rdi + skin_job.first_bone], ebx
-  add rdi, skin_job_size
-  add r8, 4
-  dec r11d
-  jmp .mesh
-.done:
-  return
-.lost:                                   ; what follows must not take somebody else's bones
-  mov dword [rel bones_before], -1
-  cmp dword [rel skin_lost], 0
-  jne .done
-  mov dword [rel skin_lost], 1
-  log "eng_skin_pose: too many meshes or bones in one frame, some keep their pose"
-  return
-.bad:
-  panic "eng_skin_pose: not a skinned mesh"
 endproc

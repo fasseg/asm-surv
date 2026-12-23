@@ -20,6 +20,10 @@
 %define DYN_MESHES       4096             ; ENG_FX: skinned copies
 %define DYN_MASKED       512              ; of those, with cut-out materials
 %define DYN_VERTICES     4194304
+%define COPY_FREE        0                ; g_dyn_state, a byte per skinned copy
+%define COPY_NEW         1                ; not posed yet: draws nothing
+%define COPY_POSED       2
+%define COPY_RESTING     3                ; destroyed, frames in flight may still read its mesh entry
 %define DEPTH_FORMAT     VK_FORMAT_D32_SFLOAT
 
 struc gpu_buffer         ; device-local and persistently mapped

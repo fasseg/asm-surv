@@ -238,13 +238,28 @@ void eng_noise_set(uint32_t texture);
 void eng_sprites_set(const eng_sprite *s, uint32_t count);  /* sort back to front */
 void eng_lines_set(const eng_line *l, uint32_t count);
 void eng_quads_set(const eng_quad *q, uint32_t count);
-/* Skinning. Upload all skin vertices once, make a private copy of a mesh for each character,
+/* Skinning. Upload all skin vertices once, make a private copy of a mesh for each character part,
  * then pose it whenever it moves. bones: row-major 3x4 matrices, mesh space to mesh space. */
 void eng_skin_vertices_set(const eng_skin_vertex *v, uint32_t count);
-uint32_t eng_skin_create(uint32_t mesh, uint32_t skin_first, uint32_t vertex_count); /* new mesh id, or ENG_NO_MESH when full */
+/* A copy of one of the pak's meshes: a new mesh id, or ENG_NO_MESH when there is no room, see eng_skin_usage.
+ * It draws nothing until it is posed. Rarely waits for the GPU: when every id is taken but some are of copies
+ * destroyed in the last two frames. */
+uint32_t eng_skin_create(uint32_t mesh, uint32_t skin_first, uint32_t vertex_count);
+/* Gives the copy's vertices, draw slots and id back. Its instances must be gone or changed before the next frame is
+ * drawn (eng_scene_touch): one that still shows the mesh ends the program, like any instance of a mesh that
+ * does not exist. So does posing or destroying it again. ENG_NO_MESH is ignored. */
+void eng_skin_destroy(uint32_t mesh);
 /* bones 0: the bones of the call before, for clothes on the same skeleton as the body. Without a call the mesh keeps
- * its last pose, which is how far or unseen figures are animated less often. */
+ * its last pose, which is how far or unseen figures are animated less often. Of two calls in a frame the later counts. */
 void eng_skin_pose(const uint32_t *meshes, uint32_t mesh_count, const float *bones, uint32_t bone_count);
+typedef struct eng_skin_usage {      /* the room of the copies is fixed, this is how much of it they hold */
+    uint32_t copies, copy_limit;
+    uint32_t cutouts, cutout_limit;  /* of the copies, those with cut-out materials */
+    uint32_t vertices, vertex_limit;
+    uint32_t largest_free, free_ranges; /* the longest run of free vertices, a copy with more cannot be made, and how many runs there are */
+    uint32_t resting, spare;         /* ids of destroyed copies that frames in flight may still use */
+} eng_skin_usage;
+void eng_skin_usage_get(eng_skin_usage *out);
 /* Whether one of these instances was in view with nothing in front of it when the GPU last looked, a frame or two ago.
  * Shadows do not count. 1 before the first frame. */
 int eng_seen(uint64_t first, uint64_t count);

@@ -43,6 +43,7 @@ endstruc
 extern lighting_frame, g_lights, g_light_count, g_text, g_overlay
 extern fx_prepare
 extern g_camera, g_sun, cmd_create, upload_begin, upload_end, g_scene_arena, g_debug, pak_advise, gfx_idle, log_u64
+extern skin_reset, g_dyn_state
 
 section .bss
 alignb 32
@@ -63,11 +64,12 @@ global g_mesh_table, g_mesh_table_gpu, g_dyn_vertex, g_dyn_vertex_end, g_dyn_mes
 g_mesh_table:
 meshes:          resq 1                ; CPU copy of the mesh table
 g_mesh_table_gpu: resq 1               ; mapped
-g_dyn_vertex:    resd 1                ; free vertices for skinned copies
+g_dyn_vertex:    resd 1                ; DYN_VERTICES for skinned copies from here, see skin.asm
 g_dyn_vertex_end: resd 1
 g_dyn_mesh_end:  resd 1
-g_dyn_bin:       resd 2                ; free draw slots: opaque, cut-out. Nothing is drawn from there on
+g_dyn_bin:       resd 2                ; draw slots no copy has had yet: opaque, cut-out. Nothing is drawn from there on
 g_dyn_bin_end:   resd 2
+static_meshes:   resd 1                ; the pak's. Ids from here on are skinned copies
 alignb 8
 counts:          resq 1                ; u32 instances per mesh
 g_bin_count:     resd 1                ; meshes * LODS
@@ -458,6 +460,10 @@ proc scene_gpu_load, 16 + 2 * tex_plan_size, rbx, r12, r13, r14, r15
   add rbx, frame_ctx_size
   dec r12d
   jnz .frame
+  test dword [rel g_flags], ENG_FX
+  jz .done
+  call skin_reset
+.done:
   return
 .too_large:
   panic "pak has more vertices or meshes than draws can address"
@@ -618,6 +624,7 @@ proc assign_bins, 8, rbx, r12, r13
   jmp .class
 .done:
   mov [rel g_bin_count], edx
+  mov [rel static_meshes], r12d
   lea eax, [r12 + DYN_MESHES]
   test dword [rel g_flags], ENG_FX
   cmovz eax, r12d
@@ -629,6 +636,8 @@ endproc
 
 ; write_commands(void *mapped_template)
 ; Counts instances per mesh and lays out the remap ranges. instanceCount starts at 0.
+; Skinned copies that are gone are left out, their draw slots may be another's. Those not posed yet get
+; no indices: where their vertices will be is still what somebody else left.
 proc write_commands, 0, rbx, r12, r13, r14
   mov rbx, rdi
   mov r12, [rel counts]
@@ -654,14 +663,28 @@ proc write_commands, 0, rbx, r12, r13, r14
   mov rsi, [rel meshes]
   xor ecx, ecx                         ; mesh
   xor r8d, r8d                         ; remap cursor
+  mov r14d, [rel static_meshes]
+  lea rdx, [rel g_dyn_state]
 .mesh:
+  mov r9d, [r12 + rcx * 4]
+  mov r10d, -1                         ; keeps the index counts
+  mov eax, ecx
+  sub eax, r14d
+  jb .drawn
+  movzx eax, byte [rdx + rax]
+  cmp eax, COPY_POSED
+  je .drawn
+  cmp eax, COPY_NEW
+  jne .gone
+  xor r10d, r10d
+.drawn:
   mov eax, [rsi + pak_mesh.first_bin]
   imul rdi, rax, COMMAND_SIZE
   add rdi, rbx
-  mov r9d, [r12 + rcx * 4]
   %assign lod 0
   %rep LODS
     mov eax, [rsi + pak_mesh.lods + lod * pak_lod_size + pak_lod.index_count]
+    and eax, r10d
     mov [rdi + VkDrawIndexedIndirectCommand.indexCount], eax
     mov dword [rdi + VkDrawIndexedIndirectCommand.instanceCount], 0
     mov eax, [rsi + pak_mesh.lods + lod * pak_lod_size + pak_lod.first_index]
@@ -673,11 +696,16 @@ proc write_commands, 0, rbx, r12, r13, r14
     add rdi, COMMAND_SIZE
     %assign lod lod + 1
   %endrep
+.next_mesh:
   add rsi, pak_mesh_size
   inc ecx
   cmp ecx, r13d
   jb .mesh
   return
+.gone:
+  test r9d, r9d
+  jz .next_mesh
+  panic "instance refers to a skinned mesh that was destroyed"
 .no_mesh:
   cmp eax, ENG_NO_MESH
   je .next_instance

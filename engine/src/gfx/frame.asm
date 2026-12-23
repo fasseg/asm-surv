@@ -18,7 +18,8 @@ global g_frames
 g_frames:      resb FRAMES_IN_FLIGHT * frame_ctx_size
 timeline:      resq 1
 wait_value:    resq 1
-submitted:     resq 1                   ; frames submitted, also the last timeline value
+global g_submitted
+g_submitted:   resq 1                   ; frames submitted, also the last timeline value
 image_index:   resd 1
 
 section .rodata
@@ -184,7 +185,7 @@ proc gfx_frame, 8, rbx, r12, r13
 .size_ok:
 
   ; Wait until this slot's previous use has finished on the GPU
-  mov rax, [rel submitted]
+  mov rax, [rel g_submitted]
   mov ecx, eax
   and ecx, FRAMES_IN_FLIGHT - 1
   imul ecx, ecx, frame_ctx_size
@@ -250,9 +251,9 @@ proc gfx_frame, 8, rbx, r12, r13
   mov [rel wait_acquire + VkSemaphoreSubmitInfo.semaphore], rax
   mov rax, [r12 + sc_image.present]
   mov [rel signal_present + VkSemaphoreSubmitInfo.semaphore], rax
-  mov rax, [rel submitted]
+  mov rax, [rel g_submitted]
   inc rax
-  mov [rel submitted], rax
+  mov [rel g_submitted], rax
   mov [rel signal_timeline + VkSemaphoreSubmitInfo.value], rax
   mov rdi, [rel g_queue]
   mov esi, 1

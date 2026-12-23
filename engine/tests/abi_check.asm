@@ -99,6 +99,7 @@ asm_layout:
   dd eng_ground_size, eng_sprite_size, eng_line_size, eng_quad_size
   dd eng_light_size, eng_light.pos, eng_light.radius, eng_light.color
   dd eng_gpu_memory_size, eng_gpu_memory.targets, eng_gpu_memory.buffers, eng_gpu_memory.budget, eng_gpu_memory.usage
+  dd eng_skin_usage_size, eng_skin_usage.cutouts, eng_skin_usage.vertices, eng_skin_usage.largest_free, eng_skin_usage.resting
   dd ENG_VALIDATION, ENG_VSYNC, ENG_FULLSCREEN, ENG_HEADLESS, ENG_FX
 global asm_layout_count
 asm_layout_count: dd ($ - asm_layout) / 4

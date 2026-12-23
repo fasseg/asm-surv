@@ -95,6 +95,10 @@ $(BUILD)/bin/test_indoor: tests/test_indoor.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
 
+$(BUILD)/bin/test_skin: tests/test_skin.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lm
+
 $(BUILD)/bin/demo_c: demo/demo.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -mfma -ffp-contract=off -o $@ $(filter-out %.h,$^) $(LIBS) -lm
@@ -118,11 +122,13 @@ test-render: $(BUILD)/bin/test_render $(PAK)
 	@mkdir -p $(BUILD)/shots
 	$< $(PAK) $(BUILD)/shots
 
-# The ENG_FX renderer: every pass and preset under the validation layer
-test-fx: $(BUILD)/bin/test_fx $(BUILD)/bin/test_indoor $(PAK)
+# The ENG_FX renderer: every pass and preset under the validation layer, and skinned copies coming and going
+# with its synchronization checks as well
+test-fx: $(BUILD)/bin/test_fx $(BUILD)/bin/test_indoor $(BUILD)/bin/test_skin $(PAK)
 	@mkdir -p $(BUILD)/shots
 	$< $(PAK) $(BUILD)/shots --validate
 	$(BUILD)/bin/test_indoor $(PAK) $(BUILD)/shots --validate
+	VK_LAYER_VALIDATE_SYNC=1 VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1 $(BUILD)/bin/test_skin $(PAK) $(BUILD)/shots --validate
 
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window
