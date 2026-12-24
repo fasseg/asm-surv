@@ -277,6 +277,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.cable(&[vec3(-0.058, 0.012, z), vec3(-0.06, 0.036, z), vec3(-0.03, 0.041, z), vec3(0.03, 0.041, z), vec3(0.06, 0.036, z), vec3(0.058, 0.012, z)], 0.0036, 9);
             }
         }
+        "haft" if made("item_haft") => b.scan_in("item_haft", &[], 1800, ry(93.5) * rx(5.7) * rz(-45.8), vec3(0.0, 0.022, 0.03), vec3(0.115, 0.022, 0.18)).drop(),
         "haft" => {
             b.at(t(0.0, 0.019, 0.03) * ry(28.0), |b| {
                 b.mat("wood_handle").vary().at(rx(-90.0), |b| {
@@ -331,6 +332,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.sphere(vec3(d.x, 0.1195 - 0.001, d.y), vec3(0.0062, 0.003, 0.0062), 10);
             }
         }
+        "egg" if made("item_egg") => heap(b, "item_egg", 0.0, vec3(0.05, 0.022, 0.05)),
         "egg" => {
             for (i, (x, z)) in [(0.0f32, 0.0f32), (0.042, 0.02), (0.012, 0.045)].into_iter().enumerate() {
                 b.mat("egg").at(t(x, 0.0185, z) * ry(80.0 * i as f32) * rz(78.0), |b| {
