@@ -22,6 +22,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("plastic_blue").lathe(&[(0.0195, 0.214), (0.0195, 0.238), (0.018, 0.24), (0.0, 0.24)], 22, TAU);
             around(b, 0.0404, 0.085, 0.13, 170.0, "water");
         }
+        "water_bag" if made(name) => put(b, name, 4800, ry(0.0), [-0.1, 0.0, -0.1], [0.1, 0.33, 0.1]),
         "water_bag" => water_bag(b),
         "water_dirty" => {
             // Murky, with a rag for a stopper
@@ -137,6 +138,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "stimulant" => injectors(b, "glow_red", "plastic_yellow"),
         "chelator" => injectors(b, "glow_orange", "plastic_black"),
         "nanites" => injectors(b, "glow_cyan", "plastic_blue"),
+        "bandage_sterile" if made(name) => put(b, name, 2000, rx(-37.4), [-0.075, 0.0, -0.075], [0.075, 0.05, 0.075]),
         "bandage_sterile" => {
             // Sealed pouch with a red cross
             for (y, turn, s) in [(0.0f32, 8.0f32, 1.0f32), (0.017, -11.0, 0.94)] {

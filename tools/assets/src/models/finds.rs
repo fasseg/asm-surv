@@ -188,6 +188,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.mat(m).cable(&[vec3(-0.018, 0.099, z), vec3(-0.05, 0.1, z * 2.0), vec3(-0.075, 0.05, z * 3.0 + 0.01), vec3(-0.085, 0.004, z * 4.0 + 0.02)], 0.0022, 7);
             }
         }
+        "tool_head" if made("item_tool_head") => heap(b, "item_tool_head", 0.0, vec3(0.08, 0.025, 0.08)),
         "tool_head" => {
             // Axe head with its eye, edge ground bright
             b.at(t(0.0, 0.0155, 0.0) * rx(-90.0), |b| {

@@ -42,6 +42,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "item_kelp" => kelp(b),
+        "item_aloe" if made(name) => put(b, name, 1800, ry(0.0), [-0.11, 0.0, -0.11], [0.11, 0.08, 0.11]),
         "item_aloe" => {
             aloe_leaf(b, t(0.0, 0.004, 0.012) * ry(176.0), 0.21);
             aloe_leaf(b, t(0.005, 0.02, -0.012) * ry(189.0), 0.18);
