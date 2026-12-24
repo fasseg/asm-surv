@@ -136,6 +136,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             bandage(b, "leather", |_| 0.0185, 0.09, -0.09, 0.017, 12.0);
             bandage(b, "leather", |_| 0.0185, -0.29, -0.43, 0.017, 9.0);
         }
+        "wpn_spear_metal" if made(name) => {
+            b.mat("rust_dark").cyl(vec3(0.0, 0.0, 0.85), vec3(0.0, 0.0, -0.8), 0.015, 0.015, 12);
+            spear_head(b, name, -1.17, 0.52, 1.0);
+            b.mat("leather_dark").wrap(vec3(0.0, 0.0, 0.1), vec3(0.0, 0.0, -0.1), 0.017, 0.004, 16);
+        }
         "wpn_spear_metal" => {
             b.mat("rust_dark").cyl(vec3(0.0, 0.0, 0.85), vec3(0.0, 0.0, -0.85), 0.015, 0.015, 12);
             side(b, |b| {
@@ -154,6 +159,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_bow" => bow(b),
         "wpn_bow_compound" => compound_bow(b),
         "wpn_crossbow" => crossbow(b),
+        "wpn_pipe_pistol" if made(name) => {
+            hold_gun(b, name, FULL, ry(90.0), [0.5, 0.616, 0.65], 0.25, [0.8, 0.78]);
+            b.mat("steel").cube(vec3(0.0, 0.063, -0.15), vec3(0.0015, 0.005, 0.004), 0.0005);
+        }
         "wpn_pipe_pistol" => pipe_pistol(b),
         "wpn_revolver" => revolver(b),
         "wpn_pistol" => {
@@ -172,6 +181,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_rifle_auto" => rifle_auto(b),
         "wpn_shotgun" => shotgun(b),
         "wpn_flamethrower" => flamethrower(b),
+        "wpn_launcher" if made(name) => made_launcher(b),
         "wpn_launcher" => launcher(b),
         "wpn_coilgun" => coilgun(b),
         "wpn_laser_pistol" => laser_pistol(b),
@@ -337,6 +347,29 @@ fn hold_haft(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], le
             // The ends of a head may hang down beside the shaft.
             let shaft = ((p.z - until) / 0.08).clamp(0.0, 1.0) * (2.8 - from.length() / wide).clamp(0.0, 1.0);
             *p = (from * (1.0 + (r / wide - 1.0) * shaft)).extend(p.z);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+}
+
+/// The made upper end of a spear, standing upright in its file: `tip` and `length` along z, the stick below its binding
+/// vanishes in the haft of the game. `wide` makes it wider than the length alone would.
+fn spear_head(b: &mut B, id: &str, tip: f32, length: f32, wide: f32) {
+    let mut parts = crate::scan::parts(id, &[], FULL);
+    parts.iter_mut().for_each(|(_, m)| m.transform(&(rz(90.0) * rx(-90.0))));
+    let bounds = |from: f32| {
+        let all = parts.iter().flat_map(|(_, m)| &m.pos).filter(|p| p.z > from);
+        all.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+    };
+    let (lo, hi) = bounds(f32::NEG_INFINITY);
+    let (foot_lo, foot_hi) = bounds(hi.z - (hi.z - lo.z) * 0.06);
+    let (s, foot) = (length / (hi.z - lo.z), (foot_lo + foot_hi) * 0.5);
+    let m = t(0.0, 0.0, tip) * Affine3A::from_scale(vec3(s * wide, s * wide, s)) * t(-foot.x, -foot.y, -lo.z);
+    for (mat, mut mesh) in parts {
+        mesh.transform(&m);
+        for p in mesh.pos.iter_mut().filter(|p| p.z > tip + length * 0.77) {
+            *p = (p.truncate() * 0.75).extend(p.z);
         }
         b.mat_id(mat);
         b.add_raw(mesh);
@@ -1410,6 +1443,39 @@ fn flamethrower(b: &mut B) {
     });
     b.mat("wood_handle").cyl(vec3(0.0, 0.0, -0.33), vec3(0.0, -0.09, -0.32), 0.016, 0.014, 12);
     tape(b, "canvas_grey", 0.03, -0.3, -0.36, 0.019, 7);
+}
+
+/// The tube with rocket and funnel is made, grips and sight are those of the old one.
+fn made_launcher(b: &mut B) {
+    let mut parts = crate::scan::parts("wpn_launcher", &[], FULL);
+    parts.iter_mut().for_each(|(_, m)| m.transform(&ry(180.0)));
+    let bounds = |from: f32, to: f32| {
+        let all = parts.iter().flat_map(|(_, m)| &m.pos).filter(|p| p.z >= from && p.z <= to);
+        all.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+    };
+    let (lo, hi) = bounds(f32::NEG_INFINITY, f32::INFINITY);
+    let at = |f: f32| lo.z + (hi.z - lo.z) * f;
+    let (front, back) = (bounds(at(0.19), at(0.26)), bounds(at(0.62), at(0.7)));
+    let (from, to) = ((front.0 + front.1) * 0.5, (back.0 + back.1) * 0.5);
+    let wide = 0.047 / ((front.1 - front.0).truncate().element_sum() * 0.25);
+    for (mat, mut mesh) in parts {
+        for p in &mut mesh.pos {
+            let middle = from.lerp(to, (p.z - from.z) / (to.z - from.z)).truncate();
+            let away = (p.truncate() - middle) * wide;
+            // The funnel would stand in the shoulder.
+            let r = away.length();
+            let away = if r > 0.053 { away * (0.053 + (r - 0.053) * 0.25) / r } else { away };
+            *p = (away + vec2(0.0, 0.07)).extend(-0.712 + (p.z - lo.z) / (hi.z - lo.z) * 1.232);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    pistol_grip(b, "wood_handle", 0.03, 0.105);
+    trigger(b, 0.022);
+    b.mat("steel_dark").bx([-0.014, 0.012, -0.1], [0.014, 0.032, 0.05], 0.003);
+    b.at(t(0.0, -0.005, -0.24), |b| pistol_grip(b, "wood_handle", 0.03, 0.09));
+    b.mat("leather").bx([-0.04, 0.012, 0.2], [0.04, 0.03, 0.34], 0.006);
+    red_dot(b, 0.1165, -0.08);
 }
 
 fn launcher(b: &mut B) {
