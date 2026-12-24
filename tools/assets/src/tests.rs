@@ -489,6 +489,22 @@ fn heads_end_at_the_neck_seam() {
         let m = set().models.iter().find(|m| m.name == name).expect("a player");
         let part = |prefix: &str| &m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(prefix)).expect("skin").mesh;
         let (head, body) = (part("skin_head_"), part(if name.contains("woman") { "skin_woman_" } else { "skin_man_" }));
+        if chars::made_player(name.contains("woman")).is_some() {
+            // On a made body the head meets no skin of ours: all around, it goes on into the made collar, and ends there
+            let h = if name.contains("woman") { chars::CAST.woman() } else { &chars::CAST.survivor };
+            let seam = crate::body::Seam::neck(h);
+            let (x, z) = seam.dir.any_orthonormal_pair();
+            let mut deep = [0.0f32; 16];
+            for p in head.pos.iter().filter(|p| seam.beyond(**p) < 0.0) {
+                let turn = (*p - seam.at).dot(x).atan2((*p - seam.at).dot(z)) / std::f32::consts::TAU + 0.5;
+                let k = ((turn * 16.0) as usize).min(15);
+                deep[k] = deep[k].min(seam.beyond(*p));
+            }
+            let (least, most) = deep.iter().fold((f32::MIN, f32::MAX), |(a, b), d| (a.max(*d), b.min(*d)));
+            assert!(least < -0.5 * crate::body::LAP, "{name}: the head ends {:.3} m inside the made collar", -least);
+            assert!(most > -crate::body::LAP - 0.03, "{name}: the head goes on {:.3} m below the made collar's rim", -most);
+            continue;
+        }
         let ours: std::collections::BTreeSet<[u32; 3]> = head.pos.iter().map(|p| bits(*p)).collect();
         let mut edges: std::collections::BTreeMap<[[u32; 3]; 2], u32> = Default::default();
         for t in body.idx.as_chunks::<3>().0 {

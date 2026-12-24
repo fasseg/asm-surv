@@ -87,7 +87,8 @@ A body's file may weigh 4 MB; `char_scavenger_heavy` is allowed 4.5 MB (its pict
 `char_man` and `char_woman` in `made/chars` are the players' bodies, one per sex for all faces, skins and
 shirt colours: a figure in a light grey roll-neck shirt with long sleeves, trousers and boots, no skin showing
 but head and hands. `body::clothes` binds it to the man's or the woman's skeleton, cuts head and hands off and
-splits it by its clothes along edges of its mesh, at most 12,000 triangles in all:
+splits it by its clothes along edges of its mesh. His has 8,800 triangles in all and hers 10,900, so that the
+whole player model stays within 24,000 with the head's 12,000 and the beard of one of his faces:
 
 - **shirt**: sleeves and trunk down to the belt. It is the part `0_shirt` of `char_{man|woman}_<face>_<skin>`,
   with the body's own picture; the game darkens it with the look's shirt colour, so the picture's shirt has to
@@ -101,6 +102,19 @@ below the middle of the trunk and on the shins a triangle is what its colour is 
 differ clearly in the picture (light grey, khaki, black). Each piece has a strip under its lower rim, inside
 the piece below, against cracks in the far levels of detail.
 
-Head and hands are ours as on the old body (`Outfit::ends`): the head part of the face work, and of the skin
-what lies beyond the wrist seams and the neck seam, from 3 cm before them on. Without the two files, or with
-`ASSETS_NO_MADE=1`, the old body with its MakeHuman shirt, jeans and shoes is built.
+Head and hands are ours as on the old body (`Outfit::ends`): the head part of the face work with its 12,000
+triangles, ended straight 3 cm inside the collar, and of the skin the hands from 3 cm before the wrist seams on.
+Head and skin share no rim here, so the test `heads_end_at_the_neck_seam` asks instead that the head goes on
+into the collar all around. Without the two files, or with `ASSETS_NO_MADE=1`, the old body with its MakeHuman
+shirt, jeans and shoes is built.
+
+The players' seams are cut more exactly than the enemies' (`Reach::exact`, the enemies' are as they were):
+
+- Triangles across a seam are divided along its plane and not taken whole: collar and cuffs end straight
+  however large the triangles are.
+- Before the collar or cuff is widened for our part, it gets a ring of points at the seam and one 3 cm before
+  it, where our part begins. Without them a collar of large triangles has no point to move and our neck comes
+  through. The collar keeps 4 mm off our neck, the cuffs 1.5 mm off our wrists.
+- Made skin left before a seam (a neck inside a wide collar, a chin grown into the collar's front) would show
+  in the picture's tone beside our three tones: such triangles, by their colour (red more than 0.12 over blue),
+  get a small plain piece of the collar's picture instead (`cover` in `body::clothes`).

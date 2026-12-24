@@ -305,6 +305,28 @@ impl Outfit<'_> {
         self.skin_with(b, mat, None, triangles);
     }
 
+    /// More triangles stay on face and hands than elsewhere.
+    fn close(&self) -> impl Fn(Vec3) -> f32 + use<> {
+        let (eye, wrist) = (self.human.eye(true), self.human.hand(true).wrist);
+        move |p: Vec3| {
+            let face = p.y > eye.y - 0.13 && p.z < eye.z + 0.075;
+            let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
+            if face { 5.0 } else if hand { 3.0 } else { 1.0 }
+        }
+    }
+
+    /// Head and body of a fine skin, each side thinned out on its own with the seam's points kept: the head has
+    /// its own share for a close look, the body what it had of `triangles` when the head was thinned out with it.
+    fn halves(&self, skin: &MeshData, triangles: usize) -> (MeshData, MeshData) {
+        let weight = self.close();
+        let (above, below) = crate::human::split_head(skin);
+        // Most stay around the eyes, where the skin is thin and folded, then on the face
+        let (eye, other) = (self.human.eye(true), self.human.eye(false));
+        let fine = crate::human::thin_side(&above, &below, HEAD_TRIANGLES - 2 * NECK_SIDES, &|p| if p.distance(eye).min(p.distance(other)) < 0.024 { 4.0 } else if weight(p) > 1.0 { 2.0 } else { 1.0 });
+        let below = crate::human::thin_side(&below, &above, triangles * BODY_SHARE / 100, &weight);
+        (fine, below)
+    }
+
     /// Face and hands lose the fewest triangles. With `head` the skin above the neck seam is a part of its own.
     fn skin_with(&mut self, b: &mut B, mat: MatId, head: Option<MatId>, triangles: usize) {
         let (lining, inside) = self.human.mouth(!self.teeth);
@@ -314,19 +336,9 @@ impl Outfit<'_> {
             hairline::sink(self.human, &mut body, self.hair);
         }
         self.cloth.iter().for_each(|m| hairline::sink_under(&mut body, m));
-        let (eye, wrist) = (self.human.eye(true), self.human.hand(true).wrist);
-        let weight = |p: Vec3| {
-            let face = p.y > eye.y - 0.13 && p.z < eye.z + 0.075;
-            let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
-            if face { 5.0 } else if hand { 3.0 } else { 1.0 }
-        };
+        let weight = self.close();
         let body = if let Some(head) = head {
-            // Each side on its own, with the seam's points kept: the head has its own share for a close look
-            let (above, below) = crate::human::split_head(&body);
-            // Most stay around the eyes, where the skin is thin and folded, then on the face
-            let other = self.human.eye(false);
-            let mut fine = crate::human::thin_side(&above, &below, HEAD_TRIANGLES - 2 * NECK_SIDES, &|p| if p.distance(eye).min(p.distance(other)) < 0.024 { 4.0 } else if weight(p) > 1.0 { 2.0 } else { 1.0 });
-            let below = crate::human::thin_side(&below, &above, triangles * BODY_SHARE / 100, &weight);
+            let (mut fine, below) = self.halves(&body, triangles);
             crate::human::neck_skirt(&mut fine, &below);
             b.mat_id(head);
             b.add_raw(fine);
@@ -354,38 +366,35 @@ impl Outfit<'_> {
         b.add_raw(simplify(&lining, 300));
     }
 
-    /// Only what a made body leaves to us (`body::clothes`): the head as a part of its own, and of the rest the
-    /// hands and the neck, each from a little before its seam on, inside the made sleeve or collar.
+    /// Only what a made body leaves to us (`body::clothes`): the head as a part of its own, as fine as on our own
+    /// body, and of the rest the hands, each from a little before its seam on, inside the made collar or sleeve.
     fn ends(&mut self, b: &mut B, mat: MatId, head: MatId, triangles: usize) {
         let h = self.human;
         let (lining, inside) = h.mouth(!self.teeth);
         self.hidden.extend(inside);
-        let mut skin = h.skin(&self.hidden);
+        let mut skin = h.skin_fine(&self.hidden);
         if !self.hair.is_empty() {
             hairline::sink(h, &mut skin, self.hair);
         }
-        let (eye, wrist) = (h.eye(true), h.hand(true).wrist);
-        let weight = |p: Vec3| {
-            let face = p.y > eye.y - 0.13 && p.z < eye.z + 0.075;
-            let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
-            if face { 5.0 } else if hand { 3.0 } else { 1.0 }
-        };
-        // Thinned out as the whole skin is, so that head and hands are what they are on our own body
-        let (mut above, below) = crate::human::split_head(&simplify_by(&skin, triangles, &weight));
+        let (mut above, below) = self.halves(&skin, triangles);
         crate::human::neck_skirt(&mut above, &below);
         let (neck, wrists) = (body::Seam::neck(h), [true, false].map(|left| body::Seam::wrist(h, left)));
-        let ours = |m: &MeshData| {
-            only(m, |t| {
-                let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
-                let reach = |s: &body::Seam| (s.beyond(c), (c - s.at).reject_from(s.dir).length());
-                let (up, off) = reach(&neck);
-                (up > -body::LAP && (off < 0.09 || up > 0.03)) || wrists.iter().map(reach).any(|(out, off)| out > -body::LAP && off < 0.12)
-            })
-        };
+        let reach = |s: &body::Seam, c: Vec3| (s.beyond(c), (c - s.at).reject_from(s.dir).length());
+        let ours = |m: &MeshData, keep: &dyn Fn(Vec3) -> bool| only(m, |t| keep(t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0));
+        // The head's own skin ends low on the neck: all of it down to where it is well inside the collar
+        let mut above = ours(&above, &|c| neck.beyond(c) > -body::LAP);
+        // A straight end: the collar is only widened for our neck down to there
+        for p in &mut above.pos {
+            *p -= neck.dir * (neck.beyond(*p) + body::LAP).min(0.0);
+        }
         b.mat_id(head);
-        b.add_raw(ours(&above));
+        b.add_raw(above);
+        // Of the body the hands, and the neck where the head's skin ends before the collar hides it
         b.mat_id(mat);
-        b.add_raw(ours(&below));
+        b.add_raw(ours(&below, &|c| {
+            let (up, off) = reach(&neck, c);
+            (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12)
+        }));
         b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
         b.add_raw(simplify(&lining, 500));
     }
@@ -568,7 +577,9 @@ const MADE_PLAYERS: [&str; 2] = ["char_man", "char_woman"];
 pub fn made_player(woman: bool) -> Option<&'static body::Clothes> {
     static BODIES: [OnceLock<body::Clothes>; 2] = [OnceLock::new(), OnceLock::new()];
     let id = MADE_PLAYERS[woman as usize];
-    made(id).then(|| BODIES[woman as usize].get_or_init(|| body::clothes(id, if woman { &CAST.women[0] } else { &CAST.men[0] }, 12000)))
+    // With the head's 12,000 and the beard of one of his faces, the whole player stays within 24,000
+    let triangles = if woman { 10_900 } else { 8_800 };
+    made(id).then(|| BODIES[woman as usize].get_or_init(|| body::clothes(id, if woman { &CAST.women[0] } else { &CAST.men[0] }, triangles)))
 }
 
 /// The trousers of a player's made body: drawn as long as nothing else covers the legs, as the jeans are.

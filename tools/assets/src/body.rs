@@ -408,6 +408,71 @@ struct Reach {
     /// What hangs on the part's bones is only the part if it is of one piece with something this near the axis: a
     /// tank behind the shoulder is no head
     core: f32,
+    /// Triangles across the seam are divided along it: a straight rim, however large they are. Without, they go
+    /// whole
+    exact: bool,
+}
+
+/// How far beyond a seam a point still counts as on it
+const ON: f32 = 1e-5;
+
+/// Whether a cut takes this triangle if it reaches over the seam.
+fn taken(m: &MeshData, t: &[u32; 3], seam: Seam, bones: &[usize], reach: Reach) -> bool {
+    let hangs = |v: u32| {
+        let s = &m.skin[v as usize];
+        s.bones.iter().zip(s.weights).filter(|b| bones.contains(&usize::from(*b.0))).map(|b| u32::from(b.1)).sum::<u32>()
+    };
+    let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+    let near = (c - seam.at).reject_from(seam.dir).length() < reach.all && seam.beyond(c) < 3.0 * reach.all;
+    near || t.iter().map(|&v| hangs(v)).sum::<u32>() > 3 * 255 / 2
+}
+
+/// Divides the triangles `which` along the plane of the seam, so that a cut leaves what of them lies before it,
+/// or so that there are points to move where the triangles are large. For a cut each new point is there twice,
+/// with the bones of the corner on its side; `whole` it is one point of both sides, with the bones of both corners.
+fn divide(m: &mut MeshData, seam: Seam, which: &dyn Fn(&MeshData, &[u32; 3]) -> bool, whole: bool) {
+    let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+    let mut idx = Vec::with_capacity(m.idx.len());
+    for t in tris {
+        let far = t.map(|i| seam.beyond(m.pos[i as usize]));
+        let across = far.iter().any(|f| *f > ON) && far.iter().any(|f| *f < -ON);
+        if !across || !which(m, &t) {
+            idx.extend(t);
+            continue;
+        }
+        let (mut before, mut beyond) = (Vec::new(), Vec::new());
+        for k in 0..3 {
+            let (a, b, fa, fb) = (t[k], t[(k + 1) % 3], far[k], far[(k + 1) % 3]);
+            if fa > ON { beyond.push(a) } else { before.push(a) }
+            if (fa > ON) != (fb > ON) {
+                // From the corner before the seam, so that both triangles at this edge find the same point
+                let (lo, hi, share) = if fa > ON { (b as usize, a as usize, fb / (fb - fa)) } else { (a as usize, b as usize, fa / (fa - fb)) };
+                let (at, n, uv) = (m.pos[lo].lerp(m.pos[hi], share), m.nrm[lo].lerp(m.nrm[hi], share).normalize_or(m.nrm[lo]), m.uv[lo].lerp(m.uv[hi], share));
+                if whole {
+                    let mut mix: HashMap<usize, f32> = HashMap::new();
+                    for (corner, part) in [(lo, 1.0 - share), (hi, share)] {
+                        let s = m.skin[corner];
+                        s.bones.iter().zip(s.weights).for_each(|(&b, w)| *mix.entry(usize::from(b)).or_default() += f32::from(w) * part);
+                    }
+                    let v = m.push(at, n, uv);
+                    m.skin.push(skin_from(&mix.into_iter().collect::<Vec<_>>()));
+                    before.push(v);
+                    beyond.push(v);
+                    continue;
+                }
+                for (side, corner) in [(&mut before, lo), (&mut beyond, hi)] {
+                    side.push(m.push(at, n, uv));
+                    m.skin.push(m.skin[corner]);
+                }
+            }
+        }
+        for side in [before, beyond] {
+            for k in 1..side.len().saturating_sub(1) {
+                idx.extend([side[0], side[k], side[k + 1]]);
+            }
+        }
+    }
+    m.idx = idx;
 }
 
 /// How deep the closing of a hole lies behind its rim: one looks into a sleeve, not onto a lid.
@@ -416,18 +481,17 @@ const SUNK: f32 = 0.03;
 /// Takes away the triangles beyond the seam that mostly hang on `bones`, and closes the hole with the picture
 /// and the bones of its rim.
 fn cut(m: &mut MeshData, seam: Seam, bones: &[usize], reach: Reach) {
+    if reach.exact {
+        divide(m, seam, &|m, t| taken(m, t, seam, bones, reach), false);
+    }
     let (of, _) = welded(m);
-    let hangs = |v: u32| {
-        let s = &m.skin[v as usize];
-        s.bones.iter().zip(s.weights).filter(|b| bones.contains(&usize::from(*b.0))).map(|b| u32::from(b.1)).sum::<u32>()
-    };
     let off = |p: Vec3| (p - seam.at).reject_from(seam.dir).length();
-    let near = |p: Vec3| off(p) < reach.all && seam.beyond(p) < 3.0 * reach.all;
     let tris = m.idx.as_chunks::<3>().0;
     let centre = |t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
     // Whatever reaches over the plane: by their middles, the triangles from a wide cuff in to the wrist would
     // stay as a crown of teeth
-    let mut gone: Vec<bool> = tris.iter().map(|t| t.iter().any(|&i| seam.beyond(m.pos[i as usize]) > 0.0) && (near(centre(t)) || t.iter().map(|&v| hangs(v)).sum::<u32>() > 3 * 255 / 2)).collect();
+    let over = if reach.exact { ON } else { 0.0 };
+    let mut gone: Vec<bool> = tris.iter().map(|t| t.iter().any(|&i| seam.beyond(m.pos[i as usize]) > over) && taken(m, t, seam, bones, reach)).collect();
     let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
     if reach.core.is_finite() {
         // Pieces of what would go, across the edges of the mesh
@@ -461,7 +525,7 @@ fn cut(m: &mut MeshData, seam: Seam, bones: &[usize], reach: Reach) {
     m.idx = kept.into_iter().flatten().collect();
     // A straight edge: the rim comes to lie in the plane where it is near it, and with it all that is left of
     // the part itself
-    let edge: HashSet<usize> = rim.iter().map(|e| of[e.0 as usize]).collect();
+    let edge: HashSet<usize> = rim.iter().flat_map(|e| [of[e.0 as usize], of[e.1 as usize]]).collect();
     for (p, v) in m.pos.iter_mut().zip(&of) {
         let far = seam.beyond(*p);
         if (edge.contains(v) && far.abs() < 0.03) || (far > 0.0 && off(*p) < reach.all && far < 3.0 * reach.all) {
@@ -499,8 +563,14 @@ fn found(h: &Human, names: &[&str]) -> Vec<usize> {
 
 /// Widens the made body before a seam where it is narrower than our part that goes into it there: no made wrist
 /// comes through our glove, no collar through our neck. `out` is how far off our skin it has to stay.
-fn around(m: &mut MeshData, h: &Human, seam: Seam, out: f32) {
+fn around(m: &mut MeshData, h: &Human, seam: Seam, out: f32, exact: bool) {
     let off = |p: Vec3| (p - seam.at).reject_from(seam.dir).length();
+    if exact {
+        // Large triangles have no points where our part is: rings of them at the seam and where our part begins
+        let near = |m: &MeshData, t: &[u32; 3]| off(t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0) < 0.12;
+        divide(m, seam, &near, true);
+        divide(m, Seam { at: seam.at - seam.dir * LAP, dir: seam.dir }, &near, true);
+    }
     let skin: Vec<Sample> = h.samples().into_iter().filter(|s| seam.beyond(s.pos).abs() < LAP + 0.03 && off(s.pos) < 0.12).collect();
     for p in &mut m.pos {
         let far = seam.beyond(*p);
@@ -519,21 +589,30 @@ fn around(m: &mut MeshData, h: &Human, seam: Seam, out: f32) {
 /// Ends the made arms at the wrist seams and closes the sleeves there, for our own hands, which are `thick`
 /// with what they wear.
 pub fn handless(m: &mut MeshData, h: &Human, thick: f32) {
+    hands_off(m, h, thick, false);
+}
+
+fn hands_off(m: &mut MeshData, h: &Human, thick: f32, exact: bool) {
     let hands = hand_bones();
     for left in [true, false] {
         let side = if left { "_l" } else { "_r" };
         let mut bones = found(h, &hands.iter().map(String::as_str).filter(|n| n.ends_with(side)).collect::<Vec<_>>());
         bones.extend(found(h, &[&format!("lower_arm{side}"), &format!("twist{side}")]));
-        around(m, h, Seam::wrist(h, left), thick + 0.0015);
-        cut(m, Seam::wrist(h, left), &bones, Reach { all: 0.1, core: f32::INFINITY });
+        around(m, h, Seam::wrist(h, left), thick + 0.0015, exact);
+        cut(m, Seam::wrist(h, left), &bones, Reach { all: 0.1, core: f32::INFINITY, exact });
     }
 }
 
 /// Ends the made body at the neck seam and closes the collar there, for our own head. What it carries beside
 /// the head stays, though it hangs on the same bones: the head is what the line through neck and head meets.
 pub fn headless(m: &mut MeshData, h: &Human) {
-    around(m, h, Seam::neck(h), 0.0015);
-    cut(m, Seam::neck(h), &found(h, &FACE.iter().copied().chain(["neck"]).collect::<Vec<_>>()), Reach { all: 0.0, core: 0.05 });
+    head_off(m, h, false);
+}
+
+fn head_off(m: &mut MeshData, h: &Human, exact: bool) {
+    // Between the points of a ring the collar is straight and the neck round: more room where the rings are all
+    around(m, h, Seam::neck(h), if exact { 0.004 } else { 0.0015 }, exact);
+    cut(m, Seam::neck(h), &found(h, &FACE.iter().copied().chain(["neck"]).collect::<Vec<_>>()), Reach { all: 0.0, core: 0.05, exact });
 }
 
 /// A made body in the pieces that the game colours, shows and hides each on its own: all of them have the one
@@ -546,6 +625,7 @@ pub struct Clothes {
     pub trousers: MeshData,
     pub boots: MeshData,
     /// How light the shirt's picture is, 0 to 1 in red, green and blue: what a tint has to work with
+    #[cfg_attr(not(test), allow(dead_code))]
     pub shirt_colour: Vec3,
 }
 
@@ -558,11 +638,54 @@ const BOOTS: u8 = 2;
 /// colours that these have.
 pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
     let (mat, mesh) = bound(id, h, Moves { fingers: false, jaw: false });
+    let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
+    let texel = |uv: glam::Vec2| {
+        let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+        let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+        Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
+    };
+    // The colour of a triangle: its middle and half way to each corner
+    let colour = |m: &MeshData, t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| m.uv[i as usize]);
+        let mid = (a + b + c) / 3.0;
+        [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].map(texel).iter().sum::<Vec3>() / 4.0
+    };
+    // Made skin left before a seam, a neck inside a wide collar or a chin grown into it, would show beside ours in
+    // the tone of the picture
+    let seams: [(Seam, f32, f32); 3] = [(Seam::neck(h), 0.1, 0.1), (Seam::wrist(h, true), 0.08, 0.06), (Seam::wrist(h, false), 0.08, 0.06)];
+    let before = |m: &MeshData, t: &[u32; 3], seams: &[(Seam, f32, f32)]| {
+        let at = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+        seams.iter().any(|(s, before, off)| s.beyond(at) > -*before && (at - s.at).reject_from(s.dir).length() < *off)
+    };
+    let skin = |c: Vec3| c.x - c.z > 0.12 && c.x > c.y;
+    // It becomes cloth: a small piece of the collar's picture, the lightest and plainest there is
+    let cover = |m: &mut MeshData| {
+        let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+        let plain = |t: &&[u32; 3]| {
+            let c = colour(m, t);
+            let spread = t.iter().map(|&i| texel(m.uv[i as usize]).distance(c)).fold(0.0, f32::max);
+            c.min_element() - 3.0 * spread - 3.0 * (c.max_element() - c.min_element())
+        };
+        let Some(cloth) = tris.iter().filter(|t| before(m, t, &seams[..1]) && !skin(colour(m, t))).max_by(|a, b| plain(a).total_cmp(&plain(b))).copied() else { return };
+        let uvs = cloth.map(|i| m.uv[i as usize]);
+        let mid = (uvs[0] + uvs[1] + uvs[2]) / 3.0;
+        for (k, t) in tris.iter().enumerate() {
+            if !(before(m, t, &seams) && skin(colour(m, t))) {
+                continue;
+            }
+            for (c, &i) in t.iter().enumerate() {
+                let i = i as usize;
+                m.idx[3 * k + c] = m.push(m.pos[i], m.nrm[i], mid.lerp(uvs[c], 0.2));
+                m.skin.push(m.skin[i]);
+            }
+        }
+    };
     // Thinned out before it is cut, so that the rims stay straight; once more to use what head and hands took
     let ends = |target: usize| {
         let mut m = crate::scan::simplify(&mesh, target);
-        handless(&mut m, h, 0.0);
-        headless(&mut m, h);
+        hands_off(&mut m, h, 0.0, true);
+        head_off(&mut m, h, true);
+        cover(&mut m);
         m
     };
     let mut m = ends(triangles);
@@ -570,12 +693,6 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
     if left < triangles * 19 / 20 {
         m = ends(triangles * triangles / left.max(1) * 19 / 20);
     }
-    let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
-    let texel = |uv: glam::Vec2| {
-        let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
-        let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
-        Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
-    };
     let s = &h.skeleton;
     let height = |bone: &str| joint(h, bone).y;
     // 0 sleeves, 1 trunk, 2 thighs, 3 shins, 4 feet
@@ -598,10 +715,7 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
                 k.bones.iter().zip(k.weights).for_each(|(&b, w)| share[regions[usize::from(b)]] += u32::from(w));
             }
             let most = (0..5).max_by_key(|&r| share[r]).expect("five");
-            let [a, b, c] = t.map(|i| m.uv[i as usize]);
-            let mid = (a + b + c) / 3.0;
-            let colour = [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].map(texel).iter().sum::<Vec3>() / 4.0;
-            (most, colour, t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0)
+            (most, colour(&m, t), t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0)
         })
         .collect();
     let mean = |of: usize| {
