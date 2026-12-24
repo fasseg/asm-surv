@@ -528,3 +528,28 @@ fn heads_end_at_the_neck_seam() {
         assert!(rim.keys().all(under), "{name}: nothing under the rim");
     }
 }
+
+/// On a made body (assets/MADE.md) what is worn over its clothes lies on them, on him and on her, and what comes
+/// in place of its boots finds our own shins there.
+#[test]
+fn worn_pieces_lie_on_made_clothes() {
+    // What is worn over the shirt as a whole. Gloves go into the sleeves, boots stand where the made ones stood,
+    // trousers end on the made boots' shafts, straps and pads dip in at their ends: those are judged by pictures.
+    // The rims of cloth are turned in, a coat's skirt has a lining: these may lie under what they are worn on
+    let over = |name: &str| ["wear_vest", "wear_coat", "wear_plate_armor", "wear_hood"].iter().any(|n| name.starts_with(n));
+    let sunk = set().models.iter().filter(|m| over(&m.name)).filter_map(|m| Some((m.name.as_str(), models::wear::sunk(m, 0.004)?)));
+    let low: Vec<String> = sunk.filter(|s| s.1 >= 0.1).map(|(name, share)| format!("{name} {:.0} %", share * 100.0)).collect();
+    assert!(low.is_empty(), "cloth under the made clothes it is worn on: {low:?}");
+    for name in ["char_man_0_0", "char_woman_3_2"] {
+        if chars::made_player(name.contains("woman")).is_none() {
+            continue;
+        }
+        let m = set().models.iter().find(|m| m.name == name).expect("a player");
+        let skin = &m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(if name.contains("woman") { "skin_woman_" } else { "skin_man_" })).expect("skin").mesh;
+        for y in [0.15, 0.25, 0.35] {
+            for x in [-1.0, 1.0] {
+                assert!(skin.pos.iter().any(|p| (p.y - y).abs() < 0.03 && p.x * x > 0.0), "{name}: no shin at {y} m");
+            }
+        }
+    }
+}

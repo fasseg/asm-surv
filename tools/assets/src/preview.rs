@@ -84,6 +84,15 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
     for (name, _) in &names {
         let mut whole = rest.next().expect("one per name");
         wearers.push(whole.skeleton);
+        // What the game leaves out of a player under what is worn (`leave_out` in human.c)
+        let wears = |what: &[&str]| name.split('+').skip(1).any(|n| what.iter().any(|w| n.starts_with(w)));
+        let suit = wears(&["wear_hazmat", "wear_exosuit"]);
+        let shod = suit || wears(&["wear_sandals", "wear_boots"]);
+        whole.parts.retain(|p| match Mat::get(p.mat).name.as_str() {
+            "0_shirt" | "0_shirt_w" => !suit,
+            "shoes_1" | "shoes_made" | "shoes_made_w" => !shod,
+            _ => true,
+        });
         for _ in 1..name.split('+').count() {
             let mut other = rest.next().expect("one per name");
             // Weapons with moving parts stay as they are at rest

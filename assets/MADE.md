@@ -117,8 +117,8 @@ A body's file may weigh 4 MB; `char_scavenger_heavy` is allowed 4.5 MB (its pict
 `char_man` and `char_woman` in `made/chars` are the players' bodies, one per sex for all faces, skins and
 shirt colours: a figure in a light grey roll-neck shirt with long sleeves, trousers and boots, no skin showing
 but head and hands. `body::clothes` binds it to the man's or the woman's skeleton, cuts head and hands off and
-splits it by its clothes along edges of its mesh. His has 8,800 triangles in all and hers 10,900, so that the
-whole player model stays within 24,000 with the head's 12,000 and the beard of one of his faces:
+splits it by its clothes along edges of its mesh. His has 8,250 triangles in all and hers 10,450, so that the
+whole player model stays within 24,000 with the head's 12,000, the beard of one of his faces and our own shins:
 
 - **shirt**: sleeves and trunk down to the belt. It is the part `0_shirt` of `char_{man|woman}_<face>_<skin>`,
   with the body's own picture; the game darkens it with the look's shirt colour, so the picture's shirt has to
@@ -148,3 +148,29 @@ The players' seams are cut more exactly than the enemies' (`Reach::exact`, the e
 - Made skin left before a seam (a neck inside a wide collar, a chin grown into the collar's front) would show
   in the picture's tone beside our three tones: such triangles, by their colour (red more than 0.12 over blue),
   get a small plain piece of the collar's picture instead (`cover` in `body::clothes`).
+
+### What is worn on the players' bodies
+
+The worn pieces (`models/wear.rs`) are still built in code, as shells over our own skin. On a made body they
+are fitted to its clothes by three rules, and nothing else knows of it:
+
+- **A piece lies on the made clothes that the game draws under it** (`lies_on`): vest, coat, plates, gloves,
+  leg armour, packs and all else on shirt, trousers and boots; worn trousers on the boots, and they go on up
+  into the made shirt, which ends at the belt of the made trousers; worn boots on the made boots, so that they
+  are wider than worn trouser legs, and sealed boots on the made trousers too. Where the old code asked how high the old shirt and jeans stand above the skin
+  (`below`, `reach`, `torso_z`), it now gets the made clothes, as points 12 mm apart. So every shell keeps its
+  own distance and its folds, 3 to 18 mm above the made cloth, and pouches, buttons, buckles and packs sit on
+  it. What comes in place of made clothes (hazmat, exosuit, boots, sandals) lies on none of them and is built as
+  on the old body: the game does not draw shirt, trousers or boots under it.
+- **Hers are his, moved over** (`for_her`), as before; then every point is put as high above her made clothes
+  as it was above his (`as_high`), hard parts as a whole.
+- **Our own shins** (`SHIN` in `models/chars.rs`) are part of the player's skin, from 12 to 37 cm above the
+  ground, 6 mm inside the made boots and trouser legs where they would come near them or through. Worn footwear comes in place of the made boots; where it is
+  lower than they were (sandals), the shin shows and not a hole.
+
+The exosuit hides the made boots as the hazmat suit does (`shod` in `leave_out`, human.c): both have boots of
+their own. `assets preview` leaves out the same parts as the game when a figure wears something.
+
+The made picture is a patchwork in which shirt lies beside trousers and skin. A thinned out triangle with its
+corners in two patches showed what lies between them, as a white speck on trousers or a speck of skin on a
+sleeve: `body::clothes` gives such a triangle one plain place of its own cloth.

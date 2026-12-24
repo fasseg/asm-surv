@@ -793,10 +793,46 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
             label[i] = if label[i] == a { b } else { a };
         }
     }
+    // The picture is a patchwork: shirt lies beside trousers and skin in it. Thinned out, a triangle may have its
+    // corners in two patches and shows what lies between them: a white speck on the trousers, one of skin or of
+    // boot on a sleeve. Such a triangle gets one plain place of its own cloth
+    let light = |c: Vec3| c.dot(Vec3::new(0.3, 0.6, 0.1));
+    let strange = |which: u8, c: Vec3| match which {
+        // As light and as grey as the shirt: frayed threads and worn knees are neither
+        TROUSERS => c.max_element() - c.min_element() < 0.08 && light(c) > light(shirt) - 0.12,
+        SHIRT => skin(c) || light(c) < 0.4 * light(shirt),
+        _ => false,
+    };
+    let plain = |t: &[u32; 3], which: u8| {
+        const STEPS: usize = 6;
+        let [a, b, c] = t.map(|i| m.uv[i as usize]);
+        // Not on its edges: there a patch ends, and the next one may show
+        let mid = (a + b + c) / 3.0;
+        let at = |i: usize, j: usize| mid.lerp(a + (b - a) * (i as f32 / STEPS as f32) + (c - a) * (j as f32 / STEPS as f32), 0.85);
+        let all: Vec<(glam::Vec2, Vec3)> = (0..=STEPS).flat_map(|i| (0..=STEPS - i).map(move |j| (i, j))).map(|(i, j)| (at(i, j), texel(at(i, j)))).collect();
+        let own: Vec<&(glam::Vec2, Vec3)> = all.iter().filter(|s| !strange(which, s.1)).collect();
+        if own.len() + 3 > all.len() || own.is_empty() {
+            return None;
+        }
+        // The one most like the others
+        let mean = own.iter().map(|s| s.1).sum::<Vec3>() / own.len() as f32;
+        own.iter().min_by(|x, y| x.1.distance_squared(mean).total_cmp(&y.1.distance_squared(mean))).map(|s| s.0)
+    };
     let piece = |which: u8| {
         let mut place = vec![u32::MAX; m.pos.len()];
         let mut out = MeshData::default();
         for (t, _) in tris.iter().zip(&label).filter(|t| *t.1 == which) {
+            if let Some(spot) = plain(t, which) {
+                // Not one point: the picture's directions are taken from the corners
+                let texel = 1.5 / picture.width as f32;
+                for (&i, by) in t.iter().zip([glam::Vec2::X, glam::Vec2::Y, glam::Vec2::NEG_ONE]) {
+                    let i = i as usize;
+                    let v = out.push(m.pos[i], m.nrm[i], spot + by * texel);
+                    out.idx.push(v);
+                    out.skin.push(m.skin[i]);
+                }
+                continue;
+            }
             for &i in t {
                 let i = i as usize;
                 if place[i] == u32::MAX {

@@ -368,7 +368,7 @@ impl Outfit<'_> {
 
     /// Only what a made body leaves to us (`body::clothes`): the head as a part of its own, as fine as on our own
     /// body, and of the rest the hands, each from a little before its seam on, inside the made collar or sleeve.
-    fn ends(&mut self, b: &mut B, mat: MatId, head: MatId, triangles: usize) {
+    fn ends(&mut self, b: &mut B, mat: MatId, head: MatId, triangles: usize, made: &body::Clothes) {
         let h = self.human;
         let (lining, inside) = h.mouth(!self.teeth);
         self.hidden.extend(inside);
@@ -389,12 +389,25 @@ impl Outfit<'_> {
         }
         b.mat_id(head);
         b.add_raw(above);
-        // Of the body the hands, and the neck where the head's skin ends before the collar hides it
-        b.mat_id(mat);
-        b.add_raw(ours(&below, &|c| {
+        // Of the body the hands, and the neck where the head's skin ends before the collar hides it. And the shins,
+        // inside the made boots and trouser legs: worn footwear comes in place of the boots and may end lower
+        let shin = |c: Vec3| c.y > SHIN.0 && c.y < SHIN.1;
+        let mut left = ours(&below, &|c| {
             let (up, off) = reach(&neck, c);
-            (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12)
-        }));
+            (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12) || shin(c)
+        });
+        // Made legs are not ours: where our shin comes near the made boot or trouser leg, or through it, it goes
+        // 6 mm inside
+        for (p, n) in left.pos.iter_mut().zip(&left.nrm).filter(|(p, _)| p.y < SHIN.1 + 0.05) {
+            let n = n.normalize_or_zero();
+            let from = *p - n * 0.03;
+            let near = [&made.trousers, &made.boots].iter().filter_map(|m| body::hit(m, from, n)).map(|q| (q - from).dot(n)).fold(f32::INFINITY, f32::min);
+            if near < 0.036 {
+                *p = from + n * (near - 0.006);
+            }
+        }
+        b.mat_id(mat);
+        b.add_raw(left);
         b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
         b.add_raw(simplify(&lining, 500));
     }
@@ -509,6 +522,10 @@ const NECK_SIDES: usize = 48;
 /// What the body below the neck had of the skin's triangles when the head was thinned out with it, in percent.
 const BODY_SHARE: usize = 48;
 
+/// From where to where above the ground a player on a made body has shins of our own skin: from inside the lowest
+/// worn footwear, the cloth of the sandals, up into the made trouser legs.
+const SHIN: (f32, f32) = (0.12, 0.37);
+
 /// Grey hair for a tint of the instance, which can only darken.
 fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), heads: &[Human], under_hat: bool) {
     let map = |m: &str| Some(format!("strand:{}:{m}", hair_picture(item)));
@@ -562,8 +579,8 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600)));
     dress::face_hair(o.human, b, woman, face);
     o.teeth(b);
-    if own.is_some() {
-        o.ends(b, dress::skin_of(woman, tone), crate::face::material(woman, tone), 12000);
+    if let Some(made) = own {
+        o.ends(b, dress::skin_of(woman, tone), crate::face::material(woman, tone), 12000, made);
     } else {
         o.skin_with(b, dress::skin_of(woman, tone), Some(crate::face::material(woman, tone)), 12000);
     }
@@ -577,8 +594,8 @@ const MADE_PLAYERS: [&str; 2] = ["char_man", "char_woman"];
 pub fn made_player(woman: bool) -> Option<&'static body::Clothes> {
     static BODIES: [OnceLock<body::Clothes>; 2] = [OnceLock::new(), OnceLock::new()];
     let id = MADE_PLAYERS[woman as usize];
-    // With the head's 12,000 and the beard of one of his faces, the whole player stays within 24,000
-    let triangles = if woman { 10_900 } else { 8_800 };
+    // With the head's 12,000, the beard of one of his faces and our own shins, the whole player stays within 24,000
+    let triangles = if woman { 10_450 } else { 8_250 };
     made(id).then(|| BODIES[woman as usize].get_or_init(|| body::clothes(id, if woman { &CAST.women[0] } else { &CAST.men[0] }, triangles)))
 }
 

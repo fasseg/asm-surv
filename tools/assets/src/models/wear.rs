@@ -23,6 +23,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
     }
     let h = &CAST.survivor;
     b.skeleton = Some(BIPED);
+    let _on = Wearing::new(name);
     // A file in the made set that nothing here knows changes nothing
     (has(name) && made_piece(b, h, name)) || hand_built(b, h, name)
 }
@@ -428,8 +429,14 @@ fn smooth(lo: f32, hi: f32, v: f32) -> f32 {
     f * f * (3.0 - 2.0 * f)
 }
 
+/// Points all over the clothes that lie under a worn piece, with the way out of them.
+struct Under {
+    pos: Vec<Vec3>,
+    nrm: Vec<Vec3>,
+}
+
 /// What the survivor wears below everything else.
-static SUIT: LazyLock<MeshData> = LazyLock::new(|| {
+static SUIT: LazyLock<Under> = LazyLock::new(|| {
     let mut m = CAST.survivor.wear("makehuman_system/clothes/male_casualsuit01/male_casualsuit01.mhclo").expect("checked by the survivor").0;
     // As it is drawn, which is coarser. The middles of the triangles count too.
     m = crate::scan::simplify(&m, 6500);
@@ -438,16 +445,120 @@ static SUIT: LazyLock<MeshData> = LazyLock::new(|| {
         m.idx.as_chunks::<3>().0.iter().map(|t| (middle(&m.pos, t), middle(&m.nrm, t).normalize_or(Vec3::Y))).unzip();
     m.pos.extend(pos);
     m.nrm.extend(nrm);
-    m
+    Under { pos: m.pos, nrm: m.nrm }
 });
 
-/// Height of shirt and jeans above the skin at a point of the body.
+/// The clothes of a player's made body (`body::Clothes`) that a worn piece lies on
+const SHIRT: u8 = 1;
+const TROUSERS: u8 = 2;
+const BOOTS: u8 = 4;
+
+/// What comes in place of made clothes does not lie on them: the game does not draw them under it (`dress` and
+/// `leave_out` in human.c). Such a piece is built as on the old body. Worn boots are the exception: worn trousers
+/// lie on the made boots, so worn boots have to be wider than those, or the trouser legs come through them.
+fn lies_on(name: &str) -> u8 {
+    match name.split('-').next().unwrap_or(name).trim_end_matches("_w") {
+        "wear_hazmat" | "wear_exosuit" | "wear_sandals" => 0,
+        "wear_boots" => BOOTS,
+        "wear_boots_sealed" => TROUSERS | BOOTS,
+        "wear_trousers" => BOOTS,
+        _ => SHIRT | TROUSERS | BOOTS,
+    }
+}
+
+thread_local! {
+    /// What the piece that this thread builds lies on. Shells and straps are made on the thread that asks for them
+    static ON: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// While it lives, `made_under` knows the piece that is built.
+struct Wearing(u8);
+
+impl Wearing {
+    fn new(name: &str) -> Self {
+        Self(ON.replace(lies_on(name)))
+    }
+}
+
+impl Drop for Wearing {
+    fn drop(&mut self) {
+        ON.set(self.0);
+    }
+}
+
+/// The made clothes under the piece that is built, his or hers: points no further apart than a finger is wide,
+/// however large the triangles are. None on the old body, and for what lies on none of them.
+fn made_under(h: &Human) -> Option<&'static Under> {
+    static MADE: [[std::sync::OnceLock<Under>; 8]; 2] = [const { [const { std::sync::OnceLock::new() }; 8] }; 2];
+    let (woman, on) = (std::ptr::eq(h, CAST.woman()), ON.get());
+    let clothes = super::chars::made_player(woman).filter(|_| on != 0)?;
+    Some(MADE[woman as usize][on as usize].get_or_init(|| {
+        let mut u = Under { pos: Vec::new(), nrm: Vec::new() };
+        for (_, m) in [(SHIRT, &clothes.shirt), (TROUSERS, &clothes.trousers), (BOOTS, &clothes.boots)].iter().filter(|p| p.0 & on != 0) {
+            for t in m.idx.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| m.pos[i as usize]);
+                let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+                let steps = ((a.distance(b).max(b.distance(c)).max(c.distance(a)) / 0.012).ceil() as usize).max(1);
+                for i in 0..=steps {
+                    for j in 0..=steps - i {
+                        let (u_, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                        u.pos.push(a + (b - a) * u_ + (c - a) * v);
+                        u.nrm.push(n);
+                    }
+                }
+            }
+        }
+        u
+    }))
+}
+
+/// Of the cloth of a worn piece, the share that lies more than `deep` under the made clothes it is worn on.
+/// None where there is no made body, or the piece lies on none of its clothes.
+#[cfg(test)]
+pub fn sunk(model: &Model, deep: f32) -> Option<f32> {
+    let woman = model.name.ends_with("_w");
+    let _on = Wearing::new(&model.name);
+    let under = made_under(if woman { CAST.woman() } else { &CAST.survivor })?;
+    let (mut all, mut low) = (0.0f32, 0.0f32);
+    for p in model.parts.iter().filter(|p| p.bone.is_none()).flat_map(|p| &p.mesh.pos) {
+        let k = (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(*p).total_cmp(&under.pos[b].distance_squared(*p))).expect("clothes");
+        if under.pos[k].distance(*p) < 0.05 {
+            all += 1.0;
+            low += ((*p - under.pos[k]).dot(under.nrm[k]) < -deep) as u32 as f32;
+        }
+    }
+    Some(low / all.max(1.0))
+}
+
+/// Lifts cloth that was not laid on the body point by point, a hood's cape, to `gap` above the made clothes.
+fn off_the_clothes(h: &Human, m: &mut MeshData, gap: f32) {
+    let Some(under) = made_under(h) else { return };
+    for p in &mut m.pos {
+        let k = (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(*p).total_cmp(&under.pos[b].distance_squared(*p))).expect("clothes");
+        let high = (*p - under.pos[k]).dot(under.nrm[k]);
+        if under.pos[k].distance(*p) < 0.05 && high < gap {
+            *p += under.nrm[k] * (gap - high);
+        }
+    }
+}
+
+/// The clothes under a worn piece: of the made body, or shirt and jeans of the old one.
+fn suit(h: &Human) -> &'static Under {
+    made_under(h).unwrap_or(&SUIT)
+}
+
+/// How thick the old shirt is, about: places on the made clothes are given as that far inside them, where the
+/// old ones were given on the skin.
+const CLOTH: f32 = 0.012;
+
+/// Height of the clothes under a piece above the skin at a point of the body.
 fn below(h: &Human, p: Vec3) -> f32 {
     let v = (0..h.pos.len()).min_by(|&a, &b| h.pos[a].distance_squared(p).total_cmp(&h.pos[b].distance_squared(p))).unwrap_or(0);
     let n = h.nrm[v].normalize_or(Vec3::Y);
-    SUIT.pos
+    let suit = suit(h);
+    suit.pos
         .iter()
-        .zip(&SUIT.nrm)
+        .zip(&suit.nrm)
         .filter(|(q, m)| q.distance_squared(p) < 0.01 && m.dot(n) > 0.2)
         .map(|(q, _)| (*q - p, (*q - p).dot(n)))
         .filter(|(d, up)| *up < 0.075 && (*d - n * *up).length() < 0.035)
@@ -511,7 +622,7 @@ fn head_band(h: &Human, y: f32, tilt: f32, out: f32, width: f32) -> MeshData {
 fn reach(h: &Human, c: Vec3, d: Vec3, out: f32, keep: &dyn Fn(Vec3) -> bool) -> f32 {
     let p = h.support(d, &|p| keep(p) && (p - c).normalize_or_zero().dot(d) > 0.95);
     let p = if p == Vec3::ZERO { h.support(d, keep) } else { p };
-    let shirt = SUIT.pos.iter().filter(|p| keep(**p) && (**p - c).normalize_or_zero().dot(d) > 0.95).map(|p| (*p - c).dot(d)).fold(0.0, f32::max);
+    let shirt = suit(h).pos.iter().filter(|p| keep(**p) && (**p - c).normalize_or_zero().dot(d) > 0.95).map(|p| (*p - c).dot(d)).fold(0.0, f32::max);
     ((p - c).dot(d) + out).max(shirt + (out - 0.012).max(0.012))
 }
 
@@ -605,8 +716,9 @@ fn hood(b: &mut B, h: &Human, mat: &str) {
             *p += (*p - c).normalize() * f;
         }
     }
-    let m = loft_mesh(&rings, false, false, 70.0);
-    fitted(b, h, mat, two_sided(&flipped(m), 0.006));
+    let mut m = two_sided(&flipped(loft_mesh(&rings, false, false, 70.0)), 0.006);
+    off_the_clothes(h, &mut m, 0.004);
+    fitted(b, h, mat, m);
     // Hem around the face
     let inside: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].0 < top && rows[i].0 > bottom).collect();
     let edge = |right: bool| -> Vec<Vec3> { inside.iter().map(|&i| if right { rings[i][34] } else { rings[i][0] }).collect() };
@@ -884,7 +996,11 @@ fn mask_straps(b: &mut B, h: &Human) {
 
 /// Outer surface of the torso at a height, front (-1) or back (1).
 fn torso_z(h: &Human, x: f32, y: f32, side: f32) -> f32 {
-    h.support(Vec3::Z * side, &|p| (p.x - x).abs() < 0.025 && (p.y - y).abs() < 0.025).z
+    let near = |p: Vec3| (p.x - x).abs() < 0.025 && (p.y - y).abs() < 0.025;
+    let skin = h.support(Vec3::Z * side, &near).z;
+    // A made shirt is as thick as it likes
+    let cloth = made_under(h).into_iter().flat_map(|u| &u.pos).filter(|p| near(**p)).map(|p| (p.z - side * CLOTH) * side);
+    cloth.fold(skin * side, f32::max) * side
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -936,6 +1052,7 @@ fn coat_index() -> usize {
 /// `wear_*_w` is the same thing with the same textures, moved over to her body.
 pub fn for_her(model: &mut Model) {
     let (him, her) = (&CAST.survivor, CAST.woman());
+    let _on = Wearing::new(&model.name);
     model.name.push_str("_w");
     model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
     // A hard shell keeps its shape. How far it is off his skull, and how much of that is left on hers
@@ -963,10 +1080,71 @@ pub fn for_her(model: &mut Model) {
             continue;
         }
         // What is hard keeps more of its shape
+        let his = p.mesh.pos.clone();
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);
+        if let (Some(from), Some(to)) = (made_under(him), made_under(her)) {
+            as_high(&his, &mut p.mesh, from, to, p.bone.is_some());
+        }
         if made && ["wear_gasmask", "wear_goggles"].iter().any(|n| model.name.starts_with(n)) {
             off_the_skin(her, &mut p.mesh, 0.008);
         }
+    }
+}
+
+/// What was `his` and has been moved over to her skin comes to lie as high above her made clothes as it lay above
+/// his: her made body is not his with her skin's measures. Cloth point by point; what is `hard` as a whole, by
+/// its point nearest to his clothes.
+fn as_high(his: &[Vec3], m: &mut MeshData, from: &Under, to: &Under, hard: bool) {
+    use rayon::prelude::*;
+    // Height above the nearest point of the clothes, the way out there, and how far that point is
+    let over = |u: &Under, p: Vec3| {
+        let k = (0..u.pos.len()).min_by(|&a, &b| u.pos[a].distance_squared(p).total_cmp(&u.pos[b].distance_squared(p))).expect("clothes");
+        ((p - u.pos[k]).dot(u.nrm[k]), u.nrm[k], u.pos[k].distance(p))
+    };
+    let lift = |was: Vec3, is: Vec3| {
+        let ((high, _, far), (now, out, far_now)) = (over(from, was), over(to, is));
+        // Nothing for what is far from both: a hood, a tank behind the back
+        (out * (high - now).clamp(-0.05, 0.05) * smooth(0.1, 0.06, far.max(far_now)), far)
+    };
+    if hard {
+        let lifts: Vec<(Vec3, f32)> = his.par_iter().zip(&m.pos).map(|(a, b)| lift(*a, *b)).collect();
+        if let Some(by) = lifts.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|l| l.0) {
+            m.pos.iter_mut().for_each(|p| *p += by);
+        }
+    } else {
+        let lifts: Vec<Vec3> = his.par_iter().zip(&m.pos).map(|(a, b)| lift(*a, *b).0).collect();
+        // Evened out along the cloth, one point per place: her boots end where his do not, her belt is not his, and
+        // the cloth would stand off there in wings
+        let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+        let of: Vec<usize> = his.iter().map(|p| {
+            let next = places.len();
+            *places.entry(p.to_array().map(f32::to_bits)).or_insert(next)
+        }).collect();
+        let mut around = vec![Vec::new(); places.len()];
+        for t in m.idx.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
+                around[a].push(b);
+                around[b].push(a);
+            }
+        }
+        let mut even = vec![Vec3::ZERO; places.len()];
+        let mut count = vec![0.0f32; places.len()];
+        for (v, by) in of.iter().zip(&lifts) {
+            even[*v] += *by;
+            count[*v] += 1.0;
+        }
+        even.iter_mut().zip(&count).for_each(|(by, n)| *by /= n.max(1.0));
+        for _ in 0..6 {
+            even = (0..even.len()).map(|v| if around[v].is_empty() { even[v] } else { (even[v] + around[v].iter().map(|&n| even[n]).sum::<Vec3>() / around[v].len() as f32) * 0.5 }).collect();
+        }
+        m.pos.iter_mut().zip(&of).for_each(|(p, v)| *p += even[*v]);
+        // Evened out, it may dip into her clothes again: no deeper than on him, and 4 mm above them where it was that
+        let up: Vec<Vec3> = his.par_iter().zip(&m.pos).map(|(a, b)| {
+            let ((high, _, far), (now, out, far_now)) = (over(from, *a), over(to, *b));
+            out * (high.min(0.004) - now).max(0.0) * smooth(0.08, 0.05, far.max(far_now))
+        }).collect();
+        m.pos.iter_mut().zip(up).for_each(|(p, by)| *p += by);
     }
 }
 
@@ -1368,11 +1546,18 @@ fn trousers(b: &mut B, h: &Human) {
     let hips = joint(h, "hips").y;
     let ankle = joint(h, "foot_r").y;
     let bones = all(&[LEGS, &["spine", "spine_b"]]);
-    let keep = keep_in(h, &bones, |p| p.y < hips + 0.075 && p.y > ankle + 0.01);
+    // A made shirt ends at the belt of the made trousers, which are not there: these go on up into it, thin
+    let hem = super::chars::made_player(false).map(|c| c.shirt.pos.iter().filter(|p| p.x.abs() < 0.15).map(|p| p.y).fold(f32::INFINITY, f32::min));
+    let top = hem.map_or(hips + 0.075, |y| (y + 0.07).max(hips + 0.075));
+    // And they end on the shaft of the made boots: around the foot they would come through worn boots, which are
+    // only as wide as the made ones from there up
+    let low = if hem.is_some() { 0.17 } else { ankle + 0.01 };
+    let keep = keep_in(h, &bones, |p| p.y < top && p.y > low);
     b.mat("canvas_olive").add(h.shell("helper-tights", &keep, &|p| {
         // Narrow at the bottom, boots go over it.
         let wide = smooth(0.2, 0.42, p.y);
-        over(h, p, 0.01 + 0.01 * wide, 0.003 + 0.005 * wide) + folds(p, 0.008) * wide
+        let tucked = smooth(hips + 0.075, hips + 0.11, p.y);
+        (over(h, p, 0.01 + 0.01 * wide, 0.003 + 0.005 * wide) + folds(p, 0.008) * wide) * (1.0 - tucked) + 0.004 * tucked
     }, 3));
     fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.024, 0.036));
     let z = torso_z(h, 0.0, hips + 0.06, -1.0);
@@ -1447,7 +1632,9 @@ fn boots(b: &mut B, h: &Human, mat: &str, height: f32, thick: f32) {
     let sandals = mat == "burlap";
     let bones = ["foot_l", "foot_r", "toe_l", "toe_r", "lower_leg_l", "lower_leg_r"];
     let keep = keep_in(h, &bones, move |p| p.y < height);
-    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| if p.y < 0.02 { thick * 0.4 } else if sandals { over(h, p, thick, 0.004) + 0.0016 * (p.y * 260.0 + p.z * 90.0).sin() } else { over(h, p, thick + smooth(0.07, 0.16, p.y) * 0.02, 0.012) }, 2));
+    // Of made boots only the shaft counts, for worn trouser legs that lie on it: the foot keeps its sole and laces
+    let shaft = |p: Vec3| if made_under(h).is_some() { smooth(0.1, 0.18, p.y) } else { 1.0 };
+    b.mat(mat).add(h.shell("helper-tights", &keep, &|p| if p.y < 0.02 { thick * 0.4 } else if sandals { over(h, p, thick, 0.004) + 0.0016 * (p.y * 260.0 + p.z * 90.0).sin() } else { (thick + smooth(0.07, 0.16, p.y) * 0.02).max((below(h, p) + 0.012) * shaft(p)) }, 2));
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let foot = joint(h, &format!("foot_{s}"));
         let toe = joint(h, &format!("toe_{s}"));

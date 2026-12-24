@@ -138,7 +138,7 @@ static void leave_out(human *h, const human_state *st) {
     h->open = size > (h->open ? OPEN * 0.9f : OPEN) || (h->fine && (st->talk > 0 || st->dead));
     const int suit = wears(h, WEAR_TORSO, "wear_hazmat") || wears(h, WEAR_TORSO, "wear_exosuit");
     const int closed = suit || (!h->fine && wears(h, WEAR_TORSO, "wear_coat"));
-    const int shod = wears(h, WEAR_FEET, "wear_sandals") || wears(h, WEAR_FEET, "wear_boots") || wears(h, WEAR_FEET, "wear_boots_sealed") || wears(h, WEAR_TORSO, "wear_hazmat");
+    const int shod = wears(h, WEAR_FEET, "wear_sandals") || wears(h, WEAR_FEET, "wear_boots") || wears(h, WEAR_FEET, "wear_boots_sealed") || suit;
     u64 out = 0;
     if (closed) out |= 1u << PART_SHIRT;
     if (!h->fine) out |= 1u << PART_IRIS | 1u << PART_EYES;
