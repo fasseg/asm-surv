@@ -79,17 +79,30 @@ pub fn tinted(shade: &str, name: &str, tile: f32, like: &str, tint: [f32; 3]) ->
     })
 }
 
+/// The same without dirt and worn edges, for undersides: `bake` leaves its faces whole.
+pub fn bare(shade: &str, name: &str, tile: f32, tint: [f32; 3]) -> MatId {
+    Mat::register(Mat {
+        name: shade.into(),
+        tint,
+        base: Some(format!("surf:{name}:diff")),
+        mr: Some(format!("surf:{name}:arm")),
+        normal: Some(format!("surf:{name}:nor")),
+        tile,
+        ..Mat::default()
+    })
+}
+
 /// Takes one material out of a GLB of localpipe (`make_building_pieces` writes its materials into the sample it
 /// returns) and keeps it as a surface: colour and relief `side` pixels wide, occlusion with roughness and metal
 /// half of that. `material` is the end of its name in the file. `settings` are those of `made::Look`,
 /// `rough=P` raises roughness to the power P (below 1 dulls), `fade=P` and `metal=P` keep the share P of the colour
-/// and of the metal, and `turn` turns the picture a quarter clockwise: planks and timber of the library have their
+/// and of the metal, `cap=P` takes the glare out of spots brighter than P (of 1), and `turn` turns the picture a quarter clockwise: planks and timber of the library have their
 /// grain from top to bottom.
 pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, settings: &[&str]) -> Result<()> {
-    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| ["rough=", "fade=", "metal=", "turn"].iter().any(|k| s.starts_with(k)));
+    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| ["rough=", "fade=", "metal=", "cap=", "turn"].iter().any(|k| s.starts_with(k)));
     let turn = own.contains(&"turn");
     let number = |key: &str| own.iter().find_map(|s| s.strip_prefix(key)).map_or(Ok(1.0), |v| v.parse::<f32>()).ok().filter(|p| (0.1..=4.0).contains(p)).ok_or_else(|| Error::new(format!("{key}0.1..4")));
-    let (rough, fade, metal) = (number("rough=")?, number("fade=")?, number("metal=")?);
+    let (rough, fade, metal, cap) = (number("rough=")?, number("fade=")?, number("metal=")?, number("cap=")?);
     let look = Look::read(&colour)?;
     let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if !ok(name) || !(64..=4096).contains(&side) || !side.is_power_of_two() {
@@ -126,6 +139,15 @@ pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, se
         }
         match *map {
             "diff" => {
+                if cap < 1.0 {
+                    // Pulls what is brighter than the cap most of the way down to it
+                    rgb.pixels_mut().for_each(|p| {
+                        let light = f32::from(p[0].max(p[1]).max(p[2])) / 255.0;
+                        if light > cap {
+                            p.0 = p.0.map(|v| (f32::from(v) * (cap + (light - cap) * 0.15) / light + 0.5) as u8);
+                        }
+                    });
+                }
                 look.paint(&mut rgb);
                 if fade != 1.0 {
                     rgb.pixels_mut().for_each(|p| {

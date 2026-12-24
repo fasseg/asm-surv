@@ -47,8 +47,13 @@ plates, frames, sills and rails are modelled around it. A tier whose surfaces ar
 
 What has to hold for every tier:
 
-- A whole tier shares its surfaces (wood and scrap have five each), no piece has a picture of its own. Wood is
-  built in `kit.rs`, scrap in `kit/scrap.rs`: its pictures are flat, the ribs of the sheets are modelled.
+- A whole tier shares its surfaces (wood and scrap have five each, concrete four, composite three), no piece has a
+  picture of its own. Wood is built in `kit.rs`, the others in `kit/<tier>.rs`. Scrap: the pictures are flat, the
+  ribs of the sheets are modelled. Concrete: a wall is six lifts, each a little proud of the next, a bar of the frame
+  is a box from which `Chip`s are missing; there the band of bare gravel of the frame's picture shows. Composite:
+  every panel is modelled and shows another place of one picture.
+- The baking of dirt adds triangles to every surface with dirt colours. `surface::bare` makes one without, for
+  undersides.
 - One repeat covers one module of 3 m. Flat faces take their uvs from the place in the piece, so a surface runs on
   from a piece to its neighbour and from a storey to the next. A roof's rows repeat once along its 4.24 m of slope.
 - Boards are cut out of a picture one by one (`Boards` in `kit.rs`; `surface::gaps` finds its dark lines): every
@@ -65,9 +70,9 @@ To add one:
    ids of one or two materials, `pieces: ["wall", "floor"]`, returns a sample GLB that carries all their maps.
    Copy that one file.
 3. `assets ingest-surface <sample.glb> <_wall|_floor> <name> [side 2048] [note] [turn] [rough=P] [fade=P] [metal=P]
-   [gain=R,G,B] [gamma=G]`. `fade` below 1 takes colour out (rust comes back very orange), `metal` below 1 keeps old
-   steel from going black in the shade, `turn` turns the picture a quarter: timber for `plank` needs its grain from
-   top to bottom.
+   [cap=P] [gain=R,G,B] [gamma=G]`. `cap` below 1 darkens glaring spots, `fade` below 1 takes colour out (rust
+   comes back very orange), `metal` below 1 keeps old steel from going black in the shade, `turn` turns the picture
+   a quarter: timber for `plank` needs its grain from top to bottom.
 4. Look at it: `assets preview wall_wood ... out.pak`, and `assets base wood out.pak [--yaw=D] [--tilt=D] [--inside]`
    for a small house, a deck with stairs and a fence put together on the grid, both for the engine's demo.
 

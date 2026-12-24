@@ -15,6 +15,7 @@ use crate::mats::MatId;
 use crate::mb::{B, MeshData, cube_mesh, rx, ry, rz, t};
 use crate::{Error, Result, surface};
 
+mod concrete;
 mod scrap;
 
 /// Metres one repeat of a surface covers: the width of a piece.
@@ -28,6 +29,7 @@ pub fn build(b: &mut B, shape: &str, tier: &str) -> bool {
     match tier {
         "wood" => Wood::get().is_some_and(|w| w.build(b, shape)),
         "scrap" => scrap::Scrap::get().is_some_and(|s| s.build(b, shape)),
+        "concrete" => concrete::Concrete::get().is_some_and(|c| c.build(b, shape)),
         _ => false,
     }
 }
@@ -41,6 +43,63 @@ fn quad(b: &mut B, p: [Vec3; 4], uv: impl Fn(Vec3) -> Vec2) {
     }
     m.idx.extend([0, 1, 2, 0, 2, 3]);
     b.add_raw(m);
+}
+
+/// Courses of a roof in its local frame (x across, y out of the roof, z down the slope): tilted strips, the lower
+/// edge of each stands `lap` proud of the next one. They are those of the picture `name`, one repeat along the slope,
+/// so they go on in the pieces above and beside it.
+fn courses(b: &mut B, name: &str, mat: MatId, top: f32, under: f32, lap: f32) {
+    let l = 1.5 / FRAC_1_SQRT_2;
+    b.mat_id(mat);
+    let mut butts: Vec<f32> = surface::gaps(name).iter().map(|g| g - 0.009).collect();
+    if butts.is_empty() {
+        butts.push(1.0);
+    }
+    let around: Vec<f32> = [butts[butts.len() - 1] - 1.0].into_iter().chain(butts.iter().copied()).chain([butts[0] + 1.0]).collect();
+    for c in around.windows(2) {
+        let (v0, v1) = (c[0].max(0.0), c[1].min(1.0));
+        if v1 - v0 < 1e-4 {
+            continue;
+        }
+        let p = |x: f32, v: f32, y: f32| vec3(x, y, (v * 2.0 - 1.0) * l);
+        let y = |v: f32| top - lap * (c[1] - v) / (c[1] - c[0]);
+        let uv = |p: Vec3| vec2((p.x + p.y - top) / MODULE, (p.z / l + 1.0) * 0.5);
+        quad(b, [p(-1.5, v1, y(v1)), p(1.5, v1, y(v1)), p(1.5, v0, y(v0)), p(-1.5, v0, y(v0))], uv);
+        // Butts, and the ends at the verges, which reach what lies below
+        let foot = if v1 < 1.0 { y(v1) - lap - 0.002 } else { under };
+        quad(b, [p(-1.5, v1, foot), p(1.5, v1, foot), p(1.5, v1, y(v1)), p(-1.5, v1, y(v1))], |p| vec2(p.x / MODULE, v1 - 0.004 + (y(v1) - p.y) * 0.1));
+        for s in [-1.0f32, 1.0] {
+            let (near, far) = if s > 0.0 { (v1, v0) } else { (v0, v1) };
+            quad(b, [p(s * 1.5, near, under), p(s * 1.5, far, under), p(s * 1.5, far, y(far)), p(s * 1.5, near, y(near))], uv);
+        }
+    }
+}
+
+/// Body of a massive flight of stairs without its treads and risers, from `-x` to `x`: the sides, the underside and
+/// the back.
+fn flight(b: &mut B, x: f32, sides: MatId, under: MatId) {
+    // The profile runs along -z
+    let mut side = vec![vec2(-1.5, 0.0), vec2(-1.1, 0.0), vec2(1.5, 2.55), vec2(1.5, 3.0)];
+    for i in (0..10).rev() {
+        let (x, y) = (-1.5 + 0.3 * i as f32, 0.3 * (i + 1) as f32);
+        side.push(vec2(x, y));
+        if i > 0 {
+            side.push(vec2(x, y - 0.3));
+        }
+    }
+    b.mat_id(sides);
+    let idx = crate::mb::triangulate(&side);
+    for s in [-1.0f32, 1.0] {
+        let mut m = MeshData::default();
+        for p in &side {
+            m.push(vec3(s * x, p.y, -p.x), Vec3::X * s, vec2(p.x * s / MODULE + 0.4, -p.y / MODULE));
+        }
+        m.idx.extend(idx.chunks_exact(3).flat_map(|f| if s > 0.0 { [f[0], f[1], f[2]] } else { [f[0], f[2], f[1]] }));
+        b.add_raw(m);
+    }
+    b.mat_id(under);
+    quad(b, [vec3(-x, 2.55, -1.5), vec3(x, 2.55, -1.5), vec3(x, 0.0, 1.1), vec3(-x, 0.0, 1.1)], |p| vec2(p.x, p.z * 1.4) / MODULE);
+    quad(b, [vec3(x, 2.55, -1.5), vec3(-x, 2.55, -1.5), vec3(-x, 3.0, -1.5), vec3(x, 3.0, -1.5)], |p| vec2(p.x, -p.y) / MODULE);
 }
 
 /// Height of a row of weatherboards, and where the studs behind them stand.
@@ -346,32 +405,7 @@ impl Wood {
         let l = 1.5 / FRAC_1_SQRT_2;
         let (top, under) = (0.078f32, 0.03f32);
         b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
-            // Every course is a tilted strip whose lower edge stands on the next one. The courses are those of the
-            // picture, one repeat along the slope, so they go on in the pieces above and beside it.
-            b.mat_id(self.roof);
-            let lines = surface::gaps("kit_wood_roof");
-            let mut butts: Vec<f32> = lines.iter().map(|g| g - 0.009).collect();
-            if butts.is_empty() {
-                butts.push(1.0);
-            }
-            let around: Vec<f32> = [butts[butts.len() - 1] - 1.0].into_iter().chain(butts.iter().copied()).chain([butts[0] + 1.0]).collect();
-            for c in around.windows(2) {
-                let (v0, v1) = (c[0].max(0.0), c[1].min(1.0));
-                if v1 - v0 < 1e-4 {
-                    continue;
-                }
-                let p = |x: f32, v: f32, y: f32| vec3(x, y, (v * 2.0 - 1.0) * l);
-                let y = |v: f32| top - 0.026 * (c[1] - v) / (c[1] - c[0]);
-                let uv = |p: Vec3| vec2((p.x + p.y - top) / MODULE, (p.z / l + 1.0) * 0.5);
-                quad(b, [p(-1.5, v1, y(v1)), p(1.5, v1, y(v1)), p(1.5, v0, y(v0)), p(-1.5, v0, y(v0))], uv);
-                // Butts, and the ends at the verges, which reach the boards below
-                let foot = if v1 < 1.0 { y(v1) - 0.028 } else { under };
-                quad(b, [p(-1.5, v1, foot), p(1.5, v1, foot), p(1.5, v1, y(v1)), p(-1.5, v1, y(v1))], |p| vec2(p.x / MODULE, v1 - 0.004 + (y(v1) - p.y) * 0.1));
-                for s in [-1.0f32, 1.0] {
-                    let (near, far) = if s > 0.0 { (v1, v0) } else { (v0, v1) };
-                    quad(b, [p(s * 1.5, near, under), p(s * 1.5, far, under), p(s * 1.5, far, y(far)), p(s * 1.5, near, y(near))], uv);
-                }
-            }
+            courses(b, "kit_wood_roof", self.roof, top, under, 0.026);
             // Boards below, as the ceiling of the room
             b.mat_id(self.ceiling);
             let c = [vec3(-1.5, under, l), vec3(1.5, under, l), vec3(1.5, under, -l), vec3(-1.5, under, -l)];
