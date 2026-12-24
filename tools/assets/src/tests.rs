@@ -384,3 +384,33 @@ fn steps_match_the_speeds_of_the_game() {
         }
     }
 }
+
+/// Bodies of the made set (assets/MADE.md), where it is there: bound to all of their skeleton's rest pose.
+#[test]
+fn made_bodies_are_bound() {
+    for m in &set().models {
+        let Some(p) = m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with("made_char_")) else { continue };
+        let s = &set().skeletons[m.skeleton.expect("a made body has a skeleton")];
+        assert!(m.triangles() <= 18_000, "{}: {} triangles", m.name, m.triangles());
+        assert_eq!(p.mesh.skin.len(), p.mesh.pos.len(), "{}: skin", m.name);
+        // No arm or leg hangs on a bone of the other side: `_l` is at -x
+        for (v, skin) in p.mesh.pos.iter().zip(&p.mesh.skin) {
+            for (b, w) in skin.bones.iter().zip(skin.weights) {
+                let name = &s.bones[usize::from(*b)].name;
+                let other = (name.ends_with("_l") && v.x > 0.05) || (name.ends_with("_r") && v.x < -0.05);
+                assert!(w == 0 || !other, "{}: {name} moves a vertex at {v}", m.name);
+            }
+        }
+        // It stands on the ground where the skeleton stands, at rest and in every step
+        let ground = |pose: &[crate::rig::Key]| {
+            let mut mesh = p.mesh.clone();
+            s.deform(&mut mesh, None, pose);
+            mesh.bounds().0.y
+        };
+        assert!(ground(&s.bind()).abs() < 0.015, "{}: rests {:.3} m off the ground", m.name, ground(&s.bind()));
+        let walk = s.clips.iter().find(|c| c.name == "walk").expect("every body walks");
+        for f in walk.frames.iter().step_by(4) {
+            assert!(ground(f).abs() < 0.04, "{}: walks {:.3} m off the ground", m.name, ground(f));
+        }
+    }
+}

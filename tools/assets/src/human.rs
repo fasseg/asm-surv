@@ -838,6 +838,27 @@ impl Human {
         self.still(m);
     }
 
+    /// Points all over the skin with the bones that move them, to carry the weights over to another mesh:
+    /// every vertex of the body and the middle of every face.
+    pub fn samples(&self) -> Vec<Sample> {
+        let base = base();
+        let mut used = BTreeSet::new();
+        let mut out = Vec::new();
+        for (_, f) in base.obj.faces.iter().filter(|(g, _)| g == "body") {
+            let share = 1.0 / f.len() as f32;
+            let mut mix: BTreeMap<usize, f32> = BTreeMap::new();
+            for c in f {
+                self.cloth[c.0].iter().for_each(|w| *mix.entry(w.0).or_default() += w.1 * share);
+                if used.insert(c.0) {
+                    out.push(Sample { pos: self.pos[c.0], nrm: self.nrm[c.0], weights: self.cloth[c.0].clone() });
+                }
+            }
+            let mean = |of: &[Vec3]| f.iter().map(|c| of[c.0]).sum::<Vec3>() * share;
+            out.push(Sample { pos: mean(&self.pos), nrm: mean(&self.nrm).normalize_or(Vec3::Y), weights: mix.into_iter().collect() });
+        }
+        out
+    }
+
     /// The outermost point of a base mesh group in a direction, among those `near` accepts.
     pub fn support(&self, dir: Vec3, near: &dyn Fn(Vec3) -> bool) -> Vec3 {
         (0..13380)
@@ -889,6 +910,13 @@ impl Human {
         let mesh = weld(obj.faces.iter().map(|f| &f.1), |v| (pos[v], nrm[v], skins[v]), &obj.uv);
         Ok((mesh, fit.hidden))
     }
+}
+
+/// A point on the skin and the bones that move it.
+pub struct Sample {
+    pub pos: Vec3,
+    pub nrm: Vec3,
+    pub weights: Vec<(usize, f32)>,
 }
 
 pub struct Hand {

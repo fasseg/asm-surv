@@ -3,6 +3,7 @@
 mod bake;
 mod biped;
 mod blob;
+mod body;
 mod defs;
 mod flora;
 mod font;
@@ -44,7 +45,8 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets sounds <out dir> [name prefix...]
        assets clips [<file.glb> [clip]]
        assets stats
-       assets ingest <from.glb> <group> <id> [side 1024] [note]";
+       assets ingest <from.glb> <group> <id> [side 1024] [note]
+       assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]";
 
 fn main() -> ExitCode {
     match run() {
@@ -119,6 +121,11 @@ fn run() -> Result<()> {
         ["ingest", from, group, id, rest @ ..] if rest.len() <= 2 => {
             let side = rest.first().map_or(Ok(1024), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
             made::ingest(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
+        }
+        // The same for a body with a skeleton, whose joints are kept
+        ["ingest-body", from, group, id, rest @ ..] if rest.len() <= 2 => {
+            let side = rest.first().map_or(Ok(2048), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
+            made::ingest_body(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
         }
         ["stats"] => {
             init()?;

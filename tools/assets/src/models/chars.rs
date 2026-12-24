@@ -7,6 +7,8 @@ use glam::{Vec3, vec3};
 
 use crate::strand;
 use crate::biped::Style;
+use crate::body;
+use crate::made::has as made;
 use crate::moves;
 use super::{dress, hairline};
 use crate::human::{Human, Lump};
@@ -607,6 +609,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
             dress::hoses(b, h);
             dress::rivets(b, h);
             dress::belt(b, h, 0.045);
+        }
+        // A body from the made set on the same bones: it wears its rags and its growths
+        "char_mutant" if made("char_mutant") => {
+            b.skeleton = Some(MUTANT);
+            let (mat, mesh) = body::bound("char_mutant", &CAST.mutant, body::Moves { fingers: false, jaw: true });
+            b.mat_id(mat);
+            b.add_raw(simplify(&mesh, 17000));
         }
         "char_mutant" => {
             let h = &CAST.mutant;

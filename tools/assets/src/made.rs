@@ -233,3 +233,53 @@ pub fn ingest(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Resu
     println!("{}: {} triangles, {:.3} x {:.3} x {:.3} m, {} px, {} kB", to.display(), idx.len() / 3, size.x, size.y, size.z, side, glb.len() / 1024);
     Ok(())
 }
+
+/// A body with a skeleton as localpipe saves it (`add_skeleton`): the mesh as `ingest` keeps it, and the places of
+/// its joints as empty nodes `joint:<name>`. `body.rs` binds it to one of our skeletons by them.
+pub fn ingest_body(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Result<()> {
+    ingest(from, group, id, side, note)?;
+    let rig = crate::retarget::Source::load(from)?;
+    let world = rig.pose(None, 0.0);
+    let joints: Vec<(&str, Vec3)> = rig.nodes.iter().zip(&world).filter(|(n, _)| n.joint).map(|(n, m)| (n.name.as_str(), Vec3::from(m.translation))).collect();
+    if joints.is_empty() {
+        return Err(Error::new(format!("{}: no skeleton", from.display())));
+    }
+    let to = download("made").join(group).join(format!("{id}.glb"));
+    let fail = |e: &dyn std::fmt::Display| Error::new(format!("{}: {e}", to.display()));
+    let bytes = fs::read(&to).map_err(|e| fail(&e))?;
+    // Header, then the text and the data, each behind its length and kind
+    let length = u32::from_le_bytes(bytes[12..16].try_into().expect("four bytes")) as usize;
+    let mut text: serde_json::Value = serde_json::from_slice(&bytes[20..20 + length]).map_err(|e| fail(&e))?;
+    let data = &bytes[20 + length..];
+    let (Some(nodes), Some(lo), Some(hi)) = (text["nodes"].as_array().map(Vec::len), text["accessors"][0]["min"].as_array().cloned(), text["accessors"][0]["max"].as_array().cloned()) else {
+        return Err(fail(&"not as ingest writes it"));
+    };
+    let inside = |p: Vec3| (0..3).all(|k| p[k] as f64 > lo[k].as_f64().unwrap_or(0.0) - 0.05 && (p[k] as f64) < hi[k].as_f64().unwrap_or(0.0) + 0.05);
+    if !joints.iter().all(|j| inside(j.1)) {
+        return Err(fail(&"joints lie outside of the mesh"));
+    }
+    for (i, (name, at)) in joints.iter().enumerate() {
+        text["nodes"].as_array_mut().expect("counted").push(json!({ "name": format!("joint:{name}"), "translation": at.to_array() }));
+        text["scenes"][0]["nodes"].as_array_mut().ok_or_else(|| fail(&"no scene"))?.push(json!(nodes + i));
+    }
+    let mut text = text.to_string().into_bytes();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    let mut glb = Vec::with_capacity(20 + text.len() + data.len());
+    glb.extend(b"glTF");
+    glb.extend(2u32.to_le_bytes());
+    glb.extend((20 + text.len() as u32 + data.len() as u32).to_le_bytes());
+    glb.extend((text.len() as u32).to_le_bytes());
+    glb.extend(b"JSON");
+    glb.extend(&text);
+    glb.extend(data);
+    fs::write(&to, &glb).map_err(|e| fail(&e))?;
+    println!("{}: {} joints", to.display(), joints.len());
+    Ok(())
+}
+
+/// The joints of a body, by the names its own skeleton had.
+pub fn joints(id: &str) -> Result<Vec<(String, Vec3)>> {
+    let (doc, _) = open(id)?;
+    let joints = doc.nodes().filter_map(|n| Some((n.name()?.strip_prefix("joint:")?.to_string(), Vec3::from(n.transform().decomposed().0))));
+    Ok(joints.collect())
+}

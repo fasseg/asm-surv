@@ -25,3 +25,27 @@ To add one:
    arm of its own before the old one: `"x" if made("x") => ...`. Boxes in `common/data/models.def`,
    grips and muzzles stay where they were.
 4. Look at it: `assets preview <model> out.pak`, then `engine/build/bin/demo --scene out.pak --shot out.ppm --headless`.
+
+## Made bodies
+
+People can be made, too: a whole figure as one mesh, on one of our skeletons, so that every clip of that
+skeleton plays on it (`tools/assets/src/body.rs`). The mutant is the first.
+
+1. Picture with `kind: character`: the whole figure upright, arms straight and well away from the body, legs
+   apart, fingers spread, nothing in the hands, no cloak. Then `make_3d_model`, `prepare_model` with the height
+   of our `Human` (`measure: height`, pivot `bottom`), then `add_skeleton`.
+2. `assets ingest-body <the file of add_skeleton> chars <id> 2048 "<note>"`. It keeps the mesh as `ingest`
+   does, and the places of localpipe's 23 joints as empty nodes `joint:<name>`. Its weights are not kept.
+3. `body::bound("<id>", &human, Moves { .. })` gives the skinned mesh in our rest pose and its material:
+   - each of our bones carries its stretch of the made body to where that bone rests: hip, knee, ankle,
+     shoulder, elbow, wrist, neck and head joint of the made body land on ours, limbs get longer or shorter
+     for it, the foot is laid on the ground;
+   - every vertex then takes the weights our own skin has at that place, smoothed along the made mesh.
+   So the body is made upright and follows whatever stoop the clips have.
+
+What does not move as on our own bodies:
+- **Fingers.** localpipe's skeleton ends at the wrist. With `fingers: false` a hand keeps the shape it was made
+  in, on the hand bone. `fingers: true` takes the weights of our fingers nearby, which tears made fingers that
+  do not lie where ours do: do not use it before fingers are found in the made mesh.
+- **Face.** A made face is one skin with the eyes and teeth painted on. Lids, eyes and brows go with the head.
+  `jaw: true` lets the chin follow the jaw bone: the painted mouth stretches, nothing opens.
