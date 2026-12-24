@@ -112,7 +112,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_goggles" => {
             let turn = ry(180.0) * Affine3A::from_scale(Vec3::splat(0.78));
             at_eyes(b, h, name, 4500, turn, vec3(0.0, -0.005, 0.068), -0.176, Vec2::ONE, 0.06);
-            goggle_strap(b, h, "leather_dark", 0.024);
+            goggle_strap(b, h, "leather_dark", 0.024, 0.062);
         }
         "wear_helmet_sealed" => {
             let c = c + vec3(0.0, 0.011, 0.001);
@@ -130,9 +130,50 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
                 });
             });
         }
+        "wear_gasmask-membrane" => {
+            at_eyes(b, h, name, 4400, ry(180.0), vec3(0.0, 0.043, 0.044), -0.166, vec2(1.06, 1.05), 0.12);
+            mask_straps(b, h);
+        }
+        "wear_goggles-night" => {
+            // Shorter tubes than in the file, without the strap behind them
+            let turn = ry(180.0) * Affine3A::from_scale(vec3(0.88, 0.88, 0.62));
+            at_eyes(b, h, name, 6500, turn, vec3(0.0, -0.002, 0.001), -0.156, Vec2::ONE, 0.002);
+            let eyes = h.eye(true).with_x(0.0);
+            on_bone(b, h, "head", |b| {
+                for x in [-0.0315f32, 0.0315] {
+                    b.mat("rubber").at(Affine3A::from_translation(eyes.with_x(x).with_z(-0.153)) * Affine3A::from_scale(vec3(1.0, 1.0, 1.9)), |b| {
+                        b.torus(Vec3::ZERO, Vec3::Z, 0.0205, 0.0055, 24, 8);
+                    });
+                    b.mat("glow_green").torus(eyes.with_x(x).with_z(-0.2045), Vec3::Z, 0.0150, 0.0009, 28, 5);
+                }
+            });
+            goggle_strap(b, h, "canvas_olive", 0.024, 0.098);
+        }
+        // Packs hang on the chest bone, their middle this far above its joint and their inner side on his back
+        "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
+        "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
         _ => return false,
     }
     true
+}
+
+/// How far his or her back stands behind the chest joint's height, where a pack lies on it.
+fn pack_place(h: &Human) -> Vec3 {
+    let chest = joint(h, "chest").y;
+    vec3(0.0, chest, torso_z(h, 0.0, chest + 0.1, 1.0).max(torso_z(h, 0.08, chest + 0.12, 1.0)))
+}
+
+/// Puts a made pack of this size on the back, its middle `up` above the chest joint. Its own straps, as thick as
+/// `sunk`, disappear in the back.
+#[allow(clippy::too_many_arguments)]
+fn made_pack(b: &mut B, h: &Human, id: &str, triangles: usize, size: Vec3, up: f32, sunk: f32, strap: &str) {
+    let at = pack_place(h) + vec3(0.0, up, 0.008 - sunk + size.z * 0.5);
+    on_bone(b, h, "chest", |b| {
+        b.scan_fit(id, &[], triangles, Affine3A::IDENTITY, at, size * 0.5);
+    });
+    for x in [-0.1f32, 0.1] {
+        fitted(b, h, strap, shoulder_strap(h, x, -12.0, 170.0, 0.012, 0.038));
+    }
 }
 
 /// Puts a made piece on the face: `eyes` is the point between its windows in its own file, `z` where that goes.
@@ -253,6 +294,10 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
 }
 
 pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
+    // Made packs have textures of their own; the small one is only worn in its looks
+    if (name == "wear_backpack_large" && has(name)) || (name == "wear_backpack_small" && ["hide", "basket"].iter().any(|look| has(&format!("{name}-{look}")))) {
+        return None;
+    }
     let h = &CAST.survivor;
     let y = |bone: &str| joint(h, bone).y;
     // Hems, where cloth ends or is doubled
@@ -771,18 +816,18 @@ fn goggles(b: &mut B, h: &Human) {
         let front = h.support(Vec3::NEG_Z, &|p| (p.y - eye.y).abs() < 0.02 && p.x.abs() < 0.01).z;
         b.mat("brass").cable(&[vec3(-0.012, eye.y + 0.004, front - 0.006), vec3(0.0, eye.y + 0.009, front - 0.01), vec3(0.012, eye.y + 0.004, front - 0.006)], 0.004, 7);
     });
-    goggle_strap(b, h, "leather_dark", 0.024);
+    goggle_strap(b, h, "leather_dark", 0.024, 0.062);
 }
 
 /// Around the head, up to the lenses
-fn goggle_strap(b: &mut B, h: &Human, mat: &str, width: f32) {
+fn goggle_strap(b: &mut B, h: &Human, mat: &str, width: f32, front: f32) {
     let (c, _) = head(h);
     let band = head_band(h, h.eye(true).y + 0.004, 0.12, 0.014, width);
-    // The strap ends at the lenses.
+    // The strap ends at the lenses, `front` before the middle of the head.
     let mut cut = band.clone();
     cut.idx.clear();
     for t in band.idx.as_chunks::<3>().0 {
-        if t.iter().all(|&i| band.pos[i as usize].z > c.z - 0.062) {
+        if t.iter().all(|&i| band.pos[i as usize].z > c.z - front) {
             cut.idx.extend(t);
         }
     }
@@ -911,6 +956,12 @@ pub fn for_her(model: &mut Model) {
         return;
     }
     for p in &mut model.parts {
+        // A made pack goes over as it is, only its straps follow her
+        if made && p.bone.is_some() && ["wear_backpack_", "wear_jetpack_"].iter().any(|n| model.name.starts_with(n)) {
+            let way = pack_place(her) - pack_place(him);
+            p.mesh.pos.iter_mut().for_each(|p| *p += way);
+            continue;
+        }
         // What is hard keeps more of its shape
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);
         if made && ["wear_gasmask", "wear_goggles"].iter().any(|n| model.name.starts_with(n)) {
