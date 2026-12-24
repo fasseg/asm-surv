@@ -126,6 +126,7 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         if let (Some(look), Some(skeleton)) = (look, skeleton) {
             let own = look.pose(&set.skeletons[wearer.unwrap_or(0)])?;
             pose[..own.len()].copy_from_slice(&own);
+            look.worn_turns(skeleton, &mut pose);
             for part in &mut model.parts {
                 skeleton.deform(&mut part.mesh, part.bone, &pose);
             }
@@ -210,10 +211,24 @@ impl<'a> Look<'a> {
         }
         for (bone, q) in &self.turns {
             let (bone, fresh) = bone.strip_prefix('!').map_or((*bone, false), |b| (b, true));
+            // What is worn may have bones of its own, see `worn_turns`
+            if bone.starts_with("skirt_") {
+                continue;
+            }
             let i = s.bones.iter().position(|b| b.name == bone).ok_or_else(|| Error::new(format!("no bone '{bone}'")))?;
             pose[i].rot = if fresh { s.bind()[i].rot * *q } else { pose[i].rot * *q };
         }
         Ok(pose)
+    }
+
+    /// Turns the bones that a worn coat has after the body's: the game moves its skirt with the legs, a preview
+    /// shows it as it hangs unless its bones are turned by hand (`skirt_fl=30,0,0`).
+    fn worn_turns(&self, s: &crate::rig::Skeleton, pose: &mut [crate::rig::Key]) {
+        for (bone, q) in self.turns.iter().filter(|t| t.0.starts_with("skirt_")) {
+            if let Some(i) = s.bones.iter().position(|b| b.name == *bone) {
+                pose[i].rot *= *q;
+            }
+        }
     }
 }
 

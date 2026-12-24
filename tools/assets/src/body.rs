@@ -262,6 +262,17 @@ fn welded(m: &MeshData) -> (Vec<usize>, usize) {
 
 /// The made body `id` in the rest pose of `h`, with weights for its skeleton, and its material.
 pub fn bound(id: &str, h: &Human, moves: Moves) -> (MatId, MeshData) {
+    let (mat, mesh, _) = bind(id, h, moves, false);
+    (mat, mesh)
+}
+
+/// How far above and below the hip joints a skirt goes over from the trunk's bones to hanging.
+const HANG: f32 = 0.07;
+
+/// The same. With `hangs`, what is below the hips is a skirt and keeps its shape: it is not laid around our legs,
+/// which would tear it between them, but goes with the hips as a whole, the ground staying the ground. Last, where
+/// every vertex was as the figure was made: there its arms are spread and nothing lies on anything.
+fn bind(id: &str, h: &Human, moves: Moves, hangs: bool) -> (MatId, MeshData, Vec<Vec3>) {
     let s = &h.skeleton;
     let bones = s.bones.len();
     let (mat, made) = Made::load(id, s);
@@ -351,16 +362,34 @@ pub fn bound(id: &str, h: &Human, moves: Moves) -> (MatId, MeshData) {
         w.fill(0.0);
         skin.bones.iter().zip(skin.weights).for_each(|(&b, v)| w[usize::from(b)] += f32::from(v) / 255.0);
     }
-    let at = place(&weights);
+    let mut at = place(&weights);
+    if hangs {
+        let legs = |of: &dyn Fn(&str) -> Vec3| (of("upper_leg_l") + of("upper_leg_r")) * 0.5;
+        let bind = s.world(&s.bind());
+        let (from, to) = (legs(&|n| made.joints[n]), legs(&|n| bind[s.find(n)].translation.into()));
+        let ground = made.mesh.pos.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        let tall = to.y / (from.y - ground).max(0.1);
+        let hips = s.find("hips");
+        for ((at, w), (p, n)) in at.iter_mut().zip(&mut weights).zip(&points) {
+            let free = ((from.y + HANG - p.y) / (2.0 * HANG)).clamp(0.0, 1.0);
+            let free = free * free * (3.0 - 2.0 * free);
+            if free > 0.0 {
+                *at = (at.0.lerp(to + (*p - from) * Vec3::new(1.0, tall, 1.0), free), at.1.lerp(*n, free).normalize_or(*n));
+                w.iter_mut().for_each(|w| *w *= 1.0 - free);
+                w[hips] += free;
+            }
+        }
+    }
 
     let mut mesh = made.mesh;
+    let stood = mesh.pos.clone();
     for (v, &k) in of.iter().enumerate() {
         let m = mixed(&to_bind, &weights[k]);
         mesh.pos[v] = at[k].0;
         mesh.nrm[v] = normal(&m, mesh.nrm[v]);
     }
     mesh.skin = of.iter().map(|&k| skin_from(&weights[k].iter().copied().enumerate().collect::<Vec<_>>())).collect();
-    (mat, mesh)
+    (mat, mesh, stood)
 }
 
 /// Where a made body ends and a part of our own body goes on: what lies beyond the point, along the direction,
@@ -869,6 +898,289 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
     Clothes { mat, shirt: top, trousers: legs, boots: feet, shirt_colour: shirt }
 }
 
+/// What a triangle of a made figure hangs on most: 0 arms, 1 trunk, 2 thighs, 3 shins, 4 feet.
+pub fn regions(s: &Skeleton) -> Vec<usize> {
+    let region = |name: &str| match name.rsplit_once('_').map_or(name, |n| if n.1 == "l" || n.1 == "r" { n.0 } else { name }) {
+        "upper_leg" => 2,
+        "lower_leg" => 3,
+        "foot" | "toe" => 4,
+        "hips" | "spine" | "spine_b" | "chest" | "neck" | "shoulder" => 1,
+        _ if FACE.contains(&name) => 1,
+        _ => 0,
+    };
+    s.bones.iter().map(|b| region(&b.name)).collect()
+}
+
+/// One piece of clothing off a made figure that wears it over the body's own clothes: the figure `id` is bound
+/// to `h` as a body is and ended at neck and wrists; of the rest stays what `keep` takes by region (`regions`),
+/// place and colour of each triangle, nothing below the height `low`, where the piece gets a straight hem, and no
+/// scraps: what is of one piece with less than a twentieth of the largest. At most `triangles`.
+///
+/// Before anything else the figure loses what one cannot see of it from outside (`outside`): the legs in a skirt
+/// and its underside, the dark inner sides of collar and flaps, what lies in a fold. With `hangs` the piece has a
+/// skirt (`bind`), and what is below the hips counts as seen only from beside and above.
+pub fn worn(id: &str, h: &Human, triangles: usize, low: f32, hangs: bool, keep: &dyn Fn(usize, Vec3, Vec3) -> bool) -> (MatId, MeshData) {
+    let (mat, mut mesh, stood) = bind(id, h, Moves { fingers: false, jaw: false }, hangs);
+    let skirt = joint(h, "upper_leg_r").y + HANG;
+    // At full detail: thinned out, an inner side comes through the outer one in slivers
+    let level: Vec<bool> = mesh.idx.as_chunks::<3>().0.iter().map(|t| hangs && t.iter().map(|&i| mesh.pos[i as usize].y).sum::<f32>() / 3.0 < skirt).collect();
+    let seen = outside(&MeshData { pos: stood, idx: mesh.idx.clone(), ..MeshData::default() }, &level);
+    mesh.idx = mesh.idx.as_chunks::<3>().0.iter().zip(&seen).filter(|t| *t.1).flat_map(|t| *t.0).collect();
+    let mesh = crate::mb::used(&mesh);
+    let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
+    let texel = |uv: glam::Vec2| {
+        let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+        let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+        Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
+    };
+    let regions = regions(&h.skeleton);
+    let hem = Seam { at: Vec3::Y * low, dir: Vec3::NEG_Y };
+    let piece = |target: usize| {
+        let mut m = crate::scan::simplify(&mesh, target);
+        // A sleeve ends where its cloth does, straight across the arm: the wrist that comes out of it is thinner.
+        // How wide the arm is, centimetre by centimetre back from the wrist
+        let mut cuffs: Vec<Seam> = Vec::new();
+        for left in [true, false] {
+            let wrist = Seam::wrist(h, left);
+            let off = |p: Vec3| (p - wrist.at).reject_from(wrist.dir).length();
+            let mut wide = [0.0f32; 24];
+            for p in m.pos.iter().filter(|p| off(**p) < ARM && (-0.24..=0.0).contains(&wrist.beyond(**p))) {
+                let at = &mut wide[((-wrist.beyond(*p) * 100.0) as usize).min(23)];
+                *at = at.max(off(*p));
+            }
+            let mut sleeve = wide[8..20].to_vec();
+            sleeve.sort_by(f32::total_cmp);
+            let end = wide.iter().position(|w| *w > sleeve[6] * 0.8).unwrap_or(0);
+            let cuff = Seam { at: wrist.at - wrist.dir * (end as f32 * 0.01 + 0.025), dir: wrist.dir };
+            divide(&mut m, cuff, &|m, t| off(t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0) < ARM, false);
+            cuffs.push(cuff);
+        }
+        head_off(&mut m, h, true);
+        divide(&mut m, hem, &|_, _| true, false);
+        let tris = m.idx.as_chunks::<3>().0;
+        let shares = |t: &[u32; 3]| {
+            let mut share = [0u32; 5];
+            for &v in t {
+                let k = &m.skin[v as usize];
+                k.bones.iter().zip(k.weights).for_each(|(&b, w)| share[regions[usize::from(b)]] += u32::from(w));
+            }
+            share
+        };
+        let mut kept: Vec<bool> = tris
+            .iter()
+            .map(|t| {
+                let share = shares(t);
+                let [a, b, c] = t.map(|i| m.uv[i as usize]);
+                let mid = (a + b + c) / 3.0;
+                let colour = [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].map(texel).iter().sum::<Vec3>() / 4.0;
+                let at = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+                let region = (0..5).max_by_key(|&r| share[r]).expect("five");
+                let hand = region == 0 && cuffs.iter().any(|c| c.beyond(at) > 0.0 && (at - c.at).reject_from(c.dir).length() < ARM);
+                at.y > low && !hand && keep(region, at, colour)
+            })
+            .collect();
+        let beside = beside(&m);
+        // A stain is no hole and a light fold no shirt: what most around it are, it is too
+        for _ in 0..2 {
+            kept = (0..tris.len()).map(|i| {
+                let same = beside[i].iter().filter(|&&j| kept[j] == kept[i]).count();
+                let above = tris[i].iter().all(|&v| m.pos[v as usize].y > low - ON);
+                if beside[i].len() == 3 && same == 0 && above { !kept[i] } else { kept[i] }
+            }).collect();
+        }
+        let mut island: Vec<usize> = (0..tris.len()).collect();
+        fn root(of: &mut [usize], mut i: usize) -> usize {
+            while of[i] != i {
+                of[i] = of[of[i]];
+                i = of[i];
+            }
+            i
+        }
+        for i in (0..tris.len()).filter(|&i| kept[i]) {
+            for &j in beside[i].iter().filter(|&&j| kept[j]) {
+                let (a, b) = (root(&mut island, i), root(&mut island, j));
+                island[a] = b;
+            }
+        }
+        let mut size: HashMap<usize, usize> = HashMap::new();
+        (0..tris.len()).filter(|&i| kept[i]).for_each(|i| *size.entry(root(&mut island, i)).or_default() += 1);
+        let most = size.values().copied().max().unwrap_or(0);
+        let idx: Vec<u32> = (0..tris.len()).filter(|&i| kept[i] && size[&root(&mut island, i)] * 20 >= most).flat_map(|i| tris[i]).collect();
+        m.idx = idx;
+        cuffs.iter().for_each(|c| turned(&mut m, *c, 0.006));
+        turned(&mut m, Seam { at: ((joint(h, "upper_leg_l") + joint(h, "upper_leg_r")) * 0.5).with_y(low), dir: Vec3::NEG_Y }, 0.012);
+        crate::mb::used(&m)
+    };
+    // Thinned out before it is cut, so that the rims stay straight: as often as it takes to use what is allowed
+    let mut target = triangles * 3 / 2;
+    let mut m = piece(target);
+    for _ in 0..4 {
+        let left = m.idx.len() / 3;
+        assert!(left > 0, "{id}: nothing of it is the piece");
+        if left <= triangles && left >= triangles * 9 / 10 {
+            break;
+        }
+        target = target * triangles / left * 19 / 20;
+        m = piece(target);
+    }
+    assert!(m.idx.len() / 3 <= triangles, "{id}: {} triangles", m.idx.len() / 3);
+    (mat, m)
+}
+
+/// How far from the axis of the forearm a sleeve and the hand in it reach at most
+const ARM: f32 = 0.12;
+
+/// Turns the rim that a cut along the seam's plane left inwards by `deep`, towards the seam's axis: there one sees
+/// cloth that has a thickness, and not the edge of a shell.
+fn turned(m: &mut MeshData, seam: Seam, deep: f32) {
+    let (of, _) = welded(m);
+    let mut times: HashMap<(usize, usize), u32> = HashMap::new();
+    let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    for (a, b) in m.idx.as_chunks::<3>().0.iter().flat_map(edges) {
+        let (a, b) = (of[a as usize], of[b as usize]);
+        *times.entry((a.min(b), a.max(b))).or_default() += 1;
+    }
+    let on = |m: &MeshData, v: u32| seam.beyond(m.pos[v as usize]).abs() < 1e-4;
+    let rim: Vec<(u32, u32)> = m.idx.as_chunks::<3>().0.iter().flat_map(edges).filter(|&(a, b)| {
+        let (x, y) = (of[a as usize], of[b as usize]);
+        on(m, a) && on(m, b) && times[&(x.min(y), x.max(y))] == 1
+    }).collect();
+    let mut inner: HashMap<u32, u32> = HashMap::new();
+    for (a, b) in rim {
+        let [c, d] = [a, b].map(|v| {
+            *inner.entry(v).or_insert_with(|| {
+                let p = m.pos[v as usize];
+                let to = (seam.at - p).reject_from(seam.dir);
+                let new = m.push(p + to.normalize_or_zero() * deep.min(to.length() * 0.5), seam.dir, m.uv[v as usize]);
+                m.skin.push(m.skin[v as usize]);
+                new
+            })
+        });
+        m.idx.extend([a, b, d, d, c, a]);
+    }
+}
+
+/// The triangles across the edges of each triangle, whatever seams the picture has.
+fn beside(m: &MeshData) -> Vec<Vec<usize>> {
+    let tris = m.idx.as_chunks::<3>().0;
+    let (of, _) = welded(m);
+    let mut across: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut beside: Vec<Vec<usize>> = vec![Vec::new(); tris.len()];
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
+            if let Some(&j) = across.get(&(b, a)) {
+                beside[i].push(j);
+                beside[j].push(i);
+            }
+            across.insert((a, b), i);
+        }
+    }
+    beside
+}
+
+/// Which triangles of a figure one sees from outside. A generated figure is a skin with an inside: under a skirt
+/// it has legs and the skirt's underside, cloth that stands free has a second side, a fold has walls, and all of
+/// that is dark in its picture. The figure is drawn from all around, and a triangle counts as seen from where it
+/// faces the eye and nothing lies before it; those `level` not from below. It stays if it is seen at all, and of
+/// the two sides of a sheet of cloth the one that is seen from clearly more: the other is its lining, which the
+/// same triangles show when they are drawn from both sides.
+fn outside(m: &MeshData, level: &[bool]) -> Vec<bool> {
+    const VIEWS: usize = 96;
+    const SIDE: usize = 768;
+    /// Seen from fewer places it is not seen: one view alone may err
+    const LEAST: u32 = 2;
+    /// How far behind the nearest a triangle may lie and be seen, and how thick a sheet of cloth is at most
+    const BEHIND: f32 = 0.008;
+    const SHEET: f32 = 0.02;
+    let tris = m.idx.as_chunks::<3>().0;
+    let (lo, hi) = m.pos.iter().fold((Vec3::MAX, Vec3::MIN), |b, p| (b.0.min(*p), b.1.max(*p)));
+    let (mid, reach) = ((lo + hi) * 0.5, (hi - lo).length() * 0.51);
+    let scale = SIDE as f32 / (2.0 * reach);
+    let out: Vec<Vec3> = tris
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            (b - a).cross(c - a).normalize_or(Vec3::Y)
+        })
+        .collect();
+    let eyes: Vec<Vec3> = (0..VIEWS)
+        .map(|i| {
+            let y = 1.0 - (2 * i + 1) as f32 / VIEWS as f32;
+            let (r, a) = ((1.0 - y * y).sqrt(), i as f32 * 2.399_963);
+            Vec3::new(r * a.cos(), y, r * a.sin())
+        })
+        .collect();
+    let seen: Vec<Vec<bool>> = eyes
+        .par_iter()
+        .map(|&eye| {
+            let u = eye.any_orthonormal_vector();
+            let v = eye.cross(u);
+            let to = |p: Vec3| Vec3::new(((p - mid).dot(u) + reach) * scale, ((p - mid).dot(v) + reach) * scale, (p - mid).dot(eye));
+            let mut near = vec![f32::NEG_INFINITY; SIDE * SIDE];
+            for t in tris {
+                let [a, b, c] = t.map(|i| to(m.pos[i as usize]));
+                let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                if area.abs() < 1e-9 {
+                    continue;
+                }
+                let span = |a: f32, b: f32, c: f32| (a.min(b).min(c).floor().max(0.0) as usize, (a.max(b).max(c).ceil() as usize).min(SIDE - 1));
+                let ((x0, x1), (y0, y1)) = (span(a.x, b.x, c.x), span(a.y, b.y, c.y));
+                for y in y0..=y1 {
+                    for x in x0..=x1 {
+                        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                        let wa = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) / area;
+                        let wb = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) / area;
+                        let wc = 1.0 - wa - wb;
+                        if wa >= 0.0 && wb >= 0.0 && wc >= 0.0 {
+                            let at = &mut near[y * SIDE + x];
+                            *at = at.max(a.z * wa + b.z * wb + c.z * wc);
+                        }
+                    }
+                }
+            }
+            let first = |p: &Vec3| p.z >= near[(p.y as usize).min(SIDE - 1) * SIDE + (p.x as usize).min(SIDE - 1)] - BEHIND;
+            tris.iter()
+                .zip(&out)
+                .zip(level)
+                .map(|((t, n), level)| {
+                    if n.dot(eye) < 0.3 || (*level && eye.y < -0.2) {
+                        return false;
+                    }
+                    let [a, b, c] = t.map(|i| to(m.pos[i as usize]));
+                    let mid = (a + b + c) / 3.0;
+                    [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].iter().any(first)
+                })
+                .collect()
+        })
+        .collect();
+    let count: Vec<u32> = (0..tris.len()).map(|t| seen.iter().filter(|s| s[t]).count() as u32).collect();
+    let lining: Vec<bool> = (0..tris.len())
+        .into_par_iter()
+        .map(|t| {
+            let [a, b, c] = tris[t].map(|i| m.pos[i as usize]);
+            // The other side of the same sheet: the first thing behind it, looking the other way
+            let other = met(m, (a + b + c) / 3.0 - out[t] * 0.0005, -out[t]);
+            // Far less: the two sides of a pleat are both the outside, though one is seen from fewer places
+            other.is_some_and(|(far, other, back)| back && far < SHEET && count[other] >= LEAST && count[t] * 4 <= count[other])
+        })
+        .collect();
+    let mut keep: Vec<bool> = (0..tris.len()).map(|t| count[t] >= LEAST && !lining[t]).collect();
+    // The bottom of a crease is seen from nowhere and still is the outside: what lies among seen ones is as they
+    // are, and one alone among unseen ones too
+    let beside = beside(m);
+    for _ in 0..4 {
+        keep = (0..tris.len())
+            .map(|i| match beside[i].iter().filter(|&&j| keep[j]).count() {
+                0 if beside[i].len() == 3 => false,
+                n if n >= 2 => true,
+                _ => keep[i],
+            })
+            .collect();
+    }
+    keep
+}
+
 /// A strip under the rim of a piece, just inside the piece below it. The engine thins out every part on its
 /// own for its far levels and their rims part: then this shows, and not what is behind the body.
 fn hem(upper: &mut MeshData, lower: &MeshData) {
@@ -898,7 +1210,17 @@ fn hem(upper: &mut MeshData, lower: &MeshData) {
 
 /// Where a ray first meets the body.
 pub fn hit(m: &MeshData, from: Vec3, dir: Vec3) -> Option<Vec3> {
-    let near = m.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+    hit_side(m, from, dir).map(|(far, _)| from + dir * far)
+}
+
+/// How far a ray goes until it meets the body, and whether it meets it from behind.
+fn hit_side(m: &MeshData, from: Vec3, dir: Vec3) -> Option<(f32, bool)> {
+    met(m, from, dir).map(|(far, _, back)| (far, back))
+}
+
+/// The same, with the triangle that it meets.
+fn met(m: &MeshData, from: Vec3, dir: Vec3) -> Option<(f32, usize, bool)> {
+    let near = m.idx.as_chunks::<3>().0.iter().enumerate().filter_map(|(i, t)| {
         let [a, b, c] = t.map(|i| m.pos[i as usize]);
         let (e, f) = (b - a, c - a);
         let p = dir.cross(f);
@@ -906,8 +1228,8 @@ pub fn hit(m: &MeshData, from: Vec3, dir: Vec3) -> Option<Vec3> {
         let s = from - a;
         let (u, q) = (s.dot(p) / det, s.cross(e));
         let (v, far) = (dir.dot(q) / det, f.dot(q) / det);
-        (det.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0).then_some(far)
+        (det.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0).then_some((far, i, det < 0.0))
     });
-    near.min_by(f32::total_cmp).map(|far| from + dir * far)
+    near.min_by(|a, b| a.0.total_cmp(&b.0))
 }
 

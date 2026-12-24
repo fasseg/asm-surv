@@ -155,6 +155,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         // Packs hang on the chest bone, their middle this far above its joint and their inner side on his back
         "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
         "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
+        "wear_coat" => made_coat(b, h, name),
         _ => return false,
     }
     true
@@ -534,12 +535,109 @@ pub fn sunk(model: &Model, deep: f32) -> Option<f32> {
 
 /// Lifts cloth that was not laid on the body point by point, a hood's cape, to `gap` above the made clothes.
 fn off_the_clothes(h: &Human, m: &mut MeshData, gap: f32) {
+    lifted(h, m, gap, f32::INFINITY);
+}
+
+/// The same, but what lies more than `deep` under the nearest place of the clothes stays: that place is not the
+/// one under it, but the other side of a leg or of a fold.
+fn lifted(h: &Human, m: &mut MeshData, gap: f32, deep: f32) {
+    use rayon::prelude::*;
     let Some(under) = made_under(h) else { return };
-    for p in &mut m.pos {
-        let k = (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(*p).total_cmp(&under.pos[b].distance_squared(*p))).expect("clothes");
-        let high = (*p - under.pos[k]).dot(under.nrm[k]);
-        if under.pos[k].distance(*p) < 0.05 && high < gap {
-            *p += under.nrm[k] * (gap - high);
+    // The way up for a place that lies too low
+    let up = |p: Vec3| {
+        let k = (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(p).total_cmp(&under.pos[b].distance_squared(p))).expect("clothes");
+        let high = (p - under.pos[k]).dot(under.nrm[k]);
+        if under.pos[k].distance(p) < 0.05 && high < gap && high > -deep { under.nrm[k] * (gap - high) } else { Vec3::ZERO }
+    };
+    if !deep.is_finite() {
+        m.pos.par_iter_mut().for_each(|p| *p += up(*p));
+        return;
+    }
+    let first: Vec<Vec3> = m.pos.par_iter().map(|p| up(*p)).collect();
+    // Long triangles over round clothes: where their middles and edges are too low, their corners go up
+    let ups: Vec<([u32; 3], Vec3)> = m.idx.as_chunks::<3>().0.par_iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize] + first[i as usize]);
+        let by = [(a + b + c) / 3.0, (a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5].map(up);
+        (*t, by.into_iter().max_by(|a, b| a.length_squared().total_cmp(&b.length_squared())).expect("four"))
+    }).collect();
+    let mut most = vec![Vec3::ZERO; m.pos.len()];
+    for (t, by) in ups {
+        t.iter().for_each(|&i| if by.length_squared() > most[i as usize].length_squared() { most[i as usize] = by });
+    }
+    // The same place of the picture's seams goes the same way
+    let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+    let of: Vec<usize> = m.pos.iter().map(|p| { let next = places.len(); *places.entry(p.to_array().map(f32::to_bits)).or_insert(next) }).collect();
+    let mut need = vec![Vec3::ZERO; places.len()];
+    for (v, &k) in of.iter().enumerate() {
+        let by = first[v] + most[v];
+        if by.length_squared() > need[k].length_squared() { need[k] = by }
+    }
+    // And the cloth around a place that goes up goes with it, less and less: lifted place by place it crumples
+    let mut around: Vec<Vec<usize>> = vec![Vec::new(); places.len()];
+    for t in m.idx.as_chunks::<3>().0 {
+        for k in 0..3 {
+            let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
+            if a != b {
+                around[a].push(b);
+                around[b].push(a);
+            }
+        }
+    }
+    let mut by = need.clone();
+    for _ in 0..6 {
+        by = (0..by.len()).map(|k| {
+            let mean = (by[k] + around[k].iter().map(|&n| by[n]).sum::<Vec3>()) / (around[k].len() + 1) as f32;
+            let way = need[k].normalize_or_zero();
+            mean + way * (need[k].length() - mean.dot(way)).max(0.0)
+        }).collect();
+    }
+    m.pos.iter_mut().zip(&of).for_each(|(p, &k)| *p += by[k]);
+}
+
+/// Widens cloth that goes around trunk and legs as a whole where the made clothes under it need the room, to `gap`
+/// above them. How far it goes out is one measure per height and direction around the axis of the hips, evened
+/// over both: the cloth keeps its folds and its layers and gets no dents, as it does pushed out place by place.
+/// Up to the height `top`, and by the `share` of every vertex that is such cloth: a sleeve is none.
+fn widened(h: &Human, m: &mut MeshData, gap: f32, top: f32, share: &[f32]) {
+    use rayon::prelude::*;
+    const AROUND: usize = 36;
+    const STEP: f32 = 0.04;
+    let Some(under) = made_under(h) else { return };
+    let axis = (joint(h, "upper_leg_l") + joint(h, "upper_leg_r")) * 0.5;
+    let low = m.pos.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+    let rows = ((top - low) / STEP).ceil().max(1.0) as usize + 1;
+    // Height, direction as a share of the turn, and how far from the axis
+    let round = |p: Vec3| ((p.y - low) / STEP, ((p.x - axis.x).atan2(p.z - axis.z) / TAU).rem_euclid(1.0), vec2(p.x - axis.x, p.z - axis.z).length());
+    let mine: Vec<(f32, f32, f32)> = m.pos.iter().map(|p| round(*p)).collect();
+    let body: Vec<(f32, f32, f32)> = under.pos.iter().filter(|p| p.y > low - STEP && p.y < top + STEP).map(|p| round(*p)).collect();
+    // What every place needs: the clothes right under it, not an arm beside it nor the other leg
+    let need: Vec<f32> = mine.par_iter().zip(share).map(|(&(row, turn, far), &share)| {
+        if share <= 0.0 || row > rows as f32 {
+            return 0.0;
+        }
+        let beside = |b: &&(f32, f32, f32)| (b.0 - row).abs() * STEP < 0.012 && { let d = (b.1 - turn).abs(); d.min(1.0 - d) * TAU * far < 0.012 } && b.2 < far + 0.06;
+        body.iter().filter(beside).map(|b| b.2 + gap - far).fold(0.0, f32::max)
+    }).collect();
+    let cell = |row: usize, col: usize| row.min(rows - 1) * AROUND + col % AROUND;
+    let mut grid = vec![0.0f32; rows * AROUND];
+    for (&(row, turn, _), need) in mine.iter().zip(&need) {
+        let at = &mut grid[cell(row.max(0.0) as usize, (turn * AROUND as f32) as usize)];
+        *at = at.max(*need);
+    }
+    let nine = |grid: &[f32], row: usize, col: usize| [AROUND - 1, 0, 1].map(|c| [row.saturating_sub(1), row, row + 1].map(|r| grid[cell(r, col + c)]));
+    let all = |grid: &[f32], with: &dyn Fn([[f32; 3]; 3]) -> f32| -> Vec<f32> { (0..rows * AROUND).map(|i| with(nine(grid, i / AROUND, i % AROUND))).collect() };
+    grid = all(&grid, &|n| n.as_flattened().iter().copied().fold(0.0, f32::max));
+    for _ in 0..2 {
+        grid = all(&grid, &|n| n.as_flattened().iter().sum::<f32>() / 9.0);
+    }
+    for ((p, &(row, turn, far)), (need, share)) in m.pos.iter_mut().zip(&mine).zip(need.iter().zip(share)) {
+        // Between the middles of the cells
+        let (r, c) = ((row - 0.5).max(0.0), turn * AROUND as f32 - 0.5 + AROUND as f32);
+        let (r0, c0, fr, fc) = (r as usize, c as usize, r.fract(), c.fract());
+        let even = (grid[cell(r0, c0)] * (1.0 - fc) + grid[cell(r0, c0 + 1)] * fc) * (1.0 - fr) + (grid[cell(r0 + 1, c0)] * (1.0 - fc) + grid[cell(r0 + 1, c0 + 1)] * fc) * fr;
+        let out = even.max(*need) * share * smooth(top, top - 0.08, p.y);
+        if far > 1e-4 {
+            *p += vec3(p.x - axis.x, 0.0, p.z - axis.z) / far * out;
         }
     }
 }
@@ -1076,6 +1174,15 @@ fn coat_index() -> usize {
 pub fn for_her(model: &mut Model) {
     let (him, her) = (&CAST.survivor, CAST.woman());
     let _on = Wearing::new(&model.name);
+    // A coat made for her is not his, moved over
+    if model.name == "wear_coat" && has("wear_coat_w") {
+        let mut b = B::new("wear_coat");
+        made_coat(&mut b, her, "wear_coat_w");
+        model.parts = b.finish("wear_coat_w").parts;
+        model.name.push_str("_w");
+        model.skeleton = Some(coat_index() + 1);
+        return;
+    }
     model.name.push_str("_w");
     model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
     // A hard shell keeps its shape. How far it is off his skull, and how much of that is left on hers
@@ -1237,15 +1344,20 @@ fn open_front(h: &Human, m: &mut MeshData) -> Vec<f32> {
 /// go with its leg.
 fn hang(h: &Human, m: &mut MeshData) {
     let side = open_front(h, m);
+    h.attach(m);                                               // at the waist it moves like jacket and belt
+    hung(h, m, &side);
+}
+
+/// The skirt's weights for a mesh that has the body's already, with the `side` of every vertex from `open_front`.
+fn hung(h: &Human, m: &mut MeshData, side: &[f32]) {
     let first = h.skeleton.bones.len();
     let hip = joint(h, "upper_leg_r");
-    h.attach(m);                                               // at the waist it moves like jacket and belt
     m.skin = m
         .pos
         .iter()
         .zip(&m.skin)
         .zip(side)
-        .map(|((p, waist), side)| {
+        .map(|((p, waist), &side)| {
             let free = smooth(hip.y + 0.07, hip.y - 0.07, p.y);
             let low = smooth(hip.y - SKIRT_FOLD + 0.1, hip.y - SKIRT_FOLD - 0.1, p.y);
             let (soft, back) = (smooth(-0.05, 0.05, p.x), smooth(hip.z - 0.06, hip.z + 0.06, p.z));
@@ -1261,6 +1373,56 @@ fn hang(h: &Human, m: &mut MeshData) {
             skin_from(&w)
         })
         .collect();
+}
+
+/// How many triangles a made coat may have: no more than the hand-built one.
+const MADE_COAT: usize = 5900;
+
+/// The coat off the made figure `id`, which wears it over the clothes of his or her made body (`body::worn`): the
+/// sleeves and the trunk but the figure's own neck and roll-neck, and the skirt down to the knees. Below the hips
+/// it hangs on the skirt's bones as the hand-built coat does, open in front.
+fn made_coat(b: &mut B, h: &Human, id: &str) {
+    let (knee, chest) = (joint(h, "lower_leg_r").y, joint(h, "chest").y);
+    let neck = crate::body::Seam::neck(h);
+    let hips = joint(h, "upper_leg_r").y;
+    let keep = |region: usize, p: Vec3, c: Vec3| match region {
+        0 => true,
+        // The skirt goes with the hips, and the legs in it are gone, see `body::worn`
+        1 if p.y < hips => true,
+        1 => {
+            // Its shirt inside the collar is light and grey, not a shadow on the coat, and what is right at the
+            // neck is no coat
+            let grey = c.max_element() - c.min_element() < 0.2 * c.max_element() && c.min_element() > 0.4;
+            let at_neck = neck.beyond(p) > -0.1 && (p - neck.at).reject_from(neck.dir).length() < 0.062;
+            !(p.y > chest + 0.05 && ((grey && p.x.abs() < 0.12) || at_neck))
+        }
+        // Where skirt and trunk meet, cloth hangs on the thighs too
+        2 | 3 => true,
+        _ => false,
+    };
+    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT, knee, true, &keep);
+    // The sleeves end lower than the hips begin, and are no skirt
+    let regions = crate::body::regions(&h.skeleton);
+    let arms = |s: &cooker::scene::Skin| s.bones.iter().zip(s.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum::<u32>();
+    let arm = |s: &cooker::scene::Skin| arms(s) > 127;
+    // Skirt and trunk go around our trousers and shirt as a whole
+    let trunk: Vec<f32> = m.skin.iter().map(|s| 1.0 - (arms(s) as f32 / 255.0).min(1.0)).collect();
+    widened(h, &mut m, 0.01, joint(h, "upper_arm_r").y - 0.08, &trunk);
+    // Its triangles are a few centimetres long and the sleeves under it round: the middle of one lies lower
+    lifted(h, &mut m, 0.012, 0.08);
+    let whole = m.pos.len();
+    let side = open_front(h, &mut m);
+    for v in whole..m.pos.len() {
+        let near = (0..whole).min_by(|&a, &b| m.pos[a].distance_squared(m.pos[v]).total_cmp(&m.pos[b].distance_squared(m.pos[v]))).expect("a coat");
+        m.skin.push(m.skin[near]);
+    }
+    let body = m.skin.clone();
+    hung(h, &mut m, &side);
+    m.skin.iter_mut().zip(&body).filter(|s| arm(s.1)).for_each(|(s, body)| *s = *body);
+    // Seen from inside too: the skirt has no lining of its own
+    let cloth = Mat::get(mat);
+    b.mat_id(Mat::register(Mat { name: format!("{}_cloth", cloth.name), double: true, ..cloth.clone() })).add_raw(m);
+    b.skeleton = Some(coat_index());
 }
 
 fn coat(b: &mut B, h: &Human) {
