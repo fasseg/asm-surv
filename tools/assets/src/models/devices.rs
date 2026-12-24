@@ -55,6 +55,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "console_panel" => console_panel(b),
         "server_rack" => server_rack(b),
+        "vending_machine" if made("vending_machine") => {
+            b.scan_fit("vending_machine", &[], 8000, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.45, 0.95, 0.4));
+            // What the looters left
+            for (x, y, z, a) in [(0.25f32, 0.035f32, 0.52f32, 20.0f32), (-0.1, 0.035, 0.52, 75.0), (-0.22, 0.712, 0.22, 8.0), (-0.05, 1.13, 0.18, 100.0)] {
+                b.mat("plastic_red").at(t(x, y, z) * ry(a), |b| {
+                    b.cyl(Vec3::X * -0.06, Vec3::X * 0.06, 0.032, 0.032, 14);
+                });
+            }
+        }
         "vending_machine" => vending_machine(b),
         "hospital_bed" => hospital_bed(b),
         "solar_panel" => solar_panel(b),
@@ -71,6 +80,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "flood_light" => flood_light(b),
         "heater" => heater(b),
         "cooler" => cooler(b),
+        "water_pump" if made("water_pump") => {
+            b.scan_fit("water_pump", &[], 10000, ry(0.0), vec3(0.0, 0.47, 0.0), vec3(0.42, 0.52, 0.36));
+        }
         "water_pump" => water_pump(b),
         "rain_collector" if made("rain_collector") => {
             b.scan_fit("rain_collector", &[], 9000, ry(0.0), vec3(0.0, 0.6, 0.0), vec3(0.69, 0.6, 0.69));
