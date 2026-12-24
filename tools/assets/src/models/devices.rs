@@ -64,6 +64,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "server_rack" => server_rack(b),
         "vending_machine" if made("vending_machine") => {
             b.scan_fit("vending_machine", &[], 8000, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.45, 0.95, 0.4));
+            b.mat("glow_red").cube(vec3(0.34, 0.93, 0.371), vec3(0.008, 0.005, 0.003), 0.0);
             // What the looters left
             for (x, y, z, a) in [(0.25f32, 0.035f32, 0.52f32, 20.0f32), (-0.1, 0.035, 0.52, 75.0), (-0.22, 0.712, 0.22, 8.0), (-0.05, 1.13, 0.18, 100.0)] {
                 b.mat("plastic_red").at(t(x, y, z) * ry(a), |b| {
@@ -98,6 +99,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "water_tank" => water_tank(b),
         "purifier" if made("purifier") => {
             b.scan_fit("purifier", &[], 11000, ry(0.0), vec3(0.0, 0.78, 0.0), vec3(0.48, 0.78, 0.38));
+            monitor(b, t(-0.27, 0.205, 0.066), 0.075, 0.038, 2, "plastic_black");
         }
         "purifier" => purifier(b),
         "air_filter" => air_filter(b),
