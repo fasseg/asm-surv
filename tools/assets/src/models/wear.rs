@@ -23,9 +23,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
     }
     let h = &CAST.survivor;
     b.skeleton = Some(BIPED);
-    if made(name) {
-        return made_piece(b, h, name);
-    }
+    if has(name) { made_piece(b, h, name) } else { hand_built(b, h, name) }
+}
+
+fn hand_built(b: &mut B, h: &Human, name: &str) -> bool {
     match name {
         "wear_hood" => hood(b, h, "linen"),
         "wear_helmet_scrap" => helmet_scrap(b, h),
@@ -82,17 +83,6 @@ pub fn build(b: &mut B, name: &str) -> bool {
     true
 }
 
-/// Looks of one hand-built piece that are models of their own in the made set. They come together or not at all.
-const LOOKS: [&[&str]; 2] = [
-    &["wear_helmet_scrap", "wear_helmet_scrap-bone"],
-    &["wear_helmet_combat", "wear_helmet_combat-lamp", "wear_helmet_combat-composite"],
-];
-
-/// Whether this piece, a look of its own or not, comes from the made set.
-fn made(name: &str) -> bool {
-    has(name) && LOOKS.iter().filter(|l| l.contains(&name)).all(|l| l.iter().all(|n| has(n)))
-}
-
 /// Pieces from the made set. All of them are hard and hang on one bone; only their straps follow the body.
 fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
     let (c, _) = head(h);
@@ -108,6 +98,20 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
             chin_strap(b, h);
         }
         "wear_helmet_scrap" => on("head", name, 4500, ry(180.0), c + vec3(0.0, 0.007, -0.004), vec3(0.275, 0.29, 0.314)),
+        "wear_helmet_scrap-bone" => on("head", name, 4500, ry(180.0), c + vec3(0.0, 0.018, -0.022), vec3(0.25, 0.302, 0.315)),
+        "wear_helmet_combat-lamp" => {
+            on("head", name, 4400, ry(180.0), c + vec3(0.0, 0.093, -0.012), vec3(0.262, 0.19, 0.325));
+        }
+        // Leans back in its file. The middle between the eyes is put before those of the face.
+        "wear_gasmask" => {
+            at_eyes(b, h, name, 4400, ry(180.0) * rx(23.0), vec3(0.0, 0.042, -0.015), -0.162, vec2(1.2, 1.15), 0.12);
+            mask_straps(b, h);
+        }
+        "wear_goggles" => {
+            let turn = ry(180.0) * Affine3A::from_scale(Vec3::splat(0.78));
+            at_eyes(b, h, name, 4500, turn, vec3(0.0, -0.005, 0.068), -0.176, Vec2::ONE, 0.06);
+            goggle_strap(b, h, "leather_dark", 0.024);
+        }
         "wear_helmet_sealed" => {
             let c = c + vec3(0.0, 0.011, 0.001);
             on("head", name, 4300, ry(180.0), c, vec3(0.285, 0.32, 0.325));
@@ -129,13 +133,57 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
     true
 }
 
+/// Puts a made piece on the face: `eyes` is the point between its windows in its own file, `z` where that goes.
+/// Around the head it is stretched by `wide`, what sticks out in front is not. It ends `back` behind the windows, and
+/// no skin comes through.
+#[allow(clippy::too_many_arguments)]
+fn at_eyes(b: &mut B, h: &Human, id: &str, triangles: usize, turn: Affine3A, eyes: Vec3, z: f32, wide: Vec2, back: f32) {
+    let to = h.eye(true).with_x(0.0).with_z(z);
+    on_bone(b, h, "head", |b| {
+        for (mat, mut m) in crate::scan::parts(id, &[], triangles) {
+            m.transform(&(turn * Affine3A::from_translation(-eyes)));
+            m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| m.pos[i as usize].z < back)).flatten().copied().collect();
+            for p in &mut m.pos {
+                p.x *= wide.x + (0.9 - wide.x) * smooth(0.01, 0.06, -p.z);
+                p.z *= if p.z > 0.0 { wide.y } else { 1.0 };
+                *p += to;
+            }
+            off_the_skin(h, &mut m, 0.008);
+            b.mat_id(mat);
+            b.add_raw(crate::mb::used(&m));
+        }
+    });
+}
+
+/// Lifts what is on the head to at least `gap` above its skin.
+fn off_the_skin(h: &Human, m: &mut MeshData, gap: f32) {
+    let eyes = h.eye(true).with_x(0.0);
+    let skin: Vec<(Vec3, Vec3)> = h.pos.iter().zip(&h.nrm).take(13380).filter(|(p, _)| p.distance(eyes) < 0.25).map(|(p, n)| (*p, n.normalize_or(Vec3::Y))).collect();
+    for p in &mut m.pos {
+        if let Some((q, n)) = skin.iter().min_by(|a, b| a.0.distance_squared(*p).total_cmp(&b.0.distance_squared(*p))) {
+            *p += *n * (gap - (*p - *q).dot(*n)).clamp(0.0, 0.03);
+        }
+    }
+}
+
 /// Texture size and painting of what is sewn.
 /// `wear_coat-fur` is the coat in other materials, on the same mesh. An empty name leaves that part away.
 pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
+    // A made piece cannot take other materials: `restyle` puts another model in its place.
+    match name.split_once('-') {
+        Some((base, _)) if has(base) => match base {
+            "wear_helmet_scrap" => &[("made_wear_helmet_scrap", "")],
+            "wear_helmet_combat" => &[("made_wear_helmet_combat", "")],
+            "wear_gasmask" => &[("made_wear_gasmask", "")],
+            "wear_goggles" => &[("made_wear_goggles", "")],
+            _ => hand_style(name),
+        },
+        _ => hand_style(name),
+    }
+}
+
+fn hand_style(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
-        // Models of their own, see `restyle`
-        "wear_helmet_scrap-bone" if made(name) => &[("made_wear_helmet_scrap", "")],
-        "wear_helmet_combat-lamp" | "wear_helmet_combat-composite" if made(name) => &[("made_wear_helmet_combat", "")],
         "wear_vest-fiber" => &[("canvas_olive", "burlap"), ("canvas_grey", "rope"), ("canvas_tan", "linen"), ("plastic_black", "")],
         "wear_vest-hide" => &[("canvas_olive", "leather_tan"), ("canvas_grey", "leather_dark"), ("canvas_tan", "fur_brown"), ("plastic_black", "")],
         "wear_vest-nano" => &[("canvas_olive", "neoprene"), ("canvas_grey", "composite_dark"), ("canvas_tan", "glow_cyan"), ("plastic_black", "composite")],
@@ -178,11 +226,14 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
 }
 
 pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
-    if model.name.contains('-') && made(&model.name) {
-        let mut b = B::new(&model.name);
-        made_piece(&mut b, &CAST.survivor, &model.name);
+    // Looks of their own in the made set, or hand-built ones of a piece that is made
+    let mut style = style;
+    if let Some((base, _)) = model.name.split_once('-').filter(|(base, _)| has(&model.name) || has(base)) {
+        let (h, mut b) = (&CAST.survivor, B::new(base));
+        let made = has(&model.name);
+        if made { made_piece(&mut b, h, &model.name) } else { hand_built(&mut b, h, base) };
+        style = if made { &[] } else { hand_style(&model.name) };
         model.parts = b.finish(&model.name).parts;
-        return;
     }
     model.parts.retain_mut(|p| {
         let was = Mat::get(p.mat);
@@ -701,7 +752,6 @@ fn bandana(b: &mut B, h: &Human, mat: &str) {
 }
 
 fn goggles(b: &mut B, h: &Human) {
-    let (c, _) = head(h);
     let eye = h.eye(true);
     on_bone(b, h, "head", |b| {
         for right in [false, true] {
@@ -717,7 +767,13 @@ fn goggles(b: &mut B, h: &Human) {
         let front = h.support(Vec3::NEG_Z, &|p| (p.y - eye.y).abs() < 0.02 && p.x.abs() < 0.01).z;
         b.mat("brass").cable(&[vec3(-0.012, eye.y + 0.004, front - 0.006), vec3(0.0, eye.y + 0.009, front - 0.01), vec3(0.012, eye.y + 0.004, front - 0.006)], 0.004, 7);
     });
-    let band = head_band(h, eye.y + 0.004, 0.12, 0.014, 0.024);
+    goggle_strap(b, h, "leather_dark", 0.024);
+}
+
+/// Around the head, up to the lenses
+fn goggle_strap(b: &mut B, h: &Human, mat: &str, width: f32) {
+    let (c, _) = head(h);
+    let band = head_band(h, h.eye(true).y + 0.004, 0.12, 0.014, width);
     // The strap ends at the lenses.
     let mut cut = band.clone();
     cut.idx.clear();
@@ -727,7 +783,7 @@ fn goggles(b: &mut B, h: &Human) {
         }
     }
     on_bone(b, h, "head", |b| {
-        b.mat("leather_dark").add(cut);
+        b.mat(mat).add(cut);
     });
 }
 
@@ -756,7 +812,13 @@ fn gasmask(b: &mut B, h: &Human) {
         b.mat("steel_dark").cyl(mouth + vec3(0.0, 0.0, 0.004), mouth + vec3(0.0, -0.002, -0.024), 0.02, 0.018, 18);
         b.mat("plastic_black").cyl(mouth + vec3(0.0, -0.002, -0.023), mouth + vec3(0.0, -0.002, -0.026), 0.014, 0.014, 14);
     });
-    for (y, tilt) in [(top - 0.012, 0.35), (c.y - half.y * 0.35, 0.12)] {
+    mask_straps(b, h);
+}
+
+/// Two around the back of the head
+fn mask_straps(b: &mut B, h: &Human) {
+    let (c, half) = head(h);
+    for (y, tilt) in [(h.eye(true).y + 0.033, 0.35), (c.y - half.y * 0.35, 0.12)] {
         let band = head_band(h, y, tilt, 0.016, 0.018);
         let mut cut = band.clone();
         cut.idx.clear();
@@ -828,7 +890,7 @@ pub fn for_her(model: &mut Model) {
     model.name.push_str("_w");
     model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
     // A hard shell keeps its shape. How far it is off his skull, and how much of that is left on hers
-    let made = made(model.name.trim_end_matches("_w"));
+    let made = has(model.name.trim_end_matches("_w"));
     let shell = match model.name.as_str() {
         n if made && n.starts_with("wear_helmet_") => Some((0.035, 0.9)),
         "wear_helmet_sealed_w" => Some((0.05, 0.6)),
@@ -847,6 +909,9 @@ pub fn for_her(model: &mut Model) {
     for p in &mut model.parts {
         // What is hard keeps more of its shape
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);
+        if made && ["wear_gasmask", "wear_goggles"].iter().any(|n| model.name.starts_with(n)) {
+            off_the_skin(her, &mut p.mesh, 0.008);
+        }
     }
 }
 
