@@ -564,7 +564,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "char_scavenger_heavy_b" if made("char_scavenger_heavy") => {
             let h = &CAST.heavy;
             let mut o = outfit(h, HEAVY);
-            made_person(b, "char_scavenger_heavy", h, HEAVY, "mitts_heavy", false, 12500);
+            made_person(b, "char_scavenger_heavy", h, HEAVY, "mitts_heavy", false, 10500);
             eyes(&mut o, b, "brown", 500);
             o.head(b, dress::material("skin_heavy"), 2400);
             o.brows(b, 1, [0.02, 0.015, 0.012]);

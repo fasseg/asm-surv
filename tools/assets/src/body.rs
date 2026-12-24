@@ -419,9 +419,26 @@ fn cut(m: &mut MeshData, seam: Seam, bones: &[usize]) {
     for (p, _) in m.pos.iter_mut().zip(&of).filter(|v| edge.contains(v.1)) {
         *p -= seam.dir * seam.beyond(*p);
     }
-    let centre = rim.iter().map(|e| m.pos[e.0 as usize]).sum::<Vec3>() / rim.len().max(1) as f32;
+    // Every hole is closed on its own: a neck and a strap beside it are two
+    let mut hole: HashMap<usize, usize> = edge.iter().map(|&v| (v, v)).collect();
+    let root = |hole: &HashMap<usize, usize>, mut v: usize| {
+        while hole[&v] != v {
+            v = hole[&v];
+        }
+        v
+    };
+    for &(a, b) in &rim {
+        let (a, b) = (root(&hole, of[a as usize]), root(&hole, of[b as usize]));
+        hole.insert(a, b);
+    }
+    let mut middle: HashMap<usize, (Vec3, f32)> = HashMap::new();
+    for &(a, _) in &rim {
+        let at = middle.entry(root(&hole, of[a as usize])).or_default();
+        *at = (at.0 + m.pos[a as usize], at.1 + 1.0);
+    }
     for (a, b) in rim {
-        let c = m.push(centre, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
+        let (sum, count) = middle[&root(&hole, of[a as usize])];
+        let c = m.push(sum / count, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
         m.skin.push(m.skin[a as usize]);
         m.idx.extend([b, a, c]);
     }
