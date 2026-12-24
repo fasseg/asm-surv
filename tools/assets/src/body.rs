@@ -414,6 +414,11 @@ fn cut(m: &mut MeshData, seam: Seam, bones: &[usize]) {
     let lost: HashSet<(usize, usize)> = gone.iter().flat_map(edges).map(|(a, b)| (of[a as usize], of[b as usize])).collect();
     let rim: Vec<(u32, u32)> = kept.iter().flat_map(edges).filter(|&(a, b)| lost.contains(&(of[b as usize], of[a as usize]))).collect();
     m.idx = kept.into_iter().flatten().collect();
+    // A straight edge: the rim comes to lie in the plane
+    let edge: HashSet<usize> = rim.iter().map(|e| of[e.0 as usize]).collect();
+    for (p, _) in m.pos.iter_mut().zip(&of).filter(|v| edge.contains(v.1)) {
+        *p -= seam.dir * seam.beyond(*p);
+    }
     let centre = rim.iter().map(|e| m.pos[e.0 as usize]).sum::<Vec3>() / rim.len().max(1) as f32;
     for (a, b) in rim {
         let c = m.push(centre, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
