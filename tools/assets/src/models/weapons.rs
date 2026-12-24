@@ -204,6 +204,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_in(name, &[], FULL, ry(0.0), vec3(0.004, 0.0105, 0.0), vec3(0.05, 0.0625, 0.05));
         }
         "wpn_grenade" => grenade(b),
+        "wpn_molotov" if made(name) => {
+            // The rag hangs to one side, the bottle stands in the middle.
+            b.scan(name, &[], FULL, t(-0.017, 0.0125, 0.0057) * Affine3A::from_scale(Vec3::splat(0.95)));
+            b.mat("ember").sphere(vec3(-0.0525, 0.0135, -0.0084), vec3(0.003, 0.003, 0.005), 8);
+        }
         "wpn_molotov" => {
             b.mat("glass_amber").lathe(
                 &[(0.0, -0.13), (0.032, -0.13), (0.036, -0.124), (0.036, 0.02), (0.03, 0.045), (0.015, 0.075), (0.0135, 0.12), (0.016, 0.122), (0.016, 0.135), (0.0, 0.135)],
