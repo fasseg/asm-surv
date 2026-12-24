@@ -10,7 +10,9 @@
 
 #define DISTANT 90.0f
 
-typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp; } piece_vis;
+#define AFTERGLOW 75.0f            /* seconds embers glow and smoke after the fire */
+
+typedef struct piece_vis { vis v; u16 def; u8 open; vec3 pos; float yaw, shown_yaw; float hp, embers; } piece_vis;
 typedef struct creature_vis { rig body; vis weapon; u16 def; u8 on; vec3 prev; float prev_yaw;
     gait_ease ease; float side, up, drift, lunge, tip, jaws; vec3 slope;   /* eased, for the animation */
     vec3 shown; quat faces; float scale; vec3 muzzle; } creature_vis;    /* where it was drawn last; the end of what it holds */
@@ -293,7 +295,9 @@ static vec3 held_out(const human *h, vec3 eye, vec3 dir) {
     if (h && h->shown && h->tip_shown) {
         const vec3 to = v3_sub(h->tip, eye);
         const float ahead = v3_dot(to, dir);
-        if (h->snap || (ahead > 0.15f && v3_len(v3_mad(to, dir, -ahead)) < 0.8f)) return v3_mad(h->tip, dir, 0.04f);
+        /* The gun jumps back and up while the flash is seen: where it is halfway through that */
+        const float jumps = minf(h->thing.kick, 1);
+        if (h->snap || (ahead > 0.15f && v3_len(v3_mad(to, dir, -ahead)) < 0.8f)) return v3_add(v3_mad(h->tip, dir, -0.01f - 0.045f * jumps), v3(0, 0.035f * jumps, 0));
     }
     return v3_mad(v3_mad(v3_add(eye, v3(0, -0.4f, 0)), v3_norm(v3(-dir.z, 0, dir.x)), 0.1f), dir, 0.8f);
 }
@@ -742,12 +746,21 @@ static void pieces_frame(const sim *s, float dt) {
         }
         const int dark = d->device == DEVICE_LIGHT && p->device != NONE16 && !s->devices[p->device].active;
         const device *const e = p->device != NONE16 ? &s->devices[p->device] : 0;
-        const int cold = e && e->kind == DEVICE_STATION && e->container != NONE16 && d->max_temperature > 0 && d->power >= 0 && e->fuel <= 0;
-        const float state = floorf(p->hp / d->hp * 8) - (dark ? 100 : 0) - (cold ? 200 : 0);
+        int out = 0;                                           /* 1 cold, up to 16 embers that still glow */
+        if (e && e->kind == DEVICE_STATION && e->container != NONE16 && d->max_temperature > 0 && d->power >= 0) {
+            ray_hit roof;
+            if (p->on && e->fuel > 0) v->embers = AFTERGLOW;   /* switched off it keeps its fuel */
+            else {
+                if (v->embers > 0 && s->weather.rain > 0.05f && !phys_raycast(s->phys, v3_add(p->pos, v3(0, s->c->models[d->model].height + 0.1f, 0)), v3(0, 1, 0), 30, BODY_SOLID, PHYS_NONE, &roof)) v->embers = 0;
+                v->embers = maxf(v->embers - dt, 0);
+                out = 1 + (int)(v->embers / AFTERGLOW * 15);
+            }
+        }
+        const float state = floorf(p->hp / d->hp * 8) - (dark ? 20 : 0) - (float)(out * 100);
         if (state != v->hp) {                                  /* damaged things look dirty, lamps glow when on */
             v->hp = state;
             const u32 k = (u32)(255 * (dark ? 0.33f : lerpf(0.55f, 1, clampf(p->hp / d->hp, 0, 1))));
-            vis_tint(&v->v, (cold ? 0x81000000u : 0x80000000u) | k << 16 | k << 8 | k);
+            vis_tint(&v->v, 0x80000000u | (u32)out << 24 | k << 16 | k << 8 | k);
         }
     }
 }
@@ -1150,8 +1163,14 @@ static void devices_frame(const sim *s, float dt) {
         const piece_def *def = &s->c->pieces[p->def];
         const float dist = v3_dist(p->pos, g.eye);
         const float h = s->c->models[def->model].height;
-        if (dist > 160 || !d->active) continue;
-        const vec3 top = v3_add(p->pos, v3(0, h, 0)), mid = v3_add(p->pos, v3(0, h * 0.5f, 0));
+        if (dist > 160) continue;
+        const vec3 top = v3_add(p->pos, v3(0, h, 0));
+        if (!d->active) {                                      /* a last thread of smoke over the embers */
+            const float left = pieces[d->piece].embers / AFTERGLOW;
+            if (left > 0 && dist < DISTANT) fx_smoke(def->station == STATION_CAMPFIRE ? v3_add(p->pos, v3(0, 0.3f, 0)) : top, 0.5f, dt * 0.6f * left, (u32)(0x48 * left) << 24 | 0x505054);
+            continue;
+        }
+        const vec3 mid = v3_add(p->pos, v3(0, h * 0.5f, 0));
         const int fire = def->station == STATION_CAMPFIRE || def->station == STATION_KILN || def->station == STATION_FORGE;
         if (def->light_radius > 0) {
             const float flicker = fire || strstr(def->id, "oil") ? 0.85f + 0.15f * sinf(g.time * 11 + (float)i) * sinf(g.time * 7.3f + (float)i * 2) : 1;

@@ -102,13 +102,15 @@ void main() {
         weatherSurface(fx, s, exposed, 1.0 - s.metallic);
         s.geoN = face;
     }
-    // Highlights: bits 24..30 add a glow in the tint colour. 1 is no glow but out: embers and lamps gone cold.
+    // Highlights: bits 24..30 add a glow in the tint colour. 1 to 16 is no glow but going out: embers and
+    // lamps, 1 gone cold.
     // The glow is as bright on the screen in a dark room as in the sun: it follows the exposure, from the
     // usual one by day
     const uint glow = tint >> 24 & 127u;
-    if (glow == 1u) {
-        if (dot(s.emissive, vec3(1.0)) > 1e-4) s.albedo = vec3(0.022, 0.02, 0.019);
-        s.emissive = vec3(0.0);
+    if (glow != 0u && glow <= 16u) {
+        const float left = float(glow - 1u) / 15.0;
+        if (dot(s.emissive, vec3(1.0)) > 1e-4) s.albedo = mix(vec3(0.022, 0.02, 0.019), s.albedo, left);
+        s.emissive *= left * left * vec3(1.0, left, left);                // redder on the way
     } else if (glow != 0u) s.emissive += unpackUnorm4x8(tint).rgb * (float(glow) / 127.0) * 2.0 * (1.0 / clamp(fx.state.v[ST_EXPOSURE], 0.04, 22.0));
 
     const vec2 screen = gl_FragCoord.xy / fx.renderSize;
