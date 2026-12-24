@@ -64,3 +64,34 @@ the hole is closed with a fan that takes the picture and the bones of its rim. O
   collar, scarf or roll neck in the picture secures, and it also hides that the made closing fan is flat; the
   made body should show no skin of its own, or its tone will not follow the tone of our head and hands. The
   made head above the plane is thrown away, so the picture may show any head.
+
+How a cut decides what goes: at a wrist all that lies beyond the plane within 10 cm of the forearm's line,
+whatever bones it hangs on (a hand made low beside the thigh takes the thigh's weights); at the neck what hangs
+on the head's bones and is of one piece with something the line through neck and head meets (a tank behind the
+shoulder hangs on those bones too, and stays). The body is thinned out before it is cut, never after: thinning
+tears the rim and its closing. The closing lies 3 cm behind the rim, so one looks into a sleeve.
+
+A body's file may weigh 4 MB; `char_scavenger_heavy` is allowed 4.5 MB (its pictures, not its triangles).
+
+### The players' bodies
+
+`char_man` and `char_woman` in `made/chars` are the players' bodies, one per sex for all faces, skins and
+shirt colours: a figure in a light grey roll-neck shirt with long sleeves, trousers and boots, no skin showing
+but head and hands. `body::clothes` binds it to the man's or the woman's skeleton, cuts head and hands off and
+splits it by its clothes along edges of its mesh, at most 12,000 triangles in all:
+
+- **shirt**: sleeves and trunk down to the belt. It is the part `0_shirt` of `char_{man|woman}_<face>_<skin>`,
+  with the body's own picture; the game darkens it with the look's shirt colour, so the picture's shirt has to
+  be light and grey (a test checks it).
+- **boots**: the part `shoes_made`, in the place of `shoes_1`: the game leaves it out under worn footwear.
+- **trousers** with the belt: the model `wear_jeans` / `wear_jeans_w`, which the game draws as long as nothing
+  else covers the legs.
+
+Sleeves are shirt, thighs trousers and feet boots by the bones they hang on. Between them the picture decides:
+below the middle of the trunk and on the shins a triangle is what its colour is nearer to. So the three have to
+differ clearly in the picture (light grey, khaki, black). Each piece has a strip under its lower rim, inside
+the piece below, against cracks in the far levels of detail.
+
+Head and hands are ours as on the old body (`Outfit::ends`): the head part of the face work, and of the skin
+what lies beyond the wrist seams and the neck seam, from 3 cm before them on. Without the two files, or with
+`ASSETS_NO_MADE=1`, the old body with its MakeHuman shirt, jeans and shoes is built.

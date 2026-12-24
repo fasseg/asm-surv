@@ -400,24 +400,73 @@ fn joint(h: &Human, bone: &str) -> Vec3 {
     s.world(&s.bind())[s.find(bone)].translation.into()
 }
 
+/// How far from the axis of a seam the part beyond it reaches.
+#[derive(Clone, Copy)]
+struct Reach {
+    /// Within this, all beyond the seam is the part, whatever it hangs on: a hand made beside the thigh
+    all: f32,
+    /// What hangs on the part's bones is only the part if it is of one piece with something this near the axis: a
+    /// tank behind the shoulder is no head
+    core: f32,
+}
+
+/// How deep the closing of a hole lies behind its rim: one looks into a sleeve, not onto a lid.
+const SUNK: f32 = 0.03;
+
 /// Takes away the triangles beyond the seam that mostly hang on `bones`, and closes the hole with the picture
 /// and the bones of its rim.
-fn cut(m: &mut MeshData, seam: Seam, bones: &[usize]) {
+fn cut(m: &mut MeshData, seam: Seam, bones: &[usize], reach: Reach) {
     let (of, _) = welded(m);
     let hangs = |v: u32| {
         let s = &m.skin[v as usize];
         s.bones.iter().zip(s.weights).filter(|b| bones.contains(&usize::from(*b.0))).map(|b| u32::from(b.1)).sum::<u32>()
     };
-    let gone = |t: &[u32; 3]| seam.beyond(t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0) > 0.0 && t.iter().map(|&v| hangs(v)).sum::<u32>() > 3 * 255 / 2;
-    let (gone, kept): (Vec<[u32; 3]>, Vec<[u32; 3]>) = m.idx.as_chunks::<3>().0.iter().partition(|t| gone(t));
+    let off = |p: Vec3| (p - seam.at).reject_from(seam.dir).length();
+    let near = |p: Vec3| off(p) < reach.all && seam.beyond(p) < 3.0 * reach.all;
+    let tris = m.idx.as_chunks::<3>().0;
+    let centre = |t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+    // Whatever reaches over the plane: by their middles, the triangles from a wide cuff in to the wrist would
+    // stay as a crown of teeth
+    let mut gone: Vec<bool> = tris.iter().map(|t| t.iter().any(|&i| seam.beyond(m.pos[i as usize]) > 0.0) && (near(centre(t)) || t.iter().map(|&v| hangs(v)).sum::<u32>() > 3 * 255 / 2)).collect();
     let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    if reach.core.is_finite() {
+        // Pieces of what would go, across the edges of the mesh
+        let mut piece: Vec<usize> = (0..tris.len()).collect();
+        fn root(of: &mut [usize], mut i: usize) -> usize {
+            while of[i] != i {
+                of[i] = of[of[i]];
+                i = of[i];
+            }
+            i
+        }
+        let mut at: HashMap<(usize, usize), usize> = HashMap::new();
+        for (i, t) in tris.iter().enumerate().filter(|t| gone[t.0]) {
+            for (a, b) in edges(t).map(|(a, b)| (of[a as usize], of[b as usize])) {
+                if let Some(&j) = at.get(&(b, a)).or(at.get(&(a, b))) {
+                    let (x, y) = (root(&mut piece, i), root(&mut piece, j));
+                    piece[x] = y;
+                }
+                at.insert((a, b), i);
+            }
+        }
+        let inner: HashSet<usize> = (0..tris.len()).filter(|&i| gone[i] && off(centre(&tris[i])) < reach.core).map(|i| root(&mut piece, i)).collect();
+        for i in 0..tris.len() {
+            gone[i] = gone[i] && inner.contains(&root(&mut piece, i));
+        }
+    }
+    let (lost, kept): (Vec<_>, Vec<_>) = tris.iter().zip(&gone).partition(|t| *t.1);
+    let (gone, kept): (Vec<[u32; 3]>, Vec<[u32; 3]>) = (lost.into_iter().map(|t| *t.0).collect(), kept.into_iter().map(|t| *t.0).collect());
     let lost: HashSet<(usize, usize)> = gone.iter().flat_map(edges).map(|(a, b)| (of[a as usize], of[b as usize])).collect();
     let rim: Vec<(u32, u32)> = kept.iter().flat_map(edges).filter(|&(a, b)| lost.contains(&(of[b as usize], of[a as usize]))).collect();
     m.idx = kept.into_iter().flatten().collect();
-    // A straight edge: the rim comes to lie in the plane
+    // A straight edge: the rim comes to lie in the plane where it is near it, and with it all that is left of
+    // the part itself
     let edge: HashSet<usize> = rim.iter().map(|e| of[e.0 as usize]).collect();
-    for (p, _) in m.pos.iter_mut().zip(&of).filter(|v| edge.contains(v.1)) {
-        *p -= seam.dir * seam.beyond(*p);
+    for (p, v) in m.pos.iter_mut().zip(&of) {
+        let far = seam.beyond(*p);
+        if (edge.contains(v) && far.abs() < 0.03) || (far > 0.0 && off(*p) < reach.all && far < 3.0 * reach.all) {
+            *p -= seam.dir * far;
+        }
     }
     // Every hole is closed on its own: a neck and a strap beside it are two
     let mut hole: HashMap<usize, usize> = edge.iter().map(|&v| (v, v)).collect();
@@ -438,7 +487,7 @@ fn cut(m: &mut MeshData, seam: Seam, bones: &[usize]) {
     }
     for (a, b) in rim {
         let (sum, count) = middle[&root(&hole, of[a as usize])];
-        let c = m.push(sum / count, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
+        let c = m.push(sum / count - seam.dir * SUNK, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
         m.skin.push(m.skin[a as usize]);
         m.idx.extend([b, a, c]);
     }
@@ -448,20 +497,234 @@ fn found(h: &Human, names: &[&str]) -> Vec<usize> {
     names.iter().map(|n| h.skeleton.find(n)).collect()
 }
 
-/// Ends the made arms at the wrist seams and closes the sleeves there, for our own hands.
-pub fn handless(m: &mut MeshData, h: &Human) {
+/// Widens the made body before a seam where it is narrower than our part that goes into it there: no made wrist
+/// comes through our glove, no collar through our neck. `out` is how far off our skin it has to stay.
+fn around(m: &mut MeshData, h: &Human, seam: Seam, out: f32) {
+    let off = |p: Vec3| (p - seam.at).reject_from(seam.dir).length();
+    let skin: Vec<Sample> = h.samples().into_iter().filter(|s| seam.beyond(s.pos).abs() < LAP + 0.03 && off(s.pos) < 0.12).collect();
+    for p in &mut m.pos {
+        let far = seam.beyond(*p);
+        if far < -LAP - 0.01 || far > 0.002 || off(*p) > 0.1 {
+            continue;
+        }
+        let Some(s) = skin.iter().min_by(|a, b| a.pos.distance_squared(*p).total_cmp(&b.pos.distance_squared(*p))) else { continue };
+        let under = out - (*p - s.pos).dot(s.nrm);
+        if under > 0.0 && under < 0.03 {
+            // From nothing where our part begins
+            *p += s.nrm * under * ((far + LAP + 0.01) / 0.01).clamp(0.0, 1.0);
+        }
+    }
+}
+
+/// Ends the made arms at the wrist seams and closes the sleeves there, for our own hands, which are `thick`
+/// with what they wear.
+pub fn handless(m: &mut MeshData, h: &Human, thick: f32) {
     let hands = hand_bones();
     for left in [true, false] {
         let side = if left { "_l" } else { "_r" };
         let mut bones = found(h, &hands.iter().map(String::as_str).filter(|n| n.ends_with(side)).collect::<Vec<_>>());
         bones.extend(found(h, &[&format!("lower_arm{side}"), &format!("twist{side}")]));
-        cut(m, Seam::wrist(h, left), &bones);
+        around(m, h, Seam::wrist(h, left), thick + 0.0015);
+        cut(m, Seam::wrist(h, left), &bones, Reach { all: 0.1, core: f32::INFINITY });
     }
 }
 
-/// Ends the made body at the neck seam and closes the collar there, for our own head.
+/// Ends the made body at the neck seam and closes the collar there, for our own head. What it carries beside
+/// the head stays, though it hangs on the same bones: the head is what the line through neck and head meets.
 pub fn headless(m: &mut MeshData, h: &Human) {
-    cut(m, Seam::neck(h), &found(h, &FACE.iter().copied().chain(["neck"]).collect::<Vec<_>>()));
+    around(m, h, Seam::neck(h), 0.0015);
+    cut(m, Seam::neck(h), &found(h, &FACE.iter().copied().chain(["neck"]).collect::<Vec<_>>()), Reach { all: 0.0, core: 0.05 });
+}
+
+/// A made body in the pieces that the game colours, shows and hides each on its own: all of them have the one
+/// picture of the body and meet along edges of its mesh.
+pub struct Clothes {
+    pub mat: MatId,
+    /// Collar, sleeves and all down to the belt, in a light colour for the game's tint
+    pub shirt: MeshData,
+    /// Belt and trousers down to the boots
+    pub trousers: MeshData,
+    pub boots: MeshData,
+    /// How light the shirt's picture is, 0 to 1 in red, green and blue: what a tint has to work with
+    pub shirt_colour: Vec3,
+}
+
+const SHIRT: u8 = 0;
+const TROUSERS: u8 = 1;
+const BOOTS: u8 = 2;
+
+/// The made body `id` without head and hands, in at most `triangles`, by its clothes. Sleeves are shirt, thighs
+/// trousers and feet boots; between them the colours of the picture say where one ends, as the nearer of the
+/// colours that these have.
+pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
+    let (mat, mesh) = bound(id, h, Moves { fingers: false, jaw: false });
+    // Thinned out before it is cut, so that the rims stay straight; once more to use what head and hands took
+    let ends = |target: usize| {
+        let mut m = crate::scan::simplify(&mesh, target);
+        handless(&mut m, h, 0.0);
+        headless(&mut m, h);
+        m
+    };
+    let mut m = ends(triangles);
+    let left = m.idx.len() / 3;
+    if left < triangles * 19 / 20 {
+        m = ends(triangles * triangles / left.max(1) * 19 / 20);
+    }
+    let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
+    let texel = |uv: glam::Vec2| {
+        let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+        let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+        Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
+    };
+    let s = &h.skeleton;
+    let height = |bone: &str| joint(h, bone).y;
+    // 0 sleeves, 1 trunk, 2 thighs, 3 shins, 4 feet
+    let region = |name: &str| match name.rsplit_once('_').map_or(name, |n| if n.1 == "l" || n.1 == "r" { n.0 } else { name }) {
+        "upper_leg" => 2,
+        "lower_leg" => 3,
+        "foot" | "toe" => 4,
+        "hips" | "spine" | "spine_b" | "chest" | "neck" | "shoulder" => 1,
+        _ if FACE.contains(&name) => 1,
+        _ => 0,
+    };
+    let regions: Vec<usize> = s.bones.iter().map(|b| region(&b.name)).collect();
+    let tris = m.idx.as_chunks::<3>().0;
+    let seen: Vec<(usize, Vec3, Vec3)> = tris
+        .iter()
+        .map(|t| {
+            let mut share = [0u32; 5];
+            for &v in t {
+                let k = &m.skin[v as usize];
+                k.bones.iter().zip(k.weights).for_each(|(&b, w)| share[regions[usize::from(b)]] += u32::from(w));
+            }
+            let most = (0..5).max_by_key(|&r| share[r]).expect("five");
+            let [a, b, c] = t.map(|i| m.uv[i as usize]);
+            let mid = (a + b + c) / 3.0;
+            let colour = [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].map(texel).iter().sum::<Vec3>() / 4.0;
+            (most, colour, t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0)
+        })
+        .collect();
+    let mean = |of: usize| {
+        let (sum, n) = seen.iter().filter(|t| t.0 == of).fold((Vec3::ZERO, 0.0), |(s, n), t| (s + t.1, n + 1.0));
+        assert!(n > 0.0, "{id}: nothing of it hangs on its {}", ["arms", "trunk", "thighs", "shins", "feet"][of]);
+        sum / n
+    };
+    let (shirt, trousers, boots) = (mean(0), mean(2), mean(4));
+    // What the picture may decide: below the middle of the trunk shirt or trousers, on the shins trousers or boots
+    let belt = height("spine_b");
+    let open = |t: &(usize, Vec3, Vec3)| match t.0 {
+        1 if t.2.y < belt => Some((SHIRT, TROUSERS)),
+        3 => Some((TROUSERS, BOOTS)),
+        _ => None,
+    };
+    let nearer = |c: Vec3, a: (u8, Vec3), b: (u8, Vec3)| if c.distance_squared(a.1) <= c.distance_squared(b.1) { a.0 } else { b.0 };
+    let mut label: Vec<u8> = seen
+        .iter()
+        .map(|t| match (t.0, open(t)) {
+            (_, Some((SHIRT, _))) => nearer(t.1, (SHIRT, shirt), (TROUSERS, trousers)),
+            (_, Some(_)) => nearer(t.1, (TROUSERS, trousers), (BOOTS, boots)),
+            (0 | 1, None) => SHIRT,
+            (2, None) => TROUSERS,
+            _ => BOOTS,
+        })
+        .collect();
+    // Triangles across an edge, whatever seams the picture has
+    let (of, _) = welded(&m);
+    let mut across: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut beside: Vec<Vec<usize>> = vec![Vec::new(); tris.len()];
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
+            if let Some(&j) = across.get(&(b, a)) {
+                beside[i].push(j);
+                beside[j].push(i);
+            }
+            across.insert((a, b), i);
+        }
+    }
+    // A stain is no trousers and a patch no shirt: what most around it are, it is too
+    for _ in 0..4 {
+        let next: Vec<u8> = (0..tris.len())
+            .map(|i| {
+                let Some((a, b)) = open(&seen[i]) else { return label[i] };
+                let other = if label[i] == a { b } else { a };
+                let (same, others) = beside[i].iter().fold((0u32, 0u32), |(s, o), &j| if label[j] == label[i] { (s + 1, o) } else { (s, o + (label[j] == other) as u32) });
+                if others > same + 1 { other } else { label[i] }
+            })
+            .collect();
+        label = next;
+    }
+    // Islands that touch nothing sure of their kind, but something of the other: a shadow under the belt
+    let mut island: Vec<usize> = (0..tris.len()).collect();
+    fn root(of: &mut [usize], mut i: usize) -> usize {
+        while of[i] != i {
+            of[i] = of[of[i]];
+            i = of[i];
+        }
+        i
+    }
+    for i in 0..tris.len() {
+        for &j in &beside[i] {
+            if label[i] == label[j] {
+                let (a, b) = (root(&mut island, i), root(&mut island, j));
+                island[a] = b;
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..tris.len()).map(|i| root(&mut island, i)).collect();
+    let sure: HashSet<usize> = (0..tris.len()).filter(|&i| open(&seen[i]).is_none()).map(|i| roots[i]).collect();
+    let touches: HashSet<usize> = (0..tris.len()).filter(|&i| beside[i].iter().any(|&j| label[j] != label[i])).map(|i| roots[i]).collect();
+    for i in 0..tris.len() {
+        if let Some((a, b)) = open(&seen[i]).filter(|_| !sure.contains(&roots[i]) && touches.contains(&roots[i])) {
+            label[i] = if label[i] == a { b } else { a };
+        }
+    }
+    let piece = |which: u8| {
+        let mut place = vec![u32::MAX; m.pos.len()];
+        let mut out = MeshData::default();
+        for (t, _) in tris.iter().zip(&label).filter(|t| *t.1 == which) {
+            for &i in t {
+                let i = i as usize;
+                if place[i] == u32::MAX {
+                    place[i] = out.push(m.pos[i], m.nrm[i], m.uv[i]);
+                    out.skin.push(m.skin[i]);
+                }
+                out.idx.push(place[i]);
+            }
+        }
+        out
+    };
+    let (mut top, mut legs, feet) = (piece(SHIRT), piece(TROUSERS), piece(BOOTS));
+    hem(&mut top, &legs);
+    hem(&mut legs, &feet);
+    Clothes { mat, shirt: top, trousers: legs, boots: feet, shirt_colour: shirt }
+}
+
+/// A strip under the rim of a piece, just inside the piece below it. The engine thins out every part on its
+/// own for its far levels and their rims part: then this shows, and not what is behind the body.
+fn hem(upper: &mut MeshData, lower: &MeshData) {
+    const DOWN: f32 = 0.015;
+    const IN: f32 = 0.004;
+    let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+    let theirs: HashSet<[u32; 3]> = lower.pos.iter().map(|p| bits(*p)).collect();
+    let (of, _) = welded(upper);
+    let tris = upper.idx.as_chunks::<3>().0;
+    let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    let all: HashSet<(usize, usize)> = tris.iter().flat_map(edges).map(|(a, b)| (of[a as usize], of[b as usize])).collect();
+    let shared = |i: u32| theirs.contains(&bits(upper.pos[i as usize]));
+    let rim: Vec<(u32, u32)> = tris.iter().flat_map(edges).filter(|&(a, b)| !all.contains(&(of[b as usize], of[a as usize])) && shared(a) && shared(b)).collect();
+    let mut under: HashMap<u32, u32> = HashMap::new();
+    for (a, b) in rim {
+        let [la, lb] = [a, b].map(|i| {
+            *under.entry(i).or_insert_with(|| {
+                let k = i as usize;
+                let at = upper.push(upper.pos[k] - Vec3::Y * DOWN - upper.nrm[k] * IN, upper.nrm[k], upper.uv[k]);
+                upper.skin.push(upper.skin[k]);
+                at
+            })
+        });
+        upper.idx.extend([b, a, la, b, la, lb]);
+    }
 }
 
 /// Where a ray first meets the body.

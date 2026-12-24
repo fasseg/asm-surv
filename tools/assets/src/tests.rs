@@ -110,7 +110,9 @@ fn skeletons_and_clips_are_complete() {
         if player {
             // human.c colours these and leaves them out by their place
             let first: Vec<&str> = m.parts.iter().take(8).map(|p| Mat::get(p.mat).name.trim_end_matches("_w")).collect();
-            assert_eq!(first, ["0_shirt", "1_iris", "2_face_hair", "eyes_white", "human_teeth", "human_tongue", "mouth", "shoes_1"], "{}", m.name);
+            assert_eq!(first[..7], ["0_shirt", "1_iris", "2_face_hair", "eyes_white", "human_teeth", "human_tongue", "mouth"], "{}", m.name);
+            // The boots of a made body are its own
+            assert!(["shoes_1", "shoes_made"].contains(&first[7]), "{}: {first:?}", m.name);
         }
         if m.name.starts_with("hair_") {
             assert_eq!(m.parts.len(), 1, "{}", m.name);
@@ -388,17 +390,34 @@ fn steps_match_the_speeds_of_the_game() {
 /// Bodies of the made set (assets/MADE.md), where it is there: bound to all of their skeleton's rest pose.
 #[test]
 fn made_bodies_are_bound() {
-    for m in &set().models {
-        let Some(p) = m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with("made_char_")) else { continue };
+    let all = set();
+    for c in [false, true].into_iter().filter_map(chars::made_player) {
+        // The game's tint can only darken, and must not be bent by a colour of the picture
+        let (lo, hi) = (c.shirt_colour.min_element(), c.shirt_colour.max_element());
+        assert!(lo > 0.45 && hi - lo < 0.12, "a made shirt is no light grey for the game's tint: {}", c.shirt_colour);
+    }
+    for m in &all.models {
+        // A player's made body is several parts under the names the game knows, its trousers a model of their own
+        let made: Vec<_> = m.parts.iter().filter(|p| Mat::get(p.mat).base.as_deref().is_some_and(|b| b.starts_with("made:char_"))).collect();
+        if made.is_empty() {
+            continue;
+        }
+        let player = m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");
         let s = &set().skeletons[m.skeleton.expect("a made body has a skeleton")];
-        assert!(m.triangles() <= 18_000, "{}: {} triangles", m.name, m.triangles());
-        assert_eq!(p.mesh.skin.len(), p.mesh.pos.len(), "{}: skin", m.name);
-        // No arm or leg hangs on a bone of the other side: `_l` is at -x
-        for (v, skin) in p.mesh.pos.iter().zip(&p.mesh.skin) {
-            for (b, w) in skin.bones.iter().zip(skin.weights) {
-                let name = &s.bones[usize::from(*b)].name;
-                let other = (name.ends_with("_l") && v.x > 0.05) || (name.ends_with("_r") && v.x < -0.05);
-                assert!(w == 0 || !other, "{}: {name} moves a vertex at {v}", m.name);
+        assert!(m.triangles() <= if player { 24_000 } else { 18_000 }, "{}: {} triangles", m.name, m.triangles());
+        if player {
+            let body = made.iter().map(|p| p.mesh.idx.len() / 3).sum::<usize>() + set().models.iter().find(|j| j.name == if m.name.contains("woman") { "wear_jeans_w" } else { "wear_jeans" }).map_or(0, |j| j.triangles());
+            assert!(body <= 12_000, "{}: {body} triangles without head and hands", m.name);
+        }
+        for p in &made {
+            assert_eq!(p.mesh.skin.len(), p.mesh.pos.len(), "{}: skin", m.name);
+            // No arm or leg hangs on a bone of the other side: `_l` is at -x
+            for (v, skin) in p.mesh.pos.iter().zip(&p.mesh.skin) {
+                for (b, w) in skin.bones.iter().zip(skin.weights) {
+                    let name = &s.bones[usize::from(*b)].name;
+                    let other = (name.ends_with("_l") && v.x > 0.05) || (name.ends_with("_r") && v.x < -0.05);
+                    assert!(w == 0 || !other, "{}: {name} moves a vertex at {v}", m.name);
+                }
             }
         }
         // Where our own hands or head are on it, the made body ends at the seam
@@ -406,24 +425,30 @@ fn made_bodies_are_bound() {
         let joint = |n: &str| glam::Vec3::from(world[s.find(n)].translation);
         let past = |from: glam::Vec3, to: glam::Vec3| {
             let dir = (to - from).normalize();
-            let near = p.mesh.idx.iter().map(|&i| p.mesh.pos[i as usize] - to).filter(|q| (*q - dir * q.dot(dir)).length() < 0.12);
-            near.map(|q| q.dot(dir)).fold(f32::MIN, f32::max)
+            let all = made.iter().flat_map(|p| p.mesh.idx.iter().map(|&i| p.mesh.pos[i as usize] - to));
+            all.filter(|q| (*q - dir * q.dot(dir)).length() < 0.12).map(|q| q.dot(dir)).fold(f32::MIN, f32::max)
         };
-        if m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_mitts")) {
+        if player || m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_mitts")) {
             for side in ["_l", "_r"] {
                 let far = past(joint(&format!("lower_arm{side}")), joint(&format!("hand{side}")));
                 assert!(far < 0.03, "{}: the made arm{side} goes on {far:.3} m past the wrist", m.name);
             }
         }
-        if m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_skin_")) {
+        if player || m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_skin_")) {
             let far = past(joint("neck"), joint("head"));
             assert!(far < 0.0, "{}: the made neck goes on {far:.3} m past our head joint", m.name);
         }
+        if !m.name.starts_with("char_") {
+            continue;
+        }
         // It stands on the ground where the skeleton stands, at rest and in every step
         let ground = |pose: &[crate::rig::Key]| {
-            let mut mesh = p.mesh.clone();
-            s.deform(&mut mesh, None, pose);
-            mesh.bounds().0.y
+            let low = made.iter().map(|p| {
+                let mut mesh = p.mesh.clone();
+                s.deform(&mut mesh, None, pose);
+                mesh.bounds().0.y
+            });
+            low.fold(f32::INFINITY, f32::min)
         };
         assert!(ground(&s.bind()).abs() < 0.015, "{}: rests {:.3} m off the ground", m.name, ground(&s.bind()));
         let walk = s.clips.iter().find(|c| c.name == "walk").expect("every body walks");

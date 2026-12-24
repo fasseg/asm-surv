@@ -1,7 +1,7 @@
 //! Two-legged characters.
 
 use std::collections::BTreeSet;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use glam::{Vec3, vec3};
 
@@ -354,6 +354,42 @@ impl Outfit<'_> {
         b.add_raw(simplify(&lining, 300));
     }
 
+    /// Only what a made body leaves to us (`body::clothes`): the head as a part of its own, and of the rest the
+    /// hands and the neck, each from a little before its seam on, inside the made sleeve or collar.
+    fn ends(&mut self, b: &mut B, mat: MatId, head: MatId, triangles: usize) {
+        let h = self.human;
+        let (lining, inside) = h.mouth(!self.teeth);
+        self.hidden.extend(inside);
+        let mut skin = h.skin(&self.hidden);
+        if !self.hair.is_empty() {
+            hairline::sink(h, &mut skin, self.hair);
+        }
+        let (eye, wrist) = (h.eye(true), h.hand(true).wrist);
+        let weight = |p: Vec3| {
+            let face = p.y > eye.y - 0.13 && p.z < eye.z + 0.075;
+            let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
+            if face { 5.0 } else if hand { 3.0 } else { 1.0 }
+        };
+        // Thinned out as the whole skin is, so that head and hands are what they are on our own body
+        let (mut above, below) = crate::human::split_head(&simplify_by(&skin, triangles, &weight));
+        crate::human::neck_skirt(&mut above, &below);
+        let (neck, wrists) = (body::Seam::neck(h), [true, false].map(|left| body::Seam::wrist(h, left)));
+        let ours = |m: &MeshData| {
+            only(m, |t| {
+                let c = t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+                let reach = |s: &body::Seam| (s.beyond(c), (c - s.at).reject_from(s.dir).length());
+                let (up, off) = reach(&neck);
+                (up > -body::LAP && (off < 0.09 || up > 0.03)) || wrists.iter().map(reach).any(|(out, off)| out > -body::LAP && off < 0.12)
+            })
+        };
+        b.mat_id(head);
+        b.add_raw(ours(&above));
+        b.mat_id(mat);
+        b.add_raw(ours(&below));
+        b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
+        b.add_raw(simplify(&lining, 500));
+    }
+
     /// Both rows of teeth and the tongue, the lower ones follow the jaw.
     fn teeth(&mut self, b: &mut B) {
         self.teeth = true;
@@ -476,13 +512,21 @@ fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), 
 fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) {
     // A name of her own: the first one to take a name keeps it
     let (name, piece) = if woman { ("0_shirt_w", "suit_woman") } else { ("0_shirt", "suit_shirt") };
-    let shirt = dress::shared(name, piece, [1.0; 3]);
-    if woman {
-        o.suit(b, HER_SUIT, false, shirt);
+    let own = made_player(woman);
+    if let Some(c) = own {
+        // Shirt and boots of the made body, under the names the game knows them by. Its trousers are `wear_jeans`
+        let part = |name: &str| Mat::register(Mat { name: name.into(), ..Mat::get(c.mat).clone() });
+        b.mat_id(part(name)).add_raw(c.shirt.clone());
+        b.mat_id(part(if woman { "shoes_made_w" } else { "shoes_made" })).add_raw(c.boots.clone());
     } else {
-        o.suit(b, HIS_SUIT, false, shirt);
+        let shirt = dress::shared(name, piece, [1.0; 3]);
+        if woman {
+            o.suit(b, HER_SUIT, false, shirt);
+        } else {
+            o.suit(b, HIS_SUIT, false, shirt);
+        }
+        boots(o, b, 1, "#d60", [0.3, 0.27, 0.24]);
     }
-    boots(o, b, 1, "#d60", [0.3, 0.27, 0.24]);
     // The rim of the painted iris is on it, dark as it is on any eye
     let white = live_mat("eye", "eyes_white", "eyes/materials/grey_eye.png", "#i0.2#d80", [0.56, 0.53, 0.5], 0.0);
     // Bright enough for any colour of the iris
@@ -509,7 +553,29 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600)));
     dress::face_hair(o.human, b, woman, face);
     o.teeth(b);
-    o.skin_with(b, dress::skin_of(woman, tone), Some(crate::face::material(woman, tone)), 12000);
+    if own.is_some() {
+        o.ends(b, dress::skin_of(woman, tone), crate::face::material(woman, tone), 12000);
+    } else {
+        o.skin_with(b, dress::skin_of(woman, tone), Some(crate::face::material(woman, tone)), 12000);
+    }
+}
+
+/// The players' bodies in the made set, his and hers.
+const MADE_PLAYERS: [&str; 2] = ["char_man", "char_woman"];
+
+/// A player's made body by its clothes, where the made set has it: one for all faces and skins of a sex. Made
+/// once, and not from within the thread pool: `dress::prepare` asks first.
+pub fn made_player(woman: bool) -> Option<&'static body::Clothes> {
+    static BODIES: [OnceLock<body::Clothes>; 2] = [OnceLock::new(), OnceLock::new()];
+    let id = MADE_PLAYERS[woman as usize];
+    made(id).then(|| BODIES[woman as usize].get_or_init(|| body::clothes(id, if woman { &CAST.women[0] } else { &CAST.men[0] }, 12000)))
+}
+
+/// The trousers of a player's made body: drawn as long as nothing else covers the legs, as the jeans are.
+fn made_trousers(b: &mut B, woman: bool) {
+    let c = made_player(woman).expect("asked for before");
+    b.skeleton = Some(if woman { WOMAN } else { BIPED });
+    b.mat_id(c.mat).add_raw(c.trousers.clone());
 }
 
 /// Eyeballs without the clear shell in front.
@@ -584,6 +650,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
             o.skin(b, dress::material("skin_survivor"), 14000);
         }
         // Drawn only as long as nothing else covers the legs
+        "wear_jeans" if made(MADE_PLAYERS[0]) => made_trousers(b, false),
+        "wear_jeans_w" if made(MADE_PLAYERS[1]) => made_trousers(b, true),
         "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, HIS_SUIT, true, dress::material("suit_shirt")),
         "wear_jeans_w" => outfit(CAST.woman(), WOMAN).suit(b, HER_SUIT, true, dress::material("suit_woman")),
         // Raiders and heavies from the made set, where it has them: clothes, gear and covered heads are the made
@@ -697,13 +765,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
 /// Without `head` it ends at the neck, for our own head.
 fn made_person(b: &mut B, id: &str, h: &Human, skeleton: usize, mitts: &str, head: bool, triangles: usize) {
     b.skeleton = Some(skeleton);
-    let (mat, mut mesh) = body::bound(id, h, body::Moves { fingers: false, jaw: false });
-    body::handless(&mut mesh, h);
+    let (mat, mesh) = body::bound(id, h, body::Moves { fingers: false, jaw: false });
+    // Thinned out before it is cut: the rims stay straight and their closings whole
+    let mut mesh = simplify(&mesh, triangles);
+    body::handless(&mut mesh, h, if mitts == "mitts_heavy" { 0.0045 } else { 0.0028 });
     if !head {
         body::headless(&mut mesh, h);
     }
     b.mat_id(mat);
-    b.add_raw(simplify(&mesh, triangles));
+    b.add_raw(mesh);
     dress::put(b, mitts, 1800);
 }
 
@@ -718,10 +788,12 @@ fn mutant_growths(b: &mut B, h: &Human, body: &MeshData) {
     let face = |x: f32, y: f32, behind: f32| body::hit(body, vec3(head.x + x, head.y + y, head.z - 1.0), Vec3::Z).map(|p| p + Vec3::Z * behind);
     let mut rng = crate::noise::Rng::from_name("made_mutant");
     on_bone(b, h, "head", |b| {
-        b.mat_id(plain_mat("eye_clouded", [0.24, 0.29, 0.25], 0.4));
+        // Dark balls deep in their sockets, a milky clouding where they look out
+        let (ball, cloud) = (plain_mat("eye_clouded", [0.035, 0.03, 0.026], 0.5), plain_mat("eye_cloud", [0.07, 0.075, 0.062], 0.9));
         for x in [-0.040, 0.044] {
             if let Some(p) = face(x, 0.088, 0.01) {
-                b.sphere(p, Vec3::splat(0.015), 10);
+                b.mat_id(ball).sphere(p, Vec3::splat(0.015), 10);
+                b.mat_id(cloud).sphere(p - Vec3::Z * 0.0092, vec3(0.0088, 0.0088, 0.0068), 8);
             }
         }
     });

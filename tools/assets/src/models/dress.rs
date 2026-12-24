@@ -131,6 +131,9 @@ pub fn prepare() {
             scope.spawn(|| s.piece.get_or_init(s.make));
         }
         scope.spawn(beard_cards);
+        // The players' made bodies, where the made set has them
+        scope.spawn(|| super::chars::made_player(false).is_some());
+        scope.spawn(|| super::chars::made_player(true).is_some());
     });
 }
 
@@ -734,7 +737,14 @@ fn mitts(h: &'static Human, leather: Vec3, thick: f32) -> Piece {
     let seam = Seam::wrist(h, false);
     let along = move |p: Vec3| seam.beyond(vec3(p.x.abs(), p.y, p.z));
     // The cuff goes into the sleeve
-    let mesh = cover(h, thick, 1, &|p, bone| hand.contains(&bone) && along(p) > -LAP);
+    let mut mesh = cover(h, thick, 1, &|p, bone| hand.contains(&bone) && along(p) > -LAP);
+    // With a straight edge: where the made sleeve is short or narrow, the cuff shows
+    for p in &mut mesh.pos {
+        let back = -LAP - along(*p);
+        if back > 0.0 {
+            *p += vec3(seam.dir.x * p.x.signum(), seam.dir.y, seam.dir.z) * back;
+        }
+    }
     let painter = move |at: &Point| {
         let p = at.pos;
         let grain = worley(p * 380.0, 0, 96);
