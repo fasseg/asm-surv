@@ -98,6 +98,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "item_gear" if made(name) => {
+            b.scan_in(name, &[], FULL, rx(-90.0), vec3(-0.015, 0.0125, 0.005), vec3(0.075, 0.0125, 0.075));
+            b.scan_in(name, &[], FULL, rz(-10.0) * rx(-80.0) * rz(7.0), vec3(0.05, 0.035, -0.035), vec3(0.05, 0.018, 0.05));
+        }
         "item_gear" => {
             b.mat("steel").at(t(-0.02, 0.012, 0.01) * rx(90.0), |b| gear(b, 0.075, 0.022, 18));
             b.mat("steel_dark").cyl_y([-0.02, 0.0, 0.01], 0.024, 0.034, 16);
