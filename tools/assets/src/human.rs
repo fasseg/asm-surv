@@ -319,6 +319,9 @@ const NECK_RINGS: u32 = 4;
 const HEAD_U: f32 = 2.0;
 /// The red of the lips in the rings of `Human::head`: from where they meet to their rim.
 pub const LIPS: (f32, f32) = (13.0, 18.0);
+/// Rings of faces between where the inside of the mouth begins and the rim of the red of the lips, which
+/// is the ridge on both lips.
+const LIP_RIM: f32 = 7.5;
 /// Where the face lies in MakeHuman's head island, as shares of its width (crown to throat) and its
 /// height (ear to ear). The head's own layout gives it more room than the scalp and the ears.
 const FACE_SPAN: [(f32, f32); 2] = [(0.4, 0.95), (0.33, 0.67)];
@@ -449,6 +452,17 @@ impl Head {
         // Eye sockets and the inside of the mouth, one below the other
         let small: Vec<&Vec<usize>> = islands.iter().filter(|f| f.len() < skull.len() && height(f).0 > top).collect();
         let lids = small.iter().filter(|f| corners(f).iter().all(|c| c.0 != THROAT)).flat_map(|f| f.iter().copied()).collect();
+        // On the face the rings are counted from where the inside of the mouth begins in MakeHuman's layout,
+        // behind where the lips meet: from the throat they come around the corners of the closed mouth first and
+        // reach the middle of the upper lip late
+        let inside: BTreeSet<usize> = small.iter().filter(|f| corners(f).iter().any(|c| c.0 == THROAT)).flat_map(|f| corners(f)).map(|c| c.0).collect();
+        let mut out = vec![f32::MAX; obj.pos.len()];
+        corners(skull).iter().filter(|c| inside.contains(&c.0)).for_each(|c| out[c.0] = 0.0);
+        for k in 1..30 {
+            let next: Vec<usize> = skull.iter().map(|&i| &obj.faces[i].1).filter(|f| f.iter().any(|c| out[c.0] < k as f32)).flatten().map(|c| c.0).collect();
+            next.into_iter().for_each(|v| out[v] = out[v].min(k as f32));
+        }
+        (0..out.len()).filter(|&v| out[v] < f32::MAX).for_each(|v| rings[v] = out[v] + LIPS.1 - LIP_RIM);
         for (k, of) in small.iter().enumerate() {
             let (lo, hi) = bounds(of);
             let cell = vec2(1.0, 1.0 / small.len() as f32);
@@ -877,8 +891,8 @@ impl Human {
 
     /// The skin above the neck seam with the uvs of the head's own texture, and for every vertex in x and y
     /// where it lies in MakeHuman's layout, which the skin pictures of the pack have. z says where on the
-    /// face it is, by the rings of faces between it and the back of the mouth: `LIPS` are the red of the
-    /// lips. -1 is the inside of the lids.
+    /// face it is, by the rings of faces around the mouth: `LIPS` are the red of the lips, less is inside the
+    /// mouth. -1 is the inside of the lids.
     pub fn head(&self) -> (MeshData, Vec<Vec3>) {
         let (mut m, theirs) = self.skin_with(&BTreeSet::new(), true);
         m.uv.iter_mut().for_each(|uv| uv.x -= HEAD_U);

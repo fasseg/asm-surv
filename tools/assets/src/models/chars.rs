@@ -491,10 +491,13 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     let shade = Some(Paint { edge: [0.0; 3], edge_is_metal: false, dirt: [0.0; 3] });
     // Both with a dark ring around the iris
     let eye = |m: Mat, name: &str| Mat::register(Mat { paint: shade, base: Some(format!("body:head_{name}:base")), ..m });
-    let (iris, white) = (eye(iris, "iris"), eye(white, "white"));
+    // The clear shell over the iris is wet: a small sharp light
+    let (iris, white) = (eye(Mat { rough: 0.7, ..iris }, "iris"), eye(white, "white"));
     let m = eye_balls(o.human);
     let shaded = |mut m: MeshData| {
-        m.paint = m.pos.iter().map(|p| vec3(0.58 + 0.25 * ((p.y - o.human.eye(p.x > 0.0).y) / 0.006).clamp(-1.0, 1.0), 0.0, 0.0)).collect();
+        // Darkest in a band under the upper lid
+        let under = |p: &Vec3| (((p.y - o.human.eye(p.x > 0.0).y) / 0.006 + 0.2) / 1.2).clamp(0.0, 1.0);
+        m.paint = m.pos.iter().map(under).map(|s| vec3(0.3 + 0.6 * s * s * (3.0 - 2.0 * s), 0.0, 0.0)).collect();
         m
     };
     let coloured = |i: u32| {
@@ -510,7 +513,7 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
 }
 
 /// Eyeballs without the clear shell in front.
-fn eye_balls(h: &Human) -> MeshData {
+pub fn eye_balls(h: &Human) -> MeshData {
     let (mut m, _) = h.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
     // The clear shell in front can't be drawn, its curve lives on in the normals of the iris
     let clear = |i: u32| m.uv[i as usize].x > 0.87 && m.uv[i as usize].y > 0.87;

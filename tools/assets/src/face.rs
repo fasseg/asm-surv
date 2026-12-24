@@ -2,6 +2,7 @@
 //! face has most of the room, see `Human::head`. The head stays ours on whatever body: its bones move the
 //! jaw, the eyes, the lids and the brows.
 
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use cooker::pak::FLAG_SKIN;
@@ -23,9 +24,9 @@ const SIZE: u32 = 2048;
 /// A skin picture of the pack, the tint that makes a tone of it and how much of a beard shows: his three
 /// tones, then hers. As the body's skin in `dress` has them: the neck and the arms are of this colour.
 const TONES: [(&str, Vec3, f32); 6] = [
-    ("young_caucasian_male/young_lightskinned_male_diffuse.png", vec3(0.9, 0.82, 0.77), 0.45),
-    ("young_asian_male/young_lightskinned_male_diffuse3.png", vec3(0.66, 0.55, 0.46), 0.35),
-    ("young_african_male/young_darkskinned_male_diffuse.png", vec3(1.25, 1.2, 1.15), 0.4),
+    ("young_caucasian_male/young_lightskinned_male_diffuse.png", vec3(0.9, 0.82, 0.77), 0.55),
+    ("young_asian_male/young_lightskinned_male_diffuse3.png", vec3(0.66, 0.55, 0.46), 0.45),
+    ("young_african_male/young_darkskinned_male_diffuse.png", vec3(1.25, 1.2, 1.15), 0.5),
     ("young_caucasian_female/young_lightskinned_female_diffuse.png", vec3(0.64, 0.56, 0.5), 0.0),
     ("young_asian_female/young_lightskinned_female_diffuse3.png", vec3(0.68, 0.56, 0.47), 0.0),
     ("young_african_female/young_darkskinned_female_diffuse.png", vec3(0.72, 0.84, 0.94), 0.0),
@@ -65,6 +66,8 @@ struct Piece {
     marks: Vec<Vec3>,
     /// The middle between the eyes
     eyes: Vec3,
+    /// The inner corner of an eye from there, x away from the middle
+    canthus: Vec3,
 }
 
 /// His and hers: the texture is the same for all faces of a sex, as their uvs are.
@@ -80,7 +83,13 @@ fn piece(woman: bool) -> &'static Piece {
     PIECES[usize::from(woman)].get_or_init(|| {
         let h = if woman { CAST.woman() } else { &CAST.survivor };
         let (mesh, marks) = h.head();
-        Piece { mesh, marks, eyes: (h.eye(true) + h.eye(false)) * 0.5 }
+        let eyes = (h.eye(true) + h.eye(false)) * 0.5;
+        // Where the inside of the lids meets the face, nearest to the nose
+        let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+        let inside: BTreeSet<[u32; 3]> = (0..mesh.pos.len()).filter(|&i| marks[i].z < 0.0).map(|i| bits(mesh.pos[i])).collect();
+        let rim = (0..mesh.pos.len()).filter(|&i| marks[i].z >= 0.0 && inside.contains(&bits(mesh.pos[i]))).map(|i| mesh.pos[i] - eyes);
+        let canthus = rim.map(|q| vec3(q.x.abs(), q.y, q.z)).min_by(|a, b| a.x.total_cmp(&b.x)).expect("lids");
+        Piece { mesh, marks, eyes, canthus }
     })
 }
 
@@ -120,19 +129,29 @@ fn eyes(iris: bool) -> Image {
         }
     }
     let centres = pupils.map(|(sum, n)| sum / n.max(1.0));
+    // Which way is up in the picture at each eye, from the eyeballs that wear it
+    let man = &CAST.survivor;
+    let balls = crate::models::chars::eye_balls(man);
+    let ups = centres.map(|c| {
+        let near = balls.pos.iter().zip(&balls.uv).filter(|v| v.1.distance(c) < IRIS * 1.5);
+        near.map(|(p, uv)| (*uv - c) * (p.y - man.eye(p.x > 0.0).y)).sum::<Vec2>().normalize_or_zero()
+    });
     // As the game has them: a bright grey iris for any tint, a dull white
     let mut image = load(if iris { "#d100#i1.0" } else { "#i0.2#d80" });
     for (i, p) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let uv = (vec2((i % w) as f32, (i / w) as f32) + 0.5) / vec2(w as f32, h as f32);
-        let r = centres.iter().map(|c| c.distance(uv)).fold(f32::INFINITY, f32::min) / IRIS;
+        let eye = usize::from(centres[1].distance(uv) < centres[0].distance(uv));
+        let r = centres[eye].distance(uv) / IRIS;
         let c = vec3(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])).map(|v| srgb_to_linear(v / 255.0));
-        let ring = smooth(0.7, 0.97, r) * smooth(1.16, 1.0, r);
+        let ring = smooth(0.6, 0.95, r) * smooth(1.2, 1.02, r);
+        // The upper lid's shadow lies on the eye in a band below its rim. It turns with the eye
+        let lid = 1.0 - 0.5 * smooth(0.1, 0.75, (uv - centres[eye]).dot(ups[eye]) / IRIS);
         let c = if iris {
             // Lighter around the pupil, then the fibres, then the ring
-            c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.8 * ring)
+            c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.88 * ring) * lid
         } else {
             let far = smooth(1.5, 3.1, r);
-            c * (1.0 - 0.8 * ring) * Vec3::ONE.lerp(vec3(0.74, 0.56, 0.52), far * 0.6)
+            c * (1.0 - 0.85 * ring) * lid * Vec3::ONE.lerp(vec3(0.74, 0.56, 0.52), far * 0.6)
         };
         let [r, g, b, _] = crate::sculpt::srgb(c);
         p[..3].copy_from_slice(&[r, g, b]);
@@ -171,6 +190,7 @@ struct Look {
     stubble: f32,
     src: Picture,
     eyes: Vec3,
+    canthus: Vec3,
     /// Colour of a cheek, as the skin is where nothing is special
     plain: Vec3,
     /// The body's skin, which the neck ends in
@@ -184,7 +204,7 @@ impl Look {
         let cheek = piece.eyes + vec3(0.05, -0.045, -0.005);
         let at = (0..piece.mesh.pos.len()).min_by(|&a, &b| piece.mesh.pos[a].distance(cheek).total_cmp(&piece.mesh.pos[b].distance(cheek))).expect("a head");
         let plain = src.color(piece.marks[at].truncate()) * tint;
-        Self { woman, tint, stubble, src, eyes: piece.eyes, plain, body: format!("skin_{}_{tone}", who(woman)) }
+        Self { woman, tint, stubble, src, eyes: piece.eyes, canthus: piece.canthus, plain, body: format!("skin_{}_{tone}", who(woman)) }
     }
 
     fn skin(&self, at: &Point) -> Texel {
@@ -231,12 +251,12 @@ impl Look {
             height -= 0.00005 * brow * smooth(0.0011, 0.0, (q.y - y).abs()) * (0.6 + 0.4 * noise(vec3(p.x * 70.0, k as f32, 3.0), 0, 85));
         }
 
-        // Lips: their own colour up to a clean rim that stands out a little, deeper and wetter towards where
-        // they meet, with fine lines across
+        // Lips: their own colour up to a clean rim on the ridge, which stands out a little, deeper and wetter
+        // towards where they meet, with fine lines across
         let depth = smooth(LIPS.1, LIPS.0 + 1.0, mark);
-        let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.8, 0.5, 0.48) }, fair) * Vec3::ONE.lerp(vec3(0.84, 0.64, 0.68), depth);
+        let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.78, 0.47, 0.46) }, fair) * Vec3::ONE.lerp(vec3(0.86, 0.66, 0.66), depth);
         c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.7, 1.1), lip * 0.92);
-        c *= 1.0 - 0.4 * lip * smooth(LIPS.0 + 1.5, LIPS.0, mark);
+        c *= 1.0 - 0.22 * lip * smooth(LIPS.0 + 1.0, LIPS.0 - 0.5, mark);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
         let fine = smooth(0.3, 0.0, noise(vec3(p.x * 2900.0, p.y * 260.0, p.z * 500.0), 0, 86).abs());
         let lines = (0.7 * split + 0.5 * fine) * smooth(LIPS.1, LIPS.1 - 1.2, mark);
@@ -251,6 +271,11 @@ impl Look {
             c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
             (rough, height) = (0.25, 0.0);
         }
+        // The inner corner of an eye is red and wet, whatever the skin
+        let corner = smooth(0.0045, 0.0018, m.distance(self.canthus));
+        c = c.lerp(vec3(0.5, 0.17, 0.15), 0.75 * corner);
+        rough += (0.25 - rough) * corner;
+        height *= 1.0 - corner;
 
         // Stubble and the shadow of hair on the scalp: single hairs
         let beard = dress::beard_area(q) * face * self.stubble;
@@ -258,7 +283,7 @@ impl Look {
         let scalp = smooth(line - 0.014, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * 0.5 * face;
         let hair = smooth(0.5, 0.2, worley(p * 1300.0, 0, 66).0);
         let shadow = beard.max(scalp);
-        c = c.lerp(vec3(0.028, 0.022, 0.018), shadow * (0.42 + 0.5 * hair));
+        c = c.lerp(vec3(0.028, 0.022, 0.018), shadow * (0.5 + 0.5 * hair));
         height += shadow * hair * 0.00006;
         rough += (0.85 - rough) * shadow * 0.6;
 
