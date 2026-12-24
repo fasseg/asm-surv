@@ -57,6 +57,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "engine" => engine(b),
         "servo" if made("item_servo") => put(b, "item_servo", 2000, ry(-60.0), [-0.08, 0.0, -0.08], [0.08, 0.086, 0.08]),
         "servo" => servo(b),
+        "haft_steel" if made("item_haft_steel") => put(b, "item_haft_steel", 1800, ry(118.0), [-0.11, 0.0, -0.15], [0.11, 0.045, 0.21]),
         "haft_steel" => haft(b, "steel", "leather_dark"),
         "haft_composite" => haft(b, "composite_dark", "plastic_red"),
         "pipe_barrel" if made("item_pipe_barrel") => b.scan_fit("item_pipe_barrel", &[], 2200, ry(14.0) * rx(90.0), vec3(0.0, 0.03, 0.0), vec3(0.066, 0.03, 0.19)).drop(),
@@ -71,6 +72,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "lithium" => super::supplies::open_sack(b, "linen", "salt_white", Some("crystal_pink")),
         "deuterium" => deuterium(b),
         "lab_notes" => lab_notes(b),
+        "barbs" if made("item_barbs") => put(b, "item_barbs", 2500, ry(20.0) * rx(-90.0), [-0.07, 0.0, -0.11], [0.07, 0.075, 0.08]),
         "barbs" => barbs(b),
         _ => return false,
     }

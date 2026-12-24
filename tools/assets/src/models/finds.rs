@@ -211,6 +211,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 }
             });
         }
+        "blade" if made("item_blade") => b.scan_in("item_blade", &[], 1200, ry(-20.0), vec3(0.0, 0.02, 0.0), vec3(0.14, 0.02, 0.08)).drop(),
         "blade" => b.mat("steel").vary().at(t(0.0, 0.004, 0.0) * ry(25.0) * rx(-90.0), |b| {
             b.blade(&[vec2(-0.13, -0.008), vec2(-0.06, -0.008), vec2(-0.055, -0.02), vec2(0.1, -0.021), vec2(0.155, 0.006), vec2(0.13, 0.016), vec2(-0.055, 0.017), vec2(-0.06, 0.007), vec2(-0.13, 0.007)], |p| {
                 if p.y < -0.018 || p.x > 0.14 { 0.0003 } else { 0.0028 }
