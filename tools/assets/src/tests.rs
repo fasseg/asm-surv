@@ -401,6 +401,24 @@ fn made_bodies_are_bound() {
                 assert!(w == 0 || !other, "{}: {name} moves a vertex at {v}", m.name);
             }
         }
+        // Where our own hands or head are on it, the made body ends at the seam
+        let world = s.world(&s.bind());
+        let joint = |n: &str| glam::Vec3::from(world[s.find(n)].translation);
+        let past = |from: glam::Vec3, to: glam::Vec3| {
+            let dir = (to - from).normalize();
+            let near = p.mesh.idx.iter().map(|&i| p.mesh.pos[i as usize] - to).filter(|q| (*q - dir * q.dot(dir)).length() < 0.12);
+            near.map(|q| q.dot(dir)).fold(f32::MIN, f32::max)
+        };
+        if m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_mitts")) {
+            for side in ["_l", "_r"] {
+                let far = past(joint(&format!("lower_arm{side}")), joint(&format!("hand{side}")));
+                assert!(far < 0.03, "{}: the made arm{side} goes on {far:.3} m past the wrist", m.name);
+            }
+        }
+        if m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("own_skin_")) {
+            let far = past(joint("neck"), joint("head"));
+            assert!(far < 0.0, "{}: the made neck goes on {far:.3} m past our head joint", m.name);
+        }
         // It stands on the ground where the skeleton stands, at rest and in every step
         let ground = |pose: &[crate::rig::Key]| {
             let mut mesh = p.mesh.clone();

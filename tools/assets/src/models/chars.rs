@@ -11,7 +11,7 @@ use crate::body;
 use crate::made::has as made;
 use crate::moves;
 use super::{dress, hairline};
-use crate::human::{Human, Lump};
+use crate::human::{FACE, Human, Lump};
 use cooker::scene::Paint;
 
 use crate::mats::{Mat, MatId};
@@ -323,6 +323,19 @@ impl Outfit<'_> {
         b.add_raw(simplify(&lining, 500));
     }
 
+    /// Only our head, down into the collar of a made body that ends at the neck (`body::headless`).
+    fn head(&mut self, b: &mut B, mat: MatId, triangles: usize) {
+        let (lining, inside) = self.human.mouth(!self.teeth);
+        self.hidden.extend(inside);
+        let seam = body::Seam::neck(self.human);
+        let bones: Vec<usize> = FACE.iter().chain(&["neck"]).map(|n| self.human.skeleton.find(n)).collect();
+        let head = self.human.part("body", &self.hidden, &|p, bone| bones.contains(&bone) && seam.beyond(p) > -body::LAP);
+        b.mat_id(mat);
+        b.add_raw(simplify(&head, triangles));
+        b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
+        b.add_raw(simplify(&lining, 300));
+    }
+
     /// Both rows of teeth and the tongue, the lower ones follow the jaw.
     fn teeth(&mut self, b: &mut B) {
         self.teeth = true;
@@ -543,6 +556,20 @@ pub fn build(b: &mut B, name: &str) -> bool {
         // Drawn only as long as nothing else covers the legs
         "wear_jeans" => outfit(&CAST.survivor, BIPED).suit(b, HIS_SUIT, true, dress::material("suit_shirt")),
         "wear_jeans_w" => outfit(CAST.woman(), WOMAN).suit(b, HER_SUIT, true, dress::material("suit_woman")),
+        // Raiders and heavies from the made set, where it has them: clothes, gear and covered heads are the made
+        // body, the hands are ours
+        "char_scavenger" | "char_scavenger_b" | "char_scavenger_c" if made(name) => made_person(b, name, &CAST.raider, BIPED, "mitts", true, 16000),
+        "char_scavenger_heavy" if made(name) => made_person(b, name, &CAST.heavy, HEAVY, "mitts_heavy", true, 16000),
+        // The same armour without its helmet: our own shaved head in a respirator
+        "char_scavenger_heavy_b" if made("char_scavenger_heavy") => {
+            let h = &CAST.heavy;
+            let mut o = outfit(h, HEAVY);
+            made_person(b, "char_scavenger_heavy", h, HEAVY, "mitts_heavy", false, 12500);
+            eyes(&mut o, b, "brown", 500);
+            o.head(b, dress::material("skin_heavy"), 2400);
+            o.brows(b, 1, [0.02, 0.015, 0.012]);
+            dress::respirator(b, h);
+        }
         "char_scavenger" => {
             let h = &CAST.raider;
             let mut o = outfit(h, BIPED);
@@ -634,6 +661,20 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A body from the made set on our bones, for people who hold things: the hands are our own, in `mitts`.
+/// Without `head` it ends at the neck, for our own head.
+fn made_person(b: &mut B, id: &str, h: &Human, skeleton: usize, mitts: &str, head: bool, triangles: usize) {
+    b.skeleton = Some(skeleton);
+    let (mat, mut mesh) = body::bound(id, h, body::Moves { fingers: false, jaw: false });
+    body::handless(&mut mesh, h);
+    if !head {
+        body::headless(&mut mesh, h);
+    }
+    b.mat_id(mat);
+    b.add_raw(simplify(&mesh, triangles));
+    dress::put(b, mitts, 1800);
 }
 
 /// What the made mutant lacks: eyes in its sockets, fangs in its open mouth, spurs on its spine. The face is
