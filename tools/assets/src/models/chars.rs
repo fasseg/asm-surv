@@ -322,7 +322,8 @@ impl Outfit<'_> {
         };
         let mut body = simplify_by(&body, triangles, &weight);
         if let Some(head) = head {
-            let (above, below) = crate::human::split_head(&body);
+            let (mut above, below) = crate::human::split_head(&body);
+            crate::human::neck_skirt(&mut above, &below);
             b.mat_id(head);
             b.add_raw(above);
             body = below;

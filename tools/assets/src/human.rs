@@ -1180,6 +1180,56 @@ pub fn split_head(m: &MeshData) -> (MeshData, MeshData) {
     (side(true), side(false))
 }
 
+/// A strip under the rim of the head's neck, just inside the body's. The engine thins out head and body each
+/// on its own for its far levels and their rims part: then this shows, and not what is behind the neck.
+pub fn neck_skirt(head: &mut MeshData, body: &MeshData) {
+    const DOWN: f32 = 0.012;
+    const IN: f32 = 0.004;
+    let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+    let theirs: BTreeSet<[u32; 3]> = body.pos.iter().map(|p| bits(*p)).collect();
+    // Edges of one triangle only, in its direction, between points the body has too
+    let mut open: BTreeMap<(u32, u32), bool> = BTreeMap::new();
+    for t in head.idx.as_chunks::<3>().0 {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if open.remove(&(b, a)).is_none() {
+                open.insert((a, b), true);
+            }
+        }
+    }
+    let rim: Vec<(u32, u32)> = open.into_keys().filter(|(a, b)| [a, b].iter().all(|i| theirs.contains(&bits(head.pos[**i as usize])))).collect();
+    if rim.is_empty() {
+        return;
+    }
+    let middle = |of: &mut dyn Iterator<Item = Vec3>| {
+        let (sum, n) = of.fold((Vec3::ZERO, 0.0), |(s, n), p| (s + p, n + 1.0));
+        sum / n
+    };
+    let centre = middle(&mut rim.iter().map(|e| head.pos[e.0 as usize]));
+    let down = (centre - middle(&mut head.pos.iter().copied())).normalize_or(Vec3::NEG_Y);
+    let painted = head.paint.len() == head.pos.len();
+    let mut under: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut lower = |head: &mut MeshData, i: u32| {
+        *under.entry(i).or_insert_with(|| {
+            let (p, i) = (head.pos[i as usize], i as usize);
+            let to = centre - p;
+            let inward = (to - down * to.dot(down)).normalize_or_zero();
+            let at = head.push(p + down * DOWN + inward * IN, head.nrm[i], head.uv[i]);
+            if let Some(s) = head.skin.get(i).copied() {
+                head.skin.push(s);
+            }
+            if painted {
+                head.paint.push(head.paint[i]);
+            }
+            at
+        })
+    };
+    for (a, b) in rim {
+        let (la, lb) = (lower(head, a), lower(head, b));
+        head.idx.extend([b, a, la, b, la, lb]);
+    }
+}
+
 fn strongest(w: &Weights) -> usize {
     w.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |w| w.0)
 }
