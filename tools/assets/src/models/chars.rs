@@ -75,7 +75,7 @@ pub static CAST: LazyLock<Cast> = LazyLock::new(|| {
             &both(["l-cheek-bones-incr", "r-cheek-bones-incr"], 0.5),
         ].concat()),
         instead(&[
-            &[("caucasian-male-young", -0.6), ("caucasian-male-old", 0.6), ("head-age-incr", 0.9), ("head-oval", 0.4), ("nose-hump-incr", 0.5), ("nose-point-down", 0.4), ("nose-width2-incr", 0.4), ("chin-cleft-incr", 0.5), ("eyebrows-trans-forward", 0.7), ("eyebrows-angle-down", 0.5), ("mouth-laugh-lines-in", 0.6), ("mouth-upperlip-volume-decr", 0.5)][..],
+            &[("caucasian-male-young", -0.6), ("caucasian-male-old", 0.6), ("head-age-incr", 0.9), ("head-oval", 0.4), ("nose-hump-incr", 0.5), ("nose-point-down", 0.4), ("nose-width2-incr", 0.4), ("chin-cleft-incr", 0.5), ("eyebrows-trans-forward", 0.25), ("eyebrows-angle-down", 0.3), ("mouth-laugh-lines-in", 0.6), ("mouth-upperlip-volume-decr", 0.5)][..],
             &both(["l-eye-bag-incr", "r-eye-bag-incr"], 0.6),
             &both(["l-cheek-volume-decr", "r-cheek-volume-decr"], 0.5),
             &both(["l-eye-corner2-down", "r-eye-corner2-down"], 0.5),
