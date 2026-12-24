@@ -184,10 +184,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_launcher" if made(name) => made_launcher(b),
         "wpn_launcher" => launcher(b),
         "wpn_coilgun" => coilgun(b),
+        "wpn_laser_pistol" if made(name) => made_laser_pistol(b),
         "wpn_laser_pistol" => laser_pistol(b),
+        "wpn_laser_rifle" if made(name) => made_laser_rifle(b),
         "wpn_laser_rifle" => laser_rifle(b),
+        "wpn_plasma_rifle" if made(name) => made_plasma_rifle(b),
         "wpn_plasma_rifle" => plasma_rifle(b),
         "wpn_tesla" => tesla(b),
+        "wpn_railgun" if made(name) => made_railgun(b),
         "wpn_railgun" => railgun(b),
         "wpn_sling" => {
             b.skeleton = Some(held());
@@ -396,7 +400,41 @@ fn hold_gun(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], len
     }
 }
 
-/// The same with some nodes on bones of their own, shifted in the scan's space.
+/// A made gun: `along` gives places along it, from the muzzle (0) to the butt (1), and their z in the game. `grip` is the
+/// height (0..1) that comes to y = 0, `scale` the size of the rest. Below the trigger it is slimmed as in `hold_gun`.
+/// `cage` = height of an axis, factor, where it begins, is full, ends to be full, ends: makes a stretch of it thinner.
+#[allow(clippy::too_many_arguments)]
+fn made_gun(b: &mut B, id: &str, rot: Affine3A, grip: f32, length: f32, along: &[(f32, f32)], wide: f32, slim: [f32; 2], cage: Option<(f32, f32, [f32; 4])>) {
+    let mut parts = crate::scan::parts(id, &[], FULL);
+    parts.iter_mut().for_each(|(_, m)| m.transform(&rot));
+    let (lo, hi) = parts.iter().flat_map(|(_, m)| &m.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let s = length / (hi.z - lo.z);
+    for (mat, mut mesh) in parts {
+        for p in &mut mesh.pos {
+            let f = (p.z - lo.z) / (hi.z - lo.z);
+            let k = along[1..along.len() - 1].iter().filter(|a| a.0 < f).count();
+            let (from, to) = (along[k], along[k + 1]);
+            let mut y = (p.y - lo.y) / (hi.y - lo.y);
+            if let Some((axis, thin, [a, b, c, d])) = cage {
+                let k = 1.0 + (thin - 1.0) * ((f - a) / (b - a)).min((d - f) / (d - c)).clamp(0.0, 1.0);
+                y = axis + (y - axis) * k;
+                p.x = (lo.x + hi.x) * 0.5 + (p.x - (lo.x + hi.x) * 0.5) * k;
+            }
+            let y = (y - grip) * (hi.y - lo.y) * s;
+            let much = ((0.015 - y) / 0.025).clamp(0.0, 1.0);
+            *p = vec3((p.x - (lo.x + hi.x) * 0.5) * s * wide, y, from.1 + (f - from.0) * (to.1 - from.1) / (to.0 - from.0));
+            // Only what is near the hand, not a stock or a magazine.
+            let middle = 0.024 - 0.22 * (y + 0.038);
+            let near = much * (2.0 - (p.z - middle).abs() / 0.035).clamp(0.0, 1.0);
+            p.x *= 1.0 + (slim[0] - 1.0) * near;
+            p.z = middle + (p.z - middle) * (1.0 + (slim[1] - 1.0) * near);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+}
+
+/// The same as `hold` with some nodes on bones of their own, shifted in the scan's space.
 fn hold_parts(b: &mut B, id: &str, groups: &[(&[&str], Option<u32>, Vec3)], tris: usize, rot: Affine3A, grip: [f32; 3], length: f32) {
     let share = |i: usize| if i == 0 { tris } else { tris / 3 };
     let parts: Vec<_> = groups.iter().enumerate().map(|(i, g)| (crate::scan::parts(id, g.0, share(i)), g.1, g.2)).collect();
@@ -1557,6 +1595,60 @@ fn coilgun(b: &mut B) {
     iron_sights(b, 0.13, 0.036, -0.59);
     b.bx([-0.0025, 0.055, -0.598], [0.0025, 0.128, -0.582], 0.001);
     b.mat("glow_cyan").cyl(vec3(0.0, 0.052, -0.615), vec3(0.0, 0.052, -0.622), 0.006, 0.006, 10);
+}
+
+fn made_laser_pistol(b: &mut B) {
+    hold_gun(b, "wpn_laser_pistol", FULL, ry(-90.0), [0.5, 0.527, 0.76], 0.25, [0.8, 0.76]);
+    // The game aims over higher sights than the made ones.
+    iron_sights(b, 0.086, 0.004, -0.176);
+    b.bx([-0.0055, 0.068, -0.185], [0.0055, 0.084, -0.167], 0.001);
+    b.mat("glow_red").cyl(vec3(0.0, 0.0565, -0.189), vec3(0.0, 0.0565, -0.1905), 0.0046, 0.0046, 14);
+    for s in [1.0f32, -1.0] {
+        b.cube(vec3(s * 0.0146, 0.0445, -0.1), vec3(0.0006, 0.0017, 0.042), 0.0);
+    }
+}
+
+fn made_laser_rifle(b: &mut B) {
+    made_gun(b, "wpn_laser_rifle", ry(180.0), 0.449, 0.7154, &[(0.0, -0.56), (0.592, -0.082), (0.806, 0.0715), (1.0, 0.27)], 1.0, [0.95, 1.0], None);
+    b.mat("glow_red").cyl(vec3(0.0, 0.055, -0.558), vec3(0.0, 0.055, -0.561), 0.008, 0.008, 14);
+    for s in [1.0f32, -1.0] {
+        b.mat("glow_red").cube(vec3(s * 0.0178, 0.055, -0.19), vec3(0.0008, 0.0024, 0.12), 0.0);
+        b.mat("glow_green").cube(vec3(s * 0.022, -0.015, -0.175), vec3(0.0006, 0.003, 0.018), 0.0);
+    }
+    red_dot(b, 0.108, -0.06);
+}
+
+fn made_plasma_rifle(b: &mut B) {
+    let cage = Some((0.698, 0.62, [0.13, 0.19, 0.48, 0.54]));
+    made_gun(b, "wpn_plasma_rifle", ry(90.0), 0.3663, 0.72, &[(0.0, -0.48), (0.622, -0.052), (0.8, 0.076), (1.0, 0.25)], 1.0, [0.95, 1.0], cage);
+    // Where the other hand is
+    profile(b, "composite_dark", &[(0.1, 0.002), (0.12, -0.003), (0.32, 0.001), (0.345, 0.016), (0.345, 0.036), (0.1, 0.036)], 0.044, 0.008);
+    tube_z(b, "glow_purple", 0.078, -0.145, -0.325, 0.0205, 0.0205, 18);
+    b.cyl(vec3(0.0, 0.0755, -0.478), vec3(0.0, 0.0755, -0.481), 0.014, 0.014, 16);
+    for s in [1.0f32, -1.0] {
+        b.cube(vec3(s * 0.0276, 0.074, -0.02), vec3(0.0008, 0.0024, 0.04), 0.0);
+    }
+    b.mat("composite_dark").bx([-0.0072, 0.108, -0.03], [0.0072, 0.1235, 0.046], 0.002);
+    rail(b, 0.046, -0.03, 0.124);
+    red_dot(b, 0.132, 0.008);
+}
+
+fn made_railgun(b: &mut B) {
+    made_gun(b, "wpn_railgun", ry(180.0), 0.4265, 0.8316, &[(0.0, -0.82), (0.606, -0.0737), (0.803, 0.09), (1.0, 0.3)], 1.0, [0.95, 1.0], None);
+    // Where the other hand is
+    profile(b, "composite_dark", &[(0.215, 0.018), (0.235, 0.01), (0.43, 0.012), (0.45, 0.024), (0.45, 0.042), (0.215, 0.042)], 0.04, 0.007);
+    b.mat("glow_blue").bx([-0.003, 0.07, -0.76], [0.003, 0.074, -0.13], 0.0);
+    for s in [1.0f32, -1.0] {
+        b.cube(vec3(s * 0.0293, 0.0666, 0.0), vec3(0.0008, 0.0026, 0.075), 0.0);
+    }
+    b.mat("composite_dark").bx([-0.0072, 0.108, -0.12], [0.0072, 0.1225, 0.035], 0.002);
+    rail(b, 0.035, -0.12, 0.122);
+    red_dot(b, 0.13, -0.02);
+    // Charge display beside the sight, as on the old one
+    b.mat("composite_dark").at(t(-0.034, 0.104, 0.05) * rz(24.0), |b| {
+        b.cube(vec3(0.0, 0.0, -0.022), vec3(0.018, 0.0155, 0.02), 0.004);
+        b.mat("screen").decal(vec3(0.0, 0.0, -0.0015), vec3(0.0145, 0.0, 0.0), vec3(0.0, 0.0125, 0.0), screen(3));
+    });
 }
 
 fn laser_pistol(b: &mut B) {
