@@ -56,6 +56,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "haft_composite" => haft(b, "composite_dark", "plastic_red"),
         "pipe_barrel" => pipe_barrel(b),
         "spear_head" => spear_head(b),
+        "regulator" if made("item_regulator") => put(b, "item_regulator", 2500, ry(0.0), [-0.11, 0.0, -0.08], [0.11, 0.17, 0.08]),
         "regulator" => regulator(b),
         "magazine" => magazine(b),
         "filter_membrane" => filter_membrane(b),
