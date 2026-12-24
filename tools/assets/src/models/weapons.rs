@@ -39,6 +39,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tool_wrench" => hold(b, "adjustable_wrench", &[], 4500, hammer, [0.5, 0.5, 0.8], 0.29),
         "tool_drill" => hold(b, "Drill_01", &[], 2900, ry(-90.0), [0.5, 0.5, 0.6], 0.24),
         "tool_knife" => hold(b, "fish_knife", &[], 2700, rx(-90.0), [0.5, 0.5, 0.74], 0.235),
+        "tool_sickle" if made(name) => hold_haft(b, name, 6000, ry(-90.0), [0.5, 0.94, 0.74], 0.34, 0.0165, -0.1),
         "tool_sickle" => sickle(b),
         "tool_chainsaw" => chainsaw(b),
         "tool_scanner" => scanner(b),
@@ -53,6 +54,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_in("stone_01", &[], 1600, rz(90.0), vec3(0.0, 0.0, -0.3), vec3(0.045, 0.078, 0.045));
             lashing(b, -0.3, 0.031, 0.034);
         }
+        "tool_knife_stone" if made(name) => hold_haft(b, name, 5200, hammer, [0.5, 0.5, 0.83], 0.26, 0.0155, -0.065),
         "tool_knife_stone" => {
             b.mat("wood_fresh").cyl(vec3(0.0, 0.0, 0.062), vec3(0.0, 0.0, -0.05), 0.0135, 0.0125, 16);
             b.at(t(0.0, 0.0, -0.035), |b| flint(b, 0.15, 0.021, 0.0075, 0.0, "stone_knapped"));
@@ -86,6 +88,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             bandage(b, "leather_dark", |_| 0.0128, 0.046, -0.044, 0.012, 8.0);
             b.mat("rope").wrap(vec3(0.0, 0.0, -0.034), vec3(0.0, 0.0, -0.05), 0.0135, 0.0018, 5);
         }
+        "tool_shovel_wood" if made(name) => hold_haft(b, name, 7300, rz(180.0) * rx(90.0) * rz(42.3), [0.5, 0.5, 0.64], 1.01, 0.0165, -0.3),
         "tool_shovel_wood" => {
             haft(b, 0.36, -0.42, 0.0165, "wood_fresh");
             b.mat("wood").vary().at(t(0.0, 0.0, -0.36), |b| {
@@ -279,8 +282,8 @@ fn hold(b: &mut B, id: &str, filter: &[&str], tris: usize, rot: Affine3A, grip: 
 #[allow(clippy::too_many_arguments)]
 fn hold_haft(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], length: f32, r: f32, until: f32) {
     let mut parts = crate::scan::parts(id, &[], tris);
-    let bounds = |parts: &[(crate::mats::MatId, crate::mb::MeshData)], near: &dyn Fn(f32) -> bool| {
-        let all = parts.iter().flat_map(|(_, m)| &m.pos).filter(|p| near(p.z));
+    let bounds = |parts: &[(crate::mats::MatId, crate::mb::MeshData)], near: &dyn Fn(Vec3) -> bool| {
+        let all = parts.iter().flat_map(|(_, m)| &m.pos).filter(|p| near(**p));
         all.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
     };
     parts.iter_mut().for_each(|(_, m)| m.transform(&rot));
@@ -288,9 +291,11 @@ fn hold_haft(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], le
     let place = Affine3A::from_scale(Vec3::splat(length / (hi.z - lo.z))) * Affine3A::from_translation(-(lo + (hi - lo) * Vec3::from(grip)));
     parts.iter_mut().for_each(|(_, m)| m.transform(&place));
 
-    let (lo, hi) = bounds(&parts, &|z| z.abs() < 0.03);
-    let (far_lo, far_hi) = bounds(&parts, &|z| (z - until * 0.5).abs() < 0.03);
-    let (here, there) = ((lo + hi) * 0.5, (far_lo + far_hi) * 0.5);
+    let shaft_at = |z: f32| bounds(&parts, &|p| (p.z - z).abs() < 0.03 && p.truncate().length() < 0.06);
+    let ((lo, hi), (far_lo, far_hi)) = (shaft_at(0.0), shaft_at(until * 0.5));
+    let here = (lo + hi) * 0.5;
+    // The direction of a short grip cannot be measured.
+    let there = if until < -0.15 { (far_lo + far_hi) * 0.5 } else { here };
     let wide = (hi - lo).truncate().element_sum() * 0.25;
     for (mat, mut mesh) in parts {
         for p in &mut mesh.pos {
