@@ -18,6 +18,7 @@ typedef struct own_seen {
     own_show show;
     own_left left; u32 left_version;
     own_raid raid;
+    own_pipes pipes; u32 pipes_tick;
 } own_seen;
 
 /* Whose remains lie where and still hold something, and which bases are raided. Kept up from the simulation's stamps

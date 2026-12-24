@@ -27,6 +27,7 @@ typedef struct online_feed {
     online_person people[MAX_PLAYERS];
     online_ban bans[ONLINE_BANS]; int ban_count;
     vec3 left[6]; int left_count;      /* where one's remains lie that still hold something, the last death first */
+    struct { u32 dev; float made, used, stored, capacity; int dirty; } pipes;      /* the water network of the device one looks at. dev NONE32: not told */
 } online_feed;
 extern online_feed online_now;
 

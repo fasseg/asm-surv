@@ -534,7 +534,10 @@ static void build_help(sim *s) {
         }
         if (g.build_tool >= BUILD_LINK_POWER && g.build_tool <= BUILD_LINK_ITEM && p->device != NONE16) {
             const net_info n = network_info(s, p->device, (link_kind)(g.build_tool - BUILD_LINK_POWER));
-            if (s->rules.online) { if (g.build_tool == BUILD_LINK_POWER) ui_text(cx, y + 20, 15, C_ACCENT, CENTER, machine_powered(s, p->device) ? "This grid has power" : "This grid has no power"); }      /* a client is not told the numbers */
+            if (s->rules.online) {                          /* a client is not told the grid's numbers; the pipes' it is, of the device it looks at */
+                if (g.build_tool == BUILD_LINK_POWER) ui_text(cx, y + 20, 15, C_ACCENT, CENTER, machine_powered(s, p->device) ? "This grid has power" : "This grid has no power");
+                else if (g.build_tool == BUILD_LINK_WATER && online_now.pipes.dev == p->device) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)online_now.pipes.made, (double)online_now.pipes.used, (double)online_now.pipes.stored, (double)online_now.pipes.capacity, online_now.pipes.dirty ? ", not drinkable" : "");
+            }
             else if (g.build_tool == BUILD_LINK_POWER) ui_textf(cx, y + 20, 15, C_ACCENT, CENTER, "Grid: %.0f W made, %.0f W used, %.0f of %.0f Wh stored, %d devices", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, n.devices);
             else if (g.build_tool == BUILD_LINK_WATER) ui_textf(cx, y + 20, 15, C_COLD, CENTER, "Pipes: %.1f l/min made, %.1f used, %.0f of %.0f l stored%s", (double)n.made, (double)n.used, (double)n.stored, (double)n.capacity, device_water_dirty(s, p->device) ? ", not drinkable" : "");
         }

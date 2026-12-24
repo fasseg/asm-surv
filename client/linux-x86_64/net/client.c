@@ -34,6 +34,7 @@ struct client {
     own_person self;                        /* what PM_OWN last said of us */
     own_left left;                          /* and where our remains lie */
     own_raid raid;                          /* the raids that concern us: put into the copy's bases every tick */
+    own_pipes pipes;                        /* the water network of the device we look at */
     u32 hush;                               /* tenths of a second the server wants silence for, until somebody asked */
     proto_mates mates; u32 mates_tick;      /* where the crew is, and when that was said */
     struct { u64 id; char name[PROTO_NAME]; } ban[CLIENT_BANS]; int ban_count;     /* admins only */
@@ -82,6 +83,7 @@ int client_left(const client *cl, vec3 *out, int max) {
     for (int i = 0; i < n; i++) out[i] = cl->left.pos[i];
     return n;
 }
+int client_pipes(const client *cl, u32 dev, own_pipes *out) { *out = cl->pipes; return dev != NONE32 && cl->pipes.dev == dev; }
 int client_mate(const client *cl, u32 who, vec3 *pos) {
     if (cl->tick - cl->mates_tick > 5 * SIM_HZ) return 0;          /* no news for seconds: we are in no crew any more, or they are gone */
     for (u32 i = 0; i < cl->mates.count; i++) if (cl->mates.slot[i] == who) { *pos = cl->mates.pos[i]; return 1; }
@@ -541,7 +543,7 @@ static int folk_in(client *cl, bitio *b) {
 }
 
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; own_raid raid; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; own_raid raid; own_pipes pipes; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
@@ -558,12 +560,14 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_SHOW) proto_own_show_x(b, &m.show);
     if (parts & OWN_LEFT) proto_own_left_x(b, &m.left);
     if (parts & OWN_RAID) proto_own_raid_x(b, &m.raid);
+    if (parts & OWN_PIPES) proto_own_pipes_x(b, &m.pipes);
     /* of what one died: a kind of creature there is, or a person, or nobody */
     if ((parts & OWN_SHOW) && m.show.harm == HARM_CREATURE && m.show.harm_what > (u32)c->creature_count) b->bad = 1;
     if (b->bad || bits_left(b) >= 1) return -1;
     cl->n.own++;
     cl->own_parts |= (u16)parts;
     if (parts & OWN_LEFT) cl->left = m.left;
+    if (parts & OWN_PIPES) cl->pipes = m.pipes;
     if (parts & OWN_RAID) {
         for (u32 i = 0; s && i < cl->raid.count; i++) { base_state *const at = &s->bases[cl->raid.at[i].base]; at->raid = RAID_NONE; at->timer = 0; }     /* over, or no business of ours any more */
         cl->raid = m.raid;
@@ -917,6 +921,7 @@ client *client_create(const client_config *cfg) {
     if (!cl) die("out of memory");
     cl->cfg = *cfg;
     cl->self.person = NONE16;
+    cl->pipes.dev = NONE32;
     snprintf(cl->name, sizeof cl->name, "%s", cfg->name ? cfg->name : "");      /* the caller's texts are not ours to keep */
     cl->cfg.name = cl->cfg.address = cl->cfg.password = 0;
     cl->cfg.host.listen = 0;

@@ -368,6 +368,13 @@ void proto_own_raid_x(bitio *b, own_raid *m) {
         Q(m->at[i].pos.x, -WORLD_HALF, WORLD_HALF, 12); Q(m->at[i].pos.y, -256, 768, 10); Q(m->at[i].pos.z, -WORLD_HALF, WORLD_HALF, 12);
     }
 }
+void proto_own_pipes_x(bitio *b, own_pipes *m) {
+    u32 has = m->dev != NONE32;
+    bits_flag(b, &has);
+    if (!has) { if (!b->writing) *m = (own_pipes){ .dev = NONE32 }; return; }
+    bits_uint(b, &m->dev, 0, MAX_DEVICES - 1); BITS_FLAG(b, m->dirty);
+    BITS_VARINT(b, m->made); BITS_VARINT(b, m->used); BITS_VARINT(b, m->stored); BITS_VARINT(b, m->capacity);
+}
 void proto_own_box_x(bitio *b, own_box *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);
     for (u32 i = 0; i < CONTAINER_SLOTS && !b->bad; i++) if (m->mask >> i & 1) { if (i >= m->slots) b->bad = 1; else proto_stack_x(b, &m->slot[i], c); }

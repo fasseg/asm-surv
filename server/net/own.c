@@ -210,6 +210,21 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
         raids_of(graves, s, who, me, &raid);
         if (!seen->any ? raid.count != 0 : !same_raids(&raid, &seen->raid)) { parts |= OWN_RAID; next->raid = raid; }
     }
+    /* The pipes of the device one looks at. The sums walk every device: twice a second while one keeps looking */
+    own_pipes pipes = { .dev = NONE32 };
+    {
+        const u32 at = p->target.kind == BODY_PIECE && p->target.index < (u32)s->piece_top && s->pieces[p->target.index].used ? s->pieces[p->target.index].device : NONE16;
+        if (at < MAX_DEVICES && s->devices[at].used && s->devices[at].water_net != NONE16) {
+            if (seen->any && seen->pipes.dev == at && tick - seen->pipes_tick < SIM_HZ / 2) pipes = seen->pipes;
+            else {
+                next->pipes_tick = tick;
+                const net_info n = network_info(s, at, LINK_WATER);
+                pipes = (own_pipes){ at, (u32)clampf(n.made * 10 + 0.5f, 0, 1e6f), (u32)clampf(n.used * 10 + 0.5f, 0, 1e6f), (u32)clampf(n.stored, 0, 1e6f), (u32)clampf(n.capacity, 0, 1e6f), device_water_dirty(s, at) != 0 };
+            }
+        }
+        if (!seen->any ? pipes.dev != NONE32 : memcmp(&pipes, &seen->pipes, sizeof pipes) != 0) parts |= OWN_PIPES;
+        next->pipes = pipes;
+    }
     if (!parts) return 0;
 
     bitio b = bits_writer(buf, cap);
@@ -226,5 +241,6 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
     if (parts & OWN_SHOW) proto_own_show_x(&b, &show);
     if (parts & OWN_LEFT) proto_own_left_x(&b, &left);
     if (parts & OWN_RAID) proto_own_raid_x(&b, &raid);
+    if (parts & OWN_PIPES) proto_own_pipes_x(&b, &pipes);
     return b.bad ? 0 : (u32)bits_size(&b);
 }

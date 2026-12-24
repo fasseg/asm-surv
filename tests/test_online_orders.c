@@ -218,11 +218,51 @@ static void test_doing(void) {
     online_end(&O);
 }
 
+/* Who looks at a device on pipes is told its water network's numbers, as building mode shows them alone */
+static void test_pipes(void) {
+    start((server_config){ 0 });
+    const vec3 at = v3(700, 20, 660);
+    const u32 tank = put(pa, "water_tank", at), rain = put(pa, "rain_collector", v3_add(at, v3(4, 0, 0)));
+    CHECK(tank != NONE32 && rain != NONE32, "a tank and a rain collector");
+    if (tank == NONE32 || rain == NONE32) { online_end(&O); return; }
+    const u32 dt = S->pieces[tank].device, dr = S->pieces[rain].device;
+    to(A, v3_add(at, v3(1, 0, 3)), piece_center(S, tank));
+    to(B, v3_add(at, v3(40, 0, 0)), v3_add(at, v3(80, 1, 0)));
+    own_pipes w;
+    CHECK(client_pipes(O.cl[A], dt, &w) && !w.stored && w.capacity == (u32)network_info(S, dt, LINK_WATER).capacity && !client_pipes(O.cl[A], dr, &w), "a tank alone is its own network: %u l", w.capacity);
+    ask(A, (sim_cmd){ .kind = CMD_LINK, .a = dr, .b = dt, .n = LINK_WATER });
+    CHECK(S->devices[dt].water_net != NONE16 && S->devices[dt].water_net == S->devices[dr].water_net, "piped: %s", told(S, pa));
+    S->devices[dt].water_stored = 37.4f;
+    run(SIM_HZ);
+    const net_info n = network_info(S, dt, LINK_WATER);
+    CHECK(S->players[pa].target.kind == BODY_PIECE && S->players[pa].target.index == tank, "she looks at the tank: %d/%u", S->players[pa].target.kind, S->players[pa].target.index);
+    CHECK(client_pipes(O.cl[A], dt, &w) && w.stored == (u32)n.stored && w.stored >= 37 && w.capacity == (u32)n.capacity && w.capacity > 0 && w.made == (u32)(n.made * 10 + 0.5f) && w.dirty == (u32)(device_water_dirty(S, dt) != 0),
+          "the tank's pipes at hers: device %u of %u, %u of %u l, %u made, dirty %u; the server has %.1f of %.0f", w.dev, dt, w.stored, w.capacity, w.made, w.dirty, (double)n.stored, (double)n.capacity);
+    CHECK(!client_pipes(O.cl[B], dt, &w) && w.dev == NONE32, "Bob looks elsewhere and is told nothing");
+    /* at rest nothing more is sent; a litre more is one small message */
+    client_stats before, after;
+    client_get_stats(O.cl[A], &before);
+    run(5 * SIM_HZ);
+    client_get_stats(O.cl[A], &after);
+    const u64 still = after.own - before.own;
+    S->devices[dt].water_stored += 1.2f;
+    run(SIM_HZ);
+    client_get_stats(O.cl[A], &before);
+    CHECK(client_pipes(O.cl[A], dt, &w) && w.stored == (u32)network_info(S, dt, LINK_WATER).stored, "a litre more is told: %u", w.stored);
+    printf("  pipes: %d own messages in five seconds of looking at a still tank, %d for a litre more\n", (int)still, (int)(before.own - after.own));
+    CHECK(still == 0 && before.own - after.own <= 2, "told on change only");
+    to(A, v3_add(at, v3(1, 0, 3)), v3_add(at, v3(1, 30, 40)));
+    run(SIM_HZ);
+    CHECK(!client_pipes(O.cl[A], dt, &w) && w.dev == NONE32, "she looks away: nothing is held to be true any more");
+    online_end(&O);
+}
+
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_water();
     test_removal();
     test_doing();
+    test_pipes();
     if (g_fails) printf("%d failed\n", g_fails); else printf("online orders ok\n");
     return g_fails != 0;
 }
