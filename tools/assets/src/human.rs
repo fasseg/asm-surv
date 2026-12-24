@@ -351,6 +351,9 @@ struct Head {
     rings: Vec<f32>,
     /// Faces of the inside of the lids
     lids: BTreeSet<usize>,
+    /// Rings of faces between a vertex and the line where the lips meet, and whose it is: 1 the upper lip's,
+    /// -1 the lower one's, 0 nobody's.
+    lips: Vec<(f32, i8)>,
 }
 
 static HEAD: OnceLock<Head> = OnceLock::new();
@@ -463,6 +466,46 @@ impl Head {
             next.into_iter().for_each(|v| out[v] = out[v].min(k as f32));
         }
         (0..out.len()).filter(|&v| out[v] < f32::MAX).for_each(|v| rings[v] = out[v] + LIPS.1 - LIP_RIM);
+        // Which lip a vertex is of. The line where the inside begins runs around the opening: from one corner
+        // of the mouth to the other the upper way and the lower way. Outwards a ring at a time
+        let line: BTreeSet<usize> = (0..out.len()).filter(|&v| out[v] == 0.0).collect();
+        let mut beside: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for f in skull.iter().map(|&i| &obj.faces[i].1) {
+            for (k, c) in f.iter().enumerate() {
+                let d = f[(k + 1) % f.len()].0;
+                if line.contains(&c.0) && line.contains(&d) {
+                    beside.entry(c.0).or_default().insert(d);
+                    beside.entry(d).or_default().insert(c.0);
+                }
+            }
+        }
+        let by_x = |a: &&usize, b: &&usize| obj.pos[**a].x.total_cmp(&obj.pos[**b].x);
+        let (left, right) = (*line.iter().min_by(by_x).expect("lips"), *line.iter().max_by(by_x).expect("lips"));
+        let ways: Vec<Vec<usize>> = beside[&left].iter().map(|&first| {
+            let mut way = vec![left, first];
+            while way[way.len() - 1] != right && way.len() <= line.len() {
+                let (before, at) = (way[way.len() - 2], way[way.len() - 1]);
+                way.push(*beside[&at].iter().find(|v| **v != before).expect("the lips' line is closed"));
+            }
+            way[1..way.len() - 1].to_vec()
+        }).collect();
+        assert!(ways.len() == 2 && ways[0].len() + ways[1].len() + 2 == line.len(), "the lips' line has two ways");
+        let high = |way: &[usize]| way.iter().map(|&v| obj.pos[v].y).sum::<f32>() / way.len() as f32;
+        let upper = usize::from(high(&ways[1]) > high(&ways[0]));
+        let mut lips: Vec<(f32, i8)> = out.iter().map(|o| (*o, 0)).collect();
+        ways[upper].iter().for_each(|&v| lips[v].1 = 1);
+        ways[1 - upper].iter().for_each(|&v| lips[v].1 = -1);
+        for k in 1..=LIP_RIM as usize + 2 {
+            for f in skull.iter().map(|&i| &obj.faces[i].1) {
+                if let Some(side) = f.iter().filter(|c| out[c.0] == (k - 1) as f32).map(|c| lips[c.0].1).find(|s| *s != 0) {
+                    for c in f.iter().filter(|c| out[c.0] == k as f32) {
+                        if lips[c.0].1 == 0 {
+                            lips[c.0].1 = side;
+                        }
+                    }
+                }
+            }
+        }
         for (k, of) in small.iter().enumerate() {
             let (lo, hi) = bounds(of);
             let cell = vec2(1.0, 1.0 / small.len() as f32);
@@ -471,7 +514,41 @@ impl Head {
                 faces.insert(i, obj.faces[i].1.iter().map(uv).collect());
             }
         }
-        Self { faces, seam, rings, lids }
+        Self { faces, seam, rings, lids, lips }
+    }
+}
+
+/// Closes the lips of a body at rest, in MakeHuman's space: its mouth is a little open, which shows as a dark
+/// gap with teeth in it. Each lip goes half of the way and a little more, all of it where they meet, nothing at
+/// its rim. The bones are where they were: the jaw opens the mouth as before.
+fn close_lips(source: &mut [Vec3]) {
+    let lips = &head().lips;
+    // The rings of each lip near the line as curves over x: the mouth is not level, so heights are compared
+    // at the same x
+    let curve = |side: i8, ring: f32| {
+        let mut c: Vec<(f32, f32)> = (0..lips.len()).filter(|&v| lips[v] == (ring, side)).map(|v| (source[v].x, source[v].y)).collect();
+        c.sort_by(|a, b| a.0.total_cmp(&b.0));
+        c
+    };
+    let curves: [Vec<Vec<(f32, f32)>>; 2] = [1, -1].map(|side| (0..=3).map(|ring| curve(side, ring as f32)).collect());
+    let wide = curves[0][0].last().expect("lips").0 - curves[0][0][0].0;
+    let at = |c: &[(f32, f32)], x: f32| {
+        let k = c.partition_point(|p| p.0 < x);
+        (k > 0 && k < c.len()).then(|| c[k - 1].1 + (c[k].1 - c[k - 1].1) * (x - c[k - 1].0) / (c[k].0 - c[k - 1].0).max(1e-6))
+    };
+    // From the lowest of the upper lip at x to the highest of the lower one
+    let gap = |x: f32| {
+        let upper = curves[0].iter().filter_map(|c| at(c, x)).fold(f32::MAX, f32::min);
+        upper - curves[1].iter().filter_map(|c| at(c, x)).fold(f32::MIN, f32::max)
+    };
+    for v in 0..lips.len() {
+        let (ring, side) = lips[v];
+        if side != 0 && ring < LIP_RIM + 1.5 {
+            let open = gap(source[v].x);
+            if open > 0.0 && open < 0.2 * wide {
+                source[v].y -= f32::from(side) * (open * 0.5 + 0.01 * wide) * fade(LIP_RIM + 1.5, 3.0, ring);
+            }
+        }
     }
 }
 
@@ -535,6 +612,7 @@ impl Human {
         let (lo, hi) = body.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
             (lo.min(source[v].y), hi.max(source[v].y))
         });
+        close_lips(&mut source);
         let scale = height / (hi - lo);
         let mut h = Self {
             source,
@@ -575,6 +653,7 @@ impl Human {
             let share = fade(-0.17, -0.12, q.y) * fade(0.085, 0.04, q.y) * fade(0.1, 0.07, q.z);
             *p = self.source[v].lerp(to + (*p - from) * scale, share);
         }
+        close_lips(&mut h.source);
         h.pos = h.source.iter().map(|p| h.place(*p)).collect();
         h.nrm = normals(&h.pos, &base.obj);
         h
