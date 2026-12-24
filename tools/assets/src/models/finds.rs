@@ -340,11 +340,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "clay" if made("item_clay") => heap(b, "item_clay", 0.0, vec3(0.085, 0.045, 0.085)),
         "clay" => {
             for (p, r) in [(vec3(-0.03, 0.045, 0.0), 0.056f32), (vec3(0.055, 0.032, 0.02), 0.04), (vec3(0.012, 0.028, 0.065), 0.034)] {
                 lump(b, "clay", p, r, 0.16, 26.0);
             }
         }
+        "coal" if made("item_coal") => heap(b, "item_coal", 0.0, vec3(0.085, 0.055, 0.085)),
         "coal" => {
             for (p, r) in [(vec3(-0.035, 0.036, 0.0), 0.046f32), (vec3(0.045, 0.03, 0.01), 0.038), (vec3(0.0, 0.024, 0.055), 0.03), (vec3(0.012, 0.075, 0.008), 0.034)] {
                 lump(b, "ore_coal", p, r, 0.24, 24.0);
@@ -356,8 +358,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "ore_tin" => ore(b, "rock_brown", "steel_bright"),
         "ore_iron" if made("item_ore_iron") => heap(b, "item_ore_iron", 0.0, vec3(0.11, 0.065, 0.11)),
         "ore_iron" => ore(b, "rock_red", "ore_iron"),
+        "ore_titanium" if made("item_ore_titanium") => heap(b, "item_ore_titanium", 0.0, vec3(0.11, 0.07, 0.11)),
         "ore_titanium" => ore(b, "rock_dark", "ore_titanium"),
+        "ore_lithium" if made("item_ore_lithium") => heap(b, "item_ore_lithium", 0.0, vec3(0.1, 0.075, 0.1)),
         "ore_lithium" => ore(b, "rock", "crystal_pink"),
+        "ore_uranium" if made("item_ore_uranium") => heap(b, "item_ore_uranium", 0.0, vec3(0.105, 0.08, 0.105)),
         "ore_uranium" => ore(b, "rock_dark", "glow_green"),
         "ingot_copper" => ingots(b, "copper"),
         "ingot_bronze" => ingots(b, "brass"),
