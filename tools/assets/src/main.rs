@@ -9,6 +9,7 @@ mod font;
 mod fur;
 mod human;
 mod icon;
+mod made;
 mod mats;
 mod mb;
 mod models;
@@ -42,7 +43,8 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
        assets sounds <out dir> [name prefix...]
        assets clips [<file.glb> [clip]]
-       assets stats";
+       assets stats
+       assets ingest <from.glb> <group> <id> [side 1024] [note]";
 
 fn main() -> ExitCode {
     match run() {
@@ -112,6 +114,11 @@ fn run() -> Result<()> {
                 ppm.extend([over(p[0], r), over(p[1], g), over(p[2], b)]);
             }
             write(Path::new(out), &ppm)
+        }
+        // A model from localpipe becomes assets/download/made/<group>/<id>.glb
+        ["ingest", from, group, id, rest @ ..] if rest.len() <= 2 => {
+            let side = rest.first().map_or(Ok(1024), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
+            made::ingest(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
         }
         ["stats"] => {
             init()?;

@@ -1,0 +1,27 @@
+# Made models
+
+Models made for this game with localpipe, an image and 3D model generator that runs on a graphics
+card of one's own (TRELLIS.2 or Pixal3D for the shape, Z-Image and others for the picture it starts
+from). Nothing in the set comes from a third party; `note` in each file says what was asked for.
+
+The set is **not part of the repository** and `fetch.sh` does not know it. It lies in
+`assets/download/made/<group>/<id>.glb`. A model in `tools/assets/src/models/` asks `made("<id>")`
+and builds its old, hand-built shape where the file is missing, so the game builds without the set.
+`ASSETS_NO_MADE=1` in the environment of the asset tool does the same, to compare old and new.
+
+One GLB per model: one mesh at its real size in metres, colour and relief as JPEG, occlusion with
+roughness and metal at half that size. `ingest` also dulls the surfaces: what the generator makes
+shines like new. The name of the file is the id that model code gives to `scan`, `scan_fit`,
+`scan_in` or `hold`, as for a Poly Haven scan.
+
+To add one:
+
+1. Make it in localpipe, look at it from all sides, then `prepare_model` with its real size,
+   `levels` 1, no collision, pivot `center` and about 1.5 times the triangles the game will show.
+2. Copy the prepared GLB to this computer and run
+   `cargo run --release --manifest-path tools/assets/Cargo.toml -- ingest <file.glb> <group> <id> [side] [note]`.
+   Side in pixels: 512 for what lies in a hand's palm, 1024 for what is held, 2048 for what one stands in front of.
+3. Use the id in `tools/assets/src/models/`, in the place and size of what it replaces, in a match
+   arm of its own before the old one: `"x" if made("x") => ...`. Boxes in `common/data/models.def`,
+   grips and muzzles stay where they were.
+4. Look at it: `assets preview <model> out.pak`, then `engine/build/bin/demo --scene out.pak --shot out.ppm --headless`.

@@ -1,4 +1,5 @@
 //! Photoscanned CC0 models from Poly Haven, simplified and with their textures in shared atlases.
+//! Models made with localpipe (`made`) are used the same way, by their id.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -197,6 +198,14 @@ fn load_all() -> Result<Library> {
             mats.push((id, Some(index)));
         }
         scans.insert(raw.id, read_scan(raw, &mats)?);
+    }
+    // What localpipe made: textures of their own, no cell
+    for file in crate::made::load_all()? {
+        assert!(!scans.contains_key(file.id), "the made model {} is called like a scan", file.id);
+        let key = |map: &str| Some(format!("made:{}:{map}", file.id));
+        let mat = Mat::register(Mat { name: format!("made_{}", file.id), base: key("diff"), mr: key("arm"), normal: key("nor"), ..Mat::default() });
+        let raw = Raw { id: file.id, doc: file.doc, bin: file.bin };
+        scans.insert(raw.id, read_scan(&raw, &[(mat, None)])?);
     }
     Ok(Library { scans, atlases })
 }

@@ -4,6 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
+use crate::made::has as made;
 use crate::worn::{Mark, Touch};
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::rig::{Bone, Clip, Key, Skeleton};
@@ -15,6 +16,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
     let axe = rz(180.0) * rx(-90.0);
     let gun = ry(90.0);
     match name {
+        "tool_hatchet_stone" if made("tool_hatchet_stone") => hold(b, "tool_hatchet_stone", &[], 7000, rz(-90.0) * ry(-90.0), [0.5, 0.5, 0.8], 0.45),
         "tool_hatchet_stone" => {
             haft(b, 0.12, -0.36, 0.017, "wood_fresh");
             b.at(t(0.0, 0.05, -0.32) * rx(-90.0), |b| {
