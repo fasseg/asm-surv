@@ -148,6 +148,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "barrel_oil" => {
             b.scan_fit("Barrel_01", &[], 1500, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(0.3, 0.45, 0.3));
         }
+        "e_waste" if made("e_waste") => {
+            b.scan_fit("e_waste", &[], 13000, ry(0.0), vec3(0.0, 0.35, 0.03), vec3(0.65, 0.38, 0.585));
+        }
         "e_waste" => e_waste(b),
         _ => return false,
     }

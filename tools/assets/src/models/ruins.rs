@@ -121,6 +121,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "bus_wreck" => bus(b),
         "truck_wreck" => truck(b),
         "helicopter_wreck" => helicopter(b),
+        "fuel_pump" if made("fuel_pump") => {
+            b.scan_fit("fuel_pump", &[], 8000, ry(0.0), vec3(0.0, 0.85, 0.0), vec3(0.45, 0.85, 0.28));
+            // The made sign is not readable
+            for a in [0.0f32, 180.0] {
+                text(b, ry(a) * t(0.0, 1.605, 0.054), 0.215, 0.067, "fuel");
+            }
+        }
         "fuel_pump" => fuel_pump(b),
         "street_lamp" => street_lamp(b),
         "billboard" => billboard(b),
