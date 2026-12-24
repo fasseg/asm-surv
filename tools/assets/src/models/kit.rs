@@ -46,6 +46,8 @@ struct Wood {
     floor: MatId,
     roof: MatId,
     beam: MatId,
+    /// The same timber, darker: the frame, and some of the planks.
+    dark: MatId,
     /// Footing between the posts of a foundation; boards without it.
     stone: Option<MatId>,
 }
@@ -57,7 +59,8 @@ impl Wood {
             wall: surface::mat("kit_wood_wall", MODULE, "wood"),
             floor: surface::mat("kit_wood_floor", MODULE, "wood"),
             roof: surface::mat("kit_wood_roof", MODULE, "wood"),
-            beam: surface::mat("kit_wood_beam", 1.0, "wood_dark"),
+            beam: surface::mat("kit_wood_beam", 1.0, "wood"),
+            dark: surface::tinted("kit_wood_beam_dark", "kit_wood_beam", 1.0, "wood_dark", [0.6, 0.55, 0.5]),
             stone: surface::has("kit_wood_stone").then(|| surface::mat("kit_wood_stone", MODULE, "stonework")),
         })
     }
@@ -80,10 +83,15 @@ impl Wood {
         true
     }
 
-    /// Timber with the grain along its longest side.
+    /// Timber of the frame with the grain along its longest side.
     fn beam(&self, b: &mut B, lo: [f32; 3], hi: [f32; 3]) {
         let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
-        b.mat_id(self.beam).plank((lo + hi) * 0.5, (hi - lo) * 0.5);
+        b.mat_id(self.dark).plank((lo + hi) * 0.5, (hi - lo) * 0.5);
+    }
+
+    /// The timber of the next plank, tread or picket: most are pale, some dark.
+    fn mixed(&self, b: &mut B) -> MatId {
+        if b.rng.below(3) == 0 { self.dark } else { self.beam }
     }
 
     /// Boards on both sides of a rectangle of wall. Inside one sees other boards than outside.
@@ -120,7 +128,7 @@ impl Wood {
         }
         // Brace nailed across the studs
         let lean = b.rng.below(2) as f32 * 2.0 - 1.0;
-        b.mat_id(self.beam).at(t(0.0, 1.45, -HALF + 0.012) * rz(lean * 42.0), |b| {
+        b.mat_id(self.dark).at(t(0.0, 1.45, -HALF + 0.012) * rz(lean * 42.0), |b| {
             b.plank(Vec3::ZERO, vec3(1.78, 0.055, 0.011));
         });
     }
@@ -211,11 +219,12 @@ impl Wood {
         for i in 0..n {
             let x = 0.01 + each * i as f32;
             let (sink, short) = (b.rng.range(0.0, 0.004), b.rng.range(0.0, 0.012));
-            self.beam(b, [x + 0.002, 0.01, -0.022 - sink], [x + each - 0.002, 0.01 + h - short, 0.022 - sink]);
+            let timber = self.mixed(b);
+            b.mat_id(timber).plank(vec3(x + each * 0.5, 0.01 + (h - short) * 0.5, -sink), vec3(each * 0.5 - 0.002, (h - short) * 0.5, 0.022));
         }
         for side in [1.0f32, -1.0] {
             for y in [0.3f32, 1.95] {
-                b.mat_id(self.beam).plank(vec3(w * 0.5, y, side * 0.035), vec3(w * 0.47, 0.07, 0.013));
+                b.mat_id(self.dark).plank(vec3(w * 0.5, y, side * 0.035), vec3(w * 0.47, 0.07, 0.013));
             }
             let angle = (1.65f32 / 1.0).atan().to_degrees();
             b.at(t(w * 0.5, 1.125, side * 0.034) * rz(angle), |b| {
@@ -268,7 +277,8 @@ impl Wood {
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
             let (y, z) = (0.3 * (i + 1) as f32, 1.35 - 0.3 * i as f32);
-            b.mat_id(self.beam).rough_plank(vec3(0.0, y - 0.025, z), vec3(1.4, 0.025, 0.165), 0.12);
+            let timber = self.mixed(b);
+            b.mat_id(timber).rough_plank(vec3(0.0, y - 0.025, z), vec3(1.4, 0.025, 0.165), 0.12);
         }
         b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
             for x in [-1.25f32, 0.0, 1.25] {
@@ -278,7 +288,7 @@ impl Wood {
     }
 
     fn pillar(&self, b: &mut B) {
-        self.beam(b, [-0.11, 0.0, -0.11], [0.11, 2.9, 0.11]);
+        b.mat_id(self.beam).plank(vec3(0.0, 1.45, 0.0), vec3(0.11, 1.45, 0.11));
         for y in [0.0f32, 2.74] {
             self.beam(b, [-0.15, y, -0.15], [0.15, y + 0.16, 0.15]);
         }
@@ -290,13 +300,14 @@ impl Wood {
             self.beam(b, [x - 0.05, 0.0, -0.06], [x + 0.05, 1.45, 0.03]);
         }
         for y in [0.45f32, 1.15] {
-            b.mat_id(self.beam).rough_plank(vec3(0.0, y, 0.03), vec3(1.5, 0.05, 0.016), 0.5);
+            b.mat_id(self.dark).rough_plank(vec3(0.0, y, 0.03), vec3(1.5, 0.05, 0.016), 0.5);
         }
         for i in 0..15 {
             let x = -1.41 + 0.2 * i as f32;
             let h = b.rng.range(1.38, 1.6);
             let tilt = b.rng.range(-1.5, 1.5);
-            b.mat_id(self.beam).vary().at(t(x, 0.02, 0.046) * rz(tilt), |b| {
+            let timber = self.mixed(b);
+            b.mat_id(timber).vary().at(t(x, 0.02, 0.046) * rz(tilt), |b| {
                 let w = 0.07;
                 let poly = [vec2(-w, 0.0), vec2(w, 0.0), vec2(w, h - 0.12), vec2(0.0, h), vec2(-w, h - 0.12)];
                 b.extrude(&poly, 0.024, 0.004);

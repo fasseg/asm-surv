@@ -62,8 +62,14 @@ pub fn image(key: &str) -> Result<Image> {
 /// The material of a surface, one repeat `tile` metres wide, with the dirt and worn edges of `like` from the
 /// library. Call it only after `has`.
 pub fn mat(name: &str, tile: f32, like: &str) -> MatId {
+    tinted(name, name, tile, like, [1.0; 3])
+}
+
+/// The same pictures under another name and in another shade: it costs a draw, not memory.
+pub fn tinted(shade: &str, name: &str, tile: f32, like: &str, tint: [f32; 3]) -> MatId {
     Mat::register(Mat {
-        name: name.into(),
+        name: shade.into(),
+        tint,
         base: Some(format!("surf:{name}:diff")),
         mr: Some(format!("surf:{name}:arm")),
         normal: Some(format!("surf:{name}:nor")),
