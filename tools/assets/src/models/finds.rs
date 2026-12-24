@@ -317,6 +317,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "fruit" => {
             b.scan_in("food_pomegranate_01", &[], 1800, ry(20.0), vec3(0.0, 0.045, 0.0), Vec3::splat(0.045));
         }
+        "coconut" if made("item_coconut") => heap(b, "item_coconut", 0.0, vec3(0.063, 0.064, 0.063)),
         "coconut" => {
             b.mat("fur_brown").vary();
             b.mat("bark_palm").sphere(vec3(0.0, 0.062, 0.0), vec3(0.06, 0.064, 0.06), 28);
@@ -393,7 +394,7 @@ fn heap(b: &mut B, id: &str, turn: f32, h: Vec3) {
 
 impl B {
     /// Ends a chain in a match arm.
-    fn drop(&mut self) {}
+    pub fn drop(&mut self) {}
 }
 
 /// Runs `f` with y turned into a horizontal direction, `turn` degrees from -z.
