@@ -41,6 +41,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tool_knife" => hold(b, "fish_knife", &[], 2700, rx(-90.0), [0.5, 0.5, 0.74], 0.235),
         "tool_sickle" if made(name) => hold_haft(b, name, 6000, ry(-90.0), [0.5, 0.94, 0.74], 0.34, 0.0165, -0.1),
         "tool_sickle" => sickle(b),
+        "tool_chainsaw" if made(name) => made_chainsaw(b),
         "tool_chainsaw" => chainsaw(b),
         "tool_scanner" if made(name) => {
             hold_gun(b, name, 6500, ry(180.0), [0.5, 0.451, 0.625], 0.24, [0.78, 0.7]);
@@ -1733,6 +1734,23 @@ fn chainsaw(b: &mut B) {
         b.decal(Vec3::ZERO, vec3(0.05, 0.0, 0.0), vec3(0.0, 0.0125, 0.0), label("atlas"));
     });
     screws(b, &[(0.1, -0.055), (0.29, -0.055), (0.1, 0.07)], 0.075);
+}
+
+/// The made one lies askew in its file. Its two handles come to where the hands of `arms.rs` are.
+fn made_chainsaw(b: &mut B) {
+    let level = Affine3A::from_quat(Quat::from_xyzw(-0.1774, -0.46113, -0.04656, 0.86817));
+    // Places along the made one and in the game: tip, root of the bar, front handle, rear handle, end
+    const ALONG: [(f32, f32); 5] = [(-0.477, -0.66), (-0.047, -0.277), (0.066, -0.2), (0.41, -0.005), (0.491, 0.05)];
+    for (mat, mut mesh) in crate::scan::parts("tool_chainsaw", &[], 8800) {
+        mesh.transform(&level);
+        for p in &mut mesh.pos {
+            let k = ALONG[1..4].iter().filter(|a| a.0 < p.z).count();
+            let (from, to) = (ALONG[k], ALONG[k + 1]);
+            *p = vec3((p.x + 0.016) * 0.625, (p.y - 0.014) * 0.68 + 0.046, from.1 + (p.z - from.0) * (to.1 - from.1) / (to.0 - from.0));
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
 }
 
 fn scanner(b: &mut B) {
