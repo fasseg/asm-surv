@@ -113,6 +113,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             lashing(b, -0.385, 0.018, 0.024);
         }
         "wpn_club" => club(b),
+        "wpn_mace" if made(name) => hold_haft(b, name, 8500, hammer * rx(-7.1), [0.73, 0.5, 0.82], 0.69, 0.017, -0.4),
         "wpn_mace" => mace(b),
         "wpn_spear_stone" => {
             haft(b, 0.85, -0.95, 0.016, "wood_fresh");
@@ -185,6 +186,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
             b.torus(vec3(0.0, 0.07, 0.0), Vec3::Z, 0.018, 0.0035, 14, 6);
             b.bone(None);
+        }
+        "wpn_grenade" if made(name) => {
+            b.scan_in(name, &[], 5000, ry(0.0), vec3(0.004, 0.0105, 0.0), vec3(0.05, 0.0625, 0.05));
         }
         "wpn_grenade" => grenade(b),
         "wpn_molotov" => {
