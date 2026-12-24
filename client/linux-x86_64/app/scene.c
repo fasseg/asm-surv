@@ -267,7 +267,7 @@ static void node_felled(const sim *s, u32 node, u32 who) {
     const node_spawn *n = &s->layout->nodes[node];
     const node_def *d = &s->c->nodes[n->type];
     const float height = s->c->models[d->model].height * n->scale;
-    if (height < 3 || d->tool != TOOL_CHOP) {
+    if (height < (d->stump_model < s->c->model_count ? 0.8f : 3) || d->tool != TOOL_CHOP) {       /* what leaves a stump falls, however small */
         u32 color;
         const fx_stuff stuff = stuff_of_node(d, &color);
         if (d->pickup || stuff == STUFF_PLANT) fx_burst(BURST_DUST, v3_add(n->pos, v3(0, 0.3f, 0)), v3(0, 1, 0), 0.25f, 0x60707880);   /* a handful leaves no cloud to stand in */
@@ -278,7 +278,7 @@ static void node_felled(const sim *s, u32 node, u32 who) {
     sound_at("tree_fall", n->pos, 1, 90);
     for (size_t i = 0; i < COUNT(fallers); i++) if (!fallers[i].v.count) {
         const vec3 away = v3_sub(n->pos, feet_of(s, who));     /* away from whoever felled it, the same on every screen */
-        fallers[i] = (faller){ vis_create_content(d->model, n->pos, n->yaw, n->scale, TINT_DEFAULT), n->pos, n->yaw, n->scale, 0, atan2f(away.x, away.z), leafy(d) };
+        fallers[i] = (faller){ vis_create_content(d->model, n->pos, n->yaw, n->scale, stream_node_tint(node)), n->pos, n->yaw, n->scale, 0, atan2f(away.x, away.z), leafy(d) };
         break;
     }
     if (leafy(d)) fx_burst(BURST_LEAVES, v3_add(n->pos, v3(0, height * 0.5f, 0)), v3(0, 1, 0), 1.5f, 0xff34506a);

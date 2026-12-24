@@ -691,6 +691,9 @@ client                                   server
 
 - The world is never sent: both sides generate it. Only the seed crosses, and two hashes come back
   (`proto_terrain_hash`: all heights; `proto_layout_hash`: every node and loot spot with its kind and place).
+  A node is told only while it is not as the map makes it: its number (17 bits), what is left of it and 2 bits for
+  standing, felled (a stump) or cleared (nothing, where somebody built before the tree was there: section "Save" of
+  `design.md`). The 31,000 to 36,000 trees of the woods that stand untouched cost nothing on joining or after.
 - Who one is goes by the public key of the connection (`sim_player_join`): a key that was here before gets its person
   back, as they left or into the body that still stands; a new key is a newcomer at the shore; a key that is in the
   world already is refused with `NET_BUSY`, a banned one with `NET_BANNED`, and a new key from an address that

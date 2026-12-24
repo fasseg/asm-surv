@@ -311,14 +311,26 @@ static void fill_loot(sim *s, u32 index) {
     }
 }
 
+/* Of a pile as much as one can carry, and one more whatever it weighs: wood is fetched load by load, and a single heavy
+ * thing can always be taken */
 static void take_drop(sim *s, u32 who, u32 index) {
     if (index >= MAX_DROPS || !s->drops[index].used) return;
     drop *const d = &s->drops[index];
+    player *const p = &s->players[who];
     const int before = d->stack.count, item = d->stack.item;
-    slots_add(s->c, s->players[who].bag, BAG_SLOTS, &d->stack);
-    const int taken = before - d->stack.count;
+    item_stats of;
+    stack_stats(s->c, &d->stack, &of);
+    const float each = of.v[STAT_weight];
+    item_stack load = d->stack;
+    if (each > 0) load.count = (u16)clampi((int)((p->carry_max - p->carry_weight) / each + 1e-3f), 1, before);
+    const int most = load.count;
+    slots_add(s->c, p->bag, BAG_SLOTS, &load);
+    const int taken = most - load.count;
+    d->stack.count = (u16)(before - taken);
+    p->carry_weight += each * (float)taken;                 /* added up once a tick: the next pile comes before that */
     if (taken) { sim_emit_to(s, who, EV_PICKUP, d->pos, (u32)item, (u16)item, (float)taken); player_do(s, who, DOING_PICKUP, 0, doing_seconds[DOING_PICKUP]); }
     else sim_message(s, who, "Your bag is full");
+    if (taken && taken == most && most < before) sim_message(s, who, "You carry all you can. The rest stays here");
     if (stack_empty(&d->stack)) { *d = (drop){ .stack = EMPTY_STACK }; s->drop_free = mini(s->drop_free, (int)index); }
 }
 

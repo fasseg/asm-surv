@@ -50,12 +50,15 @@ int prop_boxes(const prop *p, const struct box *model, int count, struct box *ou
 typedef struct loot_spawn { u16 table; u16 poi; vec3 pos; float yaw; } loot_spawn;        /* table = index into content.loot */
 typedef struct node_spawn { u16 type; vec3 pos; float yaw, scale; } node_spawn;           /* type = index into content.nodes */
 
-enum { MAX_POIS = 64, MAX_PROPS = 16384, MAX_LOOT = 1024, MAX_NODES = 73728 };
+/* MAX_NODES: ten seeds have 28,600 to 31,200 nodes of the scatter and 31,000 to 36,000 trees of the woods. OLD_NODES is
+ * what the scatter was thinned to before the woods came: it stays, or every node of an old world would move. */
+enum { MAX_POIS = 64, MAX_PROPS = 16384, MAX_LOOT = 1024, OLD_NODES = 73728, MAX_NODES = 98304 };
 typedef struct world_layout {
     poi pois[MAX_POIS]; int poi_count;
     prop props[MAX_PROPS]; int prop_count;
     loot_spawn loot[MAX_LOOT]; int loot_count;
     node_spawn nodes[MAX_NODES]; int node_count;
+    int wood_count;                     /* the last so many nodes are the trees of the woods, which were decoration once */
 } world_layout;
 
 int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed only */
@@ -67,8 +70,14 @@ typedef enum decor_kind { DECOR_FIR, DECOR_OAK, DECOR_KAREE_A, DECOR_KAREE_B, DE
                           DECOR_SHRUB, DECOR_ROOTS, DECOR_STUMP, DECOR_STONES, DECOR_SAPLING, DECOR_COUNT, DECOR_NOTHING = DECOR_COUNT } decor_kind;
 extern const char *const decor_models[DECOR_COUNT];
 typedef struct decor { u8 kind; vec3 pos, up; float yaw, scale; } decor;
-/* What stands in the square from (x0, z0): bushes and young trees, or the small things only seen from near. */
-int world_decor(const terrain *t, float x0, float z0, float size, int near, decor *out, int max);
+/* The tall kinds grow into trees: from scale `least` on one of them is the node `node` (0: never) and no decoration.
+ * tall, wide: how high it is and how far its crown reaches, in metres at scale 1 */
+typedef struct decor_tree { const char *node; float least, tall, wide; } decor_tree;
+extern const decor_tree decor_trees[DECOR_COUNT];
+enum { DECOR_TALL, DECOR_SMALL, DECOR_TREES, DECOR_CELL = 64 };
+/* What stands in the square from (x0, z0): bushes and saplings, the small things only seen from near, or the trees
+ * among the bushes. Each square is made up by itself: the layout and whoever draws ask for squares of DECOR_CELL metres. */
+int world_decor(const terrain *t, float x0, float z0, float size, int set, decor *out, int max);
 
 /* Weather. Seasons last `season_days`. */
 typedef enum season { SEASON_THAW, SEASON_SCORCH, SEASON_STORM, SEASON_FROST, SEASON_COUNT } season;

@@ -1,9 +1,15 @@
 /* Undergrowth, thickets and debris to look at: nothing collides with them, nothing is saved.
- * A pure function of the terrain and the cell, so every visit finds the same. */
+ * A pure function of the terrain and the cell, so every visit finds the same.
+ * What has grown above a man's head among them is a tree like any other: the layout takes those as nodes. */
 #include "world/plan.h"
 
 const char *const decor_models[DECOR_COUNT] = { "deco_fir", "deco_oak", "deco_karee_a", "deco_karee_b", "deco_karee_c", "deco_taaibos_a", "deco_taaibos_b", "deco_quiver",
     "deco_shrub", "deco_roots", "deco_stump", "deco_stones", "deco_sapling" };
+
+/* What looks like a tree is one. Below `least` it is a sapling or a bush to look at */
+const decor_tree decor_trees[DECOR_COUNT] = {
+    [DECOR_FIR] = { "tree_fir", 0.34f, 5.4f, 2.0f }, [DECOR_OAK] = { "tree_oak", 0, 6.6f, 3.1f }, [DECOR_KAREE_A] = { "tree_karee_a", 0.53f, 3.4f, 2.5f },
+    [DECOR_KAREE_B] = { "tree_karee_b", 0.75f, 2.4f, 1.6f }, [DECOR_TAAIBOS_A] = { "tree_taaibos", 0.75f, 2.4f, 1.0f }, [DECOR_QUIVER] = { "tree_quiver", 0.64f, 2.8f, 0.9f } };
 
 typedef struct choice { u8 kind; float share, min, max; } choice;    /* shares of one list add up to 1 */
 /* Dead trees, branches and loose stones are not among these: what looks as if it could be used is a node and can be.
@@ -23,7 +29,8 @@ static const choice low[BIOME_COUNT][6] = {
     [BIOME_MARSH]    = { { DECOR_SHRUB, .5f, .7f, 1.2f }, { DECOR_NOTHING, .25f, .8f, 1.6f }, { DECOR_ROOTS, .1f, .5f, 1.f }, { DECOR_STONES, .15f, .7f, 1.3f } } };
 static const float low_share[BIOME_COUNT] = { .1f, .1f, .3f, .14f, .22f };
 
-int world_decor(const terrain *t, float x0, float z0, float size, int near, decor *out, int max) {
+int world_decor(const terrain *t, float x0, float z0, float size, int set, decor *out, int max) {
+    const int near = set == DECOR_SMALL;
     const u32 seed = hash_u32((u32)t->seed) + (near ? 7000 : 6000);
     rng r = rng_seed(t->seed ^ (u64)(u32)(int)x0 << 32 ^ (u32)(int)z0 ^ (near ? 0xdec0ull : 0xdec1ull));
     const int side = (int)(size / (near ? 3.6f : 5.3f));
@@ -54,6 +61,7 @@ int world_decor(const terrain *t, float x0, float z0, float size, int near, deco
         if (scree) while (c->kind != DECOR_STONES) c = c->share > 0 && c[1].share > 0 ? c + 1 : low[w];
         if (c->kind == DECOR_NOTHING) continue;
         const float scale = lerpf(c->min, c->max, grow * grow) * (scree ? 1.5f : 1);
+        if ((set == DECOR_TREES) != (!near && decor_trees[c->kind].node && scale >= decor_trees[c->kind].least)) continue;
         out[n++] = (decor){ c->kind, v3(x, y - (1 - up.y) * scale * (near ? 0.15f : 0.5f), z), up, yaw, scale };
     }
     return n;

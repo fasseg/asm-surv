@@ -624,14 +624,15 @@ void creature_damage(sim *s, u32 creature_index, float dmg, damage_type type, ve
 
 /* --- navigation --- */
 
-/* Free of anything it would bump into at knee height and at both shoulders. */
+/* Free of anything it would bump into at knee height, at both shoulders and between them: a young tree's stem is
+ * thinner than a wolf is wide, and one that runs into it head-on does not slide off. */
 static int walk_clear(const sim *s, vec3 from, vec3 to, float radius) {
     vec3 d = v3_sub(to, from);
     const float l = v3_len(d);
     if (l < 0.1f) return 1;
     d = v3_mul(d, 1 / l);
     const float reach = maxf(l - 0.2f, 0.05f);
-    for (int side = -1; side <= 1; side += 2) {
+    for (int side = -1; side <= 1; side++) {
         const vec3 o = v3_add(from, v3(-d.z * radius * (float)side, STEP_HEIGHT + 0.15f, d.x * radius * (float)side));
         ray_hit h;
         if (phys_raycast(s->phys, o, d, reach, OBSTACLES, PHYS_NONE, &h)) return 0;

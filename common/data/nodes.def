@@ -555,3 +555,82 @@ node e_waste {
   finish plastic 3
   finish wire 3
 }
+
+# --- the woods: what stands between the big trees. No density: they grow where the undergrowth does (world/decor.c) and
+# are as big as they grew there, so hp and yield go with their size: a young pine of 2 m has 4 hp, one of 4 m has 10.
+# Behind everything else in this file: the scatter depends on the order of what stands above.
+node tree_fir {
+  name "Young pine"
+  model deco_fir
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_fir
+  grounds sand dust grass forest rock mud snow rubble
+  hp 12
+  yield log 1
+  finish stick 3
+  finish resin 1
+}
+node tree_oak {
+  name "Young oak"
+  model deco_oak
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_oak
+  grounds sand dust grass forest rock mud snow rubble
+  hp 22
+  yield log 1
+  finish stick 5
+}
+node tree_karee_a {
+  name "Karee"
+  model deco_karee_a
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_karee_a
+  grounds sand dust grass forest rock mud snow rubble
+  hp 10
+  yield log 1
+  finish stick 4
+}
+node tree_karee_b {
+  name "Small karee"
+  model deco_karee_b
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_karee_b
+  grounds sand dust grass forest rock mud snow rubble
+  hp 5
+  yield log 1
+  finish stick 3
+}
+node tree_taaibos {
+  name "Taaibos"
+  model deco_taaibos_a
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_taaibos_a
+  grounds sand dust grass forest rock mud snow rubble
+  hp 4
+  yield stick 1
+  finish log 1
+  finish fiber 2
+}
+node tree_quiver {
+  name "Quiver tree"
+  model deco_quiver
+  tool chop
+  min_power 1
+  respawn_hours 96
+  stump_model stump_quiver
+  grounds sand dust grass forest rock mud snow rubble
+  hp 9
+  yield fiber 1
+  finish log 2
+  finish stick 2
+}

@@ -199,6 +199,9 @@ typedef struct container { u8 used, slots, looted, kind; u32 owner; item_stack s
 /* kind 0 piece, 1 world loot, 2 corpse: owner is a creature, or NONE32 for what a dead player left, which alone uses pos (saved),
  * body (not saved) and player (whose it was: only they may open it unless rules.pvp). BODY_LOOT owner = container index */
 
+/* gone: 1 felled or taken, what is left of it stands (a stump). 2 cleared away, nothing stands: it was in the way of
+ * what somebody built. Either comes back by the same rule */
+enum { NODE_FELLED = 1, NODE_CLEARED = 2 };
 typedef struct node_state { float hp; float respawn; u32 body; u8 gone; } node_state;   /* parallel to layout.nodes */
 
 typedef enum creature_mode { CM_IDLE, CM_WANDER, CM_ALERT, CM_CHASE, CM_ATTACK, CM_FLEE, CM_SEARCH, CM_RAID, CM_DEAD } creature_mode;
@@ -339,6 +342,7 @@ typedef struct sim {
     link links[MAX_LINKS]; int link_top;
     container containers[MAX_CONTAINERS]; int container_top; /* the first layout.loot_count belong to the world's loot spawns */
     node_state nodes[MAX_NODES];
+    int nodes_known;                       /* as many of the layout's nodes the game has seen: a loaded one may be older than the trees behind them */
     creature creatures[MAX_CREATURES];
     drop drops[MAX_DROPS];
     projectile projectiles[MAX_PROJECTILES];

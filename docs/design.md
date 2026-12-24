@@ -194,9 +194,33 @@ Version 1 still loads: its player is person 0 and owns everything built, the sec
 says is checked and mended (`mend_people`); `tests/test_rules.c` and `tests/test_save.c` damage files of all three
 versions, with the sums made right, and play what is let in. The file holds the secret: it is not for clients.
 
+Trees and rocks: the `NODE` chunk holds only those that are not as the map makes them (felled, cleared, damaged), each
+with its number in the layout, its kind and its place; a record whose number no longer fits is found by its place.
+Version 4 ends the chunk with the count of nodes the world had when it was written. A file without that count (versions
+1 to 3, and a version 4 from before the count) knew the nodes in front of the trees of the woods only. After loading,
+every node behind the count that stands in or through something built is cleared away (`nodes_cover_all`,
+`NODE_CLEARED`: no stump, no body, back after its usual time once nothing is built there), so that a later version
+never grows a tree into a house.
+
 ## World
 Right-handed, y up, metres. The region spans -2048..2048 on x and z, sea level is y = 0. Yaw 0 looks down -z and grows to the left.
 A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each.
+
+Whatever looks like a tree is one. The layout's nodes come in two parts: first what the map scatters and sets down
+(`nature` and the steps before `woods` in `populate.c`, 28,600 to 31,200 on ten seeds), then the trees of the woods
+(`wood_count`, 31,000 to 36,000): the tall kinds of the decoration (`decor_trees` in `decor.c`) from about head height
+on, each where the decoration had it, less those on roads and yards, in or against a prop, a loot spot or another node,
+and within 3 m of where one arrives. The second part is always behind the first, so that a node's number in an older
+world keeps its meaning; `tests/test_world.c` holds the first part of three seeds to what it was. A new kind of node
+goes to the end of `nodes.def` without a density, a new model to the end of `models.def`, or the first part changes.
+What is left of the decoration is undergrowth: bushes, saplings, grass. `MAX_NODES` is 98,304; the scatter is still
+thinned against `OLD_NODES`. The client draws the trees of the woods as it drew that decoration: in a ring of their own
+with the reach and the colours of the tall decoration (`RING_WOOD` in `visual.c`), counted against its budget.
+
+What a tree or a rock gives goes to the bag as far as one can carry it (`carry_max`); the rest lies there as a pile
+(`give` in `nodes.c`), so that a big tree never loads anybody beyond the limit. A pile is fetched load by load: E takes
+what one has room for, and one more piece whatever it weighs (`take_drop` in `player.c`), so that a single heavy thing
+can always be taken. Crafting, crates and trade still load a player as far as they like.
 
 ## Building module
 - Grid module 3 x 3 m, storey height 3 m.

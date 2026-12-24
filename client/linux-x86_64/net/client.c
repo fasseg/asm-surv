@@ -406,7 +406,7 @@ static void thing_apply(client *cl, int kind, const net_thing *m) {
     default: {
         if (i >= (u32)s->layout->node_count) break;
         const node_spawn *const at = &s->layout->nodes[i];
-        node_body(s, i, m->used && m->node.gone);
+        node_body(s, i, m->used ? m->node.gone : 0);
         s->nodes[i].hp = m->used ? m->node.hp : maxf(s->c->nodes[at->type].hp * at->scale, 0.1f);
         break;
     }

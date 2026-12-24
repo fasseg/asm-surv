@@ -620,6 +620,8 @@ static int bag_full(void) {
     for (int i = 0; i < BAG_SLOTS; i++) free_slots += stack_empty(&S->players[0].bag[i]);
     return free_slots < 4 || S->players[0].carry_weight > S->players[0].carry_max;
 }
+/* What a tree or a rock gives beyond what one can carry lies there: no use working on with no room for one more */
+static int no_room(int item) { return bag_full() || S->players[0].carry_max - S->players[0].carry_weight < C->items[item].stats.v[STAT_weight]; }
 
 /* The usable tool in the bag for a node: slot, -1 for bare hands, -2 for none */
 static int kit_slot(const node_def *d) {
@@ -680,10 +682,10 @@ static void gather(int item, int count, int type) {
             if (kit_slot(d) == -2) stuck("%s is no good for %s", C->items[which].id, d->id);
         }
     }
-    if (bag_full()) go_base();
+    if (no_room(item)) go_base();
     doing = ACT_GATHER;
     const int target = mode == NOW ? count : maxi(count, demand[item]), before = bag_count(item);
-    while (bag_count(item) - before < target && !bag_full()) {
+    while (bag_count(item) - before < target && !no_room(item)) {
         int best = -1;
         float score = INF;
         for (int i = 0; i < S->layout->node_count; i++) {

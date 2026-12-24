@@ -512,8 +512,10 @@ int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, ve
 
 /* --- streaming --- */
 typedef enum static_kind { STATIC_PROP, STATIC_NODE, STATIC_KINDS } static_kind;
-enum { RINGS = 3 };                                            /* by size: small things disappear sooner */
-static const float ring_reach[RINGS] = { 0.16f, 0.5f, 1.0f };  /* share of the view distance */
+enum { RINGS = 4, RING_WOOD = 3 };                             /* by size: small things disappear sooner. The last: the trees of the woods */
+static const float ring_reach[RINGS] = { 0.16f, 0.5f, 1.0f, 1.0f };  /* share of the view distance */
+#define WOOD_REACH 560                                         /* the woods and the undergrowth between them end together */
+static_assert(2 * (int)WORLD_HALF / CELLS == DECOR_CELL, "the layout makes its trees from the squares the decoration is drawn in");
 
 enum { DECOR_SETS = 2, DECOR_MAX = 384, DECOR_SLOTS = 36000 };                      /* young trees and bushes, small things */
 typedef struct spot { float x, z; } spot;
@@ -540,15 +542,27 @@ static int ring_of(int model, float scale) {
     return size < 0.9f ? 0 : size < 3.0f ? 1 : 2;
 }
 
+static u32 plant_tint(u32 h) {
+    /* Slight colour variation keeps woods from looking stamped, a few plants are withering */
+    const int dry = (h >> 16 & 15) < 3 ? 30 : 0;
+    const u32 r = 222 + (h & 31), g = 222 + (h >> 5 & 31) - (u32)dry, b = 218 + (h >> 10 & 31) - (u32)dry * 2;
+    return 0x80000000u | b << 16 | g << 8 | r;
+}
+
+/* Slight colour variation keeps forests from looking stamped. The woods keep the colours they had as undergrowth, a
+ * few of them withering, which no stump does */
+static u32 node_tint(u32 i, int stump) {
+    const u32 h = hash_u32(i * 7919 + 13);
+    const u32 r = 226 + (h & 29), g = 226 + (h >> 5 & 29), b = 222 + (h >> 10 & 29);
+    return node_ring[i] == RING_WOOD && !stump ? plant_tint(h) : 0x80000000u | b << 16 | g << 8 | r;
+}
+u32 stream_node_tint(u32 i) { return node_tint(i, 0); }
 static vis node_create(u32 i) {
     const node_spawn *n = &world->layout->nodes[i];
     const node_def *d = &world->c->nodes[n->type];
     const int gone = world->nodes[i].gone || node_down[i];
-    if (gone && d->stump_model == NONE16) return (vis){ 0 };
-    /* Slight colour variation keeps forests from looking stamped */
-    const u32 h = hash_u32(i * 7919 + 13);
-    const u32 r = 226 + (h & 29), g = 226 + (h >> 5 & 29), b = 222 + (h >> 10 & 29);
-    return vis_create_content(gone ? d->stump_model : d->model, n->pos, n->yaw, n->scale, 0x80000000u | b << 16 | g << 8 | r);
+    if (gone && (d->stump_model == NONE16 || world->nodes[i].gone == NODE_CLEARED)) return (vis){ 0 };
+    return vis_create_content(gone ? d->stump_model : d->model, n->pos, n->yaw, n->scale, node_tint(i, gone));
 }
 
 static void bucket(static_kind kind, int ring, u32 count, const u8 *rings, const u16 *cells) {
@@ -587,7 +601,7 @@ void stream_reset(const sim *s) {
     static u16 cells[MAX_NODES];
     const world_layout *l = s->layout;
     for (int i = 0; i < l->node_count; i++) {
-        rings[i] = (u8)ring_of(s->c->nodes[l->nodes[i].type].model, l->nodes[i].scale);
+        rings[i] = (u8)(i >= l->node_count - l->wood_count ? RING_WOOD : ring_of(s->c->nodes[l->nodes[i].type].model, l->nodes[i].scale));
         cells[i] = (u16)cell_of(l->nodes[i].pos);
         node_ring[i] = rings[i];
     }
@@ -611,7 +625,10 @@ static void cell_set(int ring, int cell, int on) {
     const u32 *f = cell_first[STATIC_NODE][ring];
     for (u32 i = f[cell]; i < f[cell + 1]; i++) {
         const u32 n = cell_items[STATIC_NODE][ring][i];
+        /* The woods count as the decoration they were: what is only to look at makes room for them */
+        if (ring == RING_WOOD && !on) decor_used -= node_vis[n].count;
         if (on) node_vis[n] = node_create(n); else vis_free(&node_vis[n]);
+        if (ring == RING_WOOD && on) decor_used += node_vis[n].count;
     }
     f = cell_first[STATIC_PROP][ring];
     for (u32 i = f[cell]; i < f[cell + 1]; i++) {
@@ -622,13 +639,6 @@ static void cell_set(int ring, int cell, int on) {
         else if (look >= 0 && look < MAX_MODELS && g_assets.model_of[look] != NONE16) prop_vis[n] = vis_create(g_assets.model_of[look], p->pos, prop_turn(p), p->scale, TINT_DEFAULT);
         else prop_vis[n] = (vis){ 0 };
     }
-}
-
-static u32 plant_tint(u32 h) {
-    /* Slight colour variation keeps woods from looking stamped, a few plants are withering */
-    const int dry = (h >> 16 & 15) < 3 ? 30 : 0;
-    const u32 r = 222 + (h & 31), g = 222 + (h >> 5 & 31) - (u32)dry, b = 218 + (h >> 10 & 31) - (u32)dry * 2;
-    return 0x80000000u | b << 16 | g << 8 | r;
 }
 
 /* Creepers on the outside of ruined walls */
@@ -710,7 +720,7 @@ void stream_update(const sim *s, vec3 eye, float distance, int everything) {
     /* What is left behind goes first, or a long journey would need room for both ends */
     for (int on = 0; on < 2; on++) for (int k = 0; k < RINGS + DECOR_SETS; k++) {
         const int set = k < RINGS ? -1 : RINGS + DECOR_SETS - 1 - k;                 /* small things first */
-        const float reach = set < 0 ? distance * ring_reach[k] : set ? distance * 0.13f : minf(distance, 560);
+        const float reach = set < 0 ? k == RING_WOOD ? minf(distance, WOOD_REACH) : distance * ring_reach[k] : set ? distance * 0.13f : minf(distance, WOOD_REACH);
         for (int cell = 0; cell < CELL_COUNT; cell++) {
             const float x0 = (float)(cell % CELLS) * CELL_SIZE - WORLD_HALF, z0 = (float)(cell / CELLS) * CELL_SIZE - WORLD_HALF;
             const float dx = maxf(maxf(x0 - eye.x, eye.x - x0 - CELL_SIZE), 0), dz = maxf(maxf(z0 - eye.z, eye.z - z0 - CELL_SIZE), 0);
@@ -728,7 +738,9 @@ void stream_update(const sim *s, vec3 eye, float distance, int everything) {
 
 void stream_node_changed(u32 node) {
     if (!world || !loaded[node_ring[node]][cell_of(world->layout->nodes[node].pos)]) return;
+    if (node_ring[node] == RING_WOOD) decor_used -= node_vis[node].count;
     vis_free(&node_vis[node]);
     node_vis[node] = node_create(node);
+    if (node_ring[node] == RING_WOOD) decor_used += node_vis[node].count;
 }
 void stream_node_down(u32 node, int down) { node_down[node] = down != 0; stream_node_changed(node); }

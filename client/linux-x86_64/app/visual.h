@@ -100,5 +100,6 @@ int rig_bone(const rig *r, const char *name, vec3 pos, quat rot, float scale, ve
 void stream_reset(const sim *s);
 void stream_update(const sim *s, vec3 eye, float distance, int everything);
 void stream_node_changed(u32 node);
+u32 stream_node_tint(u32 node);                             /* the colour it stands in, for what falls in its place */
 void stream_node_down(u32 node, int down);                  /* shown as gone whatever its state says, until taken back */
 void stream_clear(vec3 pos, float radius);                  /* removes decoration where something was built */

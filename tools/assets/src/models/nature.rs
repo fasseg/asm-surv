@@ -31,6 +31,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan("quiver_tree_02", &[], 3500, Affine3A::from_scale(Vec3::splat(2.0)));
         }
         "stump_dead_a" | "stump_dead_b" | "stump_burnt" | "stump_pine_a" | "stump_pine_b" | "stump_palm" | "stump_mangrove" => stump(b, &name.replace("stump", "tree")),
+        // The trees of the woods are the decoration grown tall
+        "stump_fir" | "stump_oak" | "stump_karee_a" | "stump_karee_b" | "stump_taaibos_a" | "stump_quiver" => stump(b, &name.replace("stump", "deco")),
         "deco_shrub" => {
             b.scan_in("shrub_02", &["_a"], 1800, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.6, 0.55, 0.6));
         }
@@ -482,7 +484,7 @@ fn burnt_tree(b: &mut B) {
 /// What is left of a tree: its own foot up to the cut, with pale wood on top.
 fn stump(b: &mut B, tree: &str) {
     // A pine has a thin stem and twigs down to the ground.
-    let pine = tree.contains("pine");
+    let pine = tree.contains("pine") || tree.contains("fir");
     let height = if pine { 0.2 } else { 0.34 };
     let over = |p: Vec3| p.y - height - 0.13 * p.x - 0.05 * p.z;
     let key = |p: Vec3| (p * 2000.0).round().as_ivec3();

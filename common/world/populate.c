@@ -522,10 +522,10 @@ static void nature(builder *b) {
     if (!count) return;
     float *thick = patches(list, count, hash_u32((u32)b->t->seed) + 5000);
     const size_t cells = (size_t)TERRAIN_N * TERRAIN_N;
-    int n = scatter(b, list, count, thick, 1, MAX_NODES);
-    if (n > MAX_NODES) {                                /* thin out everywhere alike instead of stopping halfway */
+    int n = scatter(b, list, count, thick, 1, OLD_NODES);
+    if (n > OLD_NODES) {                                /* thin out everywhere alike instead of stopping halfway */
         for (size_t i = 0; i < cells; i++) b->mask[i] &= (u8)~MASK_THING;
-        n = mini(scatter(b, list, count, thick, (float)MAX_NODES * 0.97f / (float)n, MAX_NODES), MAX_NODES);
+        n = mini(scatter(b, list, count, thick, (float)OLD_NODES * 0.97f / (float)n, OLD_NODES), OLD_NODES);
     }
     b->out->node_count = n;
     free(thick);
@@ -647,6 +647,78 @@ static void first_steps(builder *b) {
     }
 }
 
+/* ---- the woods ----
+ * What grew between the trees to look at is a tree itself where it stands above a man's head: the same plants in the same
+ * places, to fell like any other. After everything else and behind it in the list, so every older node keeps its number. */
+enum { WOOD_CELL = 8, WOOD_N = 4096 / WOOD_CELL, WOOD_MOST = 131072 };
+typedef struct wood_link { int what, next; } wood_link;
+static int wood_cell(float x, float z) { return clampi((int)((z + WORLD_HALF) / WOOD_CELL), 0, WOOD_N - 1) * WOOD_N + clampi((int)((x + WORLD_HALF) / WOOD_CELL), 0, WOOD_N - 1); }
+static float node_reach(const builder *b, const node_spawn *n) {
+    const u16 m = b->c->nodes[n->type].model; float hx, hz;
+    if (m >= b->c->model_count || !b->c->models[m].box_count) return 0;
+    reach_of(b->c->models + m, b->c, &hx, &hz);
+    return maxf(hx, hz) * n->scale;
+}
+static void woods(builder *b) {
+    world_layout *o = b->out;
+    int type[DECOR_COUNT], any = 0;
+    for (int k = 0; k < DECOR_COUNT; k++) { type[k] = decor_trees[k].node ? content_find_node(b->c, decor_trees[k].node) : -1; any |= type[k] >= 0; }
+    if (!any || !o->poi_count) return;
+    /* What is in the way, by squares: ruins, wrecks and crates with their whole footprint, nodes with their place */
+    const int things = o->prop_count + o->loot_count;
+    int *by_node = malloc(sizeof(int) * WOOD_N * WOOD_N), *by_thing = malloc(sizeof(int) * WOOD_N * WOOD_N), *after = malloc(sizeof(int) * WOOD_MOST);
+    solid *feet = malloc(sizeof(solid) * (size_t)(things + 1));
+    node_spawn *found = malloc(sizeof(node_spawn) * WOOD_MOST);
+    wood_link *links = 0; int link_count = 0, link_room = 0, count = 0;
+    if (!by_node || !by_thing || !after || !feet || !found) die("populate: out of memory");
+    for (int i = 0; i < WOOD_N * WOOD_N; i++) by_node[i] = by_thing[i] = -1;
+    for (int i = 0; i < things; i++) {
+        const int loot = i >= o->prop_count; const loot_spawn *q = o->loot + (loot ? i - o->prop_count : 0); const prop *p = o->props + (loot ? 0 : i);
+        const vec3 at = loot ? q->pos : p->pos; const float yaw = loot ? q->yaw : p->yaw, scale = loot ? 1 : p->scale; float hx, hz;
+        const float r = reach_of(b->c->models + (loot ? b->c->loot[q->table].model : p->model), b->c, &hx, &hz) * scale + 1.5f;
+        feet[i] = (solid){ at.x, at.z, hx * scale, hz * scale, sinf(yaw), cosf(yaw) };
+        for (float z = at.z - r; z < at.z + r + WOOD_CELL; z += WOOD_CELL) for (float x = at.x - r; x < at.x + r + WOOD_CELL; x += WOOD_CELL) {
+            if (link_count == link_room && !(links = realloc(links, sizeof *links * (size_t)(link_room = link_room * 2 + 4096)))) die("populate: out of memory");
+            const int cell = wood_cell(minf(x, at.x + r), minf(z, at.z + r));
+            links[link_count] = (wood_link){ i, by_thing[cell] }; by_thing[cell] = link_count++;
+        }
+    }
+    for (int i = 0; i < o->node_count; i++) { const int cell = wood_cell(o->nodes[i].pos.x, o->nodes[i].pos.z); after[i] = by_node[cell]; by_node[cell] = i; }
+    const int old = o->node_count;
+    const vec3 home = o->pois[0].pos;
+    static decor list[384];
+    for (float z0 = -WORLD_HALF; z0 < WORLD_HALF; z0 += DECOR_CELL) for (float x0 = -WORLD_HALF; x0 < WORLD_HALF; x0 += DECOR_CELL) {
+        const int n = world_decor(b->t, x0, z0, DECOR_CELL, DECOR_TREES, list, COUNT(list));
+        for (int i = 0; i < n && old + count < WOOD_MOST; i++) {
+            const decor *d = list + i;
+            if (type[d->kind] < 0) continue;
+            const node_spawn tree = { (u16)type[d->kind], d->pos, d->yaw, d->scale };
+            const float own = node_reach(b, &tree);
+            const solid s = { d->pos.x, d->pos.z, 0.5f, 0.5f, 0, 1 };
+            /* Nobody arrives inside a tree */
+            int free_ = !on_mask(b, &s, MASK_ROAD | MASK_BUILT) && hypotf(d->pos.x - home.x, d->pos.z - home.z) > 3;
+            const int cell = wood_cell(d->pos.x, d->pos.z);
+            for (int k = by_thing[cell]; k >= 0 && free_; k = links[k].next) free_ = !crosses(&s, feet + links[k].what, links[k].what >= o->prop_count ? 0.65f : 0.4f);
+            for (int dz = -1; dz <= 1 && free_; dz++) for (int dx = -1; dx <= 1 && free_; dx++) {
+                const int cx = cell % WOOD_N + dx, cz = cell / WOOD_N + dz;
+                if (cx < 0 || cz < 0 || cx >= WOOD_N || cz >= WOOD_N) continue;
+                for (int k = by_node[cz * WOOD_N + cx]; k >= 0 && free_; k = after[k]) {
+                    const node_spawn *q = k < old ? o->nodes + k : found + (k - old);
+                    free_ = hypotf(q->pos.x - d->pos.x, q->pos.z - d->pos.z) > 0.9f + own + node_reach(b, q);
+                }
+            }
+            if (!free_) continue;
+            found[count] = tree; after[old + count] = by_node[cell]; by_node[cell] = old + count++;
+        }
+    }
+    /* More than there is room for: thinned out everywhere alike */
+    const float keep = (float)(MAX_NODES - old) * 0.97f / (float)maxi(count, 1);
+    for (int i = 0; i < count && o->node_count < MAX_NODES; i++)
+        if (keep >= 1 || (float)(hash_u32((u32)i * 2654435761u + (u32)b->t->seed) >> 8) < keep * 16777216.f) o->nodes[o->node_count++] = found[i];
+    o->wood_count = o->node_count - old;
+    free(by_node); free(by_thing); free(after); free(feet); free(found); free(links);
+}
+
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
@@ -679,6 +751,7 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     outcrops(b);
     leftovers(b);
     first_steps(b);
+    woods(b);
     free(mask); free(b); free(plan);
 }
 

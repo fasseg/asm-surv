@@ -220,7 +220,7 @@ static void test_counts(void) {
     in_range("research", c.research_count, 85, 120);
     in_range("pieces", c.piece_count, 85, 110);
     in_range("creatures", c.creature_count, 10, 10);
-    in_range("nodes", c.node_count, 33, 45);
+    in_range("nodes", c.node_count, 33, 52);
     in_range("loot tables", c.loot_count, 14, 30);
     for (int i = 0; i < WEAR_COUNT; i++) in_range(wear_slot_names[i], wear[i], 4, 14);
     for (int i = 0; i < ERA_COUNT; i++) in_range(era_names[i], eras[i], 12, 30);

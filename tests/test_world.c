@@ -84,6 +84,57 @@ static u8 *walkable_from_start(const terrain *t, const poi *start) {
     free(queue); return seen;
 }
 
+/* The trees of the woods stand behind everything older in the list, which is what it was before they were trees: a
+ * world somebody plays in keeps every node it had, with its number. They are what the decoration of their kind and
+ * size was, no two in one place, none on a road, and the list has room to spare. */
+static void check_woods(const terrain *t, const world_layout *l, u64 seed) {
+    static const struct { u64 seed; int count; u32 types, places, turns; } was[] = { { 1, 30300, 0x9ce9cf11, 0x25be88d5, 0x12749463 }, { 2, 31244, 0x6f794070, 0xb307c3b0, 0x48dccfd7 },
+                                                                               { 7, 29220, 0x3a43f84f, 0xe60f1891, 0xa3922069 } };
+    const int old = l->node_count - l->wood_count;
+    u64 types = 7, places = 7, turns = 7;
+    for (int i = 0; i < old; i++) { const node_spawn *n = l->nodes + i; types = hash_bytes(&n->type, 2, types); places = hash_bytes(&n->pos, 12, places); turns = hash_bytes(&n->yaw, 8, turns); }
+    for (size_t k = 0; k < COUNT(was); k++) if (was[k].seed == seed)
+        CHECK(old == was[k].count && (u32)types == was[k].types && (u32)places == was[k].places && (u32)turns == was[k].turns, "seed %llu: the %d older nodes are not the ones they were: %08x %08x %08x",
+              (unsigned long long)seed, old, (u32)types, (u32)places, (u32)turns);
+    printf("  %d trees of the woods behind %d older nodes: %d of %d places taken\n", l->wood_count, old, l->node_count, MAX_NODES);
+    CHECK(l->wood_count > 20000 && l->node_count < MAX_NODES * 4 / 5 && old < OLD_NODES, "%d trees of the woods, %d nodes", l->wood_count, l->node_count);
+    int kind_of[MAX_NODE_DEFS], per_kind[DECOR_COUNT] = { 0 };
+    for (int i = 0; i < MAX_NODE_DEFS; i++) kind_of[i] = -1;
+    for (int k = 0; k < DECOR_COUNT; k++) if (decor_trees[k].node) {
+        const int type = content_find_node(&con, decor_trees[k].node);
+        CHECK(type >= 0 && con.nodes[type].tool == TOOL_CHOP && !con.nodes[type].pickup && con.nodes[type].stump_model < con.model_count && con.models[con.nodes[type].model].box_count
+              && !strcmp(con.models[con.nodes[type].model].id, decor_models[k]), "%s is no tree to fell that looks like %s", decor_trees[k].node, decor_models[k]);
+        if (type >= 0) kind_of[type] = k;
+    }
+    enum { SIDE = 512 };
+    int *first = malloc(sizeof(int) * SIDE * SIDE), *next = malloc(sizeof(int) * MAX_NODES), close = 0, rubble = 0, small = 0;
+    for (int i = 0; i < SIDE * SIDE; i++) first[i] = -1;
+    #define SQUARE(p, dx, dz) (clampi((int)(((p).z + WORLD_HALF) / 8) + (dz), 0, SIDE - 1) * SIDE + clampi((int)(((p).x + WORLD_HALF) / 8) + (dx), 0, SIDE - 1))
+    for (int i = 0; i < l->node_count; i++) { const int c = SQUARE(l->nodes[i].pos, 0, 0); next[i] = first[c]; first[c] = i; }
+    for (int i = old; i < l->node_count; i++) {
+        const node_spawn *n = l->nodes + i; const int k = kind_of[n->type];
+        if (k < 0) { CHECK(0, "%s among the trees of the woods", con.nodes[n->type].id); continue; }
+        per_kind[k]++; small += n->scale < decor_trees[k].least;
+        rubble += t->splat[(int)((n->pos.z + WORLD_HALF) / TERRAIN_STEP + 0.5f) * TERRAIN_N + (int)((n->pos.x + WORLD_HALF) / TERRAIN_STEP + 0.5f)] >> 28 > 2;
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) for (int o = first[SQUARE(n->pos, dx, dz)]; o >= 0; o = next[o])
+            close += o != i && hypotf(l->nodes[o].pos.x - n->pos.x, l->nodes[o].pos.z - n->pos.z) < 0.9f;
+        CHECK(hypotf(n->pos.x - l->pois[0].pos.x, n->pos.z - l->pois[0].pos.z) > 3, "a tree where one arrives");
+    }
+    #undef SQUARE
+    CHECK(!close && !rubble && !small, "trees of the woods: %d within 0.9 m of another node, %d on roads and yards, %d smaller than a tree", close, rubble, small);
+    for (int k = 0; k < DECOR_COUNT; k++) if (decor_trees[k].node) { printf("  %-16s %d\n", decor_trees[k].node, per_kind[k]); CHECK(per_kind[k] > 100, "%d of %s", per_kind[k], decor_trees[k].node); }
+    free(first); free(next);
+    /* What is left to look at is undergrowth: nothing of a tree's size */
+    static decor list[384];
+    int left = 0, trees = 0;
+    for (float z = -WORLD_HALF; z < WORLD_HALF; z += DECOR_CELL) for (float x = -WORLD_HALF; x < WORLD_HALF; x += DECOR_CELL) {
+        const int n = world_decor(t, x, z, DECOR_CELL, DECOR_TALL, list, 384);
+        for (int i = 0; i < n; i++) left += decor_trees[list[i].kind].node && list[i].scale >= decor_trees[list[i].kind].least;
+        trees += world_decor(t, x, z, DECOR_CELL, DECOR_TREES, list, 384);
+    }
+    CHECK(!left && trees >= l->wood_count && trees < l->wood_count * 5 / 4, "%d trees are left to look at; %d grew, %d stand", left, trees, l->wood_count);
+}
+
 static u32 check_world(u64 seed, int pictures) {
     terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
     const double a = now(); terrain_generate(t, seed); const double b = now(); world_populate(l, t, &con); const double c = now();
@@ -189,6 +240,7 @@ static u32 check_world(u64 seed, int pictures) {
         u32 hit; if (phys_sphere(p, v3_add(s->pos, v3(0, 0.6f, 0)), 0.3f, BODY_SOLID, &hit, 1)) CHECK(0, "%s inside %s", d->id, con.models[l->props[phys_get(p, hit)->owner].model].id);
     }
     if (pictures) for (int i = 0; i < con.node_count; i++) printf("  %-18s %d\n", con.nodes[i].id, per_kind[i]);
+    check_woods(t, l, seed);
     /* A walker gets out of the start, and through the door of every house. */
     int doors = 0, open = 0;
     for (int i = 0; i < l->prop_count; i++) {

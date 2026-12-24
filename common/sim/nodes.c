@@ -13,7 +13,7 @@ void node_add_body(sim *s, u32 node) {
     const node_def *const d = def_of(s, node);
     const u16 model = n->gone ? d->stump_model : d->model;
     n->body = PHYS_NONE;
-    if (model >= s->c->model_count) return;
+    if (model >= s->c->model_count || n->gone == NODE_CLEARED) return;
     const model_def *const m = &s->c->models[model];
     n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, &s->c->boxes[m->box_first], m->box_count);
 }
@@ -50,12 +50,27 @@ static void deplete(sim *s, u32 who, u32 node) {
     sim_emit_by(s, who, EV_NODE_GONE, s->layout->nodes[node].pos, node, s->layout->nodes[node].type, 0);
 }
 
-/* Fractions become chances, so the average is exact. */
-static void give(sim *s, u32 who, const amount *list, int n, float factor) {
+/* Fractions become chances, so the average is exact. What is more than he can carry stays lying where it was cut, to be
+ * fetched: a big tree is more wood than one man's load, and nobody crawls home for having felled it. He is told when
+ * his load is full and, with `last`, when the tree is down */
+static void give(sim *s, u32 who, u32 node, const amount *list, int n, float factor, int last) {
+    player *const p = &s->players[who];
+    const vec3 foot = s->layout->nodes[node].pos, lies = v3(lerpf(foot.x, p->body.pos.x, 0.5f), maxf(foot.y, p->body.pos.y) + 0.4f, lerpf(foot.z, p->body.pos.z, 0.5f));
     for (int i = 0; i < n; i++) {
         if (!list[i].count || list[i].item >= s->c->item_count) continue;
         const int k = (int)((float)list[i].count * factor + rng_f(&s->rng));
-        if (k > 0) player_give(s, who, stack_make(s->c, list[i].item, k, 50));
+        if (k <= 0) continue;
+        item_stack st = stack_make(s->c, list[i].item, k, 50);
+        item_stats of;
+        stack_stats(s->c, &st, &of);
+        const float each = of.v[STAT_weight], spare = p->carry_max - p->carry_weight;
+        const int fits = each > 0 ? clampi((int)(spare / each + 1e-3f), 0, st.count) : st.count;
+        item_stack rest = st;
+        st.count = fits; rest.count -= fits;
+        if (fits) { player_give(s, who, st); p->carry_weight += each * (float)fits; }   /* the weight is added up once a tick: the next of the list comes before that */
+        if (!rest.count) continue;
+        drop_spawn(s, rest, lies, v3(0, 0, 0));
+        if (spare >= each || last) sim_message(s, who, "You carry all you can. The rest lies there to be fetched");
     }
 }
 
@@ -91,8 +106,8 @@ int node_pick(sim *s, u32 who, u32 node) {
         return 0;
     }
     deplete(s, who, node);
-    give(s, who, d->yield, 4, 1);
-    give(s, who, d->finish, 3, 1);
+    give(s, who, node, d->yield, 4, 1, 1);
+    give(s, who, node, d->finish, 3, 1, 1);
     skill_gain(s, who, SKILL_GATHERING, 0.15f);
     return 1;
 }
@@ -115,11 +130,11 @@ void node_hit(sim *s, u32 who, u32 node, const item_stats *tool, vec3 at) {
     const float dealt = minf(power, n->hp); /* the last blow yields only for what was left */
     n->hp -= power;
     sim_emit_by(s, who, EV_HIT_NODE, at, node, type, power);
-    give(s, who, d->yield, 4, dealt * gather_bonus(s, who));
+    give(s, who, node, d->yield, 4, dealt * gather_bonus(s, who), 0);
     skill_gain(s, who, SKILL_GATHERING, 0.12f);
     if (n->hp > 0) return;
     deplete(s, who, node);
-    give(s, who, d->finish, 3, gather_bonus(s, who));
+    give(s, who, node, d->finish, 3, gather_bonus(s, who), 1);
 }
 
 /* No plant and nothing to pick up stays where a floor or a wall stands now, up to the height of a man's chest: reeds
@@ -141,8 +156,33 @@ void nodes_cover(sim *s, u32 at) {
     for (int i = 0; i < n; i++) near[i] = phys_get(s->phys, near[i])->owner;       /* covering one changes the bodies */
     for (int i = 0; i < n; i++) cover(s, near[i]);
 }
-/* After loading: an older save may have a base where this version put something to pick up */
-void nodes_cover_all(sim *s) { for (int i = 0; i < s->layout->node_count; i++) cover(s, (u32)i); }
+/* Whether a tree or a rock stands in something built: in a room, or with its crown through the roof */
+static int through_built(const sim *s, u32 node) {
+    const node_def *const d = def_of(s, node);
+    const node_spawn *const at = &s->layout->nodes[node];
+    if (d->model >= s->c->model_count || !s->c->models[d->model].box_count) return 0;
+    float tall = s->c->models[d->model].height * at->scale * 1.25f, wide = 0.3f * tall;      /* the box is the trunk only */
+    for (int k = 0; k < DECOR_COUNT; k++) if (decor_trees[k].node && !strcmp(decor_trees[k].node, d->id)) { tall = decor_trees[k].tall * at->scale; wide = 0.6f * decor_trees[k].wide * at->scale; }
+    wide = clampf(wide, 0.8f, 1.8f);
+    const box space = { { 0, tall * 0.5f, 0 }, { wide, tall * 0.5f, wide } };
+    u32 on[1];
+    return phys_overlap(s->phys, at->pos, 0, &space, 1, BODY_BIT(BODY_PIECE), 0, on, 1) > 0;
+}
+/* A tree or a rock the game has not seen before may stand where somebody has built since. It is cleared away without
+ * a stump, and comes back when what is built there is gone */
+static void clear_away(sim *s, u32 node) {
+    node_state *const n = &s->nodes[node];
+    if (n->gone || !through_built(s, node)) return;
+    if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
+    *n = (node_state){ .respawn = def_of(s, node)->respawn_hours * HOUR_SECONDS, .body = PHYS_NONE, .gone = NODE_CLEARED };
+}
+/* After loading: an older save may have a base where this version put something to pick up, or grew a tree */
+void nodes_cover_all(sim *s) {
+    const int count = s->layout->node_count;
+    for (int i = clampi(s->nodes_known, 0, count); i < count; i++) clear_away(s, (u32)i);
+    s->nodes_known = count;
+    for (int i = 0; i < count; i++) cover(s, (u32)i);
+}
 
 void nodes_tick(sim *s) {
     const int count = s->layout->node_count, chunk = (count + SWEEP - 1) / SWEEP, first = (int)(s->tick % SWEEP) * chunk;
@@ -152,11 +192,12 @@ void nodes_tick(sim *s) {
         if (!n->gone || def_of(s, (u32)i)->respawn_hours <= 0) continue; /* 0 hours: gone for good */
         n->respawn -= dt;
         if (n->respawn > 0) continue;
-        /* Not inside a base, and not on top of anybody */
+        /* Not inside a base, no crown through a roof, and not on top of anybody */
         const vec3 pos = s->layout->nodes[i].pos;
         u32 near[1];
-        if (player_near(s, pos, 15) || phys_sphere(s->phys, pos, 3, BODY_BIT(BODY_PIECE), near, 1) > 0) { n->respawn = 30; continue; }
+        if (player_near(s, pos, 15) || phys_sphere(s->phys, pos, 3, BODY_BIT(BODY_PIECE), near, 1) > 0 || through_built(s, (u32)i)) { n->respawn = 30; continue; }
         if (n->body != PHYS_NONE) phys_remove(s->phys, n->body);
+        n->body = PHYS_NONE;
         n->gone = 0;
         n->respawn = 0;
         n->hp = full_hp(s, (u32)i);

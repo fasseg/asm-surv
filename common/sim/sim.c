@@ -287,6 +287,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     }
     s->container_top = w->loot_count;
     for (int i = 0; i < w->node_count; i++) s->nodes[i].hp = maxf(c->nodes[w->nodes[i].type].hp * w->nodes[i].scale, 0.1f);
+    s->nodes_known = w->node_count;
     place_core(s);
     add_bodies(s);
     player_start(s, 0);

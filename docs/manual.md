@@ -13,7 +13,7 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 1. **Search the camp.** Four containers stand around the tents. Open them with E.
 2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre. A small dot marks everything you can take (Settings, Display, Mark things to pick up). You need not aim exactly, and what lies at your feet can always be taken. Bare hands also break sticks off a dead tree with E, until half of it is gone. The start area holds enough for a hatchet, a pickaxe and a fire.
 3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands and a torch in place 1.
-4. **Fell two or three trees.** Hold the left mouse button. A Dead tree gives about 16 logs. Split logs into planks at C (1 log makes 2 planks).
+4. **Fell two or three trees.** Hold the left mouse button. Everything that looks like a tree can be felled and names itself when you stand before it; what does not is undergrowth. A Dead tree gives about 16 logs, a Pine about 20, an Old pine up to 34, a Young pine 4 to 10, a Young oak 8 to 15, a Karee 4 to 12; a Taaibos or a Quiver tree gives sticks or fibre and a log or two. What you cannot carry lies at the stump as a pile: E takes as much of it as you have room for, so fetch it in loads. Split logs into planks at C (1 log makes 2 planks).
 5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20.
 6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Make a Water bag at C (8 plant fibre, 1 stick), take it in your hand and press E at a pond: each bag carries 4 Dirty water. Boil it at the campfire into Clean water. The sea is salt. Without water near, press 4 Wild roots (from ferns) into Dirty water at C. Berries, roots and coconuts also contain water.
 7. **A hut for the night.** The table shows a small one with two modules. No research needed.
@@ -26,7 +26,7 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 | Wooden doorway and Wooden door | 1 each | 9 planks, 1 rope |
 | Wooden floor, used as a flat roof | 2 | 12 planks |
 
-That is 36 logs with the planks. Build as you go, because 36 logs weigh more than you can carry. Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
+That is 36 logs with the planks: two grown pines, or five or six young trees. Build as you go, because 36 logs weigh more than you can carry (a log is 1.5 kg, so about 26 fit in empty hands). Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
 
 The inventory, crafting and building windows do **not** pause the game. The Esc menu does.
 
@@ -49,7 +49,7 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 - An infection below 25 heals by itself if food and water are above 40 and toxins below 30. Above that it only grows. Treat it early.
 - Without clothes you are comfortable between about 15 and 33 °C. **Every point of cold protection moves the lower limit down by one degree**, heat protection moves the upper one up. Example: the four pieces Fur hood, Fur coat, Hide trousers and Hide boots give about 26, so they hold to about -11 °C while you are dry and out of the wind.
 - Food spoils, shown by a small bar. Stale food may infect you. A powered Refrigerator stops the clock.
-- You can carry 40 kg, more with a pack: Back basket 10, Hide pack 18, Large backpack 30. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run.
+- You can carry 40 kg, more with a pack: Back basket 10, Hide pack 18, Large backpack 30. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run. Trees, rocks and piles on the ground never load you beyond 100 %: what does not fit stays lying there. Crates, crafting and single heavy things can.
 
 **Sitting.** E on a chair sits down, any step gets up again. While you sit, sleep or wave, you see yourself from outside.
 

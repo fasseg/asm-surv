@@ -994,14 +994,27 @@ model outcrop_c {
 }
 
 # decoration without collision, see common/world/decor.c
-model deco_fir {}
-model deco_oak {}
-model deco_karee_a {}
-model deco_karee_b {}
+# the tall ones have a stem: grown above a man's head they are trees to fell (nodes.def), below it nothing collides with them
+model deco_fir {
+  box 0 2.1 0 0.12 2.1 0.12
+}
+model deco_oak {
+  box 0 2.2 0 0.3 2.2 0.3
+}
+model deco_karee_a {
+  box 0 1.1 0 0.34 1.1 0.34
+}
+model deco_karee_b {
+  box 0 0.75 0 0.3 0.75 0.3
+}
 model deco_karee_c {}
-model deco_taaibos_a {}
+model deco_taaibos_a {
+  box 0 0.75 0 0.28 0.75 0.28
+}
 model deco_taaibos_b {}
-model deco_quiver {}
+model deco_quiver {
+  box 0 1.1 0 0.2 1.1 0.2
+}
 model deco_shrub {}
 model deco_roots {}
 model deco_stump {}
@@ -1245,3 +1258,22 @@ model link_track_long {}
 model link_leg {}
 model link_band {}
 model link_chevron {}
+# stumps of the trees of the woods. Last in the file: older worlds know the models above by their place in it
+model stump_fir {
+  box 0 0.1 0 0.1 0.1 0.1
+}
+model stump_oak {
+  box 0 0.17 0 0.3 0.17 0.3
+}
+model stump_karee_a {
+  box 0 0.17 0 0.3 0.17 0.3
+}
+model stump_karee_b {
+  box 0 0.17 0 0.26 0.17 0.26
+}
+model stump_taaibos_a {
+  box 0 0.17 0 0.24 0.17 0.24
+}
+model stump_quiver {
+  box 0 0.17 0 0.2 0.17 0.2
+}

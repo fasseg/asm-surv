@@ -312,7 +312,7 @@ void proto_thing_x(bitio *b, int kind, net_thing *t, const content *c) {
         break;
     }
     case TK_DROP: t->drop.used = 1; proto_stack_x(b, &t->drop.stack, c); vec_x(b, &t->drop.pos); if (!b->writing && stack_empty(&t->drop.stack)) b->bad = 1; break;
-    default: F(t->node.hp); BITS_FLAG(b, t->node.gone); break;
+    default: F(t->node.hp); BITS_UINT(b, t->node.gone, 0, NODE_CLEARED); break;
     }
 }
 

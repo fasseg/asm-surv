@@ -398,6 +398,9 @@ static void write_nodes(io *f, sim *s) {
         node_spawn *const at = &s->layout->nodes[i];
         X(i); X(at->type); X(at->pos.x); X(at->pos.z); X(s->nodes[i].hp); X(s->nodes[i].respawn); X(s->nodes[i].gone);
     }
+    /* How many nodes this world had: what a later version grows behind them is new to whatever was built here */
+    u32 known = (u32)s->layout->node_count;
+    X(known);
 }
 
 static int same_place(const node_spawn *n, u16 type, float x, float z) { return n->type == type && fabsf(n->pos.x - x) < 0.05f && fabsf(n->pos.z - z) < 0.05f; }
@@ -412,13 +415,17 @@ static void read_nodes(io *f, sim *s) {
         u16 type = NONE16;
         float x = 0, z = 0;
         node_state state = { .body = PHYS_NONE };
-        X(i); below(f, (u32)i, MAX_NODES); content_id(f, T_NODE, &type); F(x); F(z); F(state.hp); F(state.respawn); X(state.gone);
+        X(i); below(f, (u32)i, MAX_NODES); content_id(f, T_NODE, &type); F(x); F(z); F(state.hp); F(state.respawn); X(state.gone); below(f, state.gone, NODE_CLEARED + 1);
         if (f->bad) return;
         /* New node kinds shift the list, the place still tells which one it was */
         if (i >= w->node_count || !same_place(&w->nodes[i], type, x, z)) for (i = 0; i < w->node_count && !same_place(&w->nodes[i], type, x, z); i++) {}
         if (i < w->node_count) s->nodes[i] = state; else lost++;
     }
     if (lost) log_msg("save: %d changed trees and rocks are not in this world any more", lost);
+    /* Files from before the woods were trees end here: they knew the nodes in front of those */
+    u32 known = (u32)(w->node_count - w->wood_count);
+    if (f->version >= 4 && f->at < f->size) { X(known); below(f, known, MAX_NODES + 1); }
+    s->nodes_known = mini((int)known, w->node_count);
 }
 
 /* --- ids --- */

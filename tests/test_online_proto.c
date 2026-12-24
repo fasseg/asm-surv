@@ -466,7 +466,7 @@ static void test_fuzz(int rounds) {
             if (t->used && kind == K_THING + TK_LINK) CHECK(t->link.a < MAX_DEVICES && t->link.b < MAX_DEVICES && t->link.kind < 3);
             if (t->used && kind == K_THING + TK_BOX) CHECK(t->box.slots <= CONTAINER_SLOTS && t->box.kind < 3 && isfinite(t->box.pos.x) && (t->box.player == NOBODY || t->box.player < MAX_PEOPLE));
             if (t->used && kind == K_THING + TK_DROP) CHECK(!stack_empty(&t->drop.stack) && t->drop.stack.item < C.item_count && isfinite(t->drop.pos.x + t->drop.pos.y + t->drop.pos.z));
-            if (t->used && kind == K_THING + TK_NODE) CHECK(isfinite(t->node.hp) && t->node.gone < 2);
+            if (t->used && kind == K_THING + TK_NODE) CHECK(isfinite(t->node.hp) && t->node.gone <= NODE_CLEARED);
         }
         if (kind == K_SHOTS) { CHECK(back.shots.count <= PROTO_SHOTS); for (u32 i = 0; i < back.shots.count; i++) { const net_shot *q = &back.shots.shot[i]; CHECK(q->index < MAX_PROJECTILES && q->kind <= PROJ_FIRE && (q->item == NONE16 || q->item < C.item_count)
                                                                                                                               && (q->owner == NOBODY || q->owner < MAX_PEOPLE) && isfinite(q->pos.x + q->pos.y + q->pos.z + q->vel.x + q->vel.y + q->vel.z)); } }
