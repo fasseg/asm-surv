@@ -47,7 +47,8 @@ plates, frames, sills and rails are modelled around it. A tier whose surfaces ar
 
 What has to hold for every tier:
 
-- A whole tier shares its surfaces (the wood tier has five), no piece has a picture of its own.
+- A whole tier shares its surfaces (wood and scrap have five each), no piece has a picture of its own. Wood is
+  built in `kit.rs`, scrap in `kit/scrap.rs`: its pictures are flat, the ribs of the sheets are modelled.
 - One repeat covers one module of 3 m. Flat faces take their uvs from the place in the piece, so a surface runs on
   from a piece to its neighbour and from a storey to the next. A roof's rows repeat once along its 4.24 m of slope.
 - Boards are cut out of a picture one by one (`Boards` in `kit.rs`; `surface::gaps` finds its dark lines): every
@@ -63,8 +64,10 @@ To add one:
 2. localpipe returns only the colour map's path. `make_building_pieces` with `walls` (and `floors`) set to the
    ids of one or two materials, `pieces: ["wall", "floor"]`, returns a sample GLB that carries all their maps.
    Copy that one file.
-3. `assets ingest-surface <sample.glb> <_wall|_floor> <name> [side 2048] [note] [turn] [rough=P] [gain=R,G,B] [gamma=G]`.
-   `turn` turns the picture a quarter: timber for `plank` needs its grain from top to bottom.
+3. `assets ingest-surface <sample.glb> <_wall|_floor> <name> [side 2048] [note] [turn] [rough=P] [fade=P] [metal=P]
+   [gain=R,G,B] [gamma=G]`. `fade` below 1 takes colour out (rust comes back very orange), `metal` below 1 keeps old
+   steel from going black in the shade, `turn` turns the picture a quarter: timber for `plank` needs its grain from
+   top to bottom.
 4. Look at it: `assets preview wall_wood ... out.pak`, and `assets base wood out.pak [--yaw=D] [--tilt=D] [--inside]`
    for a small house, a deck with stairs and a fence put together on the grid, both for the engine's demo.
 

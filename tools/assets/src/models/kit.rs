@@ -9,11 +9,13 @@
 use std::f32::consts::FRAC_1_SQRT_2;
 
 use cooker::math::Placement;
-use glam::{Quat, Vec2, Vec3, vec2, vec3};
+use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
 use crate::mats::MatId;
 use crate::mb::{B, MeshData, cube_mesh, rx, ry, rz, t};
 use crate::{Error, Result, surface};
+
+mod scrap;
 
 /// Metres one repeat of a surface covers: the width of a piece.
 const MODULE: f32 = 3.0;
@@ -25,6 +27,7 @@ const IN: f32 = 0.038;
 pub fn build(b: &mut B, shape: &str, tier: &str) -> bool {
     match tier {
         "wood" => Wood::get().is_some_and(|w| w.build(b, shape)),
+        "scrap" => scrap::Scrap::get().is_some_and(|s| s.build(b, shape)),
         _ => false,
     }
 }

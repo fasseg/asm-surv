@@ -82,12 +82,14 @@ pub fn tinted(shade: &str, name: &str, tile: f32, like: &str, tint: [f32; 3]) ->
 /// Takes one material out of a GLB of localpipe (`make_building_pieces` writes its materials into the sample it
 /// returns) and keeps it as a surface: colour and relief `side` pixels wide, occlusion with roughness and metal
 /// half of that. `material` is the end of its name in the file. `settings` are those of `made::Look`,
-/// `rough=P` raises roughness to the power P (below 1 dulls), and `turn` turns the picture a quarter clockwise:
-/// planks and timber of the library have their grain from top to bottom.
+/// `rough=P` raises roughness to the power P (below 1 dulls), `fade=P` and `metal=P` keep the share P of the colour
+/// and of the metal, and `turn` turns the picture a quarter clockwise: planks and timber of the library have their
+/// grain from top to bottom.
 pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, settings: &[&str]) -> Result<()> {
-    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| s.starts_with("rough=") || **s == "turn");
+    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| ["rough=", "fade=", "metal=", "turn"].iter().any(|k| s.starts_with(k)));
     let turn = own.contains(&"turn");
-    let rough = own.iter().find(|s| **s != "turn").map_or(Ok(1.0), |s| s[6..].parse::<f32>()).ok().filter(|p| (0.1..=4.0).contains(p)).ok_or_else(|| Error::new("rough=0.1..4"))?;
+    let number = |key: &str| own.iter().find_map(|s| s.strip_prefix(key)).map_or(Ok(1.0), |v| v.parse::<f32>()).ok().filter(|p| (0.1..=4.0).contains(p)).ok_or_else(|| Error::new(format!("{key}0.1..4")));
+    let (rough, fade, metal) = (number("rough=")?, number("fade=")?, number("metal=")?);
     let look = Look::read(&colour)?;
     let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if !ok(name) || !(64..=4096).contains(&side) || !side.is_power_of_two() {
@@ -123,10 +125,18 @@ pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, se
             }
         }
         match *map {
-            "diff" => look.paint(&mut rgb),
+            "diff" => {
+                look.paint(&mut rgb);
+                if fade != 1.0 {
+                    rgb.pixels_mut().for_each(|p| {
+                        let grey = 0.3 * f32::from(p[0]) + 0.6 * f32::from(p[1]) + 0.1 * f32::from(p[2]);
+                        p.0 = p.0.map(|v| (grey + (f32::from(v) - grey) * fade + 0.5) as u8);
+                    });
+                }
+            }
             "arm" => {
                 let table: [u8; 256] = std::array::from_fn(|v| ((v as f32 / 255.0).powf(rough) * 255.0 + 0.5) as u8);
-                rgb.pixels_mut().for_each(|p| p[1] = table[usize::from(p[1])]);
+                rgb.pixels_mut().for_each(|p| (p[1], p[2]) = (table[usize::from(p[1])], (f32::from(p[2]) * metal + 0.5) as u8));
             }
             _ => {}
         }
