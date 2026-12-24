@@ -51,6 +51,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("glow_cyan").sphere(vec3(0.0, 0.072, -0.09), Vec3::splat(0.009), 12);
         }
         "tool_scanner" => scanner(b),
+        "tool_torch" if made(name) => made_torch(b),
         "tool_torch" => torch(b),
         "tool_flashlight" => {
             hold(b, "small_plastic_torch", &[], 9000, ry(180.0), [0.5, 0.42, 0.62], 0.21);
@@ -573,6 +574,37 @@ const TORCH_HEAD: f32 = 0.075;
 fn torch(b: &mut B) {
     haft(b, 0.1, -0.35, 0.0165, "wood");
     b.at(t(0.0, 0.0, TORCH_HEAD), torch_head);
+}
+
+/// The stick was made short and thin: it is drawn out to the length and thickness of the old one.
+fn made_torch(b: &mut B) {
+    const HEAD: f32 = -0.27;
+    let mut hot = Vec::new();
+    for (mat, mut mesh) in crate::scan::parts("tool_torch", &[], 7000) {
+        mesh.transform(&(t(0.0, 0.0, -0.295) * rx(-90.0)));
+        for (p, n) in mesh.pos.iter_mut().zip(&mesh.nrm) {
+            if p.truncate().length() < 0.0145 && p.z > -0.31 {
+                (p.x, p.y) = (p.x * 1.6, p.y * 1.6);
+            } else {
+                (p.x, p.y) = (p.x * 0.82, p.y * 0.82);
+            }
+            if p.z > HEAD {
+                p.z = HEAD + (p.z - HEAD) * (0.1 - HEAD) / (-0.1 - HEAD);
+            } else if p.z < -0.41 {
+                hot.push((*p, *n));
+            }
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    b.mat("ember");
+    for _ in 0..24 {
+        let (p, n) = hot[b.rng.below(hot.len())];
+        let size = b.rng.range(0.0016, 0.0042);
+        b.at(Affine3A::from_rotation_translation(Quat::from_rotation_arc(Vec3::X, n.normalize_or(Vec3::X)), p), |b| {
+            b.sphere(Vec3::ZERO, vec3(0.0011, size, size * 1.5), 7);
+        });
+    }
 }
 
 fn torch_head(b: &mut B) {
