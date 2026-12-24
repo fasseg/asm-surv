@@ -42,6 +42,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tool_sickle" if made(name) => hold_haft(b, name, 6000, ry(-90.0), [0.5, 0.94, 0.74], 0.34, 0.0165, -0.1),
         "tool_sickle" => sickle(b),
         "tool_chainsaw" => chainsaw(b),
+        "tool_scanner" if made(name) => {
+            hold_gun(b, name, 6500, ry(180.0), [0.5, 0.451, 0.625], 0.24, [0.78, 0.7]);
+            b.at(t(0.0, 0.09, 0.0915) * rx(-20.0), |b| {
+                b.mat("plastic_black").cube(Vec3::ZERO, vec3(0.047, 0.034, 0.008), 0.004);
+                b.mat("screen").decal(vec3(0.0, 0.0, 0.0085), vec3(0.041, 0.0, 0.0), vec3(0.0, 0.028, 0.0), screen(0));
+            });
+            b.mat("glow_cyan").sphere(vec3(0.0, 0.072, -0.09), Vec3::splat(0.009), 12);
+        }
         "tool_scanner" => scanner(b),
         "tool_torch" => torch(b),
         "tool_flashlight" => {
@@ -318,6 +326,26 @@ fn hold_haft(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], le
             // The ends of a head may hang down beside the shaft.
             let shaft = ((p.z - until) / 0.08).clamp(0.0, 1.0) * (2.8 - from.length() / wide).clamp(0.0, 1.0);
             *p = (from * (1.0 + (r / wide - 1.0) * shaft)).extend(p.z);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+}
+
+/// A made tool with a pistol grip, of which `grip` is the point that comes to the origin. What hangs below the trigger is
+/// slimmed by `slim`, sideways and lengthwise, around the place where the hand of `arms.rs` closes.
+fn hold_gun(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], length: f32, slim: [f32; 2]) {
+    let mut parts = crate::scan::parts(id, &[], tris);
+    parts.iter_mut().for_each(|(_, m)| m.transform(&rot));
+    let (lo, hi) = parts.iter().flat_map(|(_, m)| &m.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let place = Affine3A::from_scale(Vec3::splat(length / (hi.z - lo.z))) * Affine3A::from_translation(-(lo + (hi - lo) * Vec3::from(grip)));
+    for (mat, mut mesh) in parts {
+        mesh.transform(&place);
+        for p in &mut mesh.pos {
+            let much = ((0.015 - p.y) / 0.025).clamp(0.0, 1.0);
+            let middle = 0.024 - 0.22 * (p.y + 0.038);
+            p.x *= 1.0 + (slim[0] - 1.0) * much;
+            p.z = middle + (p.z - middle) * (1.0 + (slim[1] - 1.0) * much);
         }
         b.mat_id(mat);
         b.add_raw(mesh);
