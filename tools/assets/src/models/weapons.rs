@@ -1342,22 +1342,23 @@ fn smg(b: &mut B) {
 fn sniper(b: &mut B) {
     rifle(b, &["!bulle", "!62_bolt"], 1.18);
     // Suppressor and bipod set it apart from the plain rifle.
-    let y = 0.062;
-    b.mat("gunmetal").at(t(0.0, y, 0.0) * rx(-90.0), |b| {
+    b.mat("gunmetal").at(t(0.0023, 0.0828, 0.0) * rx(-90.0), |b| {
         b.lathe(
             &[(0.012, 0.835), (0.0185, 0.837), (0.0205, 0.842), (0.0205, 0.868), (0.0192, 0.87), (0.0192, 0.876), (0.0215, 0.88), (0.0215, 1.025), (0.0192, 1.029), (0.0192, 1.034), (0.0205, 1.036),
               (0.0205, 1.048), (0.0175, 1.053), (0.007, 1.053), (0.006, 1.02), (0.0, 1.02)],
             32, TAU);
     });
-    bar(b, "gunmetal", &[[0.58, 0.004, 0.03, 0.016, 0.004], [0.62, 0.004, 0.03, 0.016, 0.004]]);
+    // Under the fore-end, whose lower edge is there at 0.062
+    let low = 0.034;
+    b.at(t(0.0, low, 0.0), |b| bar(b, "gunmetal", &[[0.58, 0.004, 0.03, 0.016, 0.004], [0.62, 0.004, 0.03, 0.016, 0.004]]));
     for s in [1.0f32, -1.0] {
-        let (top, foot) = (vec3(s * 0.014, 0.012, -0.6), vec3(s * 0.085, -0.19, -0.612));
+        let (top, foot) = (vec3(s * 0.014, low + 0.012, -0.6), vec3(s * 0.085, low - 0.19, -0.612));
         let mid = top.lerp(foot, 0.55);
         b.mat("steel_dark").cyl(top, mid, 0.0075, 0.007, 16);
         b.mat("steel").cyl(mid, foot, 0.0048, 0.0048, 14);
         b.mat("gunmetal").cyl(mid + (top - mid) * 0.12, mid + (foot - mid) * 0.06, 0.009, 0.009, 16);
         b.mat("rubber").sphere(foot, vec3(0.011, 0.01, 0.014), 14);
-        b.mat("steel_dark").cyl(vec3(s * 0.008, 0.014, -0.6), vec3(s * 0.022, 0.014, -0.6), 0.006, 0.006, 14);
+        b.mat("steel_dark").cyl(vec3(s * 0.008, low + 0.014, -0.6), vec3(s * 0.022, low + 0.014, -0.6), 0.006, 0.006, 14);
     }
 }
 
