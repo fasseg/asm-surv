@@ -17,6 +17,8 @@ pub struct Scrap {
     plate: MatId,
     tread: MatId,
     steel: MatId,
+    /// Sheets seen from below, without dirt: ceilings are dark enough.
+    ceiling: MatId,
 }
 
 impl Scrap {
@@ -28,6 +30,7 @@ impl Scrap {
             plate: surface::mat("kit_scrap_plate", MODULE, "rust"),
             tread: surface::tinted("kit_scrap_floor_0", "kit_scrap_floor", MODULE, "rust", [0.72, 0.68, 0.63]),
             steel: surface::mat("kit_scrap_beam", 1.0, "rust"),
+            ceiling: surface::bare("kit_scrap_ceiling", "kit_scrap_zinc", MODULE, [1.0, 0.94, 0.86]),
         })
     }
 
@@ -246,8 +249,7 @@ impl Scrap {
             b.at(t(x, 0.002, z) * ry(tilt) * rx(-90.0), |b| self.patch(b, mat, w, d));
         }
         for i in 0..3 {
-            let mat = if i == 1 { self.zinc } else { self.rust };
-            b.at(t(i as f32 - 1.0, -0.055 - 0.006 * (i % 2) as f32, 0.0) * rx(90.0), |b| self.ribbed(b, mat, 1.02, 2.96, 1));
+            b.at(t(i as f32 - 1.0, -0.055 - 0.006 * (i % 2) as f32, 0.0) * rx(90.0), |b| self.ribbed(b, self.ceiling, 1.02, 2.96, 1));
         }
         for s in [-1.0f32, 1.0] {
             self.bar(b, [-1.5, -depth, s * 1.475 - 0.025], [1.5, -0.002, s * 1.475 + 0.025]);
@@ -316,8 +318,7 @@ impl Scrap {
                     let tilt = b.rng.range(-0.5, 0.5);
                     b.at(t(x, y + 0.008 * (i % 2) as f32, (z0 + z1) * 0.5) * ry(tilt) * rx(-90.0), |b| self.ribbed(b, mat, 1.03, z1 - z0, 2));
                 }
-                let mat = if i == 1 { self.zinc } else { self.rust };
-                b.at(t(x, 0.022, 0.0) * rx(90.0), |b| self.ribbed(b, mat, 1.0, 2.0 * l - 0.02, 1));
+                b.at(t(x, 0.022, 0.0) * rx(90.0), |b| self.ribbed(b, self.ceiling, 1.0, 2.0 * l - 0.02, 1));
             }
             for x in [-1.46f32, 0.0, 1.46] {
                 self.bar(b, [x - 0.03, -0.08, -l], [x + 0.03, 0.015, l]);
