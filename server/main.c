@@ -163,7 +163,10 @@ int main(int argc, char **argv) {
     {
         const char *base = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         char dir[520];
-        if (base && base[0] == '/') snprintf(dir, sizeof dir, "%s/asm-surv", base); else snprintf(dir, sizeof dir, "%s/.local/share/asm-surv", home ? home : ".");
+        const char *const slash = key ? strrchr(key, '/') : 0;
+        /* A key of one's own: all the other files lie beside it, as the help says, and nothing goes to the user's folder */
+        if (key) snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash > key ? slash - key : 1) : 1, slash ? key : ".");
+        else if (base && base[0] == '/') snprintf(dir, sizeof dir, "%s/asm-surv", base); else snprintf(dir, sizeof dir, "%s/.local/share/asm-surv", home ? home : ".");
         if (!key || !guard_file || !case_file || !ban_file || (saving && !world_file)) make_dirs(dir);
         snprintf(ban_path, sizeof ban_path, "%s/bans.txt", dir);
         snprintf(world_path, sizeof world_path, "%s/world.sav", dir);
