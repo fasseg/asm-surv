@@ -2,10 +2,10 @@
 //! three JPEGs under `assets/download/made/surfaces/`. Like the made models they are not part of the repository:
 //! a model asks `has` and builds what it built before without them. See assets/MADE.md.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use cooker::scene::Image;
 use image::codecs::jpeg::JpegEncoder;
@@ -141,4 +141,31 @@ pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, se
     fs::write(dir.join(format!("{name}.txt")), text).map_err(|e| Error::new(e.to_string()))?;
     println!("{}: {}", dir.join(name).display(), sizes.join(", "));
     Ok(())
+}
+
+/// Where the boards or courses of a picture meet: its dark lines from left to right, as shares of its height from
+/// the top.
+pub fn gaps(name: &str) -> &'static [f32] {
+    static KNOWN: Mutex<BTreeMap<String, &'static [f32]>> = Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().expect("no panics while locked");
+    if let Some(g) = known.get(name) {
+        return g;
+    }
+    let found = image::open(file(name, "diff")).map(|i| dark_lines(&i.into_luma8())).unwrap_or_default();
+    let found: &'static [f32] = Box::leak(found.into_boxed_slice());
+    known.insert(name.into(), found);
+    found
+}
+
+fn dark_lines(picture: &image::GrayImage) -> Vec<f32> {
+    const N: i32 = 512;
+    let small = image::imageops::resize(picture, 8, N as u32, FilterType::Triangle);
+    let rows: Vec<f32> = small.rows().map(|r| r.map(|p| f32::from(p[0])).sum::<f32>() / 8.0).collect();
+    let at = |i: i32| rows[i.rem_euclid(N) as usize];
+    // Darker than what lies a little above and below, and the darkest row of its line
+    let dark = |i: i32| {
+        let around = (5..11).map(|d| at(i - d) + at(i + d)).sum::<f32>() / 12.0;
+        at(i) < 0.82 * around && (1..=9).all(|d| at(i - d) >= at(i) && at(i + d) > at(i))
+    };
+    (0..N).filter(|&i| dark(i)).map(|i| (i as f32 + 0.5) / N as f32).collect()
 }

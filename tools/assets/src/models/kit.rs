@@ -12,7 +12,7 @@ use cooker::math::Placement;
 use glam::{Quat, Vec2, Vec3, vec2, vec3};
 
 use crate::mats::MatId;
-use crate::mb::{B, MeshData, rx, rz, t};
+use crate::mb::{B, MeshData, cube_mesh, rx, ry, rz, t};
 use crate::{Error, Result, surface};
 
 /// Metres one repeat of a surface covers: the width of a piece.
@@ -40,10 +40,89 @@ fn quad(b: &mut B, p: [Vec3; 4], uv: impl Fn(Vec3) -> Vec2) {
     b.add_raw(m);
 }
 
+/// Height of a row of weatherboards, and where the studs behind them stand.
+const ROW: f32 = 2.9 / 14.0;
+const STUDS: [f32; 3] = [-0.72, 0.0, 0.72];
+
+/// A picture of boards lying one above the other, to cut single ones out of it: every board of a piece is another
+/// one, in one of a few shades.
+struct Boards {
+    /// The first is twice as common as the others.
+    shades: Vec<MatId>,
+    /// Upper edge and height of the boards in the picture, in repeats.
+    bands: Vec<(f32, f32)>,
+}
+
+impl Boards {
+    /// `shades`: tints of the picture.
+    fn new(name: &str, like: &str, shades: &[[f32; 3]]) -> Self {
+        // Half the width of a gap with its shadow
+        const EDGE: f32 = 0.009;
+        let g = surface::gaps(name);
+        let next = |i: usize| g.get(i + 1).copied().unwrap_or_else(|| g[0] + 1.0);
+        let mut bands: Vec<(f32, f32)> = (0..g.len()).map(|i| (g[i] + EDGE, next(i) - g[i] - 2.0 * EDGE)).filter(|b| b.1 > 0.03).collect();
+        if bands.is_empty() {
+            bands.push((0.0, 1.0));
+        }
+        let shades = shades.iter().enumerate().map(|(i, tint)| surface::tinted(&format!("{name}_{i}"), name, MODULE, like, *tint)).collect();
+        Self { shades, bands }
+    }
+
+    /// Takes a board `wide` metres across: its material and the place of its upper left corner in the picture.
+    fn pick(&self, b: &mut B, wide: f32) -> (MatId, Vec2) {
+        let (top, room) = self.bands[b.rng.below(self.bands.len())];
+        let spare = room - wide / MODULE;
+        let v = top + spare * if spare > 0.0 { b.rng.f() } else { 0.5 };
+        let shade = b.rng.below(self.shades.len() + 1).saturating_sub(1);
+        (self.shades[shade], vec2(b.rng.f(), v))
+    }
+
+    /// Squared board from centre and half size, grain along its longest side.
+    fn plank(&self, b: &mut B, c: Vec3, h: Vec3, bevel: f32) {
+        let axis = |v: f32| (0..3).find(|&k| h[k] == v).expect("one of the three");
+        let (long, thin) = (axis(h.max_element()), axis(h.min_element()));
+        let wide = 3 - long - thin;
+        let (mat, at) = self.pick(b, h[wide] * 2.0);
+        let mut m = cube_mesh(c, h, bevel, None);
+        for (p, uv) in m.pos.iter().zip(&mut m.uv) {
+            let q = *p - c;
+            *uv = at + vec2(q[long] + q[thin], q[wide] + h[wide] + (q[thin] + h[thin]) * 0.3) / MODULE;
+        }
+        m.paint.resize(m.pos.len(), Vec3::ZERO);
+        b.mat_id(mat).add_raw(m);
+    }
+
+    /// Lapped boards over a rectangle of wall, seen from +z. The rows lie at the same heights in every piece, so
+    /// they run on behind the posts. Their ends meet on one of the studs.
+    fn clad(&self, b: &mut B, x: [f32; 2], y: [f32; 2], face: f32) {
+        let ([x0, x1], back) = (x, face - 0.011);
+        for row in (y[0] / ROW + 0.01).floor() as i32..(y[1] / ROW - 0.01).ceil() as i32 {
+            let (foot, head) = (row as f32 * ROW, (row + 1) as f32 * ROW);
+            let (lo, hi) = (foot.max(y[0]), head.min(y[1]));
+            let joint = STUDS[b.rng.below(STUDS.len())];
+            let cut = x0 + 0.15 < joint && joint < x1 - 0.15;
+            let pieces = if cut { vec![(x0, joint, 0.0), (joint, x1, 0.004)] } else { vec![(x0, x1, 0.0)] };
+            for (a, e, sink) in pieces {
+                let (mat, at) = self.pick(b, ROW);
+                let z = |y: f32| face + 0.012 - 0.019 * (y - foot) / ROW - sink;
+                let uv = |p: Vec3| at + vec2(p.x - a + z(lo) - p.z, head - p.y + (z(lo) - p.z) * 0.2) / MODULE;
+                b.mat_id(mat);
+                quad(b, [vec3(a, lo, z(lo)), vec3(e, lo, z(lo)), vec3(e, hi, z(hi)), vec3(a, hi, z(hi))], uv);
+                quad(b, [vec3(a, lo, back), vec3(e, lo, back), vec3(e, lo, z(lo)), vec3(a, lo, z(lo))], uv);
+                if cut && sink == 0.0 {
+                    quad(b, [vec3(e, lo, z(lo)), vec3(e, lo, back), vec3(e, hi, back), vec3(e, hi, z(hi))], uv);
+                }
+            }
+        }
+    }
+}
+
 /// The cabin of the first tier: sawn boards on a frame of old timber.
 struct Wood {
-    wall: MatId,
-    floor: MatId,
+    wall: Boards,
+    planks: Boards,
+    /// Plain boards of the ceiling, not cut out.
+    ceiling: MatId,
     roof: MatId,
     beam: MatId,
     /// The same timber, darker: the frame, and some of the planks.
@@ -54,11 +133,12 @@ struct Wood {
 
 impl Wood {
     fn get() -> Option<Self> {
-        let has = ["kit_wood_wall", "kit_wood_floor", "kit_wood_roof", "kit_wood_beam"].iter().all(|n| surface::has(n));
+        let has = ["kit_wood_wall", "kit_wood_planks", "kit_wood_roof", "kit_wood_beam"].iter().all(|n| surface::has(n));
         has.then(|| Self {
-            wall: surface::mat("kit_wood_wall", MODULE, "wood"),
-            floor: surface::mat("kit_wood_floor", MODULE, "wood"),
-            roof: surface::mat("kit_wood_roof", MODULE, "wood"),
+            wall: Boards::new("kit_wood_wall", "wood", &[[0.62, 0.56, 0.49], [0.4, 0.35, 0.3], [0.6, 0.46, 0.36]]),
+            planks: Boards::new("kit_wood_planks", "wood", &[[0.62, 0.54, 0.46], [0.42, 0.36, 0.3]]),
+            ceiling: surface::tinted("kit_wood_wall_1", "kit_wood_wall", MODULE, "wood", [0.4, 0.35, 0.3]),
+            roof: surface::tinted("kit_wood_roof_0", "kit_wood_roof", MODULE, "wood", [0.8, 0.74, 0.67]),
             beam: surface::mat("kit_wood_beam", 1.0, "wood"),
             dark: surface::tinted("kit_wood_beam_dark", "kit_wood_beam", 1.0, "wood_dark", [0.6, 0.55, 0.5]),
             stone: surface::has("kit_wood_stone").then(|| surface::mat("kit_wood_stone", MODULE, "stonework")),
@@ -89,16 +169,10 @@ impl Wood {
         b.mat_id(self.dark).plank((lo + hi) * 0.5, (hi - lo) * 0.5);
     }
 
-    /// The timber of the next plank, tread or picket: most are pale, some dark.
-    fn mixed(&self, b: &mut B) -> MatId {
-        if b.rng.below(3) == 0 { self.dark } else { self.beam }
-    }
-
-    /// Boards on both sides of a rectangle of wall. Inside one sees other boards than outside.
+    /// Boards on both sides of a rectangle of wall.
     fn boards(&self, b: &mut B, x0: f32, x1: f32, y0: f32, y1: f32) {
-        b.mat_id(self.wall);
-        quad(b, [vec3(x0, y0, OUT), vec3(x1, y0, OUT), vec3(x1, y1, OUT), vec3(x0, y1, OUT)], |p| vec2(p.x, -p.y) / MODULE);
-        quad(b, [vec3(x1, y0, IN), vec3(x0, y0, IN), vec3(x0, y1, IN), vec3(x1, y1, IN)], |p| vec2(p.x + 1.1, -p.y + 1.45) / MODULE);
+        self.wall.clad(b, [x0, x1], [y0, y1], OUT);
+        b.at(ry(180.0), |b| self.wall.clad(b, [-x1, -x0], [y0, y1], -IN));
     }
 
     /// Half a post at each end and the plate on top, for a wall `h` high.
@@ -183,18 +257,32 @@ impl Wood {
 
     /// Planks over 3 x 3 m with their top at y = 0, on joists. `depth` is the thickness of the whole.
     fn deck(&self, b: &mut B, depth: f32) {
-        b.mat_id(self.floor);
-        let c = [vec3(-1.5, 0.0, 1.5), vec3(1.5, 0.0, 1.5), vec3(1.5, 0.0, -1.5), vec3(-1.5, 0.0, -1.5)];
+        // The planks run on from piece to piece, with their ends over a joist and none quite as high as the next
+        let (rows, under) = (12, -0.034);
+        let wide = MODULE / rows as f32;
+        for i in 0..rows {
+            let z = -1.5 + wide * (i as f32 + 0.5);
+            let joint = [-0.9f32, -0.3, 0.3, 0.9][(i * 2 + i / 2 + b.rng.below(2)) % 4];
+            let ends = if i % 2 == 0 { vec![(-1.5, joint), (joint, 1.5)] } else { vec![(-1.5, 1.5)] };
+            for (a, e) in ends {
+                let sink = b.rng.range(0.0, 0.006);
+                self.planks.plank(b, vec3((a + e) * 0.5, -0.017 - sink, z), vec3((e - a) * 0.5 - 0.001, 0.016, wide * 0.5 - 0.003), 0.004);
+            }
+        }
+        let c = [vec3(-1.5, under, 1.5), vec3(1.5, under, 1.5), vec3(1.5, under, -1.5), vec3(-1.5, under, -1.5)];
+        b.mat_id(self.ceiling);
         quad(b, c, |p| vec2(p.x, p.z) / MODULE);
-        let under = -0.034;
-        quad(b, [c[3], c[2], c[1], c[0]].map(|p| p + Vec3::Y * under), |p| vec2(p.x + 0.8, p.z + 1.3) / MODULE);
+        quad(b, [c[3], c[2], c[1], c[0]], |p| vec2(p.x + 0.8, p.z + 1.3) / MODULE);
         for s in [-1.0f32, 1.0] {
             self.beam(b, [-1.5, -depth, s * 1.475 - 0.025], [1.5, -0.004, s * 1.475 + 0.025]);
             self.beam(b, [s * 1.475 - 0.025, -depth, -1.45], [s * 1.475 + 0.025, -0.004, 1.45]);
         }
+        // Joists, seen from below only
+        let wear = std::mem::take(&mut b.wear);
         for x in [-0.9f32, -0.3, 0.3, 0.9] {
             self.beam(b, [x - 0.04, -depth, -1.45], [x + 0.04, under + 0.004, 1.45]);
         }
+        b.wear = wear;
     }
 
     fn foundation(&self, b: &mut B) {
@@ -203,7 +291,7 @@ impl Wood {
         for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             self.beam(b, [sx * 1.42 - 0.08, -1.5, sz * 1.42 - 0.08], [sx * 1.42 + 0.08, -0.22, sz * 1.42 + 0.08]);
         }
-        b.mat_id(self.stone.unwrap_or(self.wall));
+        b.mat_id(self.stone.unwrap_or(self.ceiling));
         for side in 0..4 {
             b.at(crate::mb::ry(90.0 * side as f32), |b| {
                 let z = 1.46;
@@ -214,30 +302,38 @@ impl Wood {
 
     fn door(&self, b: &mut B) {
         let (w, h) = (1.18f32, 2.27f32);
-        let n = 6;
-        let each = (w - 0.01) / n as f32;
-        for i in 0..n {
-            let x = 0.01 + each * i as f32;
-            let (sink, short) = (b.rng.range(0.0, 0.004), b.rng.range(0.0, 0.012));
-            let timber = self.mixed(b);
-            b.mat_id(timber).plank(vec3(x + each * 0.5, 0.01 + (h - short) * 0.5, -sink), vec3(each * 0.5 - 0.002, (h - short) * 0.5, 0.022));
+        // Planks of uneven width, some warped a little out of the leaf
+        let edges = [0.01f32, 0.27, 0.46, 0.7, 0.93, w];
+        for (i, e) in edges.windows(2).enumerate() {
+            let (sink, short) = ([0.0f32, 0.005, 0.001, 0.007, 0.002][i], b.rng.range(0.0, 0.014));
+            self.planks.plank(b, vec3((e[0] + e[1]) * 0.5, 0.01 + (h - short) * 0.5, -sink), vec3((e[1] - e[0]) * 0.5 - 0.003, (h - short) * 0.5, 0.022), 0.006);
         }
         for side in [1.0f32, -1.0] {
+            // Ledges and a brace that carries the weight down to the hinge
             for y in [0.3f32, 1.95] {
-                b.mat_id(self.dark).plank(vec3(w * 0.5, y, side * 0.035), vec3(w * 0.47, 0.07, 0.013));
+                b.mat_id(self.dark).plank(vec3(w * 0.5, y, side * 0.036), vec3(w * 0.47, 0.085, 0.018));
             }
-            let angle = (1.65f32 / 1.0).atan().to_degrees();
+            let angle = (1.48f32 / 0.9).atan().to_degrees();
             b.at(t(w * 0.5, 1.125, side * 0.034) * rz(angle), |b| {
-                b.plank(Vec3::ZERO, vec3(0.9, 0.06, 0.012));
+                b.plank(Vec3::ZERO, vec3(0.865, 0.065, 0.015));
             });
-            // Strap hinges
+            // Long forged hinges, wide at the pin and narrow at the end
             b.mat("iron_raw");
             for y in [0.3f32, 1.95] {
-                b.cube(vec3(0.24, y, side * 0.05), vec3(0.23, 0.022, 0.003), 0.001);
-                for x in [0.08, 0.24, 0.4] {
-                    b.bolt(vec3(x, y, side * 0.052), Vec3::Z * side, 0.01);
+                b.at(t(0.0, y, side * 0.056), |b| {
+                    b.extrude(&[vec2(0.015, -0.034), vec2(0.66, -0.014), vec2(0.72, 0.0), vec2(0.66, 0.014), vec2(0.015, 0.034)], 0.007, 0.0015);
+                });
+                b.cyl(vec3(0.022, y - 0.05, side * 0.045), vec3(0.022, y + 0.05, side * 0.045), 0.012, 0.012, 8);
+                for x in [0.1f32, 0.5] {
+                    b.bolt(vec3(x, y, side * 0.059), Vec3::Z * side, 0.012);
+                }
+                // Nails through the planks
+                for x in [0.8f32, 0.86, 1.02, 1.1] {
+                    b.cube(vec3(x, y + if x < 0.9 { 0.04 } else { -0.035 }, side * 0.0545), vec3(0.007, 0.007, 0.002), 0.0);
                 }
             }
+            // Plate behind the grip
+            b.cube(vec3(1.05, 1.07, side * 0.0235), vec3(0.045, 0.17, 0.004), 0.001);
             b.cable(&[vec3(1.05, 0.95, side * 0.03), vec3(1.05, 0.97, side * 0.085), vec3(1.05, 1.17, side * 0.085), vec3(1.05, 1.19, side * 0.03)], 0.011, 8);
         }
     }
@@ -247,21 +343,36 @@ impl Wood {
         let l = 1.5 / FRAC_1_SQRT_2;
         let (top, under) = (0.078f32, 0.03f32);
         b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
+            // Every course is a tilted strip whose lower edge stands on the next one. The courses are those of the
+            // picture, one repeat along the slope, so they go on in the pieces above and beside it.
             b.mat_id(self.roof);
-            let c = [vec3(-1.5, top, l), vec3(1.5, top, l), vec3(1.5, top, -l), vec3(-1.5, top, -l)];
-            // The rows of one piece go on in the piece above it
-            let rows = |p: Vec3| vec2(p.x / MODULE, (p.z + l) / (2.0 * l) * ROOF_REPEATS);
-            quad(b, c, rows);
-            // Butt ends at the eaves and the verges
-            let down = Vec3::Y * (under - top);
-            quad(b, [c[0] + down, c[1] + down, c[1], c[0]], |p| vec2(p.x / MODULE, 0.02 + (top - p.y) * 0.3));
-            for (i, j) in [(1, 2), (3, 0)] {
-                quad(b, [c[i] + down, c[j] + down, c[j], c[i]], |p| vec2((p.z + l) / MODULE, 0.02 + (top - p.y) * 0.3));
+            let lines = surface::gaps("kit_wood_roof");
+            let mut butts: Vec<f32> = lines.iter().map(|g| g - 0.009).collect();
+            if butts.is_empty() {
+                butts.push(1.0);
             }
-            quad(b, [c[2] + down, c[3] + down, c[3], c[2]], |p| vec2(p.x / MODULE, 0.02 + (top - p.y) * 0.3));
+            let around: Vec<f32> = [butts[butts.len() - 1] - 1.0].into_iter().chain(butts.iter().copied()).chain([butts[0] + 1.0]).collect();
+            for c in around.windows(2) {
+                let (v0, v1) = (c[0].max(0.0), c[1].min(1.0));
+                if v1 - v0 < 1e-4 {
+                    continue;
+                }
+                let p = |x: f32, v: f32, y: f32| vec3(x, y, (v * 2.0 - 1.0) * l);
+                let y = |v: f32| top - 0.026 * (c[1] - v) / (c[1] - c[0]);
+                let uv = |p: Vec3| vec2((p.x + p.y - top) / MODULE, (p.z / l + 1.0) * 0.5);
+                quad(b, [p(-1.5, v1, y(v1)), p(1.5, v1, y(v1)), p(1.5, v0, y(v0)), p(-1.5, v0, y(v0))], uv);
+                // Butts, and the ends at the verges, which reach the boards below
+                let foot = if v1 < 1.0 { y(v1) - 0.028 } else { under };
+                quad(b, [p(-1.5, v1, foot), p(1.5, v1, foot), p(1.5, v1, y(v1)), p(-1.5, v1, y(v1))], |p| vec2(p.x / MODULE, v1 - 0.004 + (y(v1) - p.y) * 0.1));
+                for s in [-1.0f32, 1.0] {
+                    let (near, far) = if s > 0.0 { (v1, v0) } else { (v0, v1) };
+                    quad(b, [p(s * 1.5, near, under), p(s * 1.5, far, under), p(s * 1.5, far, y(far)), p(s * 1.5, near, y(near))], uv);
+                }
+            }
             // Boards below, as the ceiling of the room
-            b.mat_id(self.wall);
-            quad(b, [c[3], c[2], c[1], c[0]].map(|p| p + down), |p| vec2(p.x + 0.4, p.z + l) / MODULE);
+            b.mat_id(self.ceiling);
+            let c = [vec3(-1.5, under, l), vec3(1.5, under, l), vec3(1.5, under, -l), vec3(-1.5, under, -l)];
+            quad(b, [c[3], c[2], c[1], c[0]], |p| vec2(p.x + 0.4, p.z + l) / MODULE);
             for x in [-1.4f32, -0.47, 0.47, 1.4] {
                 self.beam(b, [x - 0.04, -0.1, -l], [x + 0.04, under + 0.004, l]);
             }
@@ -277,47 +388,79 @@ impl Wood {
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
             let (y, z) = (0.3 * (i + 1) as f32, 1.35 - 0.3 * i as f32);
-            let timber = self.mixed(b);
-            b.mat_id(timber).rough_plank(vec3(0.0, y - 0.025, z), vec3(1.4, 0.025, 0.165), 0.12);
+            // Two boards a tread, the front one worn lower
+            let (dip, gap) = (b.rng.range(0.002, 0.008), b.rng.range(0.004, 0.01));
+            for (front, half) in [(1.0f32, 0.09f32), (-1.0, 0.072)] {
+                let c = vec3(b.rng.range(-0.012, 0.0), y - 0.022 - if front > 0.0 { dip } else { 0.0 }, z + if front > 0.0 { 0.075 } else { -0.087 - gap });
+                self.planks.plank(b, c, vec3(1.385, 0.022, half), if front > 0.0 { 0.006 } else { 0.0 });
+            }
         }
+        // Strings: whole timbers at the sides that the treads lie on, a lighter one in the middle
+        let wear = std::mem::take(&mut b.wear);
         b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
-            for x in [-1.25f32, 0.0, 1.25] {
-                self.beam(b, [x - 0.04, -0.21, -2.1], [x + 0.04, 0.03, 2.1]);
+            for (x, half) in [(-1.27f32, 0.055), (0.0, 0.035), (1.27, 0.055)] {
+                self.beam(b, [x - half, -0.23, -2.1], [x + half, 0.015, 2.1]);
             }
         });
+        b.wear = wear;
     }
 
     fn pillar(&self, b: &mut B) {
-        b.mat_id(self.beam).plank(vec3(0.0, 1.45, 0.0), vec3(0.11, 1.45, 0.11));
-        for y in [0.0f32, 2.74] {
-            self.beam(b, [-0.15, y, -0.15], [0.15, y + 0.16, 0.15]);
+        // Four posts bound together, on a stone and under a cap of two timbers
+        for (i, (sx, sz)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
+            let top = 2.68 - [0.0f32, 0.006, 0.003, 0.0][i];
+            b.mat_id(if i == 1 { self.beam } else { self.dark });
+            b.plank(vec3(sx * 0.056, (top + 0.3) * 0.5, sz * 0.056), vec3(0.053, (top - 0.3) * 0.5, 0.053));
         }
-        b.mat("rope").wrap(vec3(0.0, 1.35, 0.0), vec3(0.0, 1.55, 0.0), 0.155, 0.012, 7);
+        if let Some(stone) = self.stone {
+            b.mat_id(stone).cube(vec3(0.0, 0.16, 0.0), vec3(0.17, 0.16, 0.17), 0.03);
+        } else {
+            self.beam(b, [-0.15, 0.0, -0.15], [0.15, 0.32, 0.15]);
+        }
+        self.beam(b, [-0.17, 2.66, -0.12], [0.17, 2.79, 0.12]);
+        self.beam(b, [-0.12, 2.78, -0.17], [0.12, 2.9, 0.17]);
+        b.mat("iron_raw");
+        for y in [0.55f32, 2.4] {
+            b.cube(vec3(0.0, y, 0.0), vec3(0.115, 0.025, 0.115), 0.003);
+            for d in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z] {
+                b.bolt(d * 0.115 + Vec3::Y * y, d, 0.014);
+            }
+        }
     }
 
     fn fence(&self, b: &mut B) {
         for x in [-1.45f32, 0.0, 1.45] {
-            self.beam(b, [x - 0.05, 0.0, -0.06], [x + 0.05, 1.45, 0.03]);
+            self.beam(b, [x - 0.05, 0.0, -0.07], [x + 0.05, 1.5, 0.014]);
         }
-        for y in [0.45f32, 1.15] {
-            b.mat_id(self.dark).rough_plank(vec3(0.0, y, 0.03), vec3(1.5, 0.05, 0.016), 0.5);
+        for y in [0.4f32, 1.12] {
+            b.mat_id(self.dark).rough_plank(vec3(0.0, y, 0.024), vec3(1.5, 0.055, 0.016), 0.4);
         }
-        for i in 0..15 {
-            let x = -1.41 + 0.2 * i as f32;
-            let h = b.rng.range(1.38, 1.6);
-            let tilt = b.rng.range(-1.5, 1.5);
-            let timber = self.mixed(b);
-            b.mat_id(timber).vary().at(t(x, 0.02, 0.046) * rz(tilt), |b| {
-                let w = 0.07;
-                let poly = [vec2(-w, 0.0), vec2(w, 0.0), vec2(w, h - 0.12), vec2(0.0, h), vec2(-w, h - 0.12)];
-                b.extrude(&poly, 0.024, 0.004);
+        // Boards of any width that was at hand, close together, one of them broken off
+        let mut x = -1.49;
+        let broken = 3 + b.rng.below(6);
+        for i in 0..20 {
+            let w = b.rng.range(0.11, 0.23).min(1.49 - x);
+            if w < 0.06 {
+                break;
+            }
+            let tilt = b.rng.range(-1.2, 1.2);
+            let h = if i == broken { 0.78 } else { b.rng.range(1.36, 1.58) };
+            let (l, r) = (b.rng.range(0.0, 0.09), b.rng.range(0.0, 0.09));
+            let (mat, at) = self.planks.pick(b, w);
+            // Drawn lying, where the picture has it, then stood up
+            let (u, v) = (at.x * MODULE, at.y * MODULE);
+            let mut poly = vec![vec2(u, v), vec2(u + h - r, v)];
+            if i == broken {
+                poly.extend([vec2(u + h - 0.14, v + w * 0.3), vec2(u + h + 0.07, v + w * 0.45), vec2(u + h - 0.08, v + w * 0.7)]);
+            }
+            poly.extend([vec2(u + h - l, v + w), vec2(u, v + w)]);
+            b.mat_id(mat).at(t(x + w, 0.015, 0.051) * rz(90.0 + tilt) * t(-u, -v, 0.0), |b| {
+                b.extrude(&poly, 0.022, 0.0);
             });
+            x += w + b.rng.range(0.004, 0.03);
         }
     }
 }
-
-/// Repeats of the roof's picture along the slope of one piece (4.24 m).
-const ROOF_REPEATS: f32 = 1.0;
 
 /// A small house, a raised deck with stairs and a run of fence, put together as the game snaps them, in front of
 /// the engine demo's camera at (0, 3, 14). Options: `--yaw=`, `--tilt=` in degrees, `--inside` leaves the front open.
@@ -338,6 +481,11 @@ pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
     if !set.missing.is_empty() {
         return Err(Error::new(format!("no tier '{tier}'")));
     }
+    for m in &set.models {
+        let (lo, hi) = m.bounds();
+        println!("{:24} {:6} tris {:2} parts  {lo:.2} .. {hi:.2}", m.name, m.triangles(), m.parts.len());
+    }
+    println!("{:.1} MiB of textures", crate::pack::texture_list(&set)?.iter().map(|t| t.0 as f64).sum::<f64>() / 1048576.0);
     // (shape, place, quarter turns about y: the outside of a wall looks along +z before it is turned)
     let mut put: Vec<(&str, Vec3, f32)> = Vec::new();
     let cells = [vec3(-4.5, 0.0, -1.5), vec3(-1.5, 0.0, -1.5), vec3(-4.5, 0.0, 1.5), vec3(-1.5, 0.0, 1.5)];

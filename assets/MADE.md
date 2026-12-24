@@ -48,8 +48,11 @@ plates, frames, sills and rails are modelled around it. A tier whose surfaces ar
 What has to hold for every tier:
 
 - A whole tier shares its surfaces (the wood tier has five), no piece has a picture of its own.
-- One repeat covers one module of 3 m and uvs come from the place in the piece, so a surface runs on from a
-  piece to its neighbour and from a storey to the next. A roof's rows repeat once along its 4.24 m of slope.
+- One repeat covers one module of 3 m. Flat faces take their uvs from the place in the piece, so a surface runs on
+  from a piece to its neighbour and from a storey to the next. A roof's rows repeat once along its 4.24 m of slope.
+- Boards are cut out of a picture one by one (`Boards` in `kit.rs`; `surface::gaps` finds its dark lines): every
+  board of a wall or floor is another one, in one of a few tints. Boards run from left to right in the picture.
+  What runs on across neighbours then are the heights of the rows; the joint itself lies under the posts.
 - Sizes, origins, openings and collision boxes are those of the old pieces (`common/data/models.def`).
 - Every wall ends in half a post: two of them cover the joint, whichever way round the neighbour stands.
 
