@@ -250,11 +250,14 @@ fn face_hair_atlas() -> Image {
         let lash = cell == BROWS.len();
         let p = Picture::open(&file);
         for (x, y) in (0..c * c).map(|i| (i % c, i / c)) {
-            let (px, py) = (x * p.image.width / c, y * p.image.height / c);
-            let alpha = f32::from(p.image.pixels[((py * p.image.width + px) * 4 + 3) as usize]) / 255.0;
-            // Skin shows between the hairs of a brow, which are finer than a texel
+            // All of the picture under a texel: its faint hairs count, a brow is dense with them
+            let (w, n) = (p.image.width, (p.image.width / c).max(1));
+            let sum: u32 = (0..n * n).map(|i| u32::from(p.image.pixels[(((y * n + i / n) * w + x * n + i % n) * 4 + 3) as usize])).sum();
+            let alpha = sum as f32 / (n * n * 255) as f32;
+            // Hairs are finer than a texel: deep between them it is dark
             let strand = noise(vec3(x as f32 * 0.21, y as f32 * 0.21, cell as f32 * 9.0), 0, 171);
-            set(cell, x, y, if lash { 0.16 } else { 0.62 + 0.16 * strand }, alpha);
+            let deep = 0.4 + 0.6 * smooth(0.2, 0.9, alpha);
+            set(cell, x, y, if lash { 0.12 } else { (0.62 + 0.16 * strand) * deep }, alpha * if lash { 1.3 } else { 1.5 });
         }
     }
     // How dense the beard is, from the face it belongs to

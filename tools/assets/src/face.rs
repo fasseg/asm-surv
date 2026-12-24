@@ -198,15 +198,17 @@ impl Look {
 
         let mut c = self.src.color(theirs) * self.tint;
         // The pictures have red lips, wider than the lips are: around them it is plain skin
-        let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 0.3, LIPS.1 - 0.5, mark) };
-        let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 4.0, LIPS.1 + 1.5, mark) * (1.0 - lip) };
-        c = c.lerp(self.plain, around * 0.85);
+        let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 1.0, LIPS.1, mark) };
+        let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 8.0, LIPS.1 + 4.0, mark) * (1.0 - lip) };
+        c = c.lerp(self.plain * (luma(c) / luma(self.plain)).clamp(0.8, 1.1), around * 0.85);
+        // Blood shows less through dark skin
+        let fair = smooth(0.03, 0.25, luma(self.plain));
         // Uneven complexion: broad as on the body, then blotches of blood and pigment a few millimetres wide
         c *= Vec3::ONE + vec3(0.1, 0.02, 0.0) * fbm(p * 34.0, 3, 0, 64);
-        c *= Vec3::ONE + vec3(0.07, -0.015, -0.03) * fbm(p * 230.0, 2, 0, 81) * face;
+        c *= Vec3::ONE + vec3(0.07, -0.015, -0.03) * fbm(p * 230.0, 2, 0, 81) * face * (0.4 + 0.6 * fair);
         c *= 1.0 + 0.05 * fbm(p * 520.0, 2, 0, 82) * face;
         let red = near(vec3(0.0, -0.036, -0.045), 0.026, 0.008) * 0.8 + near(vec3(0.048, -0.032, -0.012), 0.034, 0.01) * 0.55 + near(vec3(0.088, -0.012, 0.06), 0.03, 0.012) * 0.7;
-        c *= Vec3::ONE.lerp(vec3(1.12, 0.76, 0.7), red * face * 0.6);
+        c *= Vec3::ONE.lerp(vec3(1.12, 0.76, 0.7), red * face * (0.25 + 0.35 * fair));
         let tired = near(vec3(0.033, -0.012, -0.012), 0.03, 0.012);
         c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * face * 0.5);
 
@@ -220,7 +222,7 @@ impl Look {
         let open = (0.35 + 0.65 * oily.max(near(vec3(0.03, -0.03, -0.02), 0.03, 0.01))) * face;
         let pore = smooth(0.2, 0.06, a) * open;
         let mut height = -furrow * 0.00005 - crease * 0.00005 - pore * 0.00007;
-        let mut rough = 0.66 + 0.06 * noise(p * 60.0, 0, 63) + 0.05 * furrow - 0.1 * oily;
+        let mut rough = 0.69 + 0.06 * noise(p * 60.0, 0, 63) + 0.05 * furrow - 0.09 * oily;
         c *= 1.0 - 0.1 * pore - 0.04 * crease;
         // Lines across the forehead, faint: all faces of a sex have them
         let brow = smooth(0.055, 0.03, m.x) * smooth(0.02, -0.01, q.z) * face;
@@ -230,13 +232,13 @@ impl Look {
         }
 
         // Lips: their own colour, darker where they meet, moist, with fine lines across
-        let warm = if self.woman { vec3(1.62, 0.55, 0.55) } else { vec3(1.46, 0.67, 0.6) };
-        c = c.lerp(luma(c) * warm * 0.8, lip * 0.85);
+        let red = vec3(0.92, 0.7, 0.72).lerp(if self.woman { vec3(0.93, 0.5, 0.52) } else { vec3(0.88, 0.57, 0.55) }, fair);
+        c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.6, 1.15), lip * 0.85);
         c *= 1.0 - 0.25 * lip * smooth(LIPS.0 + 2.5, LIPS.0, mark);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
         height += (-split * 0.00009 - height) * lip;
         c *= 1.0 - 0.12 * lip * split;
-        rough += (0.36 + 0.1 * split - rough) * lip;
+        rough += (0.42 + 0.1 * split - rough) * lip;
         // The rim of a lid is wet and pink
         if mark < 0.0 {
             c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
@@ -247,9 +249,9 @@ impl Look {
         let beard = dress::beard_area(q) * face * self.stubble;
         let line = 0.066 - 0.07 * smooth(-0.015, 0.045, q.z) + noise(p * 130.0, 0, 68) * 0.006;
         let scalp = smooth(line - 0.014, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * 0.5 * face;
-        let hair = smooth(0.38, 0.2, worley(p * 1300.0, 0, 66).0);
+        let hair = smooth(0.5, 0.2, worley(p * 1300.0, 0, 66).0);
         let shadow = beard.max(scalp);
-        c = c.lerp(vec3(0.028, 0.022, 0.018), shadow * (0.3 + 0.7 * hair));
+        c = c.lerp(vec3(0.028, 0.022, 0.018), shadow * (0.42 + 0.5 * hair));
         height += shadow * hair * 0.00006;
         rough += (0.85 - rough) * shadow * 0.6;
 

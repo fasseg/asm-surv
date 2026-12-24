@@ -52,11 +52,11 @@ vec3 skinBrdf(Surface s, vec3 f0, float a2, float k, float nv, vec3 l) {
     const float nl = dot(s.n, l), smoothNl = dot(s.geoN, l);
     const vec3 facing = mix(vec3(nl), vec3(smoothNl), vec3(0.8, 0.5, 0.25));
     const vec3 edge = clamp(1.0 - abs(facing - 0.05) * (1.0 / 0.45), 0.0, 1.0);
-    const vec3 lit = max(facing, 0.0) + vec3(0.17, 0.05, 0.02) * edge * edge;
+    const vec3 lit = max(facing, 0.0) + vec3(0.17, 0.05, 0.02) * (edge * edge * s.skin);
     const vec3 h = normalize(s.v + l);
     const float nh = max(dot(s.n, h), 0.0), vh = max(dot(s.v, h), 0.0), front = max(nl, 0.0);
     const float b2 = a2 * 0.1, d = nh * nh * (a2 - 1.0) + 1.0, e = nh * nh * (b2 - 1.0) + 1.0;
-    const float spec = (0.75 * a2 / (d * d) + 0.25 * b2 / (e * e)) / (4.0 * PI * (front * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+    const float spec = (0.8 * a2 / (d * d) + 0.2 * b2 / (e * e)) / (4.0 * PI * (front * (1.0 - k) + k) * (nv * (1.0 - k) + k));
     const float f = 1.0 - vh, f2 = f * f;
     const vec3 fresnel = f0 + (1.0 - f0) * (f2 * f2 * f);
     return (1.0 - fresnel) * s.albedo * lit / PI + min(spec, 64.0) * fresnel * front;
@@ -143,12 +143,12 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     vec3 color = s.emissive + diffuse * up * skinAo + mirror * (f0 * ab.x + ab.y) * specAo;
 
     const float nl = dot(s.n, g.sunDir);
-    if (nl > -0.45 * s.skin || s.translucent > 0.0) {
+    if (nl > (s.skin > 0.0 ? -0.45 : 0.0) || s.translucent > 0.0) {
         float shadow = sunShadow(g, s.pos, s.geoN, noise, 6);
         if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time);
         if (shadow > 0.0) {
             // The rim of a shadow on skin is red, too
-            if (s.skin > 0.0) color += skinBrdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * (shadow * mix(vec3(1.0), vec3(shadow), vec3(0.0, 0.14, 0.24)));
+            if (s.skin > 0.0) color += skinBrdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * (shadow * mix(vec3(1.0), vec3(shadow), vec3(0.0, 0.14, 0.24) * s.skin));
             else if (nl > 0.0) color += brdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * shadow;
             if (s.translucent > 0.0) {
                 const float through = pow(max(dot(-s.v, g.sunDir), 0.0), 4.0) * 0.6 + 0.25;
