@@ -4,6 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::texgen::label;
 
@@ -349,8 +350,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 lump(b, "ore_coal", p, r, 0.24, 24.0);
             }
         }
+        "ore_copper" if made("item_ore_copper") => heap(b, "item_ore_copper", 0.0, vec3(0.11, 0.055, 0.11)),
         "ore_copper" => ore(b, "rock", "ore_copper"),
+        "ore_tin" if made("item_ore_tin") => heap(b, "item_ore_tin", 0.0, vec3(0.1, 0.07, 0.1)),
         "ore_tin" => ore(b, "rock_brown", "steel_bright"),
+        "ore_iron" if made("item_ore_iron") => heap(b, "item_ore_iron", 0.0, vec3(0.11, 0.065, 0.11)),
         "ore_iron" => ore(b, "rock_red", "ore_iron"),
         "ore_titanium" => ore(b, "rock_dark", "ore_titanium"),
         "ore_lithium" => ore(b, "rock", "crystal_pink"),
@@ -375,6 +379,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A made model, turned by `turn` degrees, as large as fits into the half size `h`, on the ground.
+fn heap(b: &mut B, id: &str, turn: f32, h: Vec3) {
+    b.scan_in(id, &[], 2500, ry(turn), Vec3::Y * h.y, h);
 }
 
 impl B {
