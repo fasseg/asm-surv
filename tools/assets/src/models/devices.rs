@@ -24,6 +24,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 log(b, d * 0.24 + Vec3::Y * 0.1, d * -0.08 + Vec3::Y * 0.13, 0.026, "bark_burnt");
             }
         }
+        "workbench" if made("workbench") => {
+            b.scan_fit("workbench", &[], 10000, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.9, 0.5, 0.45));
+        }
         "workbench" => workbench(b),
         "workbench_metal" => workbench_metal(b),
         "kiln" if made("kiln") => kiln_made(b),
@@ -100,6 +103,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "air_filter" => air_filter(b),
         "turret_gun" => turret(b, false),
         "turret_laser" => turret(b, true),
+        "chest_wood" if made("chest_wood") => {
+            b.scan_fit("chest_wood", &[], 5000, ry(0.0), vec3(0.0, 0.34, 0.0), vec3(0.5, 0.34, 0.31));
+        }
         "chest_wood" => {
             b.scan_fit("wooden_crate_01", &[], 1800, ry(0.0), vec3(0.0, 0.34, 0.0), vec3(0.5, 0.34, 0.3));
             b.mat("rust_dark");
