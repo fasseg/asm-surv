@@ -286,6 +286,7 @@ fn library() -> Vec<Mat> {
         plain("vane", [0.2, 0.035, 0.025], 0.0, 0.6),
         plain("plastic_red", [0.4, 0.03, 0.02], 0.0, 0.45),
         plain("plastic_blue", [0.035, 0.12, 0.32], 0.0, 0.4),
+        plain("plastic_blue_worn", [0.07, 0.125, 0.185], 0.0, 0.62), // water pipes
         plain("plastic_yellow", [0.62, 0.4, 0.03], 0.0, 0.45),
         plain("decal_yellow", [0.62, 0.4, 0.03], 0.0, 0.45),
         plain("plastic_olive", [0.09, 0.1, 0.055], 0.0, 0.6),

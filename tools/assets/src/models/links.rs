@@ -25,12 +25,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("rubber").tube(&[vec3(0.0, 0.0, -half - 0.008), vec3(0.0, 0.0, half + 0.008)], 0.02, 6);
         }
         "pipe" => {
-            b.mat("plastic_blue").tube(&[vec3(0.0, 0.0, -half - 0.01), vec3(0.0, 0.0, half + 0.01)], 0.05, 12);
+            b.mat("plastic_blue_worn").tube(&[vec3(0.0, 0.0, -half - 0.01), vec3(0.0, 0.0, half + 0.01)], 0.05, 12);
             // One coupling each, over the joint with the next
             b.cyl(vec3(0.0, 0.0, half - 0.05), vec3(0.0, 0.0, half + 0.05), 0.064, 0.064, 12);
         }
         "elbow" => {
-            b.mat("plastic_blue").sphere(Vec3::ZERO, Vec3::splat(0.07), 12);
+            b.mat("plastic_blue_worn").sphere(Vec3::ZERO, Vec3::splat(0.07), 12);
         }
         // Goods ride at height 0
         "track" => {

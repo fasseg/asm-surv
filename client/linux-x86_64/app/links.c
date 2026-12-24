@@ -4,7 +4,7 @@
 
 enum { MAX_STRANDS = 1024, PARTS = 72, POINTS = 72, FLOORS = 128, NEW_PER_FRAME = 16, SCAN = 4096,
        MAX_RUNNERS = 32, MARKS = 14, MAX_GOODS = 192, NONE_LEFT = 0xffff };
-#define CABLE_LIES 0.03f                                    /* middle of what lies there above the ground */
+#define CABLE_LIES 0.05f                                    /* middle of what lies there above the ground */
 #define PIPE_LIES 0.07f
 #define BELT_SPEED 0.9f
 #define MARK_GAP 0.2f                                       /* as painted on the conveyor's belt */
@@ -26,6 +26,7 @@ typedef struct strand {
     float length;
     vec3 mid; float reach;
     vec3 point[POINTS]; vis part[PARTS];
+    u8 in_grass[POINTS];                                    /* a cable that lies there */
 } strand;
 static strand strands[MAX_STRANDS];
 static int strand_top;
@@ -191,6 +192,7 @@ static void lay_cable(const sim *s, strand *t, float top) {
         while (k < n - 1 && run[k + 1] < want) k++;
         add_point(t, v3_lerp(at[k], at[k + 1], clampf((want - run[k]) / maxf(run[k + 1] - run[k], 1e-4f), 0, 1)));
     }
+    for (int i = 0; i < t->points; i++) t->in_grass[i] = t->point[i].y - terrain_height(s->ground, t->point[i].x, t->point[i].z) < 0.3f;
     for (int i = 1; i < t->points; i++) add_run(t, M_CABLE, t->point[i - 1], t->point[i]);
 }
 
@@ -454,8 +456,9 @@ void links_frame(const sim *s, float dt) {
 void links_cover(u32 *cells) {
     for (int n = 0; n < strand_top; n++) {
         const strand *t = &strands[n];
-        if (!t->of.used || t->of.kind == LINK_POWER || gap_to(t) > 85) continue;
+        if (!t->of.used || gap_to(t) > 85) continue;
         for (int i = 1; i < t->points; i++) {
+            if (t->of.kind == LINK_POWER && !t->in_grass[i - 1] && !t->in_grass[i]) continue;
             const vec3 a = t->point[i - 1], b = t->point[i];
             const int steps = 1 + (int)(v3_dist(a, b) / 0.3f);
             for (int k = 0; k <= steps; k++) {
