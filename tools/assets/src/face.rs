@@ -197,10 +197,10 @@ impl Look {
         let face = smooth(-0.17, -0.12, q.y) * smooth(0.22, 0.18, q.length());
 
         let mut c = self.src.color(theirs) * self.tint;
-        // The pictures have red lips, wider than the lips are: around them it is plain skin
-        let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 1.0, LIPS.1, mark) };
-        let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 8.0, LIPS.1 + 4.0, mark) * (1.0 - lip) };
-        c = c.lerp(self.plain * (luma(c) / luma(self.plain)).clamp(0.8, 1.1), around * 0.85);
+        // The pictures have red lips, wider than the lips are: around them their colour goes, their shading stays
+        let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 0.1, LIPS.1 - 0.3, mark) };
+        let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 7.0, LIPS.1 + 2.0, mark) * (1.0 - lip) };
+        c = c.lerp(self.plain * (luma(c) / luma(self.plain)).clamp(0.78, 1.0), around * 0.9);
         // Blood shows less through dark skin
         let fair = smooth(0.03, 0.25, luma(self.plain));
         // Uneven complexion: broad as on the body, then blotches of blood and pigment a few millimetres wide
@@ -231,14 +231,21 @@ impl Look {
             height -= 0.00005 * brow * smooth(0.0011, 0.0, (q.y - y).abs()) * (0.6 + 0.4 * noise(vec3(p.x * 70.0, k as f32, 3.0), 0, 85));
         }
 
-        // Lips: their own colour, darker where they meet, moist, with fine lines across
-        let red = vec3(0.92, 0.7, 0.72).lerp(if self.woman { vec3(0.93, 0.5, 0.52) } else { vec3(0.88, 0.57, 0.55) }, fair);
-        c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.6, 1.15), lip * 0.85);
-        c *= 1.0 - 0.25 * lip * smooth(LIPS.0 + 2.5, LIPS.0, mark);
+        // Lips: their own colour up to a clean rim that stands out a little, deeper and wetter towards where
+        // they meet, with fine lines across
+        let depth = smooth(LIPS.1, LIPS.0 + 1.0, mark);
+        let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.8, 0.5, 0.48) }, fair) * Vec3::ONE.lerp(vec3(0.84, 0.64, 0.68), depth);
+        c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.7, 1.1), lip * 0.92);
+        c *= 1.0 - 0.4 * lip * smooth(LIPS.0 + 1.5, LIPS.0, mark);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
-        height += (-split * 0.00009 - height) * lip;
-        c *= 1.0 - 0.12 * lip * split;
-        rough += (0.42 + 0.1 * split - rough) * lip;
+        let fine = smooth(0.3, 0.0, noise(vec3(p.x * 2900.0, p.y * 260.0, p.z * 500.0), 0, 86).abs());
+        let lines = (0.7 * split + 0.5 * fine) * smooth(LIPS.1, LIPS.1 - 1.2, mark);
+        height += (-lines * 0.00011 - height) * lip;
+        if mark >= 0.0 {
+            height += 0.0002 * smooth(LIPS.1 + 0.15, LIPS.1 - 0.25, mark);
+        }
+        c *= 1.0 - 0.14 * lip * lines;
+        rough += (0.36 - 0.08 * depth + 0.12 * lines - rough) * lip;
         // The rim of a lid is wet and pink
         if mark < 0.0 {
             c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
