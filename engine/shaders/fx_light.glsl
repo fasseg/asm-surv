@@ -51,8 +51,10 @@ vec3 brdf(Surface s, vec3 f0, float a2, float k, float nv, vec3 l) {
 vec3 skinBrdf(Surface s, vec3 f0, float a2, float k, float nv, vec3 l) {
     const float nl = dot(s.n, l), smoothNl = dot(s.geoN, l);
     const vec3 facing = mix(vec3(nl), vec3(smoothNl), vec3(0.6, 0.35, 0.15));
-    const vec3 edge = clamp(1.0 - abs(facing - 0.05) * (1.0 / 0.45), 0.0, 1.0);
-    const vec3 lit = max(facing, 0.0) + vec3(0.17, 0.05, 0.02) * (edge * edge * s.skin);
+    // A narrow, faint rim: on a head, which is round, a wide one covers half the face and turns it orange
+    // next to the hands of the same skin
+    const vec3 edge = clamp(1.0 - abs(facing - 0.04) * (1.0 / 0.26), 0.0, 1.0);
+    const vec3 lit = max(facing, 0.0) + vec3(0.07, 0.024, 0.01) * (edge * edge * s.skin);
     const vec3 h = normalize(s.v + l);
     const float nh = max(dot(s.n, h), 0.0), vh = max(dot(s.v, h), 0.0), front = max(nl, 0.0);
     const float b2 = a2 * 0.1, d = nh * nh * (a2 - 1.0) + 1.0, e = nh * nh * (b2 - 1.0) + 1.0;
@@ -140,13 +142,14 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const float specAo = clamp(pow(nv + s.ao, exp2(-16.0 * s.roughness - 1.0)) - 1.0 + s.ao, 0.0, 1.0);
     // Baked occlusion is from the sky: light that is already inside loses less to it
     const float ao = max(s.ao, 0.3 - 0.3 * indoor.a);
-    // Where little of the sky gets to, skin is lit from within
-    // and it has its form in shade from where the sky is: what faces down gets less of it
-    const vec3 skinAo = (ao + s.skin * ao * (1.0 - ao) * vec3(0.55, 0.12, 0.0)) * (1.0 + s.skin * indoor.a * (0.22 * s.n.y - 0.06));
+    // Where little of the sky gets to, skin is lit from within: a little, a face under hair has no open sky
+    // anywhere and must not turn redder than the hands.
+    // And it has its form in shade from where the sky is: what faces down gets less of it
+    const vec3 skinAo = (ao + s.skin * ao * (1.0 - ao) * vec3(0.2, 0.05, 0.0)) * (1.0 + s.skin * indoor.a * (0.22 * s.n.y - 0.06));
     vec3 color = s.emissive + diffuse * up * skinAo + mirror * (f0 * ab.x + ab.y) * specAo;
 
     const float nl = dot(s.n, g.sunDir);
-    if (nl > (s.skin > 0.0 ? -0.45 : 0.0) || s.translucent > 0.0) {
+    if (nl > (s.skin > 0.0 ? -0.25 : 0.0) || s.translucent > 0.0) {
         float shadow = sunShadow(g, s.pos, s.geoN, noise, 6);
         if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time);
         if (shadow > 0.0) {
