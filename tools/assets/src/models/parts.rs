@@ -49,6 +49,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "ingot_aluminium" => ingot_aluminium(b),
         "barrel_heavy" => barrel_heavy(b),
         "barrel_focus" => barrel_focus(b),
+        "receiver_crude" if made("item_receiver_crude") => put(b, "item_receiver_crude", 2200, ry(0.0), [-0.12, 0.0, -0.12], [0.12, 0.08, 0.12]),
         "receiver_crude" => receiver_crude(b),
         "receiver_auto" => receiver_auto(b),
         "engine" if made("item_engine") => put(b, "item_engine", 2500, ry(0.0), [-0.1, 0.0, -0.1], [0.1, 0.17, 0.1]),

@@ -183,6 +183,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "pick_head" if made(name) => put(b, name, 1500, ry(24.0), [-0.15, 0.0, -0.09], [0.15, 0.08, 0.09]),
         "pick_head" => b.mat("steel_dark").vary().at(ry(24.0), |b| {
             let rings: Vec<Vec<Vec3>> = (0..=20)
                 .map(|k| k as f32 / 20.0 * 2.0 - 1.0)
@@ -195,6 +196,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.loft(&rings, true, true, 30.0);
             b.lathe(&[(0.0145, 0.018), (0.019, 0.018), (0.02, 0.022), (0.02, 0.07), (0.019, 0.073), (0.0145, 0.073)], 20, TAU);
         }).done(),
+        "hammer_head" if made(name) => put(b, name, 1800, ry(28.0), [-0.07, 0.0, -0.06], [0.07, 0.05, 0.06]),
         "hammer_head" => b.at(t(0.0, 0.026, 0.0) * ry(28.0), |b| {
             b.mat("steel_dark").vary().cube(vec3(-0.008, 0.0, 0.0), vec3(0.036, 0.018, 0.018), 0.004);
             b.cyl(vec3(-0.044, 0.0, 0.0), vec3(-0.056, 0.0, 0.0), 0.0165, 0.021, 20);

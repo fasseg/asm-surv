@@ -199,6 +199,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.mat("plastic_black").cube(vec3(-0.012, 0.0, 0.0), vec3(0.013, 0.0226, 0.0082), 0.004);
             });
         }
+        "receiver" if made("item_receiver") => heap(b, "item_receiver", 0.0, vec3(0.06, 0.03, 0.105)),
         "receiver" => {
             b.at(t(0.0, 0.017, 0.0) * rz(90.0) * ry(90.0), |b| {
                 b.mat("gunmetal").vary().extrude(&[vec2(-0.1, 0.0), vec2(0.02, -0.004), vec2(0.024, -0.02), vec2(0.075, -0.026), vec2(0.08, 0.0), vec2(0.105, 0.004), vec2(0.105, 0.05), vec2(-0.09, 0.05), vec2(-0.1, 0.035)], 0.032, 0.004);
@@ -250,6 +251,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             });
             b.mat("wood").vary().bx([-0.045, 0.0, -0.012], [0.045, 0.01, 0.02], 0.003);
         }
+        "plastic" if made("item_plastic") => heap(b, "item_plastic", 0.0, vec3(0.11, 0.045, 0.11)),
         "plastic" => {
             for (i, (m, x, z, turn)) in [("plastic_white", -0.03f32, 0.0f32, 20.0f32), ("plastic_blue", 0.045, 0.02, -35.0), ("plastic_red", 0.0, -0.045, 75.0), ("plastic_grey", 0.01, 0.05, 130.0)].into_iter().enumerate() {
                 b.mat(m).vary().at(t(x, 0.012 + 0.006 * i as f32, z) * ry(turn) * rz(8.0 - 5.0 * i as f32), |b| {
