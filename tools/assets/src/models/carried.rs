@@ -14,7 +14,8 @@ use crate::mb::{B, rx, ry, rz, t};
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
-        "item_meat" | "item_meat_cooked" if made(name) => b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.021, 0.0), vec3(0.105, 0.021, 0.053)).drop(),
+        "item_meat" if made(name) => b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.021, 0.0), vec3(0.105, 0.021, 0.053)).drop(),
+        "item_meat_cooked" if made(name) => b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.031, 0.0), vec3(0.105, 0.031, 0.053)).drop(),
         "item_meat" => cut(b, "meat_raw", "fat", None),
         "item_meat_cooked" => cut(b, "meat_cooked", "fat_cooked", Some("meat_crust")),
         "item_stick" => sticks(b),

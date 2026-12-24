@@ -365,6 +365,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "ore_lithium" => ore(b, "rock", "crystal_pink"),
         "ore_uranium" if made("item_ore_uranium") => heap(b, "item_ore_uranium", 0.0, vec3(0.105, 0.08, 0.105)),
         "ore_uranium" => ore(b, "rock_dark", "glow_green"),
+        "ingot_copper" | "ingot_bronze" | "ingot_iron" if made(name) => b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.044, 0.0), vec3(0.072, 0.044, 0.097)).drop(),
         "ingot_copper" => ingots(b, "copper"),
         "ingot_bronze" => ingots(b, "brass"),
         "ingot_iron" => ingots(b, "iron_raw"),
