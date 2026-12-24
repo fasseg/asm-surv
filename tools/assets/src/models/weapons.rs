@@ -226,6 +226,17 @@ pub fn build(b: &mut B, name: &str) -> bool {
             });
             b.mat("ember").sphere(vec3(0.047, 0.127, 0.005), vec3(0.002, 0.003, 0.009), 8);
         }
+        "wpn_mine" if made(name) => {
+            // Flatter than it was made and cut off below, where it bulges
+            let place = t(0.0, 0.0008, 0.0) * Affine3A::from_scale(vec3(1.0, 0.75, 1.0)) * rz(-1.2) * rx(-38.4);
+            for (mat, mut mesh) in crate::scan::parts(name, &[], 5000) {
+                mesh.transform(&place);
+                mesh.pos.iter_mut().for_each(|p| p.y = p.y.max(-0.03));
+                b.mat_id(mat);
+                b.add_raw(mesh);
+            }
+            b.mat("glow_red").sphere(vec3(0.0, 0.038, 0.0), vec3(0.008, 0.005, 0.008), 10);
+        }
         "wpn_mine" => {
             b.mat("paint_olive").lathe(&[(0.0, -0.03), (0.13, -0.03), (0.14, -0.022), (0.14, 0.012), (0.125, 0.022), (0.0, 0.022)], 32, TAU);
             b.mat("steel_dark").lathe(&[(0.07, 0.02), (0.07, 0.034), (0.062, 0.038), (0.0, 0.038)], 24, TAU);
