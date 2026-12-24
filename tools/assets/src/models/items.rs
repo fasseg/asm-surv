@@ -138,6 +138,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.18, 0.0), vec3(0.3, 0.18, 0.175));
         }
         "loot_toolbox" => toolbox(b),
+        "loot_safe" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.4, 0.015), vec3(0.35, 0.4, 0.36));
+        }
         "loot_safe" => safe(b),
         "corpse_bag" => {
             b.scan_fit("trashbag", &[], 3500, ry(15.0), vec3(0.0, 0.15, 0.0), vec3(0.35, 0.15, 0.3));
