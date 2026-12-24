@@ -175,9 +175,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             ];
             hold_parts(b, "service_pistol", &groups, 6500, gun, [0.5, 0.42, 0.75], 0.205);
         }
+        "wpn_smg" if made(name) => made_smg(b),
         "wpn_smg" => smg(b),
         "wpn_rifle_bolt" => rifle(b, &["!scope", "!bulle", "!62_bolt"], 1.12),
         "wpn_sniper" => sniper(b),
+        "wpn_rifle_auto" if made(name) => made_rifle_auto(b),
         "wpn_rifle_auto" => rifle_auto(b),
         "wpn_shotgun" => shotgun(b),
         "wpn_flamethrower" => flamethrower(b),
@@ -407,11 +409,20 @@ fn hold_gun(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], len
 /// `cage` = height of an axis, factor, where it begins, is full, ends to be full, ends: makes a stretch of it thinner.
 #[allow(clippy::too_many_arguments)]
 fn made_gun(b: &mut B, id: &str, rot: Affine3A, grip: f32, length: f32, along: &[(f32, f32)], wide: f32, slim: [f32; 2], cage: Option<(f32, f32, [f32; 4])>) {
+    for (mat, mesh) in gun_parts(id, rot, grip, length, along, wide, slim, cage) {
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+}
+
+/// The meshes of `made_gun`, in their place in the game.
+#[allow(clippy::too_many_arguments)]
+fn gun_parts(id: &str, rot: Affine3A, grip: f32, length: f32, along: &[(f32, f32)], wide: f32, slim: [f32; 2], cage: Option<(f32, f32, [f32; 4])>) -> Vec<(crate::mats::MatId, crate::mb::MeshData)> {
     let mut parts = crate::scan::parts(id, &[], FULL);
     parts.iter_mut().for_each(|(_, m)| m.transform(&rot));
     let (lo, hi) = parts.iter().flat_map(|(_, m)| &m.pos).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
     let s = length / (hi.z - lo.z);
-    for (mat, mut mesh) in parts {
+    for (_, mesh) in &mut parts {
         for p in &mut mesh.pos {
             let f = (p.z - lo.z) / (hi.z - lo.z);
             let k = along[1..along.len() - 1].iter().filter(|a| a.0 < f).count();
@@ -431,9 +442,8 @@ fn made_gun(b: &mut B, id: &str, rot: Affine3A, grip: f32, length: f32, along: &
             p.x *= 1.0 + (slim[0] - 1.0) * near;
             p.z = middle + (p.z - middle) * (1.0 + (slim[1] - 1.0) * near);
         }
-        b.mat_id(mat);
-        b.add_raw(mesh);
     }
+    parts
 }
 
 /// The same as `hold` with some nodes on bones of their own, shifted in the scan's space.
@@ -1625,6 +1635,62 @@ fn made_tesla(b: &mut B) {
         }
         b.tube(&path, 0.0012, 4);
     }
+}
+
+/// The body is made; magazine and bolt move and are those of the old one.
+fn made_smg(b: &mut B) {
+    b.skeleton = Some(held());
+    let along = [(0.0, -0.4), (0.15, -0.296), (0.83, 0.079), (1.0, 0.215)];
+    for (mat, mut mesh) in gun_parts("wpn_smg", ry(180.0), 0.4653, 0.552, &along, 1.0, [0.8, 0.8], None) {
+        // The front sight ends below the line over which the game aims.
+        for p in mesh.pos.iter_mut().filter(|p| p.z < -0.3 && p.y > 0.055) {
+            p.y = 0.055 + (p.y - 0.055) * 0.45;
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    b.mat("gunmetal").cube(vec3(0.0, 0.077, -0.352), vec3(0.0016, 0.005, 0.004), 0.0008);
+    b.mat("plastic_black").cyl(vec3(0.0, 0.0405, -0.398), vec3(0.0, 0.0405, -0.4006), 0.0095, 0.0095, 20);
+    magazine(b, "steel_dark", -0.119, 0.03, 0.195, 0.026, 0.012, 0.022);
+    // Bolt behind its slot, below the pressed rail of the receiver
+    b.mat("plastic_black").cube(vec3(0.0201, 0.034, -0.078), vec3(0.0005, 0.0062, 0.052), 0.0003);
+    b.bone(SLIDE).mat("steel_bright").cube(vec3(0.0203, 0.034, -0.096), vec3(0.0006, 0.0052, 0.03), 0.0003);
+    b.mat("steel_dark").cyl(vec3(0.0195, 0.034, -0.075), vec3(0.039, 0.034, -0.075), 0.0042, 0.0042, 14);
+    b.sphere(vec3(0.041, 0.034, -0.075), Vec3::splat(0.0068), 16);
+    b.bone(None);
+}
+
+/// The body is made; magazine and bolt move and are those of the old one, and so is the sight.
+fn made_rifle_auto(b: &mut B) {
+    b.skeleton = Some(held());
+    let along = [(0.0, -0.62), (0.046, -0.583), (0.17, -0.394), (0.766, 0.081), (1.0, 0.31)];
+    for (mat, mut mesh) in gun_parts("wpn_rifle_auto", ry(180.0), 0.434, 0.798, &along, 1.0, [0.9, 0.9], None) {
+        // The foregrip goes forward to the place of the other hand.
+        let post = |p: &Vec3| p.y < 0.031 && p.z > -0.3 && p.z < -0.2;
+        mesh.idx = mesh.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().filter(|i| post(&mesh.pos[**i as usize])).count() % 3 == 0).flatten().copied().collect();
+        for p in &mut mesh.pos {
+            if post(p) {
+                *p += vec3(0.0, 0.01, -0.0835);
+            }
+            p.x -= 0.0016;
+            // Room for the sight above the rail
+            if p.y > 0.08 {
+                p.y = 0.08 + (p.y - 0.08) * 0.42;
+            }
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    b.at(t(0.0, 0.0625, 0.0) * Affine3A::from_scale(vec3(1.0, 0.93, 1.0)), |b| tape(b, "canvas_grey", 0.0, -0.222, -0.272, 0.034, 3));
+    b.mat("gunmetal").bx([-0.0135, 0.0345, -0.354], [0.0135, 0.05, -0.306], 0.002);
+    magazine(b, "steel_dark", -0.106, 0.02, 0.185, 0.056, 0.034, 0.0235);
+    // Bolt behind the ejection port
+    b.mat("gunmetal").bx([0.012, 0.0545, -0.104], [0.0236, 0.0775, -0.016], 0.0015);
+    b.mat("plastic_black").cube(vec3(0.0236, 0.066, -0.06), vec3(0.0005, 0.0085, 0.038), 0.0003);
+    b.bone(SLIDE).mat("steel_bright").cube(vec3(0.0239, 0.066, -0.0605), vec3(0.0005, 0.0068, 0.035), 0.0003);
+    b.mat("steel_dark").cyl(vec3(0.0225, 0.071, -0.036), vec3(0.0375, 0.071, -0.036), 0.0042, 0.0046, 14);
+    b.bone(None);
+    red_dot(b, 0.0965, -0.05);
 }
 
 fn made_laser_pistol(b: &mut B) {
