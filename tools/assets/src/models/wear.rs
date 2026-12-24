@@ -12,6 +12,7 @@ use crate::noise::{fbm, noise};
 use crate::scan::simplify;
 use crate::mats::Mat;
 use crate::human::{FACE, Human, hand_bones};
+use crate::made::has;
 use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
@@ -22,6 +23,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
     }
     let h = &CAST.survivor;
     b.skeleton = Some(BIPED);
+    if made(name) {
+        return made_piece(b, h, name);
+    }
     match name {
         "wear_hood" => hood(b, h, "linen"),
         "wear_helmet_scrap" => helmet_scrap(b, h),
@@ -78,10 +82,44 @@ pub fn build(b: &mut B, name: &str) -> bool {
     true
 }
 
+/// Looks of one hand-built piece that are models of their own in the made set. They come together or not at all.
+const LOOKS: [&[&str]; 2] = [
+    &["wear_helmet_scrap", "wear_helmet_scrap-bone"],
+    &["wear_helmet_combat", "wear_helmet_combat-lamp", "wear_helmet_combat-composite"],
+];
+
+/// Whether this piece, a look of its own or not, comes from the made set.
+fn made(name: &str) -> bool {
+    has(name) && LOOKS.iter().filter(|l| l.contains(&name)).all(|l| l.iter().all(|n| has(n)))
+}
+
+/// Pieces from the made set. All of them are hard and hang on one bone; only their straps follow the body.
+fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
+    let (c, _) = head(h);
+    // Its turn, where its middle is and its size
+    let mut on = |bone: &str, id: &str, triangles: usize, turn: Affine3A, at: Vec3, size: Vec3| {
+        on_bone(b, h, bone, |b| {
+            b.scan_fit(id, &[], triangles, turn, at, size * 0.5);
+        });
+    };
+    match name {
+        "wear_helmet_combat" | "wear_helmet_combat-composite" => {
+            on("head", name, 4400, ry(180.0), c + vec3(0.0, 0.04, -0.004), vec3(0.244, 0.212, 0.276));
+            chin_strap(b, h);
+        }
+        "wear_helmet_scrap" => on("head", name, 4500, ry(180.0), c + vec3(0.0, 0.007, -0.004), vec3(0.275, 0.29, 0.314)),
+        _ => return false,
+    }
+    true
+}
+
 /// Texture size and painting of what is sewn.
 /// `wear_coat-fur` is the coat in other materials, on the same mesh. An empty name leaves that part away.
 pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
+        // Models of their own, see `restyle`
+        "wear_helmet_scrap-bone" if made(name) => &[("made_wear_helmet_scrap", "")],
+        "wear_helmet_combat-lamp" | "wear_helmet_combat-composite" if made(name) => &[("made_wear_helmet_combat", "")],
         "wear_vest-fiber" => &[("canvas_olive", "burlap"), ("canvas_grey", "rope"), ("canvas_tan", "linen"), ("plastic_black", "")],
         "wear_vest-hide" => &[("canvas_olive", "leather_tan"), ("canvas_grey", "leather_dark"), ("canvas_tan", "fur_brown"), ("plastic_black", "")],
         "wear_vest-nano" => &[("canvas_olive", "neoprene"), ("canvas_grey", "composite_dark"), ("canvas_tan", "glow_cyan"), ("plastic_black", "composite")],
@@ -124,6 +162,12 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
 }
 
 pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
+    if model.name.contains('-') && made(&model.name) {
+        let mut b = B::new(&model.name);
+        made_piece(&mut b, &CAST.survivor, &model.name);
+        model.parts = b.finish(&model.name).parts;
+        return;
+    }
     model.parts.retain_mut(|p| {
         let was = Mat::get(p.mat);
         let Some((_, name)) = style.iter().find(|s| s.0 == was.name) else { return true };
@@ -547,7 +591,13 @@ fn helmet_combat(b: &mut B, h: &Human) {
         b.mat("canvas_olive").cube(c + vec3(0.0, 0.07, r.z), vec3(0.035, 0.02, 0.008), 0.004);
         b.mat("label").decal(c + vec3(r.x * 0.6, 0.082, -r.z * 0.83), vec3(0.012, 0.0, 0.01), vec3(-0.004, 0.012, 0.004), label("radiation"));
     });
-    // Chin strap
+    chin_strap(b, h);
+}
+
+/// Under the chin, from ear to ear
+fn chin_strap(b: &mut B, h: &Human) {
+    let (c, half) = head(h);
+    let r = half + Vec3::splat(0.036);
     let chin = h.support(Vec3::NEG_Y, &|p| p.y > c.y - half.y * 1.1 && p.z < c.z - half.z * 0.55 && p.x.abs() < 0.02);
     let strap: Vec<Vec3> = [
         vec3(-r.x, c.y - 0.03, c.z), vec3(-half.x * 1.02, c.y - 0.075, c.z - 0.03), vec3(-0.035, chin.y - 0.004, chin.z + 0.03),
@@ -762,7 +812,9 @@ pub fn for_her(model: &mut Model) {
     model.name.push_str("_w");
     model.skeleton = Some(if model.skeleton == Some(coat_index()) { coat_index() + 1 } else { WOMAN });
     // A hard shell keeps its shape. How far it is off his skull, and how much of that is left on hers
+    let made = made(model.name.trim_end_matches("_w"));
     let shell = match model.name.as_str() {
+        n if made && n.starts_with("wear_helmet_") => Some((0.035, 0.9)),
         "wear_helmet_sealed_w" => Some((0.05, 0.6)),
         "wear_helmet_combat_w" | "wear_helmet_scrap_w" => Some((0.032, 0.72)),
         _ => None,
