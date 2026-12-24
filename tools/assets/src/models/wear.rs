@@ -108,6 +108,22 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
             chin_strap(b, h);
         }
         "wear_helmet_scrap" => on("head", name, 4500, ry(180.0), c + vec3(0.0, 0.007, -0.004), vec3(0.275, 0.29, 0.314)),
+        "wear_helmet_sealed" => {
+            let c = c + vec3(0.0, 0.011, 0.001);
+            on("head", name, 4300, ry(180.0), c, vec3(0.285, 0.32, 0.325));
+            on_bone(b, h, "head", |b| {
+                b.mat("glow_cyan");
+                for x in [-0.1295f32, 0.1295] {
+                    b.torus(c + vec3(x, 0.002, 0.021), Vec3::X, 0.035, 0.0022, 24, 5);
+                }
+                b.mat("glow_white").cube(c + vec3(0.0, 0.092, -0.119), vec3(0.022, 0.004, 0.005), 0.002);
+                // Closes on the neck
+                b.mat("rubber").at(Affine3A::from_translation(c + vec3(0.0, -0.138, 0.012)) * Affine3A::from_scale(vec3(0.84, 1.0, 1.0)), |b| {
+                    b.torus(Vec3::ZERO, Vec3::Y, 0.102, 0.019, 28, 8);
+                    b.torus(vec3(0.0, -0.014, 0.0), Vec3::Y, 0.084, 0.013, 28, 8);
+                });
+            });
+        }
         _ => return false,
     }
     true
