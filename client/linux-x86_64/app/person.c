@@ -259,7 +259,7 @@ int person_step(rig *r, int skeleton, int clip, float time, float dt, int pose) 
     rig_part whole = p->whole;
     if (!whole.clip && !p->upper.clip && v.speed < 0.05f && m->crouch < 0.01f && g.s && !p->far) {
         const float clock = (float)(g.s->tick % 1048576) * SIM_DT + (float)(p->who % 16), span = floorf(clock / 12);
-        const pak_clip *c = k->go[GO_IDLE_2 + (hash_u32((u32)span + p->who * 7) & 1)];
+        const pak_clip *c = k->go[GO_IDLE_2 + (p->holds ? 0 : hash_u32((u32)span + p->who * 7) & 1)];      /* looks around, or rubs the neck with a free hand */
         if (c && hash_u32((u32)span * 3 + p->who) % 2 == 0 && clock - span * 12 < seconds(c)) whole = (rig_part){ c, clock - span * 12 };
     }
     if (p->upper.clip != p->uppers[0].clip || p->upper.keep != p->uppers[0].keep) { p->legs_of[1] = p->legs_of[0]; }

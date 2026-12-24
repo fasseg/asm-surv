@@ -79,13 +79,15 @@ static void embody(human *h, u32 look) {
 }
 
 static void dress(human *h, const content *c, const human_state *st) {
-    if (h->held_item != st->held) {
+    /* Who lies down to rest or sleep has put away what he held: no hatchet stands up from a bed */
+    const u16 held = !st->dead && (st->asleep || st->doing == DOING_LIE) ? NONE16 : st->held;
+    if (h->held_item != held) {
         rig_free(&h->held);
-        h->held_item = st->held;
+        h->held_item = held;
         h->fresh = 1;
         h->thing = (thing){ .style = HOLD_NOTHING };
         h->draw = h->pulled = h->full = h->fetch = h->whirl = h->spin = 0; h->fired = 10; h->cocked = !st->empty;
-        const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
+        const int model = held == NONE16 || c->items[held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[held].model];
         h->load.deep = 0;
         if (model != NONE16) {
             const int shown = assets_carried(model);
@@ -816,6 +818,7 @@ static xform acts(human *h, const human_state *st, int armed, int two_hands, flo
     const float dist = v3_dist(st->pos, g.eye), ease = 1 - expf(-dt * 10);
     p->far = dist > 45;
     /* Out of a bed the feet are on it at first, which is no ground to put them on */
+    p->holds = h->held.v.count > 0;
     p->feet = dist < 25 && !st->dead && ((!lying && !sitting) || h->walks) && !st->in_water && !flying && !(h->rise == 2 && h->bed && !h->walks);
     p->who = hash_u32(st->look);
     gaze(h, st, dt);

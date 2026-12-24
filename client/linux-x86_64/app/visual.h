@@ -53,6 +53,7 @@ typedef struct rig_person {
     float talk, shut, brows;                                /* the face: 0..1 the jaw goes, 0..1 lids closed, degrees the brows are up */
     float eye_yaw, eye_pitch;                               /* radians from straight ahead */
     u8 feet, far;                                           /* feet follow the ground; far: the cheap way, no face, fewer clips */
+    u8 holds;                                               /* something is in the hand: standing around, it does not go to the neck */
     u32 who;                                                /* picks variants, the same on every screen */
     /* kept between frames */
     rig_part wholes[2], uppers[2]; float whole_fade, upper_fade, legs_of[2];   /* now and what fades out */
