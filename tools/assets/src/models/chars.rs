@@ -309,7 +309,7 @@ impl Outfit<'_> {
     fn skin_with(&mut self, b: &mut B, mat: MatId, head: Option<MatId>, triangles: usize) {
         let (lining, inside) = self.human.mouth(!self.teeth);
         self.hidden.extend(inside);
-        let mut body = if head.is_some() { self.human.skin(&self.hidden) } else { self.human.part("body", &self.hidden, &|_, _| true) };
+        let mut body = if head.is_some() { self.human.skin_fine(&self.hidden) } else { self.human.part("body", &self.hidden, &|_, _| true) };
         if !self.hair.is_empty() {
             hairline::sink(self.human, &mut body, self.hair);
         }
@@ -320,14 +320,20 @@ impl Outfit<'_> {
             let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
             if face { 5.0 } else if hand { 3.0 } else { 1.0 }
         };
-        let mut body = simplify_by(&body, triangles, &weight);
-        if let Some(head) = head {
-            let (mut above, below) = crate::human::split_head(&body);
-            crate::human::neck_skirt(&mut above, &below);
+        let body = if let Some(head) = head {
+            // Each side on its own, with the seam's points kept: the head has its own share for a close look
+            let (above, below) = crate::human::split_head(&body);
+            // Most stay around the eyes, where the skin is thin and folded, then on the face
+            let other = self.human.eye(false);
+            let mut fine = crate::human::thin_side(&above, &below, HEAD_TRIANGLES - 2 * NECK_SIDES, &|p| if p.distance(eye).min(p.distance(other)) < 0.024 { 4.0 } else if weight(p) > 1.0 { 2.0 } else { 1.0 });
+            let below = crate::human::thin_side(&below, &above, triangles * BODY_SHARE / 100, &weight);
+            crate::human::neck_skirt(&mut fine, &below);
             b.mat_id(head);
-            b.add_raw(above);
-            body = below;
-        }
+            b.add_raw(fine);
+            below
+        } else {
+            simplify_by(&body, triangles, &weight)
+        };
         b.mat_id(mat);
         b.add_raw(body);
         // Dark, as no light finds its way in
@@ -450,6 +456,13 @@ static HAIR: LazyLock<[Vec<MeshData>; 2]> = LazyLock::new(|| {
         styles.into_iter().map(worn).collect()
     })
 });
+
+/// Triangles of a player's head at the nearest level, the strip under its rim included, which has two for
+/// each of the neck seam's sides.
+const HEAD_TRIANGLES: usize = 12000;
+const NECK_SIDES: usize = 48;
+/// What the body below the neck had of the skin's triangles when the head was thinned out with it, in percent.
+const BODY_SHARE: usize = 48;
 
 /// Grey hair for a tint of the instance, which can only darken.
 fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), heads: &[Human], under_hat: bool) {

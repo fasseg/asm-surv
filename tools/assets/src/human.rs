@@ -795,6 +795,86 @@ impl Human {
         self.skin_with(hidden, false).0
     }
 
+    /// The skin as `skin` gives it, but with the head divided once into smaller faces on a smooth surface: its
+    /// outline is round in a close look. The seam's points stay where they are, so head and body still meet,
+    /// and the bones' weights are those of the corners around.
+    pub fn skin_fine(&self, hidden: &BTreeSet<usize>) -> MeshData {
+        let (base, head) = (base(), head());
+        let (_, mut m) = split_head(&self.skin(hidden));
+        let seam: BTreeSet<usize> = head.seam.iter().copied().collect();
+        let mut ids: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut from: Vec<usize> = Vec::new();
+        let mut cage = Smooth::default();
+        for (&i, uvs) in &head.faces {
+            let f = &base.obj.faces[i].1;
+            if f.iter().all(|c| hidden.contains(&c.0)) {
+                continue;
+            }
+            let face = f.iter().zip(uvs).map(|(&(v, _), uv)| {
+                let id = *ids.entry(v).or_insert_with(|| {
+                    cage.pos.push(self.pos[v]);
+                    cage.weights.push(self.cloth[v].iter().copied().collect());
+                    from.push(v);
+                    from.len() - 1
+                });
+                (id, *uv + vec2(HEAD_U, 0.0))
+            });
+            let face = face.collect();
+            cage.faces.push(face);
+        }
+        let mut sides: BTreeMap<(usize, usize), u32> = BTreeMap::new();
+        for f in &cage.faces {
+            for k in 0..f.len() {
+                let (a, b) = (f[k].0, f[(k + 1) % f.len()].0);
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        let mut fine = cage.subdivide();
+        // Around the eyes the faces are small already and the lids must go on fitting the eyeballs: there the
+        // new points lie on the old faces. They come as `subdivide` makes them: corners, faces, sides in order
+        let flat = cage.pos.iter().copied();
+        let flat = flat.chain(cage.faces.iter().map(|f| f.iter().map(|c| cage.pos[c.0]).sum::<Vec3>() / f.len() as f32));
+        let flat: Vec<Vec3> = flat.chain(sides.keys().map(|&(a, b)| (cage.pos[a] + cage.pos[b]) * 0.5)).collect();
+        assert_eq!(flat.len(), fine.pos.len());
+        let eyes = [self.eye(false), self.eye(true)];
+        for (p, q) in fine.pos.iter_mut().zip(flat) {
+            let d = eyes.iter().map(|e| e.distance(q)).fold(f32::INFINITY, f32::min);
+            let t = ((d - 0.018) / 0.01).clamp(0.0, 1.0);
+            *p = q.lerp(*p, t * t * (3.0 - 2.0 * t));
+        }
+        // The rim on the seam is the body's rim: its points stay, and the new ones between them go again.
+        // A corner's faces are [it, next side's middle, the face's middle, last side's middle]
+        let mut at = 0;
+        let mut gone = Vec::new();
+        for f in &cage.faces {
+            let n = f.len();
+            for k in 0..n {
+                let (a, b) = (f[k].0, f[(k + 1) % n].0);
+                if seam.contains(&from[a]) && seam.contains(&from[b]) && sides[&(a.min(b), a.max(b))] == 1 {
+                    fine.faces[at + (k + 1) % n][3] = f[k];
+                    gone.push(at + k);
+                }
+            }
+            at += n;
+        }
+        for i in gone {
+            fine.faces[i].remove(1);
+        }
+        for (id, v) in from.iter().enumerate().filter(|v| seam.contains(v.1)) {
+            fine.pos[id] = self.pos[*v];
+        }
+        let fine = fine.mesh();
+        let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+        let theirs: BTreeMap<[u32; 3], Vec3> = seam.iter().map(|&v| (bits(self.pos[v]), self.nrm[v])).collect();
+        let first = m.pos.len() as u32;
+        for i in 0..fine.pos.len() {
+            m.push(fine.pos[i], theirs.get(&bits(fine.pos[i])).copied().unwrap_or(fine.nrm[i]), fine.uv[i]);
+            m.skin.push(fine.skin[i]);
+        }
+        m.idx.extend(fine.idx.iter().map(|i| i + first));
+        m
+    }
+
     /// The skin above the neck seam with the uvs of the head's own texture, and for every vertex in x and y
     /// where it lies in MakeHuman's layout, which the skin pictures of the pack have. z says where on the
     /// face it is, by the rings of faces between it and the back of the mouth: `LIPS` are the red of the
@@ -1178,6 +1258,31 @@ pub fn split_head(m: &MeshData) -> (MeshData, MeshData) {
         out
     };
     (side(true), side(false))
+}
+
+/// One side of `split_head` thinned out to `target` triangles, more of them staying where `weight` is higher.
+/// Its points on the seam stay, which are those the `other` side has too.
+pub fn thin_side(m: &MeshData, other: &MeshData, target: usize, weight: &dyn Fn(Vec3) -> f32) -> MeshData {
+    if m.idx.len() / 3 <= target {
+        return m.clone();
+    }
+    let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+    let theirs: BTreeSet<[u32; 3]> = other.pos.iter().map(|p| bits(*p)).collect();
+    let locks: Vec<bool> = m.pos.iter().map(|p| theirs.contains(&bits(*p))).collect();
+    let positions: Vec<[f32; 3]> = m.pos.iter().map(|p| p.to_array()).collect();
+    let attributes: Vec<f32> = (0..m.pos.len()).flat_map(|i| [m.nrm[i].x, m.nrm[i].y, m.nrm[i].z, m.uv[i].x, m.uv[i].y].map(|a| a * weight(m.pos[i]))).collect();
+    let idx = meshopt::simplify_with_attributes_and_locks_decoder(&m.idx, &positions, &attributes, &[0.4, 0.4, 0.4, 1.0, 1.0], 5 * size_of::<f32>(), &locks, target * 3, 0.5, meshopt::SimplifyOptions::Prune, None);
+    let mut place = vec![u32::MAX; m.pos.len()];
+    let mut out = MeshData::default();
+    for i in idx {
+        let v = i as usize;
+        if place[v] == u32::MAX {
+            place[v] = out.push(m.pos[v], m.nrm[v], m.uv[v]);
+            out.skin.extend(m.skin.get(v).copied());
+        }
+        out.idx.push(place[v]);
+    }
+    out
 }
 
 /// A strip under the rim of the head's neck, just inside the body's. The engine thins out head and body each
