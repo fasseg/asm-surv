@@ -27,6 +27,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.cyl(vec3(x, 0.03, z), vec3(x, 0.0335, z), 0.011, 0.01, 10);
             }
         }
+        "item_log" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.122, 0.0), vec3(0.155, 0.122, 0.305));
+        }
         "item_log" => {
             for (x, y, r) in [(-0.075, 0.065, 0.066), (0.07, 0.06, 0.061), (0.0, 0.175, 0.064)] {
                 log(b, vec3(x, y, 0.3), vec3(x + 0.01, y, -0.3), r, "bark_dead");
@@ -52,6 +55,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             for (i, (x, z, s)) in [(-0.05, 0.02, 0.085), (0.065, 0.03, 0.065), (0.02, -0.065, 0.055)].iter().enumerate() {
                 b.scan_in(["rock_07", "stone_01", "rock_09"][i], &[], 700, ry(70.0 * i as f32), vec3(*x, *s, *z), Vec3::splat(*s));
             }
+        }
+        "item_cloth" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.063, 0.0), vec3(0.135, 0.063, 0.11));
         }
         "item_cloth" => {
             for (i, m) in ["linen", "canvas_tan", "linen"].iter().enumerate() {
