@@ -8,6 +8,7 @@ use glam::{Affine3A, Mat3, Vec2, Vec3, vec2, vec3};
 use super::chars::CAST;
 use super::finds::lump;
 use super::nature::{crag, crystal, leaf};
+use super::supplies::put;
 use super::wear::joint;
 use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, t};
@@ -18,8 +19,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "item_meat_cooked" if made(name) => b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.031, 0.0), vec3(0.105, 0.031, 0.053)).drop(),
         "item_meat" => cut(b, "meat_raw", "fat", None),
         "item_meat_cooked" => cut(b, "meat_cooked", "fat_cooked", Some("meat_crust")),
+        "item_stick" if made(name) => put(b, name, 2500, rz(90.0), [-0.22, 0.0, -0.07], [0.22, 0.13, 0.07]),
         "item_stick" => sticks(b),
+        "item_bone" if made(name) => put(b, name, 2500, ry(0.0), [-0.12, 0.0, -0.1], [0.12, 0.13, 0.1]),
         "item_bone" => bones(b),
+        "item_charcoal" if made(name) => put(b, name, 2500, ry(0.0), [-0.085, 0.0, -0.085], [0.085, 0.09, 0.085]),
         "item_charcoal" => charcoal(b),
         "item_quartz" => {
             b.mat("rock_pale").vary();
@@ -43,6 +47,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             aloe_leaf(b, t(0.005, 0.02, -0.012) * ry(189.0), 0.18);
         }
         "item_herb" => herb(b),
+        "item_mushroom" if made(name) => put(b, name, 2500, ry(0.0), [-0.075, 0.0, -0.06], [0.075, 0.085, 0.06]),
         "item_mushroom" => {
             for (x, z, h, cap, lie, turn) in [(-0.03f32, 0.012f32, 0.075f32, 0.036f32, 0.0f32, 0.0f32), (0.028, -0.008, 0.055, 0.028, 8.0, 40.0), (0.012, 0.038, 0.04, 0.02, -12.0, 100.0)] {
                 b.at(t(x, 0.0, z) * ry(turn) * rz(lie), |b| {
