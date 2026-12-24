@@ -34,7 +34,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("tannery_rack", &[], 9500, ry(0.0), vec3(0.0, 0.89, 0.0), vec3(0.9, 0.91, 0.32));
         }
         "tannery_rack" => tannery(b),
+        "loom" if made("loom") => {
+            b.scan_fit("loom", &[], 10000, ry(0.0), vec3(0.0, 0.8, 0.0), vec3(0.7, 0.8, 0.52));
+        }
         "loom" => loom(b),
+        "crusher" if made("crusher") => crusher_made(b),
         "crusher" => crusher(b),
         "arc_furnace" => arc_furnace(b),
         "machine_shop" => machine_shop(b),
@@ -734,6 +738,30 @@ fn b_turn(i: usize) -> f32 {
 }
 
 // --- machines ------------------------------------------------------------------------------
+
+fn crusher_made(b: &mut B) {
+    b.scan_fit("crusher", &[], 12000, ry(0.0), vec3(0.0, 0.895, 0.02), vec3(0.67, 0.895, 0.83));
+    // Rollers in the throat, stones on them
+    b.mat("rust_dark").bx([-0.3, 1.0, -0.17], [0.28, 1.05, 0.4], 0.0);
+    for (z, a) in [(0.0f32, 0.0f32), (0.24, 14.0)] {
+        b.mat("steel_dark").cyl(vec3(-0.27, 1.12, z), vec3(0.25, 1.12, z), 0.09, 0.09, 16);
+        for k in 0..4 {
+            for j in 0..8 {
+                let q = (a + 45.0 * j as f32 + 22.0 * (k % 2) as f32).to_radians();
+                let d = vec3(0.0, q.cos(), q.sin());
+                let p = vec3(-0.2 + 0.13 * k as f32, 1.12, z) + d * 0.085;
+                b.cyl(p, p + d * 0.035, 0.018, 0.007, 5);
+            }
+        }
+    }
+    for i in 0..16 {
+        let (a, r) = (i as f32 * 2.4, 0.24 * (i as f32 / 16.0).sqrt());
+        let s = b.rng.range(0.045, 0.085);
+        b.mat(if i % 4 == 0 { "ore_iron" } else { "rock_dark" }).vary();
+        crag(b, vec3(a.cos() * r - 0.01, 1.24 + r * 0.4, 0.115 + a.sin() * r), Vec3::splat(s), 0.3);
+    }
+    b.mat("rubble").at(t(0.0, 0.0, 0.62), |b| mound(b, 0.24, 0.16, 0.13, 0.04, 5));
+}
 
 fn crusher(b: &mut B) {
     b.mat("rust_dark");
