@@ -1238,7 +1238,8 @@ static void raid_wave(sim *s, u32 bi, vec3 at, int wave, int waves, const tick_c
     float cheapest = 1e9f;
     for (int d = 0; d < s->c->creature_count; d++) if (s->c->creatures[d].raid_cost > 0) cheapest = minf(cheapest, s->c->creatures[d].raid_cost);
     budget = maxf(budget, cheapest);
-    int made = 0;
+    int made = 0, missed = 0;
+    float turn = 0;
     for (int attempt = 0; attempt < 60 && budget >= cheapest && made < 20; attempt++) {
         int pick = -1, n = 0;
         for (int d = 0; d < s->c->creature_count; d++) {
@@ -1248,9 +1249,9 @@ static void raid_wave(sim *s, u32 bi, vec3 at, int wave, int waves, const tick_c
             if (rng_below(&s->rng, (u32)++n) == 0) pick = d;
         }
         if (pick < 0) break;
-        const float a = side + rng_range(&s->rng, -0.45f, 0.45f) + (made % 4 == 3 ? PI_F : 0), r = rng_range(&s->rng, 52, 75);
+        const float a = side + turn + rng_range(&s->rng, -0.45f, 0.45f) + (made % 4 == 3 ? PI_F : 0), r = rng_range(&s->rng, 52, 75);
         vec3 p = v3(at.x + r * cosf(a), 0, at.z + r * sinf(a));
-        if (!place_ok(s, &p, &s->c->creatures[pick], t->water)) continue;
+        if (!place_ok(s, &p, &s->c->creatures[pick], t->water)) { if (++missed % 6 == 0) turn += 1.1f; continue; }   /* water or a cliff on that side: they come from another */
         const int i = creature_spawn(s, pick, p, 1);
         if (i < 0) break;
         s->creatures[i].home = at;

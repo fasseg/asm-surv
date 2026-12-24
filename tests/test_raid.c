@@ -16,8 +16,9 @@ static u32 put(sim *s, driver *d, const char *id, vec3 pos, float yaw) {
     return index;
 }
 /* As the manual has it: 3 x 2, walls, a door, a roof, and what the first days bring */
+static float hut_x;                                 /* where the hut stands */
 static vec3 hut(sim *s, driver *d) {
-    const vec3 o = v3_add(ground_at(s, 0, 0), v3(0, 0.3f, 0));
+    const vec3 o = v3_add(ground_at(s, hut_x, 0), v3(0, 0.3f, 0));
     for (int z = 0; z < 2; z++) for (int x = 0; x < 3; x++) put(s, d, "foundation_wood", v3_add(o, v3(3.0f * (float)x, 0, 3.0f * (float)z)), 0);
     for (int x = 0; x < 3; x++) for (int side = 0; side < 2; side++) {
         const vec3 at = v3_add(o, v3(3.0f * (float)x, 0, side ? 4.5f : -1.5f));
@@ -97,8 +98,37 @@ static outcome raid(u64 seed, int day, float strength, int what, const char *wea
     return r;
 }
 
+/* A hut 60 m from the edge of the world, as one by the sea would stand: on one side nothing can come. How many raiders the first wave brings */
+static int edge_raid(u64 seed) {
+    sim *s = world_flat(seed);
+    driver d = { .r = rng_seed(seed) };
+    s->layout->node_count = s->layout->loot_count = s->layout->poi_count = 0;
+    s->cheats.no_weather = 1;
+    float density[MAX_CREATURE_DEFS];
+    for (int i = 0; i < C.creature_count; i++) { density[i] = C.creatures[i].density; C.creatures[i].density = 0; }
+    player *const p = &s->players[0];
+    p->cheats.build_free = p->cheats.god = p->cheats.noclip = 1;
+    hut_x = WORLD_HALF - 60;
+    const vec3 o = hut(s, &d);
+    hut_x = 0;
+    p->body.pos = v3_add(o, v3(3, 0.05f, 0.5f)); p->body.vel = v3(0, 0, 0); p->cheats.noclip = 0;
+    raid_start(s, 0, 4);
+    int most = 0;
+    for (int t = 0; t < 64 * SIM_HZ; t++) {
+        d.in[0] = (sim_input){ .yaw = p->yaw };
+        tick(s, &d);
+        int n = 0;
+        for (int i = 0; i < s->creature_top; i++) n += s->creatures[i].used && s->creatures[i].raid;
+        most = maxi(most, n);
+    }
+    for (int i = 0; i < C.creature_count; i++) C.creatures[i].density = density[i];
+    sim_destroy(s);
+    return most;
+}
+
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
+    for (u64 seed = 1; seed <= 24; seed++) { const int n = edge_raid(seed); CHECK(n >= 1, "seed %llu: a raid by the world's edge brought %d raiders", (unsigned long long)seed, n); }
     if (getenv("RAID_TABLE")) {
         for (stood = 0; stood < 8; stood++) for (int what = 0; what < 3; what++) for (u64 seed = 1; seed <= 6; seed++) raid(seed, 2 + 2 * (int)stood, 0, what, what == FIGHTS ? "spear_stone" : 0);
         for (u64 seed = 1; seed <= 3; seed++) raid(seed, 1, 40, ABSENT, 0);
