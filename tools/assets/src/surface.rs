@@ -1,0 +1,138 @@
+//! Tiling surfaces made with localpipe (`make_material`): colour, relief and occlusion with roughness and metal, as
+//! three JPEGs under `assets/download/made/surfaces/`. Like the made models they are not part of the repository:
+//! a model asks `has` and builds what it built before without them. See assets/MADE.md.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use cooker::scene::Image;
+use image::codecs::jpeg::JpegEncoder;
+use image::imageops::FilterType;
+
+use crate::made::Look;
+use crate::mats::{Mat, MatId};
+use crate::noise::hash_bytes;
+use crate::tex::download;
+use crate::{Error, Result};
+
+const MAPS: [&str; 3] = ["diff", "nor", "arm"];
+
+fn file(name: &str, map: &str) -> PathBuf {
+    download("made/surfaces").join(format!("{name}.{map}.jpg"))
+}
+
+/// Names of the surfaces that are there with all three maps.
+fn names() -> &'static HashSet<String> {
+    static NAMES: OnceLock<HashSet<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        // ASSETS_NO_MADE=1 builds everything as if the set were not there, to compare
+        if std::env::var_os("ASSETS_NO_MADE").is_some_and(|v| v != "0") {
+            return HashSet::new();
+        }
+        let found = fs::read_dir(download("made/surfaces")).into_iter().flatten().flatten();
+        let stems = found.filter_map(|f| f.file_name().to_str()?.strip_suffix(".diff.jpg").map(str::to_string));
+        stems.filter(|n| MAPS.iter().all(|m| file(n, m).exists())).collect()
+    })
+}
+
+/// Whether this surface is there. Without it the caller builds what it built before.
+pub fn has(name: &str) -> bool {
+    names().contains(name)
+}
+
+fn split(key: &str) -> Result<(&str, &str)> {
+    key.split_once(':').filter(|(_, map)| MAPS.contains(map)).ok_or_else(|| Error::new(format!("bad surface texture '{key}'")))
+}
+
+/// Changes with the file, for the cache of cooked textures. `key` is `<name>:<diff|nor|arm>`.
+pub fn stamp(key: &str) -> Result<u64> {
+    let (name, map) = split(key)?;
+    let path = file(name, map);
+    let bytes = fs::read(&path).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+    Ok(hash_bytes(&bytes) ^ hash_bytes(key.as_bytes()))
+}
+
+pub fn image(key: &str) -> Result<Image> {
+    let (name, map) = split(key)?;
+    crate::tex::read_image(&file(name, map))
+}
+
+/// The material of a surface, one repeat `tile` metres wide, with the dirt and worn edges of `like` from the
+/// library. Call it only after `has`.
+pub fn mat(name: &str, tile: f32, like: &str) -> MatId {
+    Mat::register(Mat {
+        name: name.into(),
+        base: Some(format!("surf:{name}:diff")),
+        mr: Some(format!("surf:{name}:arm")),
+        normal: Some(format!("surf:{name}:nor")),
+        tile,
+        paint: Mat::get(Mat::by_name(like)).paint,
+        ..Mat::default()
+    })
+}
+
+/// Takes one material out of a GLB of localpipe (`make_building_pieces` writes its materials into the sample it
+/// returns) and keeps it as a surface: colour and relief `side` pixels wide, occlusion with roughness and metal
+/// half of that. `material` is the end of its name in the file. `settings` are those of `made::Look`,
+/// `rough=P` raises roughness to the power P (below 1 dulls), and `turn` turns the picture a quarter clockwise:
+/// planks and timber of the library have their grain from top to bottom.
+pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, settings: &[&str]) -> Result<()> {
+    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| s.starts_with("rough=") || **s == "turn");
+    let turn = own.contains(&"turn");
+    let rough = own.iter().find(|s| **s != "turn").map_or(Ok(1.0), |s| s[6..].parse::<f32>()).ok().filter(|p| (0.1..=4.0).contains(p)).ok_or_else(|| Error::new("rough=0.1..4"))?;
+    let look = Look::read(&colour)?;
+    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if !ok(name) || !(64..=4096).contains(&side) || !side.is_power_of_two() {
+        return Err(Error::new("name in lower case letters, digits and _; side a power of two from 64 to 4096"));
+    }
+    let what = from.display().to_string();
+    let glb = gltf::Gltf::from_slice(&fs::read(from).map_err(|e| Error::new(format!("{what}: {e}")))?).map_err(|e| Error::new(format!("{what}: {e}")))?;
+    let bin = glb.blob.as_deref().ok_or_else(|| Error::new(format!("{what}: not a GLB with its data inside")))?;
+    let found: Vec<_> = glb.document.materials().filter(|m| m.name().is_some_and(|n| n.ends_with(material))).collect();
+    let [m] = found.as_slice() else {
+        let all: Vec<&str> = glb.document.materials().filter_map(|m| m.name()).collect();
+        return Err(Error::new(format!("{what}: {} materials end with '{material}', it has {all:?}", found.len())));
+    };
+    let pbr = m.pbr_metallic_roughness();
+    let textures = [pbr.base_color_texture().map(|t| t.texture()), m.normal_texture().map(|t| t.texture()), pbr.metallic_roughness_texture().map(|t| t.texture())];
+    let dir = download("made/surfaces");
+    fs::create_dir_all(&dir).map_err(|e| Error::new(format!("{}: {e}", dir.display())))?;
+    let mut sizes = Vec::new();
+    for ((map, texture), quality) in MAPS.iter().zip(textures).zip([92u8, 94, 88]) {
+        let bad = |why: &str| Error::new(format!("{what}: {map} map {why}"));
+        let gltf::image::Source::View { view, .. } = texture.ok_or_else(|| bad("is missing"))?.source().source() else {
+            return Err(bad("is not inside the file"));
+        };
+        let bytes = bin.get(view.offset()..view.offset() + view.length()).ok_or_else(|| bad("is cut off"))?;
+        let side = if *map == "arm" { (side / 2).max(64) } else { side };
+        let mut rgb = image::load_from_memory(bytes).map_err(|e| bad(&e.to_string()))?.resize_exact(side, side, FilterType::Lanczos3).into_rgb8();
+        if turn {
+            // A quarter turn clockwise: what ran from left to right runs from top to bottom
+            rgb = image::imageops::rotate90(&rgb);
+            if *map == "nor" {
+                // The slopes turn with the picture: right becomes down, up becomes right (green is up, as in glTF)
+                rgb.pixels_mut().for_each(|p| (p[0], p[1]) = (p[1], 255 - p[0]));
+            }
+        }
+        match *map {
+            "diff" => look.paint(&mut rgb),
+            "arm" => {
+                let table: [u8; 256] = std::array::from_fn(|v| ((v as f32 / 255.0).powf(rough) * 255.0 + 0.5) as u8);
+                rgb.pixels_mut().for_each(|p| p[1] = table[usize::from(p[1])]);
+            }
+            _ => {}
+        }
+        let mean: [f32; 3] = std::array::from_fn(|k| rgb.pixels().map(|p| f32::from(p[k])).sum::<f32>() / (255.0 * (side * side) as f32));
+        let mut jpeg = Vec::new();
+        JpegEncoder::new_with_quality(&mut jpeg, quality.min(look.quality)).encode_image(&rgb).map_err(|e| Error::new(format!("{what}: {e}")))?;
+        let to = file(name, map);
+        fs::write(&to, &jpeg).map_err(|e| Error::new(format!("{}: {e}", to.display())))?;
+        sizes.push(format!("{map} {side} px {} kB mean {:.2} {:.2} {:.2}", jpeg.len() / 1024, mean[0], mean[1], mean[2]));
+    }
+    let text = format!("made with localpipe\nnote: {note}\nsettings: {}\n", settings.join(" "));
+    fs::write(dir.join(format!("{name}.txt")), text).map_err(|e| Error::new(e.to_string()))?;
+    println!("{}: {}", dir.join(name).display(), sizes.join(", "));
+    Ok(())
+}

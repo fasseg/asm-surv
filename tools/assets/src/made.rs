@@ -152,7 +152,7 @@ impl Look {
     }
 
     /// Leaves the picture as it is, to the bit, where no colour setting was given.
-    fn paint(&self, rgb: &mut image::RgbImage) {
+    pub(crate) fn paint(&self, rgb: &mut image::RgbImage) {
         if (Self { quality: 100, ..*self }) == Self::default() {
             return;
         }

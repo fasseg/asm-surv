@@ -12,6 +12,7 @@ mod furniture;
 pub mod hairline;
 mod finds;
 mod items;
+pub mod kit;
 mod links;
 mod nature;
 mod parts;

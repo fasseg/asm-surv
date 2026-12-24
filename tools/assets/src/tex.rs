@@ -1,7 +1,7 @@
 //! Textures by key, with a cache of compressed results.
 //!
 //! Keys: `ph:<id>:<diff|nor|arm>[ops]`, `file:<path under download/>[ops]`,
-//! `scan:<atlas>:<diff|nor|arm>`, `made:<id>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`,
+//! `scan:<atlas>:<diff|nor|arm>`, `made:<id>:<diff|nor|arm>`, `surf:<made surface>:<diff|nor|arm>`, `bake:<atlas>:<base|nor>`, `body:<model>:<map>`, `worn:<model>:<diff|nor|arm>`, `gen:<name>:<map>`,
 //! `relief:<hair|leather|eye>:<path under download/>:<nor|mr>`, read from the colours. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size,
 //! `#i2` makes what is colourful twice as bright (an iris, not the white around it), `#h.3,.3,.3` paints hair in this mean colour and keeps its light and dark strands.
@@ -17,7 +17,7 @@ use cooker::scene::{Image, Role};
 use glam::Vec3;
 
 use crate::noise::{fbm, hash_bytes};
-use crate::{Error, Result, worn, flora, made, scan, strand, texgen, tuft};
+use crate::{Error, Result, worn, flora, made, scan, strand, surface, texgen, tuft};
 
 /// Bump when cooking or decoding changes.
 const CACHE_VERSION: u64 = 4;
@@ -82,6 +82,7 @@ pub fn cook(key: &str) -> Result<Cooked> {
         }
         None if key.starts_with("body:") => (None, painted_stamp(key)),
         None if key.starts_with("made:") => (None, made::stamp(&key[5..])?),
+        None if key.starts_with("surf:") => (None, surface::stamp(&key[5..])?),
         None => {
             // Painting takes a while, its stamp is known before.
             if let Some(baked) = key.strip_prefix("worn:") {
@@ -187,6 +188,8 @@ pub fn load(key: &str) -> Result<Image> {
         scan::atlas_image(rest)?
     } else if let Some(rest) = plain.strip_prefix("made:") {
         made::image(rest)?
+    } else if let Some(rest) = plain.strip_prefix("surf:") {
+        surface::image(rest)?
     } else if let Some(rest) = plain.strip_prefix("bake:") {
         if let Some(map) = rest.strip_prefix("tuft:") { tuft::image(map)? } else { flora::image(rest)? }
     } else if let Some(rest) = plain.strip_prefix("worn:") {

@@ -26,6 +26,7 @@ mod scan;
 mod sculpt;
 mod sounds;
 mod strand;
+mod surface;
 mod tex;
 mod texgen;
 mod tuft;
@@ -47,7 +48,9 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets clips [<file.glb> [clip]]
        assets stats
        assets ingest <from.glb> <group> <id> [side 1024] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
-       assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]";
+       assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]
+       assets ingest-surface <from.glb> <end of the material's name> <name> [side 2048] [note] [turn] [rough=P] [gain=R,G,B] [gamma=G] [quality=1..100]
+       assets base <wood|scrap|concrete|composite> <out.pak> [--yaw=DEGREES] [--tilt=DEGREES] [--inside]";
 
 fn main() -> ExitCode {
     match run() {
@@ -127,6 +130,16 @@ fn run() -> Result<()> {
         ["ingest-body", from, group, id, rest @ ..] if rest.len() <= 2 => {
             let side = rest.first().map_or(Ok(2048), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
             made::ingest_body(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
+        }
+        // A material of localpipe becomes assets/download/made/surfaces/<name>.{diff,nor,arm}.jpg
+        ["ingest-surface", from, material, name, rest @ ..] => {
+            let side = rest.first().map_or(Ok(2048), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
+            surface::ingest(Path::new(from), material, name, side, rest.get(1).copied().unwrap_or(""), rest.get(2..).unwrap_or_default())
+        }
+        // Pieces of one tier put together on the grid, for the engine demo's camera
+        ["base", tier, out, rest @ ..] if rest.iter().all(|a| a.starts_with("--")) => {
+            init()?;
+            write(Path::new(out), &models::kit::base(tier, rest)?)
         }
         ["stats"] => {
             init()?;

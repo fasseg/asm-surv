@@ -35,6 +35,36 @@ relief 92 without it), for a file that gets too large. The file keeps them as `s
 `asset.extras`. Always start from the file localpipe prepared, never from one in the set: a second `ingest` would
 dull the surfaces twice.
 
+## Made surfaces
+
+The pieces players build their bases from get their flat sides from tiling materials of localpipe
+(`make_material`): colour, relief and occlusion with roughness and metal, three JPEGs per surface in
+`assets/download/made/surfaces/<name>.{diff,nor,arm}.jpg`, with what was asked for in `<name>.txt`.
+`tools/assets/src/surface.rs` reads them (texture keys `surf:<name>:<diff|nor|arm>`), and
+`tools/assets/src/models/kit.rs` builds a tier from them: boards, planks and shingles are the surface, posts,
+plates, frames, sills and rails are modelled around it. A tier whose surfaces are missing is built by
+`structures.rs` as before, and so is everything with `ASSETS_NO_MADE=1`.
+
+What has to hold for every tier:
+
+- A whole tier shares its surfaces (the wood tier has five), no piece has a picture of its own.
+- One repeat covers one module of 3 m and uvs come from the place in the piece, so a surface runs on from a
+  piece to its neighbour and from a storey to the next. A roof's rows repeat once along its 4.24 m of slope.
+- Sizes, origins, openings and collision boxes are those of the old pieces (`common/data/models.def`).
+- Every wall ends in half a post: two of them cover the joint, whichever way round the neighbour stands.
+
+To add one:
+
+1. `make_material` with `size_metres` 3 and `resolution` `2k` (timber for beams: 1 m and `1k`). Say what the
+   surface is made of, how many boards or rows there are across, "seen straight on" and "flat even light".
+2. localpipe returns only the colour map's path. `make_building_pieces` with `walls` (and `floors`) set to the
+   ids of one or two materials, `pieces: ["wall", "floor"]`, returns a sample GLB that carries all their maps.
+   Copy that one file.
+3. `assets ingest-surface <sample.glb> <_wall|_floor> <name> [side 2048] [note] [turn] [rough=P] [gain=R,G,B] [gamma=G]`.
+   `turn` turns the picture a quarter: timber for `plank` needs its grain from top to bottom.
+4. Look at it: `assets preview wall_wood ... out.pak`, and `assets base wood out.pak [--yaw=D] [--tilt=D] [--inside]`
+   for a small house, a deck with stairs and a fence put together on the grid, both for the engine's demo.
+
 ## Made bodies
 
 People can be made, too: a whole figure as one mesh, on one of our skeletons, so that every clip of that

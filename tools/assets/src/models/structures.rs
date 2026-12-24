@@ -18,6 +18,10 @@ use Tier::{Composite, Concrete, Scrap, Wood};
 
 pub fn build(b: &mut B, name: &str) -> bool {
     let Some((shape, tier)) = name.rsplit_once('_') else { return false };
+    // With the made surfaces of its tier a piece is built from them, see `kit`
+    if super::kit::build(b, shape, tier) {
+        return true;
+    }
     let tier = match tier {
         "wood" => Wood,
         "scrap" => Scrap,
