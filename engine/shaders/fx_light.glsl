@@ -141,7 +141,8 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     // Baked occlusion is from the sky: light that is already inside loses less to it
     const float ao = max(s.ao, 0.3 - 0.3 * indoor.a);
     // Where little of the sky gets to, skin is lit from within
-    const vec3 skinAo = ao + s.skin * ao * (1.0 - ao) * vec3(0.55, 0.12, 0.0);
+    // and it has its form in shade from where the sky is: what faces down gets less of it
+    const vec3 skinAo = (ao + s.skin * ao * (1.0 - ao) * vec3(0.55, 0.12, 0.0)) * (1.0 + s.skin * indoor.a * (0.22 * s.n.y - 0.06));
     vec3 color = s.emissive + diffuse * up * skinAo + mirror * (f0 * ab.x + ab.y) * specAo;
 
     const float nl = dot(s.n, g.sunDir);

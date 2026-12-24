@@ -230,7 +230,7 @@ pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
     let brow = BROW_OF[usize::from(woman)][face];
     for (item, cell) in [(format!("eyebrows/eyebrow{:03}/eyebrow{:03}", BROWS[brow], BROWS[brow]), brow), ("eyelashes/eyelashes01/eyelashes01".into(), BROWS.len())] {
         let (mut m, _) = h.wear(&format!("{PACK}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
-        in_cell(&mut m, cell);
+        in_cell(crate::face::lashes(&mut m, woman, cell == BROWS.len()), cell);
         b.add_raw(simplify(&m, 400));
     }
     if !woman && face == BEARDED {
@@ -270,7 +270,7 @@ fn face_hair_atlas(map: &str) -> Image {
             let ridge = smooth(-0.25, 0.35, hair);
             let deep = 0.4 + 0.6 * smooth(0.2, 0.9, alpha);
             let height = smooth(0.1, 0.8, alpha) * if lash { 1.0 } else { 0.35 + 0.65 * ridge };
-            set(cell, x, y, if lash { 0.12 } else { (0.42 + 0.42 * ridge) * deep }, alpha * if lash { 1.3 } else { 1.5 }, height);
+            set(cell, x, y, if lash { 0.05 } else { (0.3 + 0.6 * ridge) * deep }, if lash { crate::face::lash(alpha, vec2(u, v) / c as f32) } else { crate::face::brow(alpha, ridge) }, height);
         }
     }
     // How dense the beard is, from the face it belongs to

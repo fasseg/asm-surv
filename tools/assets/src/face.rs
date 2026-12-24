@@ -136,6 +136,11 @@ fn eyes(iris: bool) -> Image {
         let near = balls.pos.iter().zip(&balls.uv).filter(|v| v.1.distance(c) < IRIS * 1.5);
         near.map(|(p, uv)| (*uv - c) * (p.y - man.eye(p.x > 0.0).y)).sum::<Vec2>().normalize_or_zero()
     });
+    // And which way is the same side of the head for both
+    let sides = centres.map(|c| {
+        let near = balls.pos.iter().zip(&balls.uv).filter(|v| v.1.distance(c) < IRIS * 1.5);
+        near.map(|(p, uv)| (*uv - c) * (p.x - man.eye(p.x > 0.0).x)).sum::<Vec2>().normalize_or_zero()
+    });
     // As the game has them: a bright grey iris for any tint, a dull white
     let mut image = load(if iris { "#d100#i1.0" } else { "#i0.2#d80" });
     for (i, p) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -143,12 +148,16 @@ fn eyes(iris: bool) -> Image {
         let eye = usize::from(centres[1].distance(uv) < centres[0].distance(uv));
         let r = centres[eye].distance(uv) / IRIS;
         let c = vec3(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])).map(|v| srgb_to_linear(v / 255.0));
-        let ring = smooth(0.6, 0.95, r) * smooth(1.2, 1.02, r);
+        // The ring: a soft dark way out, then a thin sharp line that ends where the white begins
+        let ring = (0.3 * smooth(0.55, 0.88, r) + 0.7 * smooth(0.86, 0.96, r)) * smooth(1.08, 1.0, r);
+        // A small light on the wet shell, up and to one side, the same for both eyes. It is painted: it is
+        // there in shade, too, and turns with the eye
+        let glint = smooth(0.13, 0.07, uv.distance(centres[eye] + (ups[eye] * 0.34 + sides[eye] * 0.36) * IRIS) / IRIS);
         // The upper lid's shadow lies on the eye in a band below its rim. It turns with the eye
         let lid = 1.0 - 0.5 * smooth(0.1, 0.75, (uv - centres[eye]).dot(ups[eye]) / IRIS);
         let c = if iris {
             // Lighter around the pupil, then the fibres, then the ring
-            c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.88 * ring) * lid
+            (c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.9 * ring) * lid).lerp(Vec3::ONE, glint)
         } else {
             let far = smooth(1.5, 3.1, r);
             c * (1.0 - 0.85 * ring) * lid * Vec3::ONE.lerp(vec3(0.74, 0.56, 0.52), far * 0.6)
@@ -157,6 +166,34 @@ fn eyes(iris: bool) -> Image {
         p[..3].copy_from_slice(&[r, g, b]);
     }
     image
+}
+
+/// Whether a place in the pack's picture of lashes is of the lower lids: they lie below and right of the upper
+/// ones, and the two overlap in height.
+fn lower_lash(uv: Vec2) -> bool {
+    uv.y > 0.52 + 0.1 * smooth(0.35, 0.6, uv.x) - 0.12 * smooth(0.74, 0.84, uv.x)
+}
+
+/// How much of a lash is there in the atlas of facial hair, from how much the picture has under a texel. Only
+/// the thick of a lash stays: that is fine, runs out to a point, and the faint lashes between are gone. Those
+/// of the lower lid are short and faint.
+pub fn lash(alpha: f32, uv: Vec2) -> f32 {
+    alpha.powf(1.6) * if lower_lash(uv) { 0.78 } else { 1.12 }
+}
+
+/// The same for a brow: between the hairs the skin shows wherever the picture is not dense, so that a full
+/// brow is no slab.
+pub fn brow(alpha: f32, ridge: f32) -> f32 {
+    alpha * 1.5 * (1.0 - 0.75 * smooth(0.35, 0.0, ridge) * smooth(0.3, 0.55, alpha) * (1.0 - 0.7 * smooth(0.7, 0.95, alpha)))
+}
+
+/// Lashes as a face wears them: his has none on the lower lids, which makes them lighter than hers.
+pub fn lashes(m: &mut MeshData, woman: bool, lash: bool) -> &mut MeshData {
+    if lash && !woman {
+        let upper = |t: &[u32; 3]| !lower_lash(t.iter().map(|&i| m.uv[i as usize]).sum::<Vec2>() / 3.0);
+        m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| upper(t)).flatten().copied().collect();
+    }
+    m
 }
 
 /// `head_man_0` to `head_woman_2`, `head_iris` and `head_white`
@@ -254,7 +291,7 @@ impl Look {
         // Lips: their own colour up to a clean rim on the ridge, which stands out a little, deeper and wetter
         // towards where they meet, with fine lines across
         let depth = smooth(LIPS.1, LIPS.0 + 1.0, mark);
-        let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.78, 0.47, 0.46) }, fair) * Vec3::ONE.lerp(vec3(0.86, 0.66, 0.66), depth);
+        let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.8, 0.57, 0.58) }, fair) * Vec3::ONE.lerp(vec3(0.86, 0.66, 0.66), depth);
         c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.7, 1.1), lip * 0.92);
         c *= 1.0 - 0.22 * lip * smooth(LIPS.0 + 1.0, LIPS.0 - 0.5, mark);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
