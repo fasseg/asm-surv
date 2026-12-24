@@ -23,7 +23,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
     }
     let h = &CAST.survivor;
     b.skeleton = Some(BIPED);
-    if has(name) { made_piece(b, h, name) } else { hand_built(b, h, name) }
+    // A file in the made set that nothing here knows changes nothing
+    (has(name) && made_piece(b, h, name)) || hand_built(b, h, name)
 }
 
 fn hand_built(b: &mut B, h: &Human, name: &str) -> bool {
@@ -84,6 +85,7 @@ fn hand_built(b: &mut B, h: &Human, name: &str) -> bool {
 }
 
 /// Pieces from the made set. All of them are hard and hang on one bone; only their straps follow the body.
+/// False, with nothing built, for a name it does not know.
 fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
     let (c, _) = head(h);
     // Its turn, where its middle is and its size
@@ -230,8 +232,10 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     let mut style = style;
     if let Some((base, _)) = model.name.split_once('-').filter(|(base, _)| has(&model.name) || has(base)) {
         let (h, mut b) = (&CAST.survivor, B::new(base));
-        let made = has(&model.name);
-        if made { made_piece(&mut b, h, &model.name) } else { hand_built(&mut b, h, base) };
+        let made = has(&model.name) && made_piece(&mut b, h, &model.name);
+        if !made {
+            hand_built(&mut b, h, base);
+        }
         style = if made { &[] } else { hand_style(&model.name) };
         model.parts = b.finish(&model.name).parts;
     }
