@@ -30,6 +30,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "kiln" => kiln(b),
         "forge" if made("forge") => forge_made(b),
         "forge" => forge(b),
+        "tannery_rack" if made("tannery_rack") => {
+            b.scan_fit("tannery_rack", &[], 9500, ry(0.0), vec3(0.0, 0.89, 0.0), vec3(0.9, 0.91, 0.32));
+        }
         "tannery_rack" => tannery(b),
         "loom" => loom(b),
         "crusher" => crusher(b),
@@ -69,8 +72,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "heater" => heater(b),
         "cooler" => cooler(b),
         "water_pump" => water_pump(b),
+        "rain_collector" if made("rain_collector") => {
+            b.scan_fit("rain_collector", &[], 9000, ry(0.0), vec3(0.0, 0.6, 0.0), vec3(0.69, 0.6, 0.69));
+        }
         "rain_collector" => rain_collector(b),
         "water_tank" => water_tank(b),
+        "purifier" if made("purifier") => {
+            b.scan_fit("purifier", &[], 11000, ry(0.0), vec3(0.0, 0.78, 0.0), vec3(0.48, 0.78, 0.38));
+        }
         "purifier" => purifier(b),
         "air_filter" => air_filter(b),
         "turret_gun" => turret(b, false),
