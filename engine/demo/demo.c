@@ -1,5 +1,7 @@
 /* The demo again in C, on the same public API. Draws exactly what demo.asm draws.
  * Options: --scene FILE, --stress N, --lights N, --shot FILE, --frames N, --validate, --vsync, --headless
+ * --size W H, and --fx N [--sun AZIMUTH ELEVATION in degrees] for the ENG_FX renderer under a clear sky, N: 0 high,
+ * 1 medium, 2 the cheapest, 3 everything. What only ENG_FX draws, skin for one, is looked at this way.
  * Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, O overlay, Esc quits */
 #include "engine.h"
 #include <math.h>
@@ -14,7 +16,14 @@ static eng_camera camera = { { 0, 3, 14 }, 0, 0, 1.1f, 0.05f };
 static eng_light lights[MAX_LIGHTS];
 static float light_base[MAX_LIGHTS];
 static float spin_time;
-static int fullscreen, captured, overlay;
+static int fullscreen, captured, overlay, fx = -1;
+static float sun[2] = { 45, 55 };
+static const eng_gfx presets[4] = {    /* those of tests/test_fx.c */
+    { 1, 1, 2048, 120, 2, 1, 1, 1, 2, 2, 12, 40, 1, 0.3f, 0, 0, 2, 0, 1, 0, 2, 0 },
+    { 0.6f, 1, 2048, 120, 1, 1, 1, 1, 1, 1, 8, 30, 1, 0.5f, 0.5f, 0, 1, 0, 1, 0, 1, 0 },
+    { 0.5f, 0, 1024, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0.5f, 0, 0, 1, 0, 1, 1, 0, 1, 0 },
+    { 1, 1, 4096, 200, 3, 2, 1, 1, 2, 2, 20, 60, 1, 0.3f, 1, 0, 3, 0, 1, 0, 2, 0 },
+};
 
 static float rnd(void) {
     static uint32_t seed = 0x2545f491;
@@ -86,6 +95,16 @@ static void on_init(void *user) {
     if (stress) scatter(s);
     place_lights(s);
     eng_camera_set(&camera);
+    if (fx < 0) return;
+    const float turn = sun[0] * 0.017453292f, rise = sun[1] * 0.017453292f;
+    eng_env *e = eng_env_get();
+    *e = (eng_env){
+        .sun_color = { 17, 15.5f, 13.5f }, .ambient = 1, .fog_color = { 0.6f, 0.65f, 0.7f }, .fog_density = 0.0015f, .fog_falloff = 0.03f,
+        .water_level = -1000, .exposure = 1, .saturation = 1, .tint = { 1, 1, 1 },
+        .sky_sun = { sinf(turn) * cosf(rise), sinf(rise), cosf(turn) * cosf(rise) },
+    };
+    eng_sun_set(e->sky_sun);
+    eng_gfx_set(&presets[fx]);
 }
 
 static void fly(const eng_input *in, float dt) {
@@ -138,7 +157,10 @@ int main(int argc, char **argv) {
         else if (value && !strcmp(argv[i], "--stress")) stress = eng_parse_u64(value);
         else if (value && !strcmp(argv[i], "--lights")) light_count = eng_parse_u64(value);
         else if (value && !strcmp(argv[i], "--frames")) desc.max_frames = eng_parse_u64(value);
-        else eng_panic("usage: demo_c [--scene FILE] [--stress N] [--lights N] [--shot FILE] [--frames N] [--validate] [--vsync] [--headless]");
+        else if (value && !strcmp(argv[i], "--fx") && (fx = (int)eng_parse_u64(value)) < 4) desc.flags |= ENG_FX;
+        else if (i + 2 < argc && !strcmp(argv[i], "--size")) { desc.width = (uint32_t)eng_parse_u64(value); desc.height = (uint32_t)eng_parse_u64(argv[++i + 1]); }
+        else if (i + 2 < argc && !strcmp(argv[i], "--sun")) { sun[0] = (float)eng_parse_u64(value); sun[1] = (float)eng_parse_u64(argv[++i + 1]); }
+        else eng_panic("usage: demo_c [--scene FILE] [--stress N] [--lights N] [--shot FILE] [--frames N] [--validate] [--vsync] [--headless] [--size W H] [--fx 0..3 [--sun AZIMUTH ELEVATION]]");
         i++;
     }
     if (light_count > MAX_LIGHTS) eng_panic("demo_c: at most 256 lights");
