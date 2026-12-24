@@ -615,7 +615,8 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.skeleton = Some(MUTANT);
             let (mat, mesh) = body::bound("char_mutant", &CAST.mutant, body::Moves { fingers: false, jaw: true });
             b.mat_id(mat);
-            b.add_raw(simplify(&mesh, 17000));
+            b.add_raw(simplify(&mesh, 16200));
+            mutant_growths(b, &CAST.mutant, &mesh);
         }
         "char_mutant" => {
             let h = &CAST.mutant;
@@ -633,6 +634,50 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// What the made mutant lacks: eyes in its sockets, fangs in its open mouth, spurs on its spine. The face is
+/// where this made body has it, seen from the head joint; how deep it lies is measured.
+fn mutant_growths(b: &mut B, h: &Human, body: &MeshData) {
+    let s = &h.skeleton;
+    let world = s.world(&s.bind());
+    let joint = |bone: &str| Vec3::from(world[s.find(bone)].translation);
+    let head = joint("head");
+    // The skin in front of a place of the face, and a way behind it
+    let face = |x: f32, y: f32, behind: f32| body::hit(body, vec3(head.x + x, head.y + y, head.z - 1.0), Vec3::Z).map(|p| p + Vec3::Z * behind);
+    let mut rng = crate::noise::Rng::from_name("made_mutant");
+    on_bone(b, h, "head", |b| {
+        b.mat_id(plain_mat("eye_clouded", [0.24, 0.29, 0.25], 0.4));
+        for x in [-0.040, 0.044] {
+            if let Some(p) = face(x, 0.088, 0.01) {
+                b.sphere(p, Vec3::splat(0.015), 10);
+            }
+        }
+    });
+    for (bone, y, up, lip) in [("head", 0.021f32, 1.0f32, 0.026f32), ("jaw", -0.019, -1.0, -0.025)] {
+        on_bone(b, h, bone, |b| {
+            b.mat("tooth");
+            for k in 0..9 {
+                let a = (k as f32 / 8.0 * 2.0 - 1.0) * 1.1;
+                let Some(root) = face(0.003 + a.sin() * 0.03, lip, 0.007) else { continue };
+                let root = vec3(root.x, head.y + y, root.z);
+                let l = rng.range(0.008, 0.024);
+                let tip = root + vec3(rng.range(-0.003, 0.003), -up * l, rng.range(-0.004, 0.001));
+                let r = rng.range(0.0024, 0.004);
+                b.tube_r(&[root + Vec3::Y * up * 0.006, root, tip], &[r, r, 0.0007], 6);
+            }
+        });
+    }
+    let spur = plain_mat("spur", [0.3, 0.25, 0.17], 0.6);
+    for (bone, up) in [("spine", 0.07f32), ("chest", 0.0), ("chest", 0.065), ("chest", 0.13), ("chest", 0.19), ("chest", 0.245)] {
+        let at = joint(bone) + Vec3::Y * up;
+        let Some(p) = body::hit(body, vec3(0.0, at.y, at.z + 1.0), -Vec3::Z) else { continue };
+        let l = rng.range(0.035, 0.085);
+        on_bone(b, h, bone, |b| {
+            b.mat_id(spur);
+            b.tube_r(&[p - Vec3::Z * 0.015, p + Vec3::Z * l * 0.3, p + vec3(rng.range(-0.02, 0.02), 0.012 - l * 0.35, l)], &[0.017, 0.012, 0.002], 6);
+        });
+    }
 }
 
 /// Keeps the triangles between two heights, with a ragged edge.
