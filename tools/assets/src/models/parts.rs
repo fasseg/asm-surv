@@ -5,7 +5,9 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Vec2, Vec3, vec2, vec3};
 
 use super::finds::{around, ingots, lying};
+use super::supplies::put;
 use super::weapons::gear;
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -46,7 +48,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "barrel_focus" => barrel_focus(b),
         "receiver_crude" => receiver_crude(b),
         "receiver_auto" => receiver_auto(b),
+        "engine" if made("item_engine") => put(b, "item_engine", 2500, ry(0.0), [-0.1, 0.0, -0.1], [0.1, 0.17, 0.1]),
         "engine" => engine(b),
+        "servo" if made("item_servo") => put(b, "item_servo", 2000, ry(-60.0), [-0.08, 0.0, -0.08], [0.08, 0.086, 0.08]),
         "servo" => servo(b),
         "haft_steel" => haft(b, "steel", "leather_dark"),
         "haft_composite" => haft(b, "composite_dark", "plastic_red"),

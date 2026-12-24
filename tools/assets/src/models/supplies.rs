@@ -14,6 +14,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "berries" => {
             b.at(Affine3A::from_scale(Vec3::splat(0.62)), berries);
         }
+        "splint" if made("item_splint") => put(b, "item_splint", 1800, ry(118.0), [-0.13, 0.0, -0.17], [0.13, 0.055, 0.17]),
         "splint" => splint(b),
         "water" => {
             b.mat("water_clear").lathe(&[(0.0, 0.0), (0.034, 0.0), (0.04, 0.006), (0.04, 0.05), (0.037, 0.056), (0.037, 0.066), (0.04, 0.072), (0.04, 0.15), (0.034, 0.172), (0.0175, 0.2), (0.0165, 0.222)], 28, TAU);
@@ -144,6 +145,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "poultice" if made("item_poultice") => put(b, "item_poultice", 2200, ry(20.0), [-0.07, 0.0, -0.07], [0.07, 0.07, 0.07]),
         "poultice" => {
             b.mat("linen").vary();
             lump(b, "linen", vec3(0.0, 0.02, 0.0), 0.048, 0.12, 70.0);
@@ -160,9 +162,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "sulfur" => open_sack(b, "burlap", "sulfur", Some("sulfur")),
         "salt" if made("item_salt") => put(b, "item_salt", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "salt" => open_sack(b, "linen", "salt_white", None),
+        "saltpeter" if made("item_saltpeter") => put(b, "item_saltpeter", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "saltpeter" => open_sack(b, "burlap", "saltpeter", Some("crystal")),
+        "sand" if made("item_sand") => put(b, "item_sand", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "sand" => open_sack(b, "burlap", "sand_pale", None),
+        "crushed_iron" if made("item_crushed_iron") => put(b, "item_crushed_iron", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "crushed_iron" => open_sack(b, "burlap", "ore_iron", Some("rock_red")),
+        "crushed_copper" if made("item_crushed_copper") => put(b, "item_crushed_copper", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "crushed_copper" => open_sack(b, "burlap", "ore_copper", Some("rock")),
         "rubber" if made("item_rubber") => put(b, "item_rubber", 1800, ry(0.0), [-0.1, 0.0, -0.08], [0.1, 0.07, 0.08]),
         "rubber" => {
@@ -201,6 +207,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "leather" if made("item_leather") => {
+            b.at(ry(16.0), |b| {
+                put(b, "item_leather", 1400, ry(0.0), [-0.12, 0.0, -0.062], [0.12, 0.08, 0.062]);
+                b.mat("rope");
+                for x in [-0.06f32, 0.06] {
+                    b.torus(vec3(x, 0.04, -0.002), Vec3::X, 0.0405, 0.0026, 24, 6);
+                }
+            });
+        }
         "leather" => {
             // Tanned and rolled up, tied twice
             b.mat("leather_tan").vary().at(t(0.0, 0.034, 0.0) * ry(24.0) * rz(90.0), |b| {
@@ -214,6 +229,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.torus(vec3(0.0, -0.055, 0.0), Vec3::Y, 0.0385, 0.0026, 30, 6);
             });
         }
+        "scrap" if made("item_scrap") => put(b, "item_scrap", 2200, ry(0.0), [-0.13, 0.0, -0.13], [0.13, 0.1, 0.13]),
         "scrap" => {
             // Torn and bent sheet, a bolt and a piece of pipe
             for (i, (x, z, turn, bend, m)) in [(-0.03f32, 0.0f32, 15.0f32, 0.035f32, "rust"), (0.045, 0.02, -40.0, 0.028, "rust_dark"), (0.0, -0.05, 70.0, 0.022, "sheet")].into_iter().enumerate() {
