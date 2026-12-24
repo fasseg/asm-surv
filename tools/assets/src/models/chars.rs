@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use glam::{Vec3, vec3};
 
+use crate::strand;
 use crate::biped::Style;
 use crate::moves;
 use super::{dress, hairline};
@@ -352,7 +353,14 @@ fn boots(o: &mut Outfit<'_>, b: &mut B, n: u32, ops: &str, tint: [f32; 3]) {
 
 fn hair(o: &mut Outfit<'_>, b: &mut B, n: u32, color: [f32; 3]) {
     let mat = live_mat("hair", &format!("hair_{n}"), &format!("hair/short0{n}/short0{n}_diffuse.png"), HAIR_OPS, hair_tint(color), 0.35);
-    hair_on(o, b, &format!("short0{n}"), Mat::register(mat), None, 2200, &[]);
+    hair_on(o, b, &format!("short0{n}"), Mat::register(mat), None, 2200, &[], true);
+}
+
+/// Below this the picture of the afro shows curls in a row, their roots at the bottom.
+pub const CURLS: f32 = 0.66;
+
+fn hair_picture(item: &str) -> String {
+    format!("{SYSTEM}/hair/{item}/{}_diffuse.png", if item == "afro01" { "afro" } else { item })
 }
 
 /// Hair of the pack. As a `cap` it lies on the scalp, no higher than this.
@@ -368,8 +376,13 @@ fn worn_hair(h: &Human, item: &str, cap: Option<f32>) -> (MeshData, BTreeSet<usi
     (mesh, hidden)
 }
 
-fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f32>, triangles: usize, heads: &[Human]) {
+fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f32>, triangles: usize, heads: &[Human], under_hat: bool) {
     let (mut mesh, hidden) = worn_hair(o.human, item, cap);
+    if item == "afro01" {
+        // Its curls stand upright, half of them with their dark side to you. Tufts take their place
+        let kept = only(&mesh, |t| t.iter().all(|&i| mesh.uv[i as usize].y < CURLS));
+        mesh = kept;
+    }
     o.hidden.extend(hidden);
     b.mat_id(mat);
     if !heads.is_empty() {
@@ -377,7 +390,17 @@ fn hair_on(o: &mut Outfit<'_>, b: &mut B, item: &str, mat: MatId, cap: Option<f3
         let mut strands = hairline::strands(heads, &mut mesh, matches!(item, "short01" | "short02" | "short04" | "ponytail01"));
         o.human.still(&mut strands);
         b.add_raw(simplify_by(&strands, 500, &|_| 3.0));
+        if !under_hat {
+            hairline::rough_up(o.human, &mut mesh, item);
+        }
+        let mut tufts = MeshData::default();
+        if !under_hat {
+            let field = strand::field(&hair_picture(item)).unwrap_or_else(|e| panic!("hair {item}: {e}"));
+            tufts = hairline::tufts(o.human, &mesh, &field, item);
+        }
         hairline::squeeze(&mut mesh);
+        o.human.still(&mut tufts);
+        b.add_raw(tufts);
     }
     o.human.still(&mut mesh);
     b.add_raw(simplify(&mesh, triangles));
@@ -402,11 +425,10 @@ static HAIR: LazyLock<[Vec<MeshData>; 2]> = LazyLock::new(|| {
 });
 
 /// Grey hair for a tint of the instance, which can only darken.
-fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), heads: &[Human]) {
-    let base = format!("hair/{item}/{}_diffuse.png", if item == "afro01" { "afro" } else { item });
-    let mut mat = live_mat("hair", &format!("look_hair_{item}"), &base, "#h.5,.5,.5#e", [1.0; 3], 0.35);
-    (mat.normal, mat.mr) = (mat.normal.map(|k| k + "#e.5,.5,1"), mat.mr.map(|k| k + "#e1,.7,0"));
-    hair_on(o, b, item, Mat::register(mat), cap, 2600, heads);
+fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), heads: &[Human], under_hat: bool) {
+    let map = |m: &str| Some(format!("strand:{}:{m}", hair_picture(item)));
+    let mat = Mat { name: format!("look_hair_{item}"), base: map("base"), normal: map("nor"), mr: map("mr"), metallic: 0.0, rough: 1.0, cutoff: 0.35, double: true, ..Mat::default() };
+    hair_on(o, b, item, Mat::register(mat), cap, 2600, heads, under_hat);
 }
 
 /// A player: face, skin tone. Shirt, iris and hair of the face are parts of their own and come first by name:
@@ -498,7 +520,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         b.skeleton = Some(if woman { WOMAN } else { BIPED });
         // Everybody's skull is the first one's
         let mut o = Outfit { human: &people[if hair { 0 } else { i }], hidden: BTreeSet::new(), teeth: false, hair: &HAIR[woman as usize], cloth: Vec::new() };
-        if hair { player_hair(&mut o, b, styles[i], people) } else { player(&mut o, b, woman, i, tone) }
+        if hair { player_hair(&mut o, b, styles[i], people, i + 1 == styles.len()) } else { player(&mut o, b, woman, i, tone) }
         return true;
     }
     let mut outfit = |human: &'static Human, skeleton: usize| {

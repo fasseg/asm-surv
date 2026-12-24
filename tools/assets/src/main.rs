@@ -22,6 +22,7 @@ mod rig;
 mod scan;
 mod sculpt;
 mod sounds;
+mod strand;
 mod tex;
 mod texgen;
 mod tuft;
