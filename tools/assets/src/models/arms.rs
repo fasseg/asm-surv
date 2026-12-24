@@ -163,7 +163,7 @@ pub const ITEMS: &[(&str, Spot, Option<Spot>)] = &[
     ("wpn_rifle_bolt", stock(0.038, 0.057, 48.0), fore(0.07, -0.33)),
     ("wpn_sniper", stock(0.038, 0.057, 48.0), fore(0.065, -0.33)),
     ("wpn_shotgun", stock(0.014, 0.05, 46.0), fore(0.02, -0.36)),
-    ("wpn_flamethrower", grip(-0.038, 0.084), fore(0.028, -0.3)),
+    ("wpn_flamethrower", grip(-0.038, 0.084), Some(Spot("grip_haft", [0.0, -0.045, -0.327], [90.0, 0.0, -50.0]))),
     ("wpn_launcher", GUN, post(-0.018, -0.225)),
     ("wpn_coilgun", GUN, fore(0.055, -0.32)),
     ("wpn_laser_rifle", GUN, fore(0.055, -0.32)),

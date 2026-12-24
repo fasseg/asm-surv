@@ -155,6 +155,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "wpn_sword" => hold(b, "wooden_handle_saber", &[], 4000, axe, [0.5, 0.5, 0.89], 0.94),
         "wpn_machete" => hold(b, "machete", &[], 3000, axe, [0.5, 0.5, 0.85], 0.72),
+        "wpn_arc_blade" if made(name) => made_arc_blade(b),
         "wpn_arc_blade" => arc_blade(b),
         "wpn_bow" => bow(b),
         "wpn_bow_compound" => compound_bow(b),
@@ -164,6 +165,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("steel").cube(vec3(0.0, 0.063, -0.15), vec3(0.0015, 0.005, 0.004), 0.0005);
         }
         "wpn_pipe_pistol" => pipe_pistol(b),
+        "wpn_revolver" if made(name) => made_revolver(b),
         "wpn_revolver" => revolver(b),
         "wpn_pistol" => {
             b.skeleton = Some(held());
@@ -182,6 +184,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_rifle_auto" if made(name) => made_rifle_auto(b),
         "wpn_rifle_auto" => rifle_auto(b),
         "wpn_shotgun" => shotgun(b),
+        "wpn_flamethrower" if made(name) => made_flamethrower(b),
         "wpn_flamethrower" => flamethrower(b),
         "wpn_launcher" if made(name) => made_launcher(b),
         "wpn_launcher" => launcher(b),
@@ -945,7 +948,8 @@ pub fn gear(b: &mut B, r: f32, width: f32, teeth: usize) {
 }
 
 
-fn arc_blade(b: &mut B) {
+/// Handle and coil of the arc blade.
+fn arc_grip(b: &mut B) {
     let grip: Vec<[f32; 5]> = [(-0.1, 0.013), (-0.096, 0.016), (-0.085, 0.017), (-0.07, 0.0155), (-0.02, 0.0165), (0.03, 0.0155), (0.055, 0.0165)].iter().map(|&(x, h)| [x, -h, h, h * 0.78, h * 0.7]).collect();
     bar(b, "rubber", &grip);
     checker(b, vec3(-0.03, -0.03, -0.045), vec3(0.03, 0.03, 0.065), 0.0022);
@@ -953,6 +957,10 @@ fn arc_blade(b: &mut B) {
     bar(b, "composite_dark", &[[0.052, -0.02, 0.02, 0.014, 0.009], [0.058, -0.026, 0.024, 0.0175, 0.011], [0.075, -0.029, 0.026, 0.0185, 0.012], [0.08, -0.025, 0.023, 0.0155, 0.01]]);
     b.mat("copper").wrap(vec3(0.0, -0.001, -0.081), vec3(0.0, -0.001, -0.107), 0.0165, 0.0016, 8);
     bar(b, "composite_dark", &[[0.078, -0.013, 0.012, 0.0115, 0.008], [0.108, -0.013, 0.012, 0.0115, 0.008]]);
+}
+
+fn arc_blade(b: &mut B) {
+    arc_grip(b);
     bar(b, "composite_dark", &[[0.107, -0.024, 0.022, 0.0135, 0.009], [0.112, -0.028, 0.025, 0.0155, 0.01], [0.135, -0.027, 0.027, 0.0125, 0.008], [0.168, -0.018, 0.029, 0.0062, 0.004]]);
     side(b, |b| {
         // Ground spine, hollow face, then the glowing edge set into a channel
@@ -1188,6 +1196,31 @@ fn pipe_pistol(b: &mut B) {
     b.mat("steel").cube(vec3(0.0, 0.062, -0.182), vec3(0.0015, 0.005, 0.004), 0.0005);
 }
 
+/// Fluted cylinder on its bone, `c` is the height of its axis.
+fn drum(b: &mut B, c: f32) {
+    b.bone(DRUM);
+    let poly: Vec<Vec2> = (0..96)
+        .map(|k| {
+            let a = k as f32 / 96.0 * TAU;
+            let q = ((a * 6.0 / TAU + 0.5).rem_euclid(1.0) - 0.5).abs() * 2.0;
+            Vec2::from_angle(a + 0.52) * (0.0212 - 0.0034 * (1.0 - (q / 0.5).powi(2)).max(0.0).sqrt())
+        })
+        .collect();
+    let round: Vec<Vec2> = (0..36).map(|k| Vec2::from_angle(k as f32 / 36.0 * TAU) * 0.0212).collect();
+    b.mat("steel_dark").at(t(0.0, c, -0.0545), |b| {
+        b.extrude(&poly, 0.024, 0.0006);
+    });
+    b.at(t(0.0, c, -0.0325), |b| {
+        b.extrude(&round, 0.0212, 0.0008);
+    });
+    for i in 0..6 {
+        let d = Vec2::from_angle(i as f32 * TAU / 6.0) * 0.0128;
+        b.mat("brass").cyl(vec3(d.x, c + d.y, -0.0215), vec3(d.x, c + d.y, -0.0205), 0.0056, 0.0054, 16);
+        b.mat("copper").sphere(vec3(d.x, c + d.y, -0.066), vec3(0.0042, 0.0042, 0.0045), 12);
+    }
+    b.bone(None);
+}
+
 fn revolver(b: &mut B) {
     b.skeleton = Some(held());
     // Grip: two wooden halves on the frame
@@ -1212,28 +1245,7 @@ fn revolver(b: &mut B) {
     b.mat("brass").cyl(vec3(-0.0149, -0.004, 0.02), vec3(0.0149, -0.004, 0.02), 0.0042, 0.0042, 16);
     profile(b, "gunmetal", &[(-0.034, -0.004), (-0.004, -0.004), (0.022, 0.0), (0.075, 0.004), (0.082, 0.012), (0.082, 0.0155), (0.02, 0.0125), (0.0195, 0.056), (0.078, 0.0565), (0.078, 0.0685), (0.004, 0.0685), (-0.012, 0.062), (-0.026, 0.05), (-0.038, 0.034)], 0.0205, 0.0035);
     let c = 0.0345;
-    b.bone(DRUM);
-    // Fluted cylinder
-    let poly: Vec<Vec2> = (0..96)
-        .map(|k| {
-            let a = k as f32 / 96.0 * TAU;
-            let q = ((a * 6.0 / TAU + 0.5).rem_euclid(1.0) - 0.5).abs() * 2.0;
-            Vec2::from_angle(a + 0.52) * (0.0212 - 0.0034 * (1.0 - (q / 0.5).powi(2)).max(0.0).sqrt())
-        })
-        .collect();
-    let round: Vec<Vec2> = (0..36).map(|k| Vec2::from_angle(k as f32 / 36.0 * TAU) * 0.0212).collect();
-    b.mat("steel_dark").at(t(0.0, c, -0.0545), |b| {
-        b.extrude(&poly, 0.024, 0.0006);
-    });
-    b.at(t(0.0, c, -0.0325), |b| {
-        b.extrude(&round, 0.0212, 0.0008);
-    });
-    for i in 0..6 {
-        let d = Vec2::from_angle(i as f32 * TAU / 6.0) * 0.0128;
-        b.mat("brass").cyl(vec3(d.x, c + d.y, -0.0215), vec3(d.x, c + d.y, -0.0205), 0.0056, 0.0054, 16);
-        b.mat("copper").sphere(vec3(d.x, c + d.y, -0.066), vec3(0.0042, 0.0042, 0.0045), 12);
-    }
-    b.bone(None);
+    drum(b, c);
     // Heavy barrel with a full lug and rib
     barrel(b, "gunmetal", 0.0525, -0.074, -0.218, 0.0092);
     bar(b, "gunmetal", &[[0.076, 0.056, 0.0675, 0.0055, 0.0015], [0.212, 0.056, 0.0675, 0.005, 0.0015], [0.215, 0.058, 0.0665, 0.004, 0.001]]);
@@ -1693,6 +1705,59 @@ fn made_rifle_auto(b: &mut B) {
     red_dot(b, 0.0965, -0.05);
 }
 
+fn made_flamethrower(b: &mut B) {
+    let along = [(0.0, -0.51), (0.2939, -0.3115), (0.3514, -0.25), (0.7568, 0.018), (1.0, 0.162)];
+    for (mat, mut mesh) in gun_parts("wpn_flamethrower", ry(90.0), 0.4208, 0.592, &along, 1.0, [1.0, 1.0], None) {
+        for p in &mut mesh.pos {
+            // Both grips are thicker than a hand likes.
+            let much = ((0.01 - p.y) / 0.025).clamp(0.0, 1.0);
+            for (middle, thin) in [(-0.328 - 0.2 * (p.y + 0.038), vec2(0.8, 0.7)), (0.084 - 0.35 * (p.y + 0.038), vec2(0.85, 0.75))] {
+                let near = much * (2.0 - (p.z - middle).abs() / 0.036).clamp(0.0, 1.0);
+                p.x *= 1.0 + (thin.x - 1.0) * near;
+                p.z = middle + (p.z - middle) * (1.0 + (thin.y - 1.0) * near);
+            }
+            // The pipe slopes to where the flame comes out.
+            p.y += 0.055 * p.z.min(0.0);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    b.mat("ember").sphere(vec3(0.0, 0.034, -0.45), Vec3::splat(0.006), 8);
+}
+
+/// The frame is made with an empty window, the drum in it turns and is that of the old one.
+fn made_revolver(b: &mut B) {
+    b.skeleton = Some(held());
+    made_gun(b, "wpn_revolver", ry(180.0), 0.5424, 0.2565, &[(0.0, -0.205), (0.39, -0.0937), (1.0, 0.0627)], 1.0, [0.7, 0.75], None);
+    b.at(t(0.0, 0.0, -0.0225), |b| drum(b, 0.0345));
+}
+
+/// The blade is made, the handle is that of the old one.
+fn made_arc_blade(b: &mut B) {
+    arc_grip(b);
+    let along = [(0.0, -0.8), (0.787, -0.07), (1.0, 0.1)];
+    for (mat, mut mesh) in gun_parts("wpn_arc_blade", rz(-2.1) * rx(-80.8) * ry(-163.7), 0.489, 0.8, &along, 1.0, [1.0, 1.0], None) {
+        // Nothing of its melted guard
+        let blade = |p: Vec3| p.z < -0.165 || (p.z < -0.1 && p.x > -0.004 && p.x < 0.0185 && p.y > -0.086 && p.y < 0.068);
+        mesh.idx = mesh.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| blade(mesh.pos[i as usize]))).flatten().copied().collect();
+        for p in &mut mesh.pos {
+            *p = vec3((p.x - 0.0065) * 0.75, p.y * 0.45, p.z);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    bar(b, "composite_dark", &[[0.099, -0.034, 0.028, 0.0115, 0.008], [0.105, -0.041, 0.034, 0.0155, 0.01], [0.134, -0.0415, 0.0345, 0.0135, 0.009], [0.152, -0.037, 0.03, 0.0085, 0.005]]);
+    b.mat("steel_dark").cyl(vec3(0.0, 0.0, 0.099), vec3(0.0, 0.0, 0.106), 0.009, 0.0078, 18);
+    // Arcs in the slit, and the glowing edge
+    b.mat("glow_cyan").cyl(vec3(0.0, 0.0, 0.105), vec3(0.0, 0.0, 0.1065), 0.0035, 0.0035, 12);
+    b.cube(vec3(0.0, 0.0002, -0.405), vec3(0.0009, 0.0011, 0.268), 0.0);
+    for _ in 0..2 {
+        let path: Vec<Vec3> = (0..=28).map(|i| vec3(b.rng.range(-0.002, 0.002), b.rng.range(-0.0045, 0.0055), -0.137 - 0.0191 * i as f32)).collect();
+        b.tube(&path, 0.0008, 4);
+    }
+    b.cube(vec3(0.0, -0.038, -0.46), vec3(0.0011, 0.0022, 0.325), 0.0);
+}
+
 fn made_laser_pistol(b: &mut B) {
     hold_gun(b, "wpn_laser_pistol", FULL, ry(-90.0), [0.5, 0.527, 0.76], 0.25, [0.8, 0.76]);
     // The game aims over higher sights than the made ones.
@@ -1730,7 +1795,9 @@ fn made_plasma_rifle(b: &mut B) {
 }
 
 fn made_railgun(b: &mut B) {
-    made_gun(b, "wpn_railgun", ry(180.0), 0.4265, 0.8316, &[(0.0, -0.82), (0.606, -0.0737), (0.803, 0.09), (1.0, 0.3)], 1.0, [0.95, 1.0], None);
+    // It is stretched between its three clamps, not in them.
+    let along = [(0.0, -0.82), (0.096, -0.69), (0.145, -0.649), (0.277, -0.47), (0.325, -0.43), (0.48, -0.2192), (0.53, -0.1777), (0.606, -0.0737), (0.803, 0.09), (1.0, 0.3)];
+    made_gun(b, "wpn_railgun", ry(180.0), 0.4265, 0.8316, &along, 1.0, [0.95, 1.0], None);
     // Where the other hand is
     profile(b, "composite_dark", &[(0.215, 0.018), (0.235, 0.01), (0.43, 0.012), (0.45, 0.024), (0.45, 0.042), (0.215, 0.042)], 0.04, 0.007);
     b.mat("glow_blue").bx([-0.003, 0.07, -0.76], [0.003, 0.074, -0.13], 0.0);
