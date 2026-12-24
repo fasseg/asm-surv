@@ -137,7 +137,7 @@ pub fn prepare() {
 pub fn baked(name: &str, map: &str) -> Option<Image> {
     match name {
         "blur" => return Some(blur_picture()),
-        "face_hair" => return Some(face_hair_atlas()),
+        "face_hair" => return Some(face_hair_atlas(map)),
         _ => {}
     }
     if name.starts_with("head_") {
@@ -222,7 +222,7 @@ fn short_beard() -> MeshData {
 
 /// Eyebrows, lashes and the beard of a player in one part.
 pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
-    let mat = Mat { name: "2_face_hair".into(), base: Some("body:face_hair:base".into()), metallic: 0.0, rough: 0.75, cutoff: 0.45, double: true, ..Mat::default() };
+    let mat = Mat { name: "2_face_hair".into(), base: Some("body:face_hair:base".into()), normal: Some("body:face_hair:nor".into()), metallic: 0.0, rough: 0.75, cutoff: 0.45, double: true, ..Mat::default() };
     b.mat_id(Mat::register(mat));
     let brow = BROW_OF[usize::from(woman)][face];
     for (item, cell) in [(format!("eyebrows/eyebrow{:03}/eyebrow{:03}", BROWS[brow], BROWS[brow]), brow), ("eyelashes/eyelashes01/eyelashes01".into(), BROWS.len())] {
@@ -237,11 +237,16 @@ pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
     }
 }
 
-fn face_hair_atlas() -> Image {
+/// The colour of facial hair with how much of it there is, or its relief (`nor`): hairs stand out of what lies
+/// between them, which shows in a close look.
+fn face_hair_atlas(map: &str) -> Image {
     let c = HAIR_CELL;
     let mut out = Image { width: 4 * c, height: 2 * c, pixels: [128, 128, 128, 0].repeat((8 * c * c) as usize) };
-    let mut set = |cell: usize, x: u32, y: u32, grey: f32, alpha: f32| {
-        let at = (((cell as u32 / 4) * c + y) * 4 * c + (cell as u32 % 4) * c + x) as usize * 4;
+    let mut high = vec![0.0f32; (8 * c * c) as usize];
+    let mut set = |cell: usize, x: u32, y: u32, grey: f32, alpha: f32, height: f32| {
+        let at = (((cell as u32 / 4) * c + y) * 4 * c + (cell as u32 % 4) * c + x) as usize;
+        high[at] = height;
+        let at = at * 4;
         let [r, g, b, _] = crate::sculpt::srgb(Vec3::splat(grey));
         out.pixels[at..at + 4].copy_from_slice(&[r, g, b, (alpha.clamp(0.0, 1.0) * 255.0) as u8]);
     };
@@ -254,10 +259,15 @@ fn face_hair_atlas() -> Image {
             let (w, n) = (p.image.width, (p.image.width / c).max(1));
             let sum: u32 = (0..n * n).map(|i| u32::from(p.image.pixels[(((y * n + i / n) * w + x * n + i % n) * 4 + 3) as usize])).sum();
             let alpha = sum as f32 / (n * n * 255) as f32;
-            // Hairs are finer than a texel: deep between them it is dark
-            let strand = noise(vec3(x as f32 * 0.21, y as f32 * 0.21, cell as f32 * 9.0), 0, 171);
+            // Where the picture is dense it shows no single hair: they lie along the brow, light on them and
+            // dark deep between them
+            let (u, v) = (x as f32, y as f32);
+            let bend = 4.0 * noise(vec3(u * 0.012, v * 0.02, cell as f32 * 3.0), 0, 171);
+            let hair = noise(vec3(u * 0.03, (v + bend) * 0.35, cell as f32 * 9.0), 0, 175) * 0.65 + noise(vec3(u * 0.05, (v - bend) * 0.6, cell as f32 * 5.0), 0, 176) * 0.35;
+            let ridge = smooth(-0.25, 0.35, hair);
             let deep = 0.4 + 0.6 * smooth(0.2, 0.9, alpha);
-            set(cell, x, y, if lash { 0.12 } else { (0.62 + 0.16 * strand) * deep }, alpha * if lash { 1.3 } else { 1.5 });
+            let height = smooth(0.1, 0.8, alpha) * if lash { 1.0 } else { 0.35 + 0.65 * ridge };
+            set(cell, x, y, if lash { 0.12 } else { (0.42 + 0.42 * ridge) * deep }, alpha * if lash { 1.3 } else { 1.5 }, height);
         }
     }
     // How dense the beard is, from the face it belongs to
@@ -282,7 +292,18 @@ fn face_hair_atlas() -> Image {
         let bend = 5.0 * noise(vec3(u * 0.02, v * 0.03, 0.0), 0, 172);
         let hair = noise(vec3((u + bend) * 0.3, v * 0.035, 0.0), 0, 173) * 0.6 + noise(vec3((u - bend) * 0.55, v * 0.05, 0.0), 0, 174) * 0.4;
         let d = dense[(y * c + x) as usize];
-        set(BROWS.len() + 1, x, y, 0.42 + 0.3 * hair, 0.45 + (d - 0.42 + 0.5 * hair) * 1.6);
+        let alpha = 0.45 + (d - 0.42 + 0.5 * hair) * 1.6;
+        set(BROWS.len() + 1, x, y, 0.42 + 0.3 * hair, alpha, alpha.clamp(0.0, 1.0) * (0.5 + 0.5 * hair));
+    }
+    if map == "nor" {
+        const STEEP: f32 = 1.6;
+        let (w, h) = (4 * c as i32, 2 * c as i32);
+        let at = |x: i32, y: i32| high[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
+        for (i, p) in out.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let n = vec3((at(x - 1, y) - at(x + 1, y)) * STEEP, (at(x, y + 1) - at(x, y - 1)) * STEEP, 1.0).normalize() * 0.5 + 0.5;
+            *p = [(n.x * 255.0) as u8, (n.y * 255.0) as u8, (n.z * 255.0) as u8, 255];
+        }
     }
     out
 }
