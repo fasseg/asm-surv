@@ -15,6 +15,7 @@ use crate::mats::MatId;
 use crate::mb::{B, MeshData, cube_mesh, rx, ry, rz, t};
 use crate::{Error, Result, surface};
 
+mod composite;
 mod concrete;
 mod scrap;
 
@@ -29,6 +30,7 @@ pub fn build(b: &mut B, shape: &str, tier: &str) -> bool {
     match tier {
         "wood" => Wood::get().is_some_and(|w| w.build(b, shape)),
         "scrap" => scrap::Scrap::get().is_some_and(|s| s.build(b, shape)),
+        "composite" => composite::Composite::get().is_some_and(|c| c.build(b, shape)),
         "concrete" => concrete::Concrete::get().is_some_and(|c| c.build(b, shape)),
         _ => false,
     }
