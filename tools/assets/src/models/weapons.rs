@@ -74,6 +74,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             bandage(b, "leather", |_| 0.0145, 0.052, -0.052, 0.013, 9.0);
             b.mat("rope").wrap(vec3(0.0, 0.0, -0.036), vec3(0.0, 0.0, -0.062), 0.0145, 0.0019, 8);
         }
+        "wpn_dagger_bone" if made(name) => hold_haft(b, name, FULL, hammer, [0.5, 0.5, 0.79], 0.3, 0.0155, -0.045),
         "wpn_dagger_bone" => {
             // A split long bone ground to a point, the joint is the pommel
             let keys = [[0.078, 0.004, 0.004, 0.0], [0.074, 0.017, 0.012, 0.0], [0.062, 0.021, 0.0145, 0.0], [0.05, 0.016, 0.012, 0.0], [0.03, 0.0125, 0.0105, 0.0], [-0.03, 0.0125, 0.0095, 0.0], [-0.06, 0.0165, 0.0085, 0.0],
