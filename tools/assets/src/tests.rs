@@ -137,7 +137,15 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let used: Vec<String> = crate::models::raw(base).parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect();
+        let model = if base.starts_with("wpn_") {
+            // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set
+            let mut b = crate::mb::B::new(base);
+            assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
+            b.finish(base)
+        } else {
+            models::raw(base)
+        };
+        let used: Vec<String> = model.parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect();
         if name.starts_with("fold_") {
             // Not everything worn is seen on the pile
             assert!(style.iter().any(|s| used.iter().any(|u| u == s.0)), "{name} looks like {base}");

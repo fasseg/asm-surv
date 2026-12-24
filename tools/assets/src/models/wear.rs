@@ -28,8 +28,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
     (has(name) && made_piece(b, h, name)) || hand_built(b, h, name)
 }
 
-fn hand_built(b: &mut B, h: &Human, name: &str) -> bool {
+pub fn hand_built(b: &mut B, h: &Human, name: &str) -> bool {
     match name {
+        // Not worn, but it has a look too, see `restyle`
+        "wpn_shotgun" => super::weapons::shotgun(b),
         "wear_hood" => hood(b, h, "linen"),
         "wear_helmet_scrap" => helmet_scrap(b, h),
         "wear_helmet_combat" => helmet_combat(b, h),
