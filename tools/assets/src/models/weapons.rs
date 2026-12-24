@@ -160,6 +160,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_arc_blade" => arc_blade(b),
         "wpn_bow" => bow(b),
         "wpn_bow_compound" => compound_bow(b),
+        "wpn_crossbow" if made(name) => made_crossbow(b),
         "wpn_crossbow" => crossbow(b),
         "wpn_pipe_pistol" if made(name) => {
             hold_gun(b, name, FULL, ry(90.0), [0.5, 0.616, 0.65], 0.25, [0.8, 0.78]);
@@ -1129,6 +1130,11 @@ fn crossbow(b: &mut B) {
     bar(b, "wood_handle", &[[-0.052, -0.006, 0.04, 0.0186, 0.014], [0.0, -0.014, 0.04, 0.0195, 0.012], [0.09, -0.013, 0.04, 0.0195, 0.012], [0.12, -0.006, 0.0395, 0.019, 0.013], [0.3, -0.004, 0.037, 0.0185, 0.014], [0.372, 0.0, 0.036, 0.019, 0.013], [0.38, 0.004, 0.033, 0.016, 0.012]]);
     checker(b, vec3(-0.03, -0.01, -0.33), vec3(0.03, 0.022, -0.2), 0.002);
     pistol_grip(b, "wood_handle", 0.031, 0.098);
+    crossbow_works(b, true);
+}
+
+/// All of a crossbow but its wood.
+fn crossbow_works(b: &mut B, guard: bool) {
     // Steel track with the groove for the bolt
     bar(b, "steel_dark", &[[-0.02, 0.036, 0.0432, 0.0105, 0.001], [0.372, 0.036, 0.0432, 0.0105, 0.001]]);
     b.mat("plastic_black").bx([-0.0016, 0.043, -0.37], [0.0016, 0.0435, -0.045], 0.0);
@@ -1169,7 +1175,9 @@ fn crossbow(b: &mut B) {
     }
     b.mat("iron_raw").cable(&[vec3(-0.03, 0.028, -0.365), vec3(-0.036, 0.004, -0.42), vec3(0.0, -0.008, -0.448), vec3(0.036, 0.004, -0.42), vec3(0.03, 0.028, -0.365)], 0.0046, 12);
     b.cyl(vec3(-0.032, 0.026, -0.366), vec3(0.032, 0.026, -0.366), 0.0052, 0.0052, 14);
-    trigger(b, -0.012);
+    if guard {
+        trigger(b, -0.012);
+    }
     // High enough to look over the butt; the front one leaves room for the bolt.
     iron_sights(b, 0.08, 0.045, -0.335);
     b.mat("gunmetal").bx([-0.0065, 0.022, 0.0405], [0.0065, 0.068, 0.0495], 0.0012);
@@ -1731,6 +1739,29 @@ fn made_flamethrower(b: &mut B) {
         b.add_raw(mesh);
     }
     b.mat("ember").sphere(vec3(0.0, 0.034, -0.45), Vec3::splat(0.006), 8);
+}
+
+/// The wood is made, with grip and trigger; bow, track, lock and sights are those of the old one.
+fn made_crossbow(b: &mut B) {
+    b.skeleton = Some(held());
+    let along = [(0.0, -0.38), (0.46, -0.0656), (0.62, 0.0528), (1.0, 0.345)];
+    for (mat, mut mesh) in gun_parts("wpn_crossbow", ry(90.0), 0.7517, 0.74, &along, 0.86, [1.12, 1.0], None) {
+        for p in &mut mesh.pos {
+            let back = p.z - 0.05;
+            // A hand and not more below the beam
+            if p.y < -0.012 {
+                p.y = -0.012 + (p.y + 0.012) * (0.62 + 0.38 * (back / 0.04).clamp(0.0, 1.0));
+            }
+            // The stock comes up to the cheek, the hammer goes under the lock.
+            if back < 0.0 {
+                p.y = p.y.min(0.0385);
+            }
+            p.y += 0.24 * back.max(0.0);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    crossbow_works(b, false);
 }
 
 /// The body is made without its fore-end, which moves and is that of the old one.
