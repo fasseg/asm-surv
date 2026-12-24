@@ -5,6 +5,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
 use crate::made::has as made;
+use crate::mats::Mat;
 use crate::worn::{Mark, Touch};
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::rig::{Bone, Clip, Key, Skeleton};
@@ -183,6 +184,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_sniper" => sniper(b),
         "wpn_rifle_auto" if made(name) => made_rifle_auto(b),
         "wpn_rifle_auto" => rifle_auto(b),
+        "wpn_shotgun" if made(name) => made_shotgun(b),
         "wpn_shotgun" => shotgun(b),
         "wpn_flamethrower" if made(name) => made_flamethrower(b),
         "wpn_flamethrower" => flamethrower(b),
@@ -1421,22 +1423,10 @@ fn rifle_auto(b: &mut B) {
     tape(b, "canvas_grey", 0.063, -0.245, -0.29, 0.0258, 2);
 }
 
-fn shotgun(b: &mut B) {
-    b.skeleton = Some(held());
-    // Stock with comb, wrist and grip in one piece of walnut
-    bar(b, "wood_handle", &[[-0.342, -0.086, 0.034, 0.0175, 0.012], [-0.336, -0.09, 0.037, 0.0195, 0.014], [-0.28, -0.077, 0.038, 0.0205, 0.016], [-0.2, -0.057, 0.036, 0.0195, 0.016], [-0.14, -0.043, 0.031, 0.0175, 0.016],
-        [-0.095, -0.033, 0.027, 0.0165, 0.016], [-0.055, -0.021, 0.034, 0.0165, 0.016], [-0.02, -0.003, 0.052, 0.0175, 0.012], [0.008, 0.007, 0.062, 0.0172, 0.008]]);
-    checker(b, vec3(-0.04, -0.03, 0.045), vec3(0.04, 0.018, 0.125), 0.0018);
-    bar(b, "steel_dark", &[[-0.012, 0.012, 0.055, 0.0135, 0.004], [0.0, 0.004, 0.068, 0.0175, 0.005], [0.024, 0.0, 0.0715, 0.018, 0.006], [0.19, 0.0, 0.0705, 0.018, 0.006], [0.2, 0.004, 0.068, 0.0165, 0.006]]);
-    barrel(b, "gunmetal", 0.052, -0.195, -0.66, 0.0122);
-    b.mat("gunmetal").at(t(0.0, 0.0215, 0.0) * rx(-90.0), |b| {
-        b.lathe(&[(0.0122, 0.195), (0.0122, 0.552), (0.0142, 0.554), (0.0142, 0.576), (0.0125, 0.58), (0.007, 0.584), (0.0, 0.585)], 26, TAU);
-    });
-    checker(b, vec3(-0.02, 0.0, -0.576), vec3(0.02, 0.036, -0.556), 0.0016);
-    bar(b, "steel_dark", &[[0.531, 0.006, 0.067, 0.0135, 0.0125], [0.533, 0.005, 0.068, 0.0155, 0.014], [0.545, 0.005, 0.068, 0.0155, 0.014], [0.547, 0.006, 0.067, 0.0135, 0.0125]]);
-    // Fore-end, pumped with its action bars
+/// Fore-end of the shotgun, pumped with its action bars.
+fn fore_end(b: &mut B, mat: crate::mats::MatId) {
     b.bone(SLIDE);
-    b.mat("wood_handle").vary().at(t(0.0, 0.02, -0.33) * rx(-90.0), |b| {
+    b.mat_id(mat).vary().at(t(0.0, 0.02, -0.33) * rx(-90.0), |b| {
         let mut p = vec![(0.0135, -0.078), (0.0195, -0.077), (0.0215, -0.072), (0.0222, -0.058)];
         for i in 0..11 {
             let y = -0.052 + 0.0095 * i as f32;
@@ -1449,6 +1439,24 @@ fn shotgun(b: &mut B) {
     for s in [1.0f32, -1.0] {
         b.bx([s * 0.0135 - 0.0015, 0.012, -0.28], [s * 0.0135 + 0.0015, 0.021, -0.17], 0.0005);
     }
+    b.bone(None);
+}
+
+pub(super) fn shotgun(b: &mut B) {
+    b.skeleton = Some(held());
+    // Stock with comb, wrist and grip in one piece of walnut
+    bar(b, "wood_handle", &[[-0.342, -0.086, 0.034, 0.0175, 0.012], [-0.336, -0.09, 0.037, 0.0195, 0.014], [-0.28, -0.077, 0.038, 0.0205, 0.016], [-0.2, -0.057, 0.036, 0.0195, 0.016], [-0.14, -0.043, 0.031, 0.0175, 0.016],
+        [-0.095, -0.033, 0.027, 0.0165, 0.016], [-0.055, -0.021, 0.034, 0.0165, 0.016], [-0.02, -0.003, 0.052, 0.0175, 0.012], [0.008, 0.007, 0.062, 0.0172, 0.008]]);
+    checker(b, vec3(-0.04, -0.03, 0.045), vec3(0.04, 0.018, 0.125), 0.0018);
+    bar(b, "steel_dark", &[[-0.012, 0.012, 0.055, 0.0135, 0.004], [0.0, 0.004, 0.068, 0.0175, 0.005], [0.024, 0.0, 0.0715, 0.018, 0.006], [0.19, 0.0, 0.0705, 0.018, 0.006], [0.2, 0.004, 0.068, 0.0165, 0.006]]);
+    barrel(b, "gunmetal", 0.052, -0.195, -0.66, 0.0122);
+    b.mat("gunmetal").at(t(0.0, 0.0215, 0.0) * rx(-90.0), |b| {
+        b.lathe(&[(0.0122, 0.195), (0.0122, 0.552), (0.0142, 0.554), (0.0142, 0.576), (0.0125, 0.58), (0.007, 0.584), (0.0, 0.585)], 26, TAU);
+    });
+    checker(b, vec3(-0.02, 0.0, -0.576), vec3(0.02, 0.036, -0.556), 0.0016);
+    bar(b, "steel_dark", &[[0.531, 0.006, 0.067, 0.0135, 0.0125], [0.533, 0.005, 0.068, 0.0155, 0.014], [0.545, 0.005, 0.068, 0.0155, 0.014], [0.547, 0.006, 0.067, 0.0135, 0.0125]]);
+    fore_end(b, Mat::by_name("wood_handle"));
+    b.bone(SLIDE);
     b.mat("steel_bright").cube(vec3(0.0183, 0.045, -0.115), vec3(0.0005, 0.0085, 0.032), 0.0003);
     b.bone(None);
     b.mat("plastic_black").cube(vec3(0.018, 0.045, -0.115), vec3(0.0004, 0.0105, 0.037), 0.0002);
@@ -1723,6 +1731,34 @@ fn made_flamethrower(b: &mut B) {
         b.add_raw(mesh);
     }
     b.mat("ember").sphere(vec3(0.0, 0.034, -0.45), Vec3::splat(0.006), 8);
+}
+
+/// The body is made without its fore-end, which moves and is that of the old one.
+fn made_shotgun(b: &mut B) {
+    b.skeleton = Some(held());
+    let along = [(0.0, -0.66), (0.3873, -0.2), (0.647, 0.005), (0.691, 0.05), (1.0, 0.36)];
+    for (mat, mut mesh) in gun_parts("wpn_shotgun", rz(-56.3) * rx(4.3) * ry(97.0), 0.6375, 1.02, &along, 0.64, [1.0, 1.0], None) {
+        for p in &mut mesh.pos {
+            // The stock is wider than the rest and comes up to the line of sight.
+            p.x *= 1.0 + 0.35 * (p.z / 0.08).clamp(0.0, 1.0);
+            p.y += 0.012 * (p.z / 0.04).clamp(0.0, 1.0) + 0.07 * (p.z - 0.04).max(0.0);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
+    // `worn::bake` drops the faces of the made tube inside the fore-end, and pumped there is a hole. This one has long
+    // faces that begin and end outside of it.
+    b.mat("gunmetal").cyl(vec3(-0.0005, 0.0245, -0.19), vec3(-0.0005, 0.0245, -0.62), 0.013, 0.013, 16);
+    // Stained like the stock
+    let wood = Mat::get(Mat::by_name("wood_handle")).clone();
+    let [r, g, bl] = wood.tint;
+    fore_end(b, Mat::register(Mat { name: "wood_handle_walnut".into(), tint: [r * 0.62, g * 0.4, bl * 0.32], ..wood }));
+    // Ejection port with the bolt behind it
+    b.mat("steel_dark").bx([0.012, 0.031, -0.157], [0.0213, 0.059, -0.073], 0.0015);
+    b.mat("plastic_black").cube(vec3(0.0213, 0.045, -0.115), vec3(0.0005, 0.0105, 0.037), 0.0002);
+    b.bone(SLIDE).mat("steel_bright").cube(vec3(0.0216, 0.045, -0.115), vec3(0.0005, 0.0085, 0.032), 0.0003);
+    b.bone(None);
+    b.mat("brass").sphere(vec3(0.0, 0.0705, -0.648), Vec3::splat(0.0028), 12);
 }
 
 /// The frame is made with an empty window, the drum in it turns and is that of the old one.
