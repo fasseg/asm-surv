@@ -5,6 +5,7 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Vec2, Vec3, vec2, vec3};
 
 use super::finds::{around, lump, lying};
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -27,6 +28,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("burlap").vary().lathe(&[(0.0145, 0.238), (0.016, 0.25), (0.021, 0.262), (0.015, 0.275), (0.0, 0.278)], 12, TAU);
             b.mat("water_mud").lathe(&[(0.0, -0.0005), (0.0365, -0.0005), (0.0416, 0.006), (0.0416, 0.03)], 28, TAU);
         }
+        "jerky" if made("item_jerky") => put(b, "item_jerky", 2500, ry(0.0), [-0.1, 0.0, -0.09], [0.1, 0.06, 0.09]),
         "jerky" => {
             for i in 0..5 {
                 let (x, turn, l) = (-0.05 + 0.025 * i as f32, b.rng.range(-14.0, 14.0), b.rng.range(0.075, 0.1));
@@ -63,6 +65,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("egg_white").loft(&rings, true, true, 70.0);
             b.mat("yolk").sphere(vec3(0.004, 0.007, -0.003), vec3(0.021, 0.013, 0.021), 24);
         }
+        "stew" if made("item_stew") => put(b, "item_stew", 2400, ry(0.0), [-0.09, 0.0, -0.09], [0.12, 0.14, 0.09]),
         "stew" => {
             b.mat("clay").vary().lathe(
                 &[(0.0, 0.0), (0.045, 0.0), (0.05, 0.005), (0.078, 0.045), (0.086, 0.075), (0.088, 0.08), (0.083, 0.081), (0.079, 0.07), (0.0, 0.069)], 34, TAU);
@@ -153,12 +156,15 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
             b.mat("rope").torus(vec3(0.0, 0.022, 0.0), Vec3::Y, 0.0445, 0.0034, 30, 6);
         }
+        "sulfur" if made("item_sulfur") => put(b, "item_sulfur", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "sulfur" => open_sack(b, "burlap", "sulfur", Some("sulfur")),
+        "salt" if made("item_salt") => put(b, "item_salt", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "salt" => open_sack(b, "linen", "salt_white", None),
         "saltpeter" => open_sack(b, "burlap", "saltpeter", Some("crystal")),
         "sand" => open_sack(b, "burlap", "sand_pale", None),
         "crushed_iron" => open_sack(b, "burlap", "ore_iron", Some("rock_red")),
         "crushed_copper" => open_sack(b, "burlap", "ore_copper", Some("rock")),
+        "rubber" if made("item_rubber") => put(b, "item_rubber", 1800, ry(0.0), [-0.1, 0.0, -0.08], [0.1, 0.07, 0.08]),
         "rubber" => {
             for (y, turn, w) in [(0.0f32, 4.0f32, 0.1f32), (0.021, -9.0, 0.092), (0.042, 12.0, 0.085)] {
                 b.mat("rubber").at(t(0.0, y + 0.0105, 0.0) * ry(turn), |b| {
@@ -246,6 +252,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// A made model turned by `rot`, as large as fits between `lo` and `hi`, on the bottom of that box.
+pub fn put(b: &mut B, id: &str, triangles: usize, rot: Affine3A, lo: [f32; 3], hi: [f32; 3]) {
+    let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
+    b.scan_in(id, &[], triangles, rot, (lo + hi) * 0.5, (hi - lo) * 0.5);
 }
 
 impl B {
