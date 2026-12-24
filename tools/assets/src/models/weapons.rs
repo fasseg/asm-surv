@@ -25,6 +25,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             lashing(b, -0.32, 0.02, 0.029);
         }
         "tool_hatchet_metal" => hold(b, "wooden_axe_03", &[], 3900, axe, [0.5, 0.5, 0.8], 0.44),
+        "tool_pickaxe_stone" if made(name) => hold_haft(b, name, 8000, hammer, [0.5, 0.5, 0.66], 0.76, 0.0195, -0.36),
         "tool_pickaxe_stone" => {
             haft(b, 0.25, -0.5, 0.019, "wood_fresh");
             for (s, l) in [(1.0f32, 0.26), (-1.0, 0.2)] {
@@ -46,6 +47,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             hold(b, "small_plastic_torch", &[], 9000, ry(180.0), [0.5, 0.42, 0.62], 0.21);
             b.mat("glow_white").cyl(vec3(0.0206, 0.004, -0.1262), vec3(0.0206, 0.004, -0.1268), 0.0225, 0.0225, 24);
         },
+        "tool_hammer_stone" if made(name) => hold_haft(b, name, 8000, hammer, [0.5, 0.5, 0.75], 0.48, 0.0165, -0.25),
         "tool_hammer_stone" => {
             haft(b, 0.12, -0.33, 0.0165, "wood_fresh");
             b.scan_in("stone_01", &[], 1600, rz(90.0), vec3(0.0, 0.0, -0.3), vec3(0.045, 0.078, 0.045));
@@ -270,6 +272,36 @@ pub fn skeleton() -> Skeleton {
 /// Places a scan so that the point `grip` (0..1 within its turned bounds) is at the origin.
 fn hold(b: &mut B, id: &str, filter: &[&str], tris: usize, rot: Affine3A, grip: [f32; 3], length: f32) {
     hold_parts(b, id, &[(filter, None, Vec3::ZERO)], tris, rot, grip, length);
+}
+
+/// A made tool on a haft. Its shaft gets the radius `r` where the hand is and runs along z through the origin, up to
+/// `until`, where the head begins.
+#[allow(clippy::too_many_arguments)]
+fn hold_haft(b: &mut B, id: &str, tris: usize, rot: Affine3A, grip: [f32; 3], length: f32, r: f32, until: f32) {
+    let mut parts = crate::scan::parts(id, &[], tris);
+    let bounds = |parts: &[(crate::mats::MatId, crate::mb::MeshData)], near: &dyn Fn(f32) -> bool| {
+        let all = parts.iter().flat_map(|(_, m)| &m.pos).filter(|p| near(p.z));
+        all.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(*p), hi.max(*p)))
+    };
+    parts.iter_mut().for_each(|(_, m)| m.transform(&rot));
+    let (lo, hi) = bounds(&parts, &|_| true);
+    let place = Affine3A::from_scale(Vec3::splat(length / (hi.z - lo.z))) * Affine3A::from_translation(-(lo + (hi - lo) * Vec3::from(grip)));
+    parts.iter_mut().for_each(|(_, m)| m.transform(&place));
+
+    let (lo, hi) = bounds(&parts, &|z| z.abs() < 0.03);
+    let (far_lo, far_hi) = bounds(&parts, &|z| (z - until * 0.5).abs() < 0.03);
+    let (here, there) = ((lo + hi) * 0.5, (far_lo + far_hi) * 0.5);
+    let wide = (hi - lo).truncate().element_sum() * 0.25;
+    for (mat, mut mesh) in parts {
+        for p in &mut mesh.pos {
+            let from = p.truncate() - here.lerp(there, p.z / (until * 0.5)).truncate();
+            // The ends of a head may hang down beside the shaft.
+            let shaft = ((p.z - until) / 0.08).clamp(0.0, 1.0) * (2.8 - from.length() / wide).clamp(0.0, 1.0);
+            *p = (from * (1.0 + (r / wide - 1.0) * shaft)).extend(p.z);
+        }
+        b.mat_id(mat);
+        b.add_raw(mesh);
+    }
 }
 
 /// The same with some nodes on bones of their own, shifted in the scan's space.
