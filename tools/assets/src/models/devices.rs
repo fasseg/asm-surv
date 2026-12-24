@@ -8,6 +8,7 @@ use super::items::log;
 use super::nature::{crag, mound};
 use super::structures::hazard_strip;
 use super::weapons::gear;
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::noise::fbm;
 use crate::texgen::{label, screen};
@@ -84,6 +85,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "conveyor" => conveyor(b),
         "sorter" => sorter(b),
         "switch_box" => switch_box(b),
+        "bed_roll" if made("bed_roll") => {
+            b.scan_fit("bed_roll", &[], 7000, ry(90.0), vec3(0.0, 0.12, 0.0), vec3(0.36, 0.12, 0.93));
+        }
         "bed_roll" => bed_roll(b),
         "bed" => bed(b),
         "farm_plot" => farm_plot(b),
@@ -91,6 +95,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "shield_generator" => shield_generator(b),
         "climate_core" => climate_core(b),
         "spike_trap" => spike_trap(b),
+        "sandbags" if made("sandbags") => {
+            // A core closes the gaps between the bags
+            b.mat("burlap").bx([-1.06, 0.0, -0.09], [1.06, 0.8, 0.09], 0.02);
+            b.scan_fit("sandbags", &[], 12000, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(1.2, 0.47, 0.35));
+        }
         "sandbags" => sandbags(b),
         "table" => table(b),
         "chair" => {

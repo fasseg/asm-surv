@@ -10,6 +10,7 @@ use super::nature::{crag, mound};
 use super::shell::{Fill, Hole, Wall, patch, rods, window};
 use super::structures::hazard_strip;
 use super::vehicles::{self, Kind};
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::texgen::{label, screen};
 
@@ -99,6 +100,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "billboard" => billboard(b),
         "pipe_large" => pipe_large(b),
         "storage_tank" => storage_tank(b),
+        "scrap_heap" if made("scrap_heap") => {
+            // Dirt and rust fill the gaps between the pieces
+            b.mat("rust_dark");
+            mound(b, 0.86, 0.8, 0.4, 0.12, 31);
+            b.scan_fit("scrap_heap", &[], 14000, ry(0.0), vec3(0.0, 0.4, -0.05), vec3(1.08, 0.48, 1.05));
+        }
         "scrap_heap" => scrap_heap(b),
         "antenna_dish" => antenna_dish(b),
         "turbine_blade" => turbine_blade(b),
