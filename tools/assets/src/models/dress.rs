@@ -325,7 +325,7 @@ struct Face {
 const PLAYER: Face = Face { tint: Vec3::ONE, stubble: 0.0, scalp: 0.5, dirt: 0.22, scar: false, size: 2048 };
 
 /// Where a beard grows, `q` relative to the middle between the eyes.
-fn beard_area(q: Vec3) -> f32 {
+pub fn beard_area(q: Vec3) -> f32 {
     let q = vec3(q.x.abs(), q.y, q.z);
     let wobble = noise(q * 160.0, 0, 61) * 0.005;
     let top = -0.05 + 0.034 * smooth(-0.01, 0.05, q.z);

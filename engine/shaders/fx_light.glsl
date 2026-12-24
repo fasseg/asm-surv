@@ -50,8 +50,9 @@ vec3 brdf(Surface s, vec3 f0, float a2, float k, float nv, vec3 l) {
 // the sharper one from the oil on it. Facing the light it is as bright as anything else of its colour
 vec3 skinBrdf(Surface s, vec3 f0, float a2, float k, float nv, vec3 l) {
     const float nl = dot(s.n, l), smoothNl = dot(s.geoN, l);
-    const vec3 reach = vec3(0.34, 0.15, 0.07);
-    const vec3 lit = clamp((mix(vec3(nl), vec3(smoothNl), vec3(0.8, 0.5, 0.25)) + reach) / (1.0 + reach), 0.0, 1.0);
+    const vec3 facing = mix(vec3(nl), vec3(smoothNl), vec3(0.8, 0.5, 0.25));
+    const vec3 edge = clamp(1.0 - abs(facing - 0.05) * (1.0 / 0.45), 0.0, 1.0);
+    const vec3 lit = max(facing, 0.0) + vec3(0.17, 0.05, 0.02) * edge * edge;
     const vec3 h = normalize(s.v + l);
     const float nh = max(dot(s.n, h), 0.0), vh = max(dot(s.v, h), 0.0), front = max(nl, 0.0);
     const float b2 = a2 * 0.1, d = nh * nh * (a2 - 1.0) + 1.0, e = nh * nh * (b2 - 1.0) + 1.0;
@@ -147,7 +148,7 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
         if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time);
         if (shadow > 0.0) {
             // The rim of a shadow on skin is red, too
-            if (s.skin > 0.0) color += skinBrdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * (shadow * mix(vec3(1.0), vec3(shadow), vec3(0.0, 0.45, 0.7)));
+            if (s.skin > 0.0) color += skinBrdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * (shadow * mix(vec3(1.0), vec3(shadow), vec3(0.0, 0.14, 0.24)));
             else if (nl > 0.0) color += brdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * shadow;
             if (s.translucent > 0.0) {
                 const float through = pow(max(dot(-s.v, g.sunDir), 0.0), 4.0) * 0.6 + 0.25;

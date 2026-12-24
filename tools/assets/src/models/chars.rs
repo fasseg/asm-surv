@@ -475,7 +475,9 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     let iris = live_mat("eye", "1_iris", "eyes/materials/grey_eye.png", "#d100#i1.0", [1.0; 3], 0.0);
     // The lids keep most of the sky off
     let shade = Some(Paint { edge: [0.0; 3], edge_is_metal: false, dirt: [0.0; 3] });
-    let (iris, white) = (Mat::register(Mat { paint: shade, ..iris }), Mat::register(Mat { paint: shade, ..white }));
+    // Both with a dark ring around the iris
+    let eye = |m: Mat, name: &str| Mat::register(Mat { paint: shade, base: Some(format!("body:head_{name}:base")), ..m });
+    let (iris, white) = (eye(iris, "iris"), eye(white, "white"));
     let m = eye_balls(o.human);
     let shaded = |mut m: MeshData| {
         m.paint = m.pos.iter().map(|p| vec3(0.58 + 0.25 * ((p.y - o.human.eye(p.x > 0.0).y) / 0.006).clamp(-1.0, 1.0), 0.0, 0.0)).collect();

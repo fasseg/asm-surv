@@ -6,20 +6,65 @@ use std::sync::OnceLock;
 
 use cooker::pak::FLAG_SKIN;
 use cooker::scene::Image;
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, vec2, vec3};
 
+use crate::human::{LIPS, down_the_neck};
 use crate::mats::{Mat, MatId};
 use crate::mb::MeshData;
+use crate::models::animals::smooth;
 use crate::models::chars::CAST;
 use crate::models::dress;
+use crate::noise::{fbm, noise, worley};
 use crate::sculpt::{Painted, Point, Texel, paint};
+use crate::tex::{download, read_image, shrink, srgb_to_linear};
 
 const SIZE: u32 = 2048;
 
-/// A head's mesh and where each vertex lies in MakeHuman's layout.
+/// A skin picture of the pack, the tint that makes a tone of it and how much of a beard shows: his three
+/// tones, then hers. As the body's skin in `dress` has them: the neck and the arms are of this colour.
+const TONES: [(&str, Vec3, f32); 6] = [
+    ("young_caucasian_male/young_lightskinned_male_diffuse.png", vec3(0.9, 0.82, 0.77), 0.45),
+    ("young_asian_male/young_lightskinned_male_diffuse3.png", vec3(0.66, 0.55, 0.46), 0.35),
+    ("young_african_male/young_darkskinned_male_diffuse.png", vec3(1.25, 1.2, 1.15), 0.4),
+    ("young_caucasian_female/young_lightskinned_female_diffuse.png", vec3(0.64, 0.56, 0.5), 0.0),
+    ("young_asian_female/young_lightskinned_female_diffuse3.png", vec3(0.68, 0.56, 0.47), 0.0),
+    ("young_african_female/young_darkskinned_female_diffuse.png", vec3(0.72, 0.84, 0.94), 0.0),
+];
+/// Dirt on a player, as on the body.
+const DIRT: f32 = 0.22;
+
+/// A picture with bilinear lookup in linear light.
+struct Picture {
+    image: Image,
+    linear: Vec<f32>,
+}
+
+impl Picture {
+    fn open(path: &str) -> Self {
+        let image = read_image(&download(path)).unwrap_or_else(|e| panic!("{e}"));
+        Self { image, linear: (0..256).map(|i| srgb_to_linear(i as f32 / 255.0)).collect() }
+    }
+
+    fn texel(&self, x: i32, y: i32) -> Vec3 {
+        let (w, h) = (self.image.width as i32, self.image.height as i32);
+        let i = (y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize * 4;
+        vec3(self.linear[usize::from(self.image.pixels[i])], self.linear[usize::from(self.image.pixels[i + 1])], self.linear[usize::from(self.image.pixels[i + 2])])
+    }
+
+    fn color(&self, uv: Vec2) -> Vec3 {
+        let p = uv * vec2(self.image.width as f32, self.image.height as f32) - 0.5;
+        let (x, y, d) = (p.x.floor() as i32, p.y.floor() as i32, p.fract_gl());
+        let row = |y| self.texel(x, y).lerp(self.texel(x + 1, y), d.x);
+        row(y).lerp(row(y + 1), d.y)
+    }
+}
+
+/// A head's mesh and what `Human::head` says about each vertex.
 struct Piece {
     mesh: MeshData,
-    theirs: Vec<Vec3>,
+    marks: Vec<Vec3>,
+    /// The middle between the eyes
+    eyes: Vec3,
 }
 
 /// His and hers: the texture is the same for all faces of a sex, as their uvs are.
@@ -33,8 +78,9 @@ fn who(woman: bool) -> &'static str {
 
 fn piece(woman: bool) -> &'static Piece {
     PIECES[usize::from(woman)].get_or_init(|| {
-        let (mesh, theirs) = if woman { CAST.woman().head() } else { CAST.survivor.head() };
-        Piece { mesh, theirs: theirs.into_iter().map(|uv: Vec2| uv.extend(0.0)).collect() }
+        let h = if woman { CAST.woman() } else { &CAST.survivor };
+        let (mesh, marks) = h.head();
+        Piece { mesh, marks, eyes: (h.eye(true) + h.eye(false)) * 0.5 }
     })
 }
 
@@ -53,22 +99,176 @@ pub fn material(woman: bool, tone: usize) -> MatId {
     })
 }
 
-/// `head_man_0` to `head_woman_2`
+/// The eyes' picture of the pack, which has both.
+const EYES: &str = "file:makehuman_system/eyes/materials/grey_eye.png#s1024";
+/// Radius of an iris in it
+const IRIS: f32 = 0.114;
+
+/// Colour of a player's eyes: the white, or the iris in grey for the game's tint. The ring around the iris
+/// is dark, the white darkens and reddens towards the lids.
+fn eyes(iris: bool) -> Image {
+    let load = |ops: &str| crate::tex::load(&format!("{EYES}{ops}")).unwrap_or_else(|e| panic!("{e}"));
+    let raw = load("");
+    let (w, h) = (raw.width as usize, raw.height as usize);
+    // The pupils are the black of it, one on each side of the diagonal. The black disc in the corner is no eye
+    let mut pupils = [(Vec2::ZERO, 0.0f32); 2];
+    for (i, p) in raw.pixels.as_chunks::<4>().0.iter().enumerate() {
+        let uv = (vec2((i % w) as f32, (i / w) as f32) + 0.5) / vec2(w as f32, h as f32);
+        if p[..3].iter().all(|v| *v < 24) && uv.min_element() < 0.85 {
+            let of = &mut pupils[usize::from(uv.x < uv.y)];
+            *of = (of.0 + uv, of.1 + 1.0);
+        }
+    }
+    let centres = pupils.map(|(sum, n)| sum / n.max(1.0));
+    // As the game has them: a bright grey iris for any tint, a dull white
+    let mut image = load(if iris { "#d100#i1.0" } else { "#i0.2#d80" });
+    for (i, p) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let uv = (vec2((i % w) as f32, (i / w) as f32) + 0.5) / vec2(w as f32, h as f32);
+        let r = centres.iter().map(|c| c.distance(uv)).fold(f32::INFINITY, f32::min) / IRIS;
+        let c = vec3(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])).map(|v| srgb_to_linear(v / 255.0));
+        let ring = smooth(0.7, 0.97, r) * smooth(1.16, 1.0, r);
+        let c = if iris {
+            // Lighter around the pupil, then the fibres, then the ring
+            c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.8 * ring)
+        } else {
+            let far = smooth(1.5, 3.1, r);
+            c * (1.0 - 0.8 * ring) * Vec3::ONE.lerp(vec3(0.74, 0.56, 0.52), far * 0.6)
+        };
+        let [r, g, b, _] = crate::sculpt::srgb(c);
+        p[..3].copy_from_slice(&[r, g, b]);
+    }
+    image
+}
+
+/// `head_man_0` to `head_woman_2`, `head_iris` and `head_white`
 pub fn baked(name: &str, map: &str) -> Option<Image> {
+    if let "head_iris" | "head_white" = name {
+        return Some(eyes(name == "head_iris"));
+    }
     let (sex, tone) = name.strip_prefix("head_")?.split_once('_')?;
     let (woman, tone) = (sex == "woman", tone.parse::<usize>().ok().filter(|t| *t < 3)?);
     let p = PAINTED[usize::from(woman) * 3 + tone].get_or_init(|| {
         let piece = piece(woman);
-        paint(&piece.mesh, &piece.theirs, SIZE, &|at| skin(woman, tone, at))
+        let look = Look::new(woman, tone, piece);
+        paint(&piece.mesh, &piece.marks, SIZE, &|at| look.skin(at))
     });
     Some(match map {
         "nor" => p.normal.clone(),
-        "mr" => p.mr.clone(),
+        // Shine needs less detail than colour and relief
+        "mr" => shrink(&p.mr, SIZE / 2),
         _ => p.base.clone(),
     })
 }
 
-fn skin(woman: bool, tone: usize, at: &Point) -> Texel {
-    // The body's painter gives the tone, so that head and neck match the body and the arms
-    dress::texel(&format!("skin_{}_{tone}", who(woman)), &Point { pos: at.pos, nrm: at.nrm, flow: Vec3::ZERO, uv: at.flow.truncate() })
+fn luma(c: Vec3) -> f32 {
+    c.dot(vec3(0.2126, 0.7152, 0.0722))
+}
+
+/// What a head of one sex and tone is painted from.
+struct Look {
+    woman: bool,
+    tint: Vec3,
+    stubble: f32,
+    src: Picture,
+    eyes: Vec3,
+    /// Colour of a cheek, as the skin is where nothing is special
+    plain: Vec3,
+    /// The body's skin, which the neck ends in
+    body: String,
+}
+
+impl Look {
+    fn new(woman: bool, tone: usize, piece: &Piece) -> Self {
+        let (file, tint, stubble) = TONES[usize::from(woman) * 3 + tone];
+        let src = Picture::open(&format!("makehuman_system/skins/{file}"));
+        let cheek = piece.eyes + vec3(0.05, -0.045, -0.005);
+        let at = (0..piece.mesh.pos.len()).min_by(|&a, &b| piece.mesh.pos[a].distance(cheek).total_cmp(&piece.mesh.pos[b].distance(cheek))).expect("a head");
+        let plain = src.color(piece.marks[at].truncate()) * tint;
+        Self { woman, tint, stubble, src, eyes: piece.eyes, plain, body: format!("skin_{}_{tone}", who(woman)) }
+    }
+
+    fn skin(&self, at: &Point) -> Texel {
+        let p = at.pos;
+        let q = p - self.eyes;
+        let m = vec3(q.x.abs(), q.y, q.z);
+        let (theirs, mark) = (at.flow.truncate(), at.flow.z);
+        let near = |c: Vec3, far: f32, close: f32| smooth(far, close, m.distance(c));
+        // Above the chin
+        let face = smooth(-0.17, -0.12, q.y) * smooth(0.22, 0.18, q.length());
+
+        let mut c = self.src.color(theirs) * self.tint;
+        // The pictures have red lips, wider than the lips are: around them it is plain skin
+        let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 0.3, LIPS.1 - 0.5, mark) };
+        let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 4.0, LIPS.1 + 1.5, mark) * (1.0 - lip) };
+        c = c.lerp(self.plain, around * 0.85);
+        // Uneven complexion: broad as on the body, then blotches of blood and pigment a few millimetres wide
+        c *= Vec3::ONE + vec3(0.1, 0.02, 0.0) * fbm(p * 34.0, 3, 0, 64);
+        c *= Vec3::ONE + vec3(0.07, -0.015, -0.03) * fbm(p * 230.0, 2, 0, 81) * face;
+        c *= 1.0 + 0.05 * fbm(p * 520.0, 2, 0, 82) * face;
+        let red = near(vec3(0.0, -0.036, -0.045), 0.026, 0.008) * 0.8 + near(vec3(0.048, -0.032, -0.012), 0.034, 0.01) * 0.55 + near(vec3(0.088, -0.012, 0.06), 0.03, 0.012) * 0.7;
+        c *= Vec3::ONE.lerp(vec3(1.12, 0.76, 0.7), red * face * 0.6);
+        let tired = near(vec3(0.033, -0.012, -0.012), 0.03, 0.012);
+        c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * face * 0.5);
+
+        // Fine folds: furrows between cells a millimetre wide, deeper ones between larger cells. Pores are
+        // pits in the middle of the fine cells, open on the nose, beside it and on the forehead
+        let (a, b) = worley(p * 820.0, 0, 62);
+        let furrow = smooth(0.14, 0.0, b - a);
+        let (a2, b2) = worley(p * 430.0, 0, 83);
+        let crease = smooth(0.08, 0.0, b2 - a2);
+        let oily = (smooth(0.03, 0.008, m.x) * smooth(-0.05, -0.03, q.y) * smooth(0.02, -0.02, q.z)).max(near(vec3(0.0, -0.025, -0.035), 0.035, 0.015)) * face;
+        let open = (0.35 + 0.65 * oily.max(near(vec3(0.03, -0.03, -0.02), 0.03, 0.01))) * face;
+        let pore = smooth(0.2, 0.06, a) * open;
+        let mut height = -furrow * 0.00005 - crease * 0.00005 - pore * 0.00007;
+        let mut rough = 0.66 + 0.06 * noise(p * 60.0, 0, 63) + 0.05 * furrow - 0.1 * oily;
+        c *= 1.0 - 0.1 * pore - 0.04 * crease;
+        // Lines across the forehead, faint: all faces of a sex have them
+        let brow = smooth(0.055, 0.03, m.x) * smooth(0.02, -0.01, q.z) * face;
+        for k in 0..3 {
+            let y = 0.032 + 0.0105 * k as f32 + 0.0025 * noise(vec3(p.x * 38.0, k as f32 * 7.0, 0.0), 0, 84);
+            height -= 0.00005 * brow * smooth(0.0011, 0.0, (q.y - y).abs()) * (0.6 + 0.4 * noise(vec3(p.x * 70.0, k as f32, 3.0), 0, 85));
+        }
+
+        // Lips: their own colour, darker where they meet, moist, with fine lines across
+        let warm = if self.woman { vec3(1.62, 0.55, 0.55) } else { vec3(1.46, 0.67, 0.6) };
+        c = c.lerp(luma(c) * warm * 0.8, lip * 0.85);
+        c *= 1.0 - 0.25 * lip * smooth(LIPS.0 + 2.5, LIPS.0, mark);
+        let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
+        height += (-split * 0.00009 - height) * lip;
+        c *= 1.0 - 0.12 * lip * split;
+        rough += (0.36 + 0.1 * split - rough) * lip;
+        // The rim of a lid is wet and pink
+        if mark < 0.0 {
+            c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
+            (rough, height) = (0.25, 0.0);
+        }
+
+        // Stubble and the shadow of hair on the scalp: single hairs
+        let beard = dress::beard_area(q) * face * self.stubble;
+        let line = 0.066 - 0.07 * smooth(-0.015, 0.045, q.z) + noise(p * 130.0, 0, 68) * 0.006;
+        let scalp = smooth(line - 0.014, line + 0.007, q.y) * smooth(0.075, 0.07, m.x - 0.02 * smooth(0.0, 0.05, q.y)).max(smooth(0.02, 0.05, q.y)) * 0.5 * face;
+        let hair = smooth(0.38, 0.2, worley(p * 1300.0, 0, 66).0);
+        let shadow = beard.max(scalp);
+        c = c.lerp(vec3(0.028, 0.022, 0.018), shadow * (0.3 + 0.7 * hair));
+        height += shadow * hair * 0.00006;
+        rough += (0.85 - rough) * shadow * 0.6;
+
+        // Dirt in smears, as on the body
+        let neck = smooth(-0.1, -0.14, q.y) * smooth(-0.32, -0.2, q.y);
+        let smear = smooth(0.05, 0.5, fbm(p * vec3(26.0, 14.0, 26.0), 4, 0, 69) + 0.25 * neck - 0.12 * (1.0 - DIRT));
+        let grain = smooth(-0.2, 0.6, noise(p * 420.0, 0, 70) + smear);
+        let dirt = smear * (0.35 + 0.4 * grain) * DIRT;
+        c = c.lerp(vec3(0.05, 0.037, 0.027), dirt);
+        rough += (0.88 - rough) * dirt;
+        let mut t = Texel { color: c, rough: rough.clamp(0.2, 0.95), height, normal: at.nrm, metal: 0.0 };
+        // Down the neck it turns into the body's skin, which begins at the seam
+        let down = smooth(0.3, 1.0, down_the_neck(at.uv));
+        if down > 0.0 {
+            let body = dress::texel(&self.body, &Point { pos: at.pos, nrm: at.nrm, flow: Vec3::ZERO, uv: theirs });
+            t.color = t.color.lerp(body.color, down);
+            t.rough += (body.rough - t.rough) * down;
+            t.height += (body.height - t.height) * down;
+        }
+        t
+    }
 }
