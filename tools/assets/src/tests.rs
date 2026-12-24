@@ -573,3 +573,16 @@ fn worn_pieces_lie_on_made_clothes() {
         }
     }
 }
+
+/// The made surfaces of the town exchange materials, never shapes: what players walk in stays where it was.
+#[test]
+fn town_keeps_its_shapes() {
+    set();
+    for name in crate::models::town::TOWN {
+        let (new, old) = (crate::models::raw(name), crate::models::town::bare(name));
+        assert_eq!(new.triangles(), old.triangles(), "{name}");
+        assert!(new.parts.len() <= old.parts.len(), "{name} costs more draws");
+        let ((a, b), (c, d)) = (new.bounds(), old.bounds());
+        assert!(a.distance(c) < 1e-4 && b.distance(d) < 1e-4, "{name}: {a} .. {b} instead of {c} .. {d}");
+    }
+}

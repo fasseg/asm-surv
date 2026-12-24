@@ -8,6 +8,7 @@ use super::nature::crag;
 use super::ruins::{At, beam_i, cage_lamp, debris_at, debris_glass, door_frame, floor_litter, gap, ivy, sides, text};
 use super::shell::{Crust, Field, Fill, Hole, WHOLE, Wall, line, patch, rods, window};
 use super::structures::hazard_strip;
+use super::town::or;
 use crate::mb::{B, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -283,7 +284,7 @@ pub fn house(b: &mut B) {
 
 pub fn shop(b: &mut B) {
     let (w, d) = (12.0f32, 8.0f32);
-    shell_floors(b, w, d, 3.6, "lino", "plaster", 13);
+    shell_floors(b, w, d, 3.6, "lino", or("plaster_ceiling_town", "plaster"), 13);
     flat_roof(b, w, d, 3.6, 0.55, "plaster_moss", 14);
     sides(b, w, d, |b, i, len| {
         let holes: Vec<Hole> = match i {
@@ -354,10 +355,10 @@ pub fn shop(b: &mut B) {
             let r = b.rng.f();
             let z = -3.15 + 0.9 * k as f32;
             if r < 0.42 && i < 9 {
-                b.mat("plaster").vary().bx([x + 0.02, 3.186, z - 0.43], [x + 1.18, 3.2, z + 0.43], 0.0);
+                b.mat(or("plaster_ceiling_town", "plaster")).vary().bx([x + 0.02, 3.186, z - 0.43], [x + 1.18, 3.2, z + 0.43], 0.0);
             } else if r < 0.5 && i < 9 {
                 let a = b.rng.range(24.0, 60.0);
-                b.mat("plaster").vary().at(t(x + 0.02, 3.18, z) * rz(-a), |b| {
+                b.mat(or("plaster_ceiling_town", "plaster")).vary().at(t(x + 0.02, 3.18, z) * rz(-a), |b| {
                     b.bx([0.0, -0.007, -0.43], [1.14, 0.007, 0.43], 0.0);
                 });
             }
@@ -599,7 +600,7 @@ pub fn factory(b: &mut B) {
 
 pub fn hospital(b: &mut B) {
     let (w, d) = (16.0f32, 12.0f32);
-    shell_floors(b, w, d, 3.6, "tiles", "plaster", 33);
+    shell_floors(b, w, d, 3.6, "tiles", or("plaster_ceiling_town", "plaster"), 33);
     flat_roof(b, w, d, 3.6, 0.6, "plaster", 34);
     sides(b, w, d, |b, i, len| {
         let mut holes = Vec::new();

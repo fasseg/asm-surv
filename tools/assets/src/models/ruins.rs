@@ -9,12 +9,17 @@ use super::buildings::{self, layer, shell_floors};
 use super::nature::{crag, mound};
 use super::shell::{Fill, Hole, Wall, patch, rods, window};
 use super::structures::hazard_strip;
+use super::town;
 use super::vehicles::{self, Kind};
 use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::texgen::{label, screen};
 
 pub fn build(b: &mut B, name: &str) -> bool {
+    town::dress(b, name, shapes)
+}
+
+pub(super) fn shapes(b: &mut B, name: &str) -> bool {
     match name {
         "ruin_wall" => ruin_wall(b),
         "ruin_wall_broken" => {

@@ -20,6 +20,7 @@ mod ruins;
 mod shell;
 mod structures;
 mod supplies;
+pub mod town;
 mod vehicles;
 pub mod wear;
 mod weapons;

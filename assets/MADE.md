@@ -76,6 +76,22 @@ To add one:
 4. Look at it: `assets preview wall_wood ... out.pak`, and `assets base wood out.pak [--yaw=D] [--tilt=D] [--inside]`
    for a small house, a deck with stairs and a fence put together on the grid, both for the engine's demo.
 
+### The town
+
+The buildings and ruins of the world share five surfaces: `town_plaster` (render outside), `town_paint` (peeling
+paint inside, and ceilings), `town_concrete`, `town_floor` (cement floors) and `town_tiles`. Their shapes are built
+by `buildings.rs` and `ruins.rs` as ever; `tools/assets/src/models/town.rs` then exchanges the materials of the
+finished model by name and scales the uvs. Shades (warm or green paint, dark or mossy concrete) are tints of one
+picture. Each surface that is missing leaves its old material in place. A test compares both looks: same bounds, same
+triangles, no more draws.
+
+- `make_material` from words alone comes out far too clean. What worked: `make_pictures`, then `edit_picture`
+  ("thirty years older", with the damage named and counted), then `make_material` with that `picture`.
+- `keep_photo` paints a frame of other stuff along the edges of such a picture. Leave it off.
+- The pictures of walls have rain streaks at the top and dirt at the foot, so one repeat is as high as a storey.
+- To try a surface without touching the shared folder, run the tool in a directory of links that has its own
+  `assets/download/made/surfaces`.
+
 ## Made bodies
 
 People can be made, too: a whole figure as one mesh, on one of our skeletons, so that every clip of that
