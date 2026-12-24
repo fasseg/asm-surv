@@ -312,6 +312,130 @@ fn base() -> &'static Base {
     BASE.get().expect("human::init ran")
 }
 
+/// Rings of faces below MakeHuman's own head island that go with the head: the seam lies low on the neck,
+/// where a collar or a scarf covers it.
+const NECK_RINGS: u32 = 4;
+/// `Human::skin` moves the uvs of the head this far to the right, to tell them from the body's.
+const HEAD_U: f32 = 2.0;
+/// Where the face lies in MakeHuman's head island, as shares of its width (crown to throat) and its
+/// height (ear to ear). The head's own layout gives it more room than the scalp and the ears.
+const FACE_SPAN: [(f32, f32); 2] = [(0.4, 0.95), (0.33, 0.67)];
+/// The head's texture: the skull's island, then the strip of the neck and the eye sockets and the mouth, (min, max).
+const SKULL_BOX: (Vec2, Vec2) = (vec2(0.004, 0.004), vec2(0.832, 0.996));
+const NECK_BOX: (Vec2, Vec2) = (vec2(0.842, 0.004), vec2(0.942, 0.996));
+const SMALL_BOX: (Vec2, Vec2) = (vec2(0.952, 0.004), vec2(0.996, 0.25));
+
+/// The head as a part of its own, cut off at the neck seam.
+struct Head {
+    /// Faces of the body group above the seam with their uvs in the head's own texture, one per corner.
+    faces: BTreeMap<usize, Vec<Vec2>>,
+    /// The seam's vertices in order around the neck.
+    seam: Vec<usize>,
+}
+
+static HEAD: OnceLock<Head> = OnceLock::new();
+
+fn head() -> &'static Head {
+    HEAD.get_or_init(|| Head::new(base()))
+}
+
+/// Stretches the span between `lo` and `hi` of 0..1 and squeezes the rest to half its length.
+fn stretch(t: f32, (lo, hi): (f32, f32)) -> f32 {
+    const SOFT: f32 = 0.06;
+    // Density 1 outside and `more` inside, with linear ramps: its integral, by hand
+    let ramp = |a: f32, x: f32| {
+        let f = ((x - a) / SOFT).clamp(0.0, 1.0);
+        SOFT * f * f * 0.5 + (x - a - SOFT).max(0.0)
+    };
+    let inside = |x: f32| ramp(lo - SOFT, x) - ramp(hi, x);
+    let more = 1.0 / inside(1.0);
+    (t + more * inside(t)) / 2.0
+}
+
+impl Head {
+    fn new(base: &Base) -> Self {
+        let obj = &base.obj;
+        let corners = |faces: &[usize]| faces.iter().flat_map(|&i| obj.faces[i].1.iter().copied()).collect::<Vec<_>>();
+        // Islands of MakeHuman's layout
+        let mut island: Vec<usize> = (0..obj.uv.len()).collect();
+        fn root(of: &mut [usize], mut i: usize) -> usize {
+            while of[i] != i {
+                of[i] = of[of[i]];
+                i = of[i];
+            }
+            i
+        }
+        let body: Vec<usize> = (0..obj.faces.len()).filter(|&i| obj.faces[i].0 == "body").collect();
+        for &i in &body {
+            let f = &obj.faces[i].1;
+            for c in &f[1..] {
+                let (a, b) = (root(&mut island, f[0].1), root(&mut island, c.1));
+                island[a] = b;
+            }
+        }
+        let mut islands: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &i in &body {
+            islands.entry(root(&mut island, obj.faces[i].1[0].1)).or_default().push(i);
+        }
+        let islands: Vec<Vec<usize>> = islands.into_values().collect();
+        let height = |faces: &[usize]| corners(faces).iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), c| (lo.min(obj.pos[c.0].y), hi.max(obj.pos[c.0].y)));
+        // The skull is the highest island, the trunk the largest
+        let skull = islands.iter().max_by(|a, b| height(a).1.total_cmp(&height(b).1)).expect("a body");
+        let trunk = islands.iter().max_by_key(|f| f.len()).expect("a body");
+        // Down the neck, a ring of faces at a time
+        let mut ring: BTreeMap<usize, u32> = corners(skull).iter().map(|c| (c.0, 0)).collect();
+        let mut strip: Vec<usize> = Vec::new();
+        let mut left: Vec<usize> = trunk.clone();
+        for k in 1..=NECK_RINGS {
+            let (next, rest): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&i| obj.faces[i].1.iter().any(|c| ring.contains_key(&c.0)));
+            for c in corners(&next) {
+                ring.entry(c.0).or_insert(k);
+            }
+            strip.extend(next);
+            left = rest;
+        }
+        let mut seam: Vec<usize> = ring.iter().filter(|r| *r.1 == NECK_RINGS).map(|r| *r.0).collect();
+        let axis = seam.iter().map(|&v| obj.pos[v]).sum::<Vec3>() / seam.len() as f32;
+        let around = |p: Vec3| (p.x - axis.x).atan2(p.z - axis.z);
+        seam.sort_by(|&a, &b| around(obj.pos[a]).total_cmp(&around(obj.pos[b])));
+        let top = seam.iter().map(|&v| obj.pos[v].y).fold(f32::NEG_INFINITY, f32::max);
+
+        let bounds = |faces: &[usize]| corners(faces).iter().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), c| (lo.min(obj.uv[c.1]), hi.max(obj.uv[c.1])));
+        let into = |(lo, hi): (Vec2, Vec2), share: Vec2| lo + (hi - lo) * share;
+        let mut faces: BTreeMap<usize, Vec<Vec2>> = BTreeMap::new();
+        let (lo, hi) = bounds(skull);
+        for &i in skull {
+            let uv = |c: &(usize, usize)| {
+                let share = (obj.uv[c.1] - lo) / (hi - lo);
+                into(SKULL_BOX, vec2(stretch(share.x, FACE_SPAN[0]), stretch(share.y, FACE_SPAN[1])))
+            };
+            faces.insert(i, obj.faces[i].1.iter().map(uv).collect());
+        }
+        // The neck is rolled out: around it along v, cut open at the back
+        for &i in &strip {
+            let f = &obj.faces[i].1;
+            let middle = around(f.iter().map(|c| obj.pos[c.0]).sum::<Vec3>() / f.len() as f32);
+            let uv = |c: &(usize, usize)| {
+                let turn = around(obj.pos[c.0]);
+                let turn = turn - ((turn - middle) / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+                into(NECK_BOX, vec2(ring[&c.0] as f32 / NECK_RINGS as f32, turn / std::f32::consts::TAU + 0.5))
+            };
+            faces.insert(i, f.iter().map(uv).collect());
+        }
+        // Eye sockets and the inside of the mouth, one below the other
+        let small: Vec<&Vec<usize>> = islands.iter().filter(|f| f.len() < skull.len() && height(f).0 > top).collect();
+        for (k, of) in small.iter().enumerate() {
+            let (lo, hi) = bounds(of);
+            let cell = vec2(1.0, 1.0 / small.len() as f32);
+            for &i in *of {
+                let uv = |c: &(usize, usize)| into(SMALL_BOX, (vec2(0.0, k as f32) + 0.02 + (obj.uv[c.1] - lo) / (hi - lo) * 0.96) * cell);
+                faces.insert(i, obj.faces[i].1.iter().map(uv).collect());
+            }
+        }
+        Self { faces, seam }
+    }
+}
+
 /// A morphed body in game space: metres, feet on the ground, facing -z.
 #[derive(Clone)]
 pub struct Human {
@@ -640,6 +764,80 @@ impl Human {
         weld(faces.map(|f| &f.1), |v| (self.pos[v], self.nrm[v], skin_from(&self.cloth[v])), &base.obj.uv)
     }
 
+    /// The whole skin as `part` gives it, but what lies above the neck seam has the uvs of the head's own
+    /// texture, see `split_head`.
+    pub fn skin(&self, hidden: &BTreeSet<usize>) -> MeshData {
+        self.skin_with(hidden, false).0
+    }
+
+    /// The skin above the neck seam with the uvs of the head's own texture, and for every vertex where it
+    /// lies in MakeHuman's layout, which the skin pictures of the pack have.
+    pub fn head(&self) -> (MeshData, Vec<Vec2>) {
+        let (mut m, theirs) = self.skin_with(&BTreeSet::new(), true);
+        m.uv.iter_mut().for_each(|uv| uv.x -= HEAD_U);
+        (m, theirs)
+    }
+
+    fn skin_with(&self, hidden: &BTreeSet<usize>, only_head: bool) -> (MeshData, Vec<Vec2>) {
+        let (base, head) = (base(), head());
+        let mut m = MeshData::default();
+        let mut theirs = Vec::new();
+        let mut seen = BTreeMap::new();
+        for (i, (group, f)) in base.obj.faces.iter().enumerate() {
+            let own = head.faces.get(&i);
+            if group != "body" || f.iter().all(|c| hidden.contains(&c.0)) || (only_head && own.is_none()) {
+                continue;
+            }
+            let ids: Vec<u32> = f
+                .iter()
+                .enumerate()
+                .map(|(k, &(v, t))| {
+                    let uv = own.map_or(base.obj.uv[t], |uv| uv[k] + vec2(HEAD_U, 0.0));
+                    *seen.entry((v, uv.to_array().map(f32::to_bits))).or_insert_with(|| {
+                        m.skin.push(skin_from(&self.cloth[v]));
+                        theirs.push(base.obj.uv[t]);
+                        m.push(self.pos[v], self.nrm[v], uv)
+                    })
+                })
+                .collect();
+            for k in 1..ids.len() - 1 {
+                m.idx.extend([ids[0], ids[k], ids[k + 1]]);
+            }
+        }
+        (m, theirs)
+    }
+
+    /// The seam between head and body: a closed loop low around the neck, in order. The head's skin ends
+    /// here, and whatever body it sits on begins here.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn neck_seam(&self) -> Vec<Vec3> {
+        head().seam.iter().map(|&v| self.pos[v]).collect()
+    }
+
+    /// On which side of the neck seam a point lies: true for the head. The seam is not flat, so this asks
+    /// for its height on the side of the neck the point is on. For meshes that were not made from this one.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn above_neck(&self, p: Vec3) -> bool {
+        let seam = self.neck_seam();
+        let n = seam.len();
+        let centre = seam.iter().sum::<Vec3>() / n as f32;
+        // Newell's normal of the loop, turned upwards
+        let up = (0..n).map(|i| (seam[i] - centre).cross(seam[(i + 1) % n] - centre)).sum::<Vec3>().normalize_or(Vec3::Y);
+        let up = if up.y < 0.0 { -up } else { up };
+        let (x, z) = up.any_orthonormal_pair();
+        let around = |q: Vec3| (q - centre).dot(x).atan2((q - centre).dot(z));
+        let turn = around(p);
+        let wrap = |a: f32| a - (a / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+        for i in 0..n {
+            let (a, b) = (seam[i], seam[(i + 1) % n]);
+            let (from, step) = (wrap(turn - around(a)), wrap(around(b) - around(a)));
+            if step != 0.0 && (0.0..=1.0).contains(&(from / step)) {
+                return (p - a.lerp(b, from / step)).dot(up) > 0.0;
+            }
+        }
+        (p - centre).dot(up) > 0.0
+    }
+
     /// The lining of the mouth, behind the lips. Returns its mesh and its vertices.
     /// An empty one is `tight`, as it would pierce the cheeks of a gaunt face.
     pub fn mouth(&self, tight: bool) -> (MeshData, BTreeSet<usize>) {
@@ -927,6 +1125,32 @@ pub struct Hand {
     pub palm: Vec3,
     pub grip: Quat,
     pub centre: Vec3,
+}
+
+/// Head and body of `Human::skin`, each with its own uvs. Also after thinning out: the seam stays closed
+/// as long as both were thinned out as one mesh.
+pub fn split_head(m: &MeshData) -> (MeshData, MeshData) {
+    let side = |head: bool| {
+        let mut place = vec![u32::MAX; m.pos.len()];
+        let mut out = MeshData::default();
+        for t in m.idx.as_chunks::<3>().0 {
+            // A triangle across the seam goes where most of it is
+            if (t.iter().filter(|&&i| m.uv[i as usize].x > HEAD_U - 0.5).count() >= 2) != head {
+                continue;
+            }
+            for &i in t {
+                let i = i as usize;
+                if place[i] == u32::MAX {
+                    let uv = m.uv[i] - vec2(if m.uv[i].x > HEAD_U - 0.5 { HEAD_U } else { 0.0 }, 0.0);
+                    place[i] = out.push(m.pos[i], m.nrm[i], uv);
+                    out.skin.extend(m.skin.get(i).copied());
+                }
+                out.idx.push(place[i]);
+            }
+        }
+        out
+    };
+    (side(true), side(false))
 }
 
 fn strongest(w: &Weights) -> usize {

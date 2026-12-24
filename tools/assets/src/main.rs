@@ -5,6 +5,7 @@ mod biped;
 mod blob;
 mod body;
 mod defs;
+mod face;
 mod flora;
 mod font;
 mod fur;

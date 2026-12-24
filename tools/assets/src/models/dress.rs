@@ -119,6 +119,11 @@ pub fn piece(name: &str) -> &'static Piece {
     s.piece.get_or_init(s.make)
 }
 
+/// What a piece's painter makes of a point, for those who paint on top of it.
+pub fn texel(name: &str, at: &Point) -> Texel {
+    (piece(name).painter)(at)
+}
+
 /// Makes all pieces. Not from within the thread pool, whose workers must not wait for each other.
 pub fn prepare() {
     std::thread::scope(|scope| {
@@ -134,6 +139,9 @@ pub fn baked(name: &str, map: &str) -> Option<Image> {
         "blur" => return Some(blur_picture()),
         "face_hair" => return Some(face_hair_atlas()),
         _ => {}
+    }
+    if name.starts_with("head_") {
+        return crate::face::baked(name, map);
     }
     let s = find(name)?;
     let p = s.painted.get_or_init(|| {

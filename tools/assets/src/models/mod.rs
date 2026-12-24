@@ -6,7 +6,7 @@ mod carried;
 pub mod arms;
 pub mod chars;
 mod devices;
-mod dress;
+pub mod dress;
 mod drones;
 mod furniture;
 pub mod hairline;

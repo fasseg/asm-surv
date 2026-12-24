@@ -128,7 +128,7 @@ fn is_painted(key: &str) -> bool {
 fn painters() -> u64 {
     [
         include_bytes!("models/animals.rs").as_slice(), include_bytes!("models/chars.rs"), include_bytes!("models/dress.rs"),
-        include_bytes!("sculpt.rs"), include_bytes!("fur.rs"), include_bytes!("human.rs"), include_bytes!("noise.rs"), include_bytes!("scan.rs"),
+        include_bytes!("sculpt.rs"), include_bytes!("fur.rs"), include_bytes!("human.rs"), include_bytes!("noise.rs"), include_bytes!("scan.rs"), include_bytes!("face.rs"),
     ]
     .iter()
     .fold(0, |h, b| h.rotate_left(7) ^ hash_bytes(b))

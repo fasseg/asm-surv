@@ -301,11 +301,15 @@ impl Outfit<'_> {
         self.add(b, "eyelashes/eyelashes01/eyelashes01", Mat::register(mat), 400);
     }
 
-    /// Face and hands lose the fewest triangles.
     fn skin(&mut self, b: &mut B, mat: MatId, triangles: usize) {
+        self.skin_with(b, mat, None, triangles);
+    }
+
+    /// Face and hands lose the fewest triangles. With `head` the skin above the neck seam is a part of its own.
+    fn skin_with(&mut self, b: &mut B, mat: MatId, head: Option<MatId>, triangles: usize) {
         let (lining, inside) = self.human.mouth(!self.teeth);
         self.hidden.extend(inside);
-        let mut body = self.human.part("body", &self.hidden, &|_, _| true);
+        let mut body = if head.is_some() { self.human.skin(&self.hidden) } else { self.human.part("body", &self.hidden, &|_, _| true) };
         if !self.hair.is_empty() {
             hairline::sink(self.human, &mut body, self.hair);
         }
@@ -316,8 +320,15 @@ impl Outfit<'_> {
             let hand = p.x.abs() > wrist.x.abs() - 0.02 && (p.y - wrist.y).abs() < 0.25;
             if face { 5.0 } else if hand { 3.0 } else { 1.0 }
         };
+        let mut body = simplify_by(&body, triangles, &weight);
+        if let Some(head) = head {
+            let (above, below) = crate::human::split_head(&body);
+            b.mat_id(head);
+            b.add_raw(above);
+            body = below;
+        }
         b.mat_id(mat);
-        b.add_raw(simplify_by(&body, triangles, &weight));
+        b.add_raw(body);
         // Dark, as no light finds its way in
         b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
         b.add_raw(simplify(&lining, 500));
@@ -479,7 +490,7 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600)));
     dress::face_hair(o.human, b, woman, face);
     o.teeth(b);
-    o.skin(b, dress::skin_of(woman, tone), 12000);
+    o.skin_with(b, dress::skin_of(woman, tone), Some(crate::face::material(woman, tone)), 12000);
 }
 
 /// Eyeballs without the clear shell in front.

@@ -432,3 +432,48 @@ fn made_bodies_are_bound() {
         }
     }
 }
+
+#[test]
+fn heads_end_at_the_neck_seam() {
+    crate::init().expect("run assets/fetch.sh first");
+    let bits = |p: glam::Vec3| p.to_array().map(f32::to_bits);
+    for h in [&chars::CAST.survivor, chars::CAST.woman()] {
+        let seam = h.neck_seam();
+        assert_eq!(seam.len(), 48);
+        let centre = seam.iter().sum::<glam::Vec3>() / 48.0;
+        for i in 0..48 {
+            assert!(seam[i].distance(seam[(i + 1) % 48]) < 0.03, "the seam is no loop at {i}");
+        }
+        let whole = h.skin(&Default::default());
+        let (head, body) = crate::human::split_head(&whole);
+        assert_eq!(head.idx.len() + body.idx.len(), whole.idx.len());
+        assert_eq!(head.idx.len(), h.head().0.idx.len());
+        let inside = |m: &crate::mb::MeshData| m.uv.iter().all(|uv| uv.min_element() >= 0.0 && uv.max_element() <= 1.0);
+        assert!(inside(&head) && inside(&body), "uvs leave their texture");
+        // Both sides have every point of the seam, and nothing lies on the wrong side of it
+        for p in &seam {
+            assert!(head.pos.contains(p) && body.pos.contains(p));
+        }
+        let off = |p: &&glam::Vec3| p.distance(centre) < 0.2 && seam.iter().all(|s| s.distance(**p) > 0.004);
+        assert!(head.pos.iter().filter(off).all(|p| h.above_neck(*p)), "head below the seam");
+        assert!(body.pos.iter().filter(off).all(|p| !h.above_neck(*p)), "body above the seam");
+    }
+    // Thinned out as one mesh, head and body still meet: every rim point of the head's neck is one of the body's
+    for name in ["char_man_0_0", "char_woman_3_2"] {
+        let m = set().models.iter().find(|m| m.name == name).expect("a player");
+        let part = |prefix: &str| &m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(prefix)).expect("skin").mesh;
+        let (head, body) = (part("skin_head_"), part(if name.contains("woman") { "skin_woman_" } else { "skin_man_" }));
+        let mut edges: std::collections::BTreeMap<[[u32; 3]; 2], u32> = Default::default();
+        for t in head.idx.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let (a, b) = (bits(head.pos[t[k] as usize]), bits(head.pos[t[(k + 1) % 3] as usize]));
+                *edges.entry([a.min(b), a.max(b)]).or_default() += 1;
+            }
+        }
+        let low = head.pos.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        let theirs: std::collections::BTreeSet<[u32; 3]> = body.pos.iter().map(|p| bits(*p)).collect();
+        let rim: Vec<[u32; 3]> = edges.iter().filter(|e| *e.1 == 1).flat_map(|e| *e.0).filter(|p| f32::from_bits(p[1]) < low + 0.05).collect();
+        assert!(rim.len() >= 16, "{name}: the head has no rim at the neck");
+        assert!(rim.iter().all(|p| theirs.contains(p)), "{name}: head and body part at the neck");
+    }
+}
