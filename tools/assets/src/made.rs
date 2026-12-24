@@ -111,9 +111,77 @@ pub fn image(key: &str) -> Result<Image> {
     Ok(Image { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() })
 }
 
+/// What `ingest` may change about the colours, which often come out of the generator darker than its picture.
+/// Written after the note: `gain=1.7,1.6,1.5 gamma=0.9 mono quality=85`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// Red, green and blue are multiplied by this in linear light; what gets near white is held back.
+    pub gain: [f32; 3],
+    /// Linear light is raised to this power before.
+    pub gamma: f32,
+    /// Grey first, so that the gain alone gives the colour.
+    pub mono: bool,
+    /// At most this JPEG quality, for a smaller file.
+    pub quality: u8,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { gain: [1.0; 3], gamma: 1.0, mono: false, quality: 100 }
+    }
+}
+
+impl Look {
+    pub fn read(settings: &[&str]) -> Result<Self> {
+        let mut look = Self::default();
+        for s in settings {
+            let bad = || Error::new(format!("bad setting '{s}': gain=R,G,B gamma=G mono quality=1..100"));
+            let number = |v: &str| v.parse::<f32>().ok().filter(|v| (0.01..=100.0).contains(v)).ok_or_else(bad);
+            match s.split_once('=') {
+                None if *s == "mono" => look.mono = true,
+                Some(("gain", v)) => {
+                    let v = v.split(',').map(number).collect::<Result<Vec<_>>>()?;
+                    look.gain = v.try_into().map_err(|_| bad())?;
+                }
+                Some(("gamma", v)) => look.gamma = number(v)?,
+                Some(("quality", v)) => look.quality = v.parse().ok().filter(|q| (1..=100).contains(q)).ok_or_else(bad)?,
+                _ => return Err(bad()),
+            }
+        }
+        Ok(look)
+    }
+
+    /// Leaves the picture as it is, to the bit, where no colour setting was given.
+    fn paint(&self, rgb: &mut image::RgbImage) {
+        if (Self { quality: 100, ..*self }) == Self::default() {
+            return;
+        }
+        let light: [f32; 256] = std::array::from_fn(|v| {
+            let v = v as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        for p in rgb.pixels_mut() {
+            let mut c = p.0.map(|v| light[usize::from(v)]);
+            if self.mono {
+                c = [0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]; 3];
+            }
+            p.0 = std::array::from_fn(|k| {
+                let mut v = c[k].powf(self.gamma) * self.gain[k];
+                if v > 0.6 {
+                    v = 0.6 + 0.4 * (1.0 - (-(v - 0.6) / 0.4).exp());
+                }
+                let v = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                (v * 255.0 + 0.5) as u8
+            });
+        }
+    }
+}
+
 /// Turns a model as localpipe saves it into the small file kept here: one mesh in its real place and size, colour
-/// and relief `side` pixels wide, occlusion with roughness and metal half of that, all as JPEG.
-pub fn ingest(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Result<()> {
+/// and relief `side` pixels wide, occlusion with roughness and metal half of that, all as JPEG. `settings` are those
+/// of `Look`; the file keeps them next to the note.
+pub fn ingest(from: &Path, group: &str, id: &str, side: u32, note: &str, settings: &[&str]) -> Result<()> {
+    let look = Look::read(settings)?;
     let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
     if !ok(group) || !ok(id) || !(64..=4096).contains(&side) || !side.is_power_of_two() {
         return Err(Error::new("group and id in lower case letters, digits, _ and -; side a power of two from 64 to 4096"));
@@ -179,16 +247,23 @@ pub fn ingest(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Resu
             let dull: [u8; 256] = std::array::from_fn(|v| ((v as f32 / 255.0).powf(ROUGH) * 255.0 + 0.5) as u8);
             rgb.pixels_mut().for_each(|p| p[1] = dull[usize::from(p[1])]);
         }
+        if map == "diff" {
+            look.paint(&mut rgb);
+        }
         let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, quality).encode_image(&rgb).map_err(|e| Error::new(format!("{what}: {e}")))?;
+        JpegEncoder::new_with_quality(&mut jpeg, quality.min(look.quality)).encode_image(&rgb).map_err(|e| Error::new(format!("{what}: {e}")))?;
         images.push(json!({ "bufferView": view(&mut data, &jpeg, None), "mimeType": "image/jpeg", "name": map }));
     }
     data.resize(data.len().next_multiple_of(4), 0);
 
     let (lo, hi) = pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k]))));
     let count = pos.len();
+    let mut extras = json!({ "made_with": "localpipe", "note": note });
+    if !settings.is_empty() {
+        extras["settings"] = json!(settings.join(" "));
+    }
     let mut text = json!({
-        "asset": { "version": "2.0", "generator": "asm-surv assets ingest", "extras": { "made_with": "localpipe", "note": note } },
+        "asset": { "version": "2.0", "generator": "asm-surv assets ingest", "extras": extras },
         "scene": 0,
         "scenes": [{ "nodes": [0] }],
         "nodes": [{ "name": id, "mesh": 0 }],
@@ -237,7 +312,7 @@ pub fn ingest(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Resu
 /// A body with a skeleton as localpipe saves it (`add_skeleton`): the mesh as `ingest` keeps it, and the places of
 /// its joints as empty nodes `joint:<name>`. `body.rs` binds it to one of our skeletons by them.
 pub fn ingest_body(from: &Path, group: &str, id: &str, side: u32, note: &str) -> Result<()> {
-    ingest(from, group, id, side, note)?;
+    ingest(from, group, id, side, note, &[])?;
     let rig = crate::retarget::Source::load(from)?;
     let world = rig.pose(None, 0.0);
     let joints: Vec<(&str, Vec3)> = rig.nodes.iter().zip(&world).filter(|(n, _)| n.joint).map(|(n, m)| (n.name.as_str(), Vec3::from(m.translation))).collect();
@@ -282,4 +357,35 @@ pub fn joints(id: &str) -> Result<Vec<(String, Vec3)>> {
     let (doc, _) = open(id)?;
     let joints = doc.nodes().filter_map(|n| Some((n.name()?.strip_prefix("joint:")?.to_string(), Vec3::from(n.transform().decomposed().0))));
     Ok(joints.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_of_ingest() {
+        assert_eq!(Look::read(&[]).unwrap(), Look::default());
+        let all = Look { gain: [1.7, 1.6, 1.5], gamma: 0.9, mono: true, quality: 85 };
+        assert_eq!(Look::read(&["gain=1.7,1.6,1.5", "gamma=0.9", "mono", "quality=85"]).unwrap(), all);
+        for bad in ["gain=1,2", "gain=1,2,x", "gain=0,1,1", "gamma=", "gamma=nan", "quality=0", "quality=101", "small", "mono=1"] {
+            assert!(Look::read(&[bad]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn colours_are_lifted() {
+        let paint = |settings: &[&str], c: [u8; 3]| {
+            let mut rgb = image::RgbImage::from_pixel(1, 1, image::Rgb(c));
+            Look::read(settings).unwrap().paint(&mut rgb);
+            rgb.get_pixel(0, 0).0
+        };
+        assert_eq!(paint(&["quality=80"], [3, 90, 251]), [3, 90, 251]);
+        // 90 is 0.1022 in linear light, twice that is 124.85
+        assert_eq!(paint(&["gain=2,1,1"], [90, 90, 90]), [125, 90, 90]);
+        let [r, g, b] = paint(&["mono"], [120, 40, 10]);
+        assert!(r == g && g == b && (40..120).contains(&r));
+        let bright = paint(&["gain=4,4,4"], [150, 200, 255]);
+        assert!(bright[0] < bright[1] && bright[1] <= bright[2], "{bright:?}");
+    }
 }

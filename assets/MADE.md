@@ -26,6 +26,15 @@ To add one:
    grips and muzzles stay where they were.
 4. Look at it: `assets preview <model> out.pak`, then `engine/build/bin/demo --scene out.pak --shot out.ppm --headless`.
 
+Colours often come out of the generator darker than its picture. Settings after the note correct that:
+`ingest <file.glb> <group> <id> 1024 "<note>" gain=1.7,1.6,1.5 gamma=0.9 mono quality=85`, each of them optional.
+`gain` multiplies red, green and blue in linear light (what gets near white is held back, so nothing burns out),
+`gamma` is the power linear light is raised to before that (below 1 lifts the dark parts), `mono` makes the colour
+map grey first, so that `gain` alone gives the tint, and `quality` is the highest JPEG quality (colour has 90 and
+relief 92 without it), for a file that gets too large. The file keeps them as `settings` next to its `note` in
+`asset.extras`. Always start from the file localpipe prepared, never from one in the set: a second `ingest` would
+dull the surfaces twice.
+
 ## Made bodies
 
 People can be made, too: a whole figure as one mesh, on one of our skeletons, so that every clip of that

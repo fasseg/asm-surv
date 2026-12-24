@@ -46,7 +46,7 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets sounds <out dir> [name prefix...]
        assets clips [<file.glb> [clip]]
        assets stats
-       assets ingest <from.glb> <group> <id> [side 1024] [note]
+       assets ingest <from.glb> <group> <id> [side 1024] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
        assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]";
 
 fn main() -> ExitCode {
@@ -119,9 +119,9 @@ fn run() -> Result<()> {
             write(Path::new(out), &ppm)
         }
         // A model from localpipe becomes assets/download/made/<group>/<id>.glb
-        ["ingest", from, group, id, rest @ ..] if rest.len() <= 2 => {
+        ["ingest", from, group, id, rest @ ..] => {
             let side = rest.first().map_or(Ok(1024), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
-            made::ingest(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
+            made::ingest(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""), rest.get(2..).unwrap_or_default())
         }
         // The same for a body with a skeleton, whose joints are kept
         ["ingest-body", from, group, id, rest @ ..] if rest.len() <= 2 => {
