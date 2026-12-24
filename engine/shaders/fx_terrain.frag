@@ -230,6 +230,7 @@ void main() {
     s.metallic = 0.0;
     s.emissive = vec3(0.0);
     s.translucent = 0.0;
+    s.skin = 0.0;
     s.ao = 1.0;
     // Wet band along the shore, puddles in the rain. Under water nothing shines: the low sun lay on the bed of a
     // pond as on wet ground, a second sun below the one on the water

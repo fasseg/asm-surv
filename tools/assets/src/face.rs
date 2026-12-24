@@ -4,6 +4,7 @@
 
 use std::sync::OnceLock;
 
+use cooker::pak::FLAG_SKIN;
 use cooker::scene::Image;
 use glam::{Vec2, Vec3};
 
@@ -47,6 +48,7 @@ pub fn material(woman: bool, tone: usize) -> MatId {
         normal: key(1, "nor"),
         metallic: 0.0,
         rough: 1.0,
+        plant: FLAG_SKIN,
         ..Mat::default()
     })
 }

@@ -6,7 +6,7 @@ use crate::error::{Context, Error, Result, ensure};
 use crate::math::{Bounds, Placement, Vec3};
 use crate::mesh::distance;
 use crate::pak::{
-    ALIGNMENT, FLAG_ALPHA_MASKED, FLAG_PAINT, HEADER_SIZE, INSTANCE_ARRAYS, MAGIC,
+    ALIGNMENT, FLAG_ALPHA_MASKED, FLAG_PAINT, FLAG_SKIN, HEADER_SIZE, INSTANCE_ARRAYS, MAGIC,
     MATERIAL_SIZE, MAX_LODS, MAX_TEXTURES, MESH_SIZE, NO_TEXTURE, TEXTURE_SIZE, VERSION,
     VERSION_EXTRA, VERTEX_SIZE, mip_chain_bytes, mip_count,
 };
@@ -184,7 +184,7 @@ impl Checker<'_> {
         let factors: [f32; 11] = self.f32s(at);
         ensure!(factors.iter().all(|v| v.is_finite()), "a factor is not finite");
         let (cutoff, flags) = (factors[10], self.u32(at + 44));
-        ensure!(flags & FLAG_PAINT != 0 || flags >> 8 == 0, "unknown flags {flags:#x}");
+        ensure!(flags & FLAG_PAINT != 0 || flags & !(FLAG_SKIN | 0xff) == 0, "unknown flags {flags:#x}");
         ensure!(cutoff >= 0.0, "negative alpha cutoff");
         let masked = flags & FLAG_ALPHA_MASKED != 0;
         ensure!(masked == (cutoff > 0.0), "alpha mask flag contradicts cutoff {cutoff}");

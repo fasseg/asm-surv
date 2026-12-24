@@ -87,6 +87,7 @@ void main() {
     s.v = normalize(g.camPos - worldPos);
     if ((m.flags & 64u) != 0 && fx.noiseTex != NO_TEXTURE) paintSurface(fx, m.flags, s);
     s.translucent = (m.flags & 2u) != 0 ? 1.0 : 0.0;
+    s.skin = (m.flags & 0x140u) == 0x100u ? 1.0 : 0.0;     // bit 8 is one of the paint's colours if there is paint
     if ((m.flags & 8u) != 0) {
         const float shade = floor(uv.x) / 7.0;
         s.ao = 0.3 + 0.7 * shade;

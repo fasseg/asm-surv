@@ -31,6 +31,8 @@ pub const FLAG_OCCLUSION_IN_RED: u32 = 32;
 pub const FLAG_PAINT: u32 = 64;
 pub const FLAG_METAL_EDGE: u32 = 128;
 // Bits 8 to 31 are the paint's two colours.
+/// Skin, lit as such. Only without `FLAG_PAINT`, whose colours have this bit.
+pub const FLAG_SKIN: u32 = 256;
 pub const BLOCK_BYTES: usize = 16;
 
 /// 32 bytes without padding, so it can be welded bytewise.
@@ -274,7 +276,7 @@ fn write_material(w: &mut Writer, m: &Material) {
     if let Some(p) = m.paint {
         // 4 bits per channel of the square root
         let pack = |c: Vec3| c.iter().rev().fold(0, |all, v| all << 4 | (v.clamp(0.0, 1.0).sqrt() * 15.0).round() as u32);
-        flags |= FLAG_PAINT | pack(p.edge) << 8 | pack(p.dirt) << 20;
+        flags = flags & !FLAG_SKIN | FLAG_PAINT | pack(p.edge) << 8 | pack(p.dirt) << 20;
         if p.edge_is_metal {
             flags |= FLAG_METAL_EDGE;
         }

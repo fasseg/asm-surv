@@ -22,6 +22,7 @@ void main() {
     s.roughness = 0.85;
     s.metallic = 0.0;
     s.translucent = 1.0;
+    s.skin = 0.0;
     weatherSurface(fx, s, 1.0, 0.6);
     const vec2 screen = gl_FragCoord.xy / fx.renderSize;
     s.ao = mix(aoAt(fx, screen), 1.0, 0.4);

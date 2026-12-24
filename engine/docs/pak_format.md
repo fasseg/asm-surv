@@ -66,7 +66,7 @@ u32 triangle list, counter-clockwise front faces. Relative to the mesh's `vertex
 | 32 | f32 | roughness factor |
 | 36 | f32 | normal scale |
 | 40 | f32 | alpha cutoff, 0 = opaque |
-| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked. Plants, ENG_FX only: bit 2 sways in the wind as a whole; bit 3 leaf cards, the whole part of u is the shade inside the crown in eighths, that of v the wind phase; bit 4 upright quads for eight directions, only the one towards the viewer is drawn. Weathering: bit 5 the red channel of the metallic-roughness texture is ambient occlusion, bit 6 vertex paint: worn edges take the colour in bits 8-19 (bare metal with bit 7), dirt the one in bits 20-31. Colours are r, g, b from the lowest bit, 4 bits each, square root of linear. Only `ENG_FX` draws bits 2 and up |
+| 44 | u32 | flags: bit 0 double sided, bit 1 alpha masked. Plants, ENG_FX only: bit 2 sways in the wind as a whole; bit 3 leaf cards, the whole part of u is the shade inside the crown in eighths, that of v the wind phase; bit 4 upright quads for eight directions, only the one towards the viewer is drawn. Weathering: bit 5 the red channel of the metallic-roughness texture is ambient occlusion, bit 6 vertex paint: worn edges take the colour in bits 8-19 (bare metal with bit 7), dirt the one in bits 20-31. Colours are r, g, b from the lowest bit, 4 bits each, square root of linear. Without bit 6, bit 8 is skin: light spreads under it, so the edge of a shadow is soft and warm, and it has a second, sharper highlight. Only `ENG_FX` draws bits 2 and up |
 | 48 | u32 | base colour texture, 0xffffffff = none |
 | 52 | u32 | metallic-roughness texture (g = roughness, b = metallic) |
 | 56 | u32 | normal texture (rg only, z is reconstructed) |

@@ -195,7 +195,7 @@ pub fn shared(name: &str, piece: &str, tint: [f32; 3]) -> MatId {
 pub fn skin_of(woman: bool, tone: usize) -> MatId {
     let who = if woman { "woman" } else { "man" };
     let like = Mat::get(material(&format!("skin_{who}_1"))).clone();
-    Mat::register(Mat { name: format!("skin_{who}_{tone}"), base: Some(format!("body:skin_{who}_{tone}:base")), ..like })
+    Mat::register(Mat { name: format!("skin_{who}_{tone}"), base: Some(format!("body:skin_{who}_{tone}:base")), plant: cooker::pak::FLAG_SKIN, ..like })
 }
 
 /// Eyebrows of the pack in the atlas of facial hair, then come lashes and a beard, 4 x 2 cells.

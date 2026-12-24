@@ -35,6 +35,7 @@ void main() {
     s.roughness = 0.85;
     s.metallic = 0.0;
     s.translucent = 0.8 * uvUp.z;
+    s.skin = 0.0;
     weatherSurface(fx, s, 0.22 + 0.4 * uvUp.z + 0.8 * smoothstep(0.35, 0.05, uvUp.z), 0.6);   // buried feet, stalks show
     const vec2 screen = gl_FragCoord.xy / fx.renderSize;
     s.ao = mix(aoAt(fx, screen), 1.0, 0.3) * mix(0.45, 1.0, smoothstep(0.0, 0.6, uvUp.z));
