@@ -24,6 +24,7 @@ const style_places styles[HOLD_COUNT] = {
 
 #define FORE "grip_fore"
 #define HAFT "grip_haft"
+#define PALM "grip_palm"
 /* Where the second hand holds on is also in ITEMS of arms.rs, which closes it around the shape there */
 static const thing things[] = {
     { "tool_hatchet_stone", HOLD_HAFT }, { "tool_hatchet_metal", HOLD_HAFT }, { "tool_hammer", HOLD_HAFT }, { "tool_hammer_stone", HOLD_HAFT },
@@ -73,7 +74,9 @@ static const char *clip_for(const char *const *names, int count, float radius, f
     return has_clip(names[best]) ? names[best] : 0;
 }
 
-thing held_find(int model, xform *inside, float *size) {
+/* outside: as others see it, where what has no grip of its own may be larger than before one's own eyes */
+static thing find(int model, int outside, xform *inside, float *size) {
+    const float most = outside ? 0.22f : 0.12f;                 /* metres from the middle to the end */
     static const char *const sticks[] = { "grip_stick_06", "grip_stick_10", "grip_stick_14", "grip_stick_18", "grip_stick_22", "grip_stick_26" };
     static const char *const carried[] = { "grip_carry_10", "grip_carry_16", "grip_carry_22", "grip_carry_28", "grip_carry_34", "grip_carry_40", "grip_carry_46" };
     static const char *const flat[] = { "grip_flat_03", "grip_flat_08", "grip_flat_14", "grip_flat_20", "grip_flat_26" };
@@ -94,14 +97,14 @@ thing held_find(int model, xform *inside, float *size) {
     const float second = maxf(minf(x, y), minf(maxf(x, y), z));
     if (longest > second * 3.2f) {
         k.style = HOLD_STICK;
-        *size = minf(minf(0.3f / longest, 0.026f / maxf(second, 0.001f)), 1);
+        *size = minf(minf((outside ? 0.4f : 0.3f) / longest, (outside ? 0.036f : 0.026f) / maxf(second, 0.001f)), 1);
         k.right = clip_for(sticks, COUNT(sticks), second * *size, &r);
         const quat q = longest == z ? NO_TURN : longest == x ? quat_axis(v3(0, 1, 0), PI_F * 0.5f) : quat_axis(v3(1, 0, 0), -PI_F * 0.5f);
         *inside = (xform){ v3_mul(quat_rotate(q, mid), -*size), q };
         inside->p.z -= 0.1f * minf(1, longest * *size / 0.3f);
     } else if (y < minf(x, z) * 0.62f && has_clip(flat[0])) {
         /* Flat things by the narrow end, held up with the thumb on the near side. EDGE and ASIDE in arms.rs */
-        *size = minf(minf(0.12f / longest, 0.026f / maxf(y, 0.001f)), 1);
+        *size = minf(minf(most / longest, 0.026f / maxf(y, 0.001f)), 1);
         k.right = clip_for(flat, COUNT(flat), y * *size, &r);
         const quat aside = quat_axis(v3(0, 1, 0), -55 * PI_F / 180);
         /* The rope's loose end goes to the far side */
@@ -114,11 +117,35 @@ thing held_find(int model, xform *inside, float *size) {
         const int sideways = z < x;
         const quat q = sideways ? quat_axis(v3(0, 1, 0), PI_F * 0.5f) : NO_TURN;
         const float wide = sideways ? z : x;
-        *size = minf(minf(0.12f / longest, 0.046f / maxf(wide, 0.001f)), 1);
+        *size = minf(minf(most / longest, 0.046f / maxf(wide, 0.001f)), 1);
         *inside = (xform){ v3_mul(quat_rotate(q, mid), -*size), q };
         k.right = clip_for(carried, COUNT(carried), wide * *size, &r);
         inside->p.x += (k.right ? r : 0.036f) - wide * *size;
     }
+    return k;
+}
+thing held_find(int model, xform *inside, float *size) { return find(model, 0, inside, size); }
+
+/* As others see it a thing has its own size. What the hand would have to shrink a lot lies on both, a palm under each end */
+thing held_outside(int model, xform *inside, float *size, float *deep) {
+    thing k = find(model, 1, inside, size);
+    *deep = 0;
+    if (k.style != HOLD_CARRY || *size >= 0.7f || !has_clip(PALM)) return k;
+    const pak_model *m = &g_assets.models[model];
+    const vec3 lo = { m->bounds_min[0], m->bounds_min[1], m->bounds_min[2] }, hi = { m->bounds_max[0], m->bounds_max[1], m->bounds_max[2] };
+    const vec3 half = v3_mul(v3_sub(hi, lo), 0.5f), mid = v3_lerp(lo, hi, 0.5f);
+    const int across = half.z > half.x * 1.25f;                       /* the long side from hand to hand */
+    const float x = across ? half.z : half.x, z = across ? half.x : half.z;
+    *size = minf(1, minf(0.36f / x, minf(0.22f / half.y, 0.2f / z)));
+    const float r = 0.045f, lean = 55, a = lean * PI_F / 180;   /* the palm is this far from the grip, and turned up so far */
+    const float edge = maxf(minf(x * *size, 0.24f) - 0.03f, 0.05f);
+    const vec3 grip = v3(edge - r * cosf(a), -half.y * *size + r * sinf(a), 0);      /* of the right hand, from the middle */
+    const quat turned = quat_axis(v3(0, 0, 1), -a), back = inverse(turned), q = across ? quat_axis(v3(0, 1, 0), PI_F * 0.5f) : NO_TURN;
+    *inside = (xform){ quat_rotate(back, v3_sub(v3_mul(quat_rotate(q, mid), -*size), grip)), quat_mul(back, q) };
+    k.right = k.left = PALM;
+    k.left_at = quat_rotate(back, v3(-2 * grip.x, 0, 0)); k.left_turn = v3(0, 0, 2 * lean);
+    k.rest = (place){ { grip.x, r * sinf(a), 0 }, { 0, 0, -lean } };       /* from where the bottom lies */
+    *deep = z * *size;
     return k;
 }
 

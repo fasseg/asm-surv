@@ -21,6 +21,8 @@ typedef struct human_state {
 typedef struct human {
     rig body, hair, jeans, worn[WEAR_COUNT];
     rig held; thing thing; xform inside, held_at; float size;
+    /* How he carries it before him if it takes both hands; laden: he does */
+    struct { thing thing; xform inside; float size, deep; } load; u8 laden;
     u16 held_item, worn_item[WEAR_COUNT];
     u8 fine, open;                                          /* seen large enough for the eyes, for the inside of the mouth. See leave_out */
     u32 look; int cover;                                    /* what body and clothes were made for; what is left of the hair, see dress */

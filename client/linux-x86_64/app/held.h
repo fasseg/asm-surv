@@ -33,6 +33,8 @@ extern const style_places styles[HOLD_COUNT];
 
 /* What a pak model is, how it sits in the grip and how much smaller things without a grip are drawn. */
 thing held_find(int model, xform *inside, float *size);
+/* The same as others see it, nearer to its own size. deep: half its depth if it lies on both hands, else 0 */
+thing held_outside(int model, xform *inside, float *size, float *deep);
 /* A blow or throw t seconds after it began: slow draw back, fast strike that is fastest at the hit, long follow through */
 place held_blow(style of, float t, float contact, float period, int thrown);
 

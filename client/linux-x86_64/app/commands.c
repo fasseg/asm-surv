@@ -204,9 +204,10 @@ static void c_crowd(int argc, const char **argv) {
             if (size > (d->wear < WEAR_COUNT ? most[d->wear] : 0)) { most[d->wear] = size; gear[d->wear] = (u16)i; }
         }
     } else for (int i = 3; i < argc; i++) {
-        const int item = content_find_item(c, argv[i]);
+        const int hold = !strcmp(argv[i], "hold") && i + 1 < argc;      /* what one wears can also be in the hand */
+        const int item = content_find_item(c, argv[i += hold]);
         if (item < 0) { console_print("no item '%s'", argv[i]); return; }
-        if (c->items[item].wear < WEAR_COUNT) gear[c->items[item].wear] = (u16)item; else held = (u16)item;
+        if (c->items[item].wear < WEAR_COUNT && !hold) gear[c->items[item].wear] = (u16)item; else held = (u16)item;
     }
     for (int i = 0; i < WEAR_COUNT; i++) if (gear[i] != NONE16) log_msg("crowd: %s %s", wear_slot_names[i], c->items[gear[i]].id);
     scene_crowd_gear(gear, held);
@@ -384,7 +385,7 @@ void commands_init(void) {
     cmd_register("raid", "[strength]", "start a raid", C, c_raid, 0);
     cmd_register("climate", "<0-5>", "repairs done at the climate station", C, c_climate, 0);
     cmd_register("show.model", "[model] [x y z] [degrees]", "looks at a model, clears them without arguments", 0, c_show_model, 0);
-    cmd_register("crowd", "[count] [seed] [heavy | <item>...]", "dressed people ahead of you to measure with, all with the same things in the hand and on when named, 0 removes them", C, c_crowd, 0);
+    cmd_register("crowd", "[count] [seed] [heavy | [hold] <item>...]", "dressed people ahead of you to measure with, all with the same things in the hand and on when named (hold: in the hand what one could wear), 0 removes them", C, c_crowd, 0);
     cmd_register("pool", "", "the skinned copies of characters and clothes", 0, c_pool, 0);
     cmd_register("pool.churn", "[count] [seed]", "unseen dressed parts that come and go, a third of them with every call, 0 removes them", C, c_pool_churn, 0);
     cmd_register("place", "<piece> [x y z] [degrees]", "build relative to the player", C, c_place, pieces_list);

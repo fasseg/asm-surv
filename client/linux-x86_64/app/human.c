@@ -86,7 +86,14 @@ static void dress(human *h, const content *c, const human_state *st) {
         h->thing = (thing){ .style = HOLD_NOTHING };
         h->draw = h->pulled = h->full = h->fetch = h->whirl = h->spin = 0; h->fired = 10; h->cocked = !st->empty;
         const int model = st->held == NONE16 || c->items[st->held].model >= MAX_MODELS ? NONE16 : g_assets.model_of[c->items[st->held].model];
-        if (model != NONE16) { const int shown = assets_carried(model); rig_create(&h->held, shown, TINT_DEFAULT); h->thing = held_find(shown, &h->inside, &h->size); }
+        h->load.deep = 0;
+        if (model != NONE16) {
+            const int shown = assets_carried(model);
+            rig_create(&h->held, shown, TINT_DEFAULT);
+            h->load.thing = h->thing = held_outside(shown, &h->load.inside, &h->load.size, &h->load.deep);
+            h->inside = h->load.inside; h->size = h->load.size;
+            if (h->load.deep > 0) h->thing = held_find(shown, &h->inside, &h->size);
+        }
         /* From outside a pistol is aimed with the other hand around the first */
         if (h->thing.style == HOLD_PISTOL && !h->thing.left) { h->thing.left = "grip_thick"; h->thing.left_at = v3(-0.012f, -0.03f, 0.003f); }
     }
@@ -210,7 +217,7 @@ static place between(place a, place b, float f) { return (place){ v3_lerp(a.p, b
 
 /* Where things are carried or used, seen from between the shoulders like from the eye in the first person */
 static int place_of(const human *h, const human_state *st, int armed, place *out) {
-    const thing *k = &h->thing;
+    const thing *k = h->laden ? &h->load.thing : &h->thing;
     const style_places *s = &styles[k->style];
     const int swinging = h->blow;                              /* then the clip has the arm */
     const rig_person *p = &h->body.person;
@@ -218,6 +225,12 @@ static int place_of(const human *h, const human_state *st, int armed, place *out
     const float speed = sqrtf(p->fwd * p->fwd + p->right * p->right), run = smoothf(0.4f, 4.5f, speed), step = cosf(h->body.phase * 2 * PI_F) * run;
     *out = add_place(s->rest, k->rest, 1);
     switch (k->style) {
+    case HOLD_CARRY: case HOLD_STICK:                          /* before him, where one sees it: in a hanging hand it is lost */
+        if (swinging || st->in_water) return 0;
+        *out = add_place(h->laden ? (place){ { 0, -0.6f, -0.08f - h->load.deep }, { 0, 0, 0 } } : (place){ { 0.2f, -0.56f, -0.18f - 0.03f * step }, s->rest.r }, k->rest, 1);
+        if (k->style == HOLD_STICK) out->r.x += 36;            /* upright, or one looks at its end */
+        out->p.y += 0.012f * step;
+        return 1;
     case HOLD_TORCH: case HOLD_LAMP:
         if (swinging) return 0;
         /* Beside the head, not in front of the face: the elbow at a right angle, the hand outside the shoulder */
@@ -257,7 +270,8 @@ static int place_of(const human *h, const human_state *st, int armed, place *out
 
 static void arms_pose(human *h, const human_state *st, int armed, int two_hands, float dt) {
     bone_pose *all = h->body.global, was[MAX_BONES_PER_RIG], clip[MAX_BONES_PER_RIG], other[MAX_BONES_PER_RIG];
-    const thing *k = &h->thing;
+    h->laden = h->load.deep > 0 && !st->dead && !st->in_water && !h->loose && !h->blow;
+    const thing *k = h->laden ? &h->load.thing : &h->thing;
     const float ease = h->snap ? 1 : 1 - expf(-dt * 14);
     const int bow = k->style == HOLD_BOW, main = !bow, gun = k->style >= HOLD_PISTOL && k->style <= HOLD_HIP;
     memcpy(was, all, sizeof was);
@@ -305,7 +319,7 @@ static void arms_pose(human *h, const human_state *st, int armed, int two_hands,
             at_it.q = NO_TURN;
         }
         xform hand = mul(mul(it, at_it), inv(grip2));
-        if (!gun && !bow && k->style != HOLD_POWER) {                                    /* slides along the haft as far as the arm goes */
+        if (!gun && !bow && !h->laden && k->style != HOLD_POWER) {                    /* slides along the haft as far as the arm goes */
             const vec3 from = all[bones.arm[0][UPPER]].pos;
             const float most = (v3_len(bones.rest[0][LOWER]) + v3_len(bones.rest[0][HAND])) * 0.99f;
             for (int i = 0; i < 8 && v3_dist(hand.p, from) > most; i++) { at_it.p.z += 0.045f; hand = mul(mul(it, at_it), inv(grip2)); }
@@ -863,14 +877,15 @@ void human_show(human *h, const content *c, const human_state *st, float dt, int
     h->tip_shown = 0;
     if (!h->held.v.count) return;
     const xform it = mul((xform){ pos, q }, h->held_at);
-    const xform at_it = mul(it, h->inside);
+    const xform at_it = mul(it, h->laden ? h->load.inside : h->inside);
+    const float size = h->laden ? h->load.size : h->size;
     const int model = h->held.v.model;
-    h->tip = v3_add(at_it.p, v3_mul(quat_rotate(at_it.q, v3(0, gun && h->thing.sight > 0 ? h->thing.sight * 0.6f : 0, g_assets.models[model].bounds_min[2])), h->size));
+    h->tip = v3_add(at_it.p, v3_mul(quat_rotate(at_it.q, v3(0, gun && h->thing.sight > 0 ? h->thing.sight * 0.6f : 0, g_assets.models[model].bounds_min[2])), size));
     h->tip_shown = 1;
-    if (g_assets.models[model].skeleton < 0 || k == HOLD_CARRY || k == HOLD_STICK) { rig_update(&h->held, CLIP_IDLE, 0, 0, at_it.p, at_it.q, h->size, 1); return; }
-    if (!posed) { rig_show(&h->held, at_it.p, at_it.q, h->size, 0); return; }
+    if (g_assets.models[model].skeleton < 0 || k == HOLD_CARRY || k == HOLD_STICK) { rig_update(&h->held, CLIP_IDLE, 0, 0, at_it.p, at_it.q, size, 1); return; }
+    if (!posed) { rig_show(&h->held, at_it.p, at_it.q, size, 0); return; }
     bone_pose local[MAX_BONES_PER_RIG];
     held_pose(&h->thing, model, &(held_state){ .draw = h->draw, .fired = h->fired, .arrow = bow ? h->fetch < 0.3f : !st->empty, .cocked = h->cocked,
         .whirl = h->whirl, .down = quat_rotate(inverse(at_it.q), v3(0, -1, 0)) }, local);
-    rig_apply(&h->held, local, at_it.p, at_it.q, h->size);
+    rig_apply(&h->held, local, at_it.p, at_it.q, size);
 }
