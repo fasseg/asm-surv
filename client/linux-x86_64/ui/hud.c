@@ -847,8 +847,12 @@ static void hud_all(sim *s) {
     if (raid == 1 && !raid_told) show_banner("Raid incoming", raid_cause(s, raided->pos));
     raid_told = raid;
     if (covered) return;
-    if (raided && raided->raid == 1) ui_textf(ui.w * 0.5f, raid_y, 20, C_ACCENT, CENTER, "Raid in %.0f s", (double)raided->timer);
-    if (raided && raided->raid > 1) ui_textf(ui.w * 0.5f, raid_y, 20, fade(C_BAD, 0.7f + 0.3f * sinf(g.time * 5)), CENTER, "UNDER ATTACK, wave %d", raided->raid - 1);
+    if (!raided || raided->raid < 1) return;
+    char t[48];
+    if (raided->raid == 1) snprintf(t, sizeof t, "Raid in %.0f s", (double)raided->timer); else snprintf(t, sizeof t, "UNDER ATTACK, wave %d", raided->raid - 1);
+    const float w = ui_width(t, 24) + 36;
+    ui_box((rect){ ui.w * 0.5f - w * 0.5f, raid_y - 7, w, 38 }, RGBA(10, 12, 13, 170), 3);     /* reads against a bright sky */
+    ui_text(ui.w * 0.5f, raid_y, 24, raided->raid == 1 ? C_ACCENT : fade(RGBA(255, 96, 80, 255), 0.75f + 0.25f * sinf(g.time * 5)), CENTER, t);
 }
 
 /* Most of it is written right on the picture, which may be a white sky or snow */
