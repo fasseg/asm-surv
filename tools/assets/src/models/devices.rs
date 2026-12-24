@@ -1248,6 +1248,10 @@ fn hospital_bed(b: &mut B) {
 
 /// Mattress with a dent, a pillow and a rumpled blanket. The head is at -z.
 fn mattress(b: &mut B, w: f32, l: f32, y: f32, h: f32, cloth: &str, stripes: f32) {
+    if made("mattress") {
+        b.scan_fit("mattress", &[], 5000, ry(-90.0), vec3(0.0, y + h - 0.045, 0.0), vec3(w + 0.01, 0.144, l));
+        return;
+    }
     b.mat("linen").vary();
     let top = |x: f32, z: f32| y + h - 0.02 * (1.0 - (x / w).powi(2)).max(0.0) * (z * 2.2 + 0.6).cos().max(0.0) + 0.004 * (z * stripes).sin();
     b.bx([-w, y, -l], [w, y + h - 0.03, l], 0.03);
