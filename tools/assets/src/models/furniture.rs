@@ -4,6 +4,7 @@ use std::f32::consts::TAU;
 
 use glam::{Vec3, vec3};
 
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, t};
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -42,6 +43,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "deco_wheelchair" => fit(b, "wheelchair_01", &[], 4200, vec3(0.36, 0.48, 0.5)),
+        "deco_payphone" if made("payphone") => {
+            // The made hood ends in a stub of its post, ours carries it to the ground
+            b.mat("steel").bx([-0.068, 0.0, -0.152], [0.088, 1.0, -0.07], 0.004);
+            b.mat("steel_dark").bx([-0.2, 0.0, -0.24], [0.22, 0.02, 0.06], 0.004);
+            b.scan_fit("payphone", &[], 6000, ry(-20.0), vec3(0.0, 1.275, 0.07), vec3(0.3, 0.545, 0.23));
+        }
         "deco_payphone" => {
             b.mat("steel_dark").bx([-0.05, 0.0, -0.12], [0.05, 1.75, -0.04], 0.008).bx([-0.2, 0.0, -0.22], [0.2, 0.02, 0.1], 0.004);
             b.scan_fit("korean_public_payphone_01", &[], 2200, ry(0.0), vec3(0.0, 1.3, 0.1), vec3(0.2, 0.36, 0.15));

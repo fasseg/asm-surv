@@ -826,10 +826,14 @@ fn billboard(b: &mut B) {
 
 fn pipe_large(b: &mut B) {
     let r = 0.76;
-    b.at(t(0.0, 0.8, 0.0) * rx(90.0), |b| {
-        b.mat("concrete").lathe(&[(r - 0.09, 3.0), (r - 0.09, -3.0)], 40, TAU);
-        b.lathe(&[(r - 0.09, -3.0), (r - 0.02, -3.0), (r, -2.98), (r, 2.4), (r + 0.04, 2.45), (r + 0.04, 2.98), (r + 0.02, 3.0), (r - 0.09, 3.0)], 40, TAU);
-    });
+    if made("pipe_large") {
+        wreck(b, "pipe_large", 7000, 140.0, vec3(-0.8, 0.0, -3.0), vec3(0.8, 1.6, 3.0));
+    } else {
+        b.at(t(0.0, 0.8, 0.0) * rx(90.0), |b| {
+            b.mat("concrete").lathe(&[(r - 0.09, 3.0), (r - 0.09, -3.0)], 40, TAU);
+            b.lathe(&[(r - 0.09, -3.0), (r - 0.02, -3.0), (r, -2.98), (r, 2.4), (r + 0.04, 2.45), (r + 0.04, 2.98), (r + 0.02, 3.0), (r - 0.09, 3.0)], 40, TAU);
+        });
+    }
     // Wedges keep it from rolling, silt inside
     for (x, z) in [(-0.55f32, -2.0f32), (0.55, -2.0), (-0.55, 1.6), (0.55, 1.6)] {
         b.mat("wood_dark").at(t(x, 0.08, z) * rz(x.signum() * 28.0), |b| {
@@ -857,21 +861,25 @@ fn pipe_large(b: &mut B) {
 fn storage_tank(b: &mut B) {
     let (r, h) = (2.42f32, 4.45f32);
     b.mat("concrete").lathe(&[(2.55, -0.1), (2.55, 0.12), (2.5, 0.15), (0.0, 0.15)], 48, TAU);
-    b.mat("paint_white").lathe(&[(r, 0.15), (r, h), (r - 0.1, h + 0.06), (r * 0.5, h + 0.33), (0.0, h + 0.42)], 48, TAU);
-    b.mat("rust");
-    for y in [0.2f32, 1.6, 3.0, h] {
-        b.lathe(&[(r, y - 0.04), (r + 0.035, y - 0.035), (r + 0.035, y + 0.035), (r, y + 0.04)], 48, TAU);
-    }
-    b.mat("rust_light");
-    for i in 0..10 {
-        let a = i as f32 * 2.4;
-        let (w, y) = (b.rng.range(0.25, 0.6), 0.3 + b.rng.range(0.0, 3.0));
-        b.at(ry(a.to_degrees()), |b| {
-            b.sheet(6, 1, vec2(w * 2.4, 0.9), |u, v| {
-                let q = (u - 0.5) * w;
-                vec3((r + 0.006) * q.sin(), y + v * 0.9, (r + 0.006) * q.cos())
+    if made("storage_tank") {
+        wreck(b, "storage_tank", 9000, 0.0, vec3(-2.45, 0.1, -2.45), vec3(2.45, 4.99, 2.45));
+    } else {
+        b.mat("paint_white").lathe(&[(r, 0.15), (r, h), (r - 0.1, h + 0.06), (r * 0.5, h + 0.33), (0.0, h + 0.42)], 48, TAU);
+        b.mat("rust");
+        for y in [0.2f32, 1.6, 3.0, h] {
+            b.lathe(&[(r, y - 0.04), (r + 0.035, y - 0.035), (r + 0.035, y + 0.035), (r, y + 0.04)], 48, TAU);
+        }
+        b.mat("rust_light");
+        for i in 0..10 {
+            let a = i as f32 * 2.4;
+            let (w, y) = (b.rng.range(0.25, 0.6), 0.3 + b.rng.range(0.0, 3.0));
+            b.at(ry(a.to_degrees()), |b| {
+                b.sheet(6, 1, vec2(w * 2.4, 0.9), |u, v| {
+                    let q = (u - 0.5) * w;
+                    vec3((r + 0.006) * q.sin(), y + v * 0.9, (r + 0.006) * q.cos())
+                });
             });
-        });
+        }
     }
     // Spiral stair
     let steps = 24;
@@ -898,8 +906,10 @@ fn storage_tank(b: &mut B) {
         vec3(a.sin() * (r - 0.12), h + 0.5, a.cos() * (r - 0.12))
     }).collect();
     b.tube(&rail, 0.016, 6);
+    // The made roof lies a little lower
+    let post = if made("storage_tank") { 0.75 } else { 0.45 };
     for p in rail.iter().step_by(3) {
-        b.cyl(*p - Vec3::Y * 0.45, *p, 0.013, 0.013, 6);
+        b.cyl(*p - Vec3::Y * post, *p, 0.013, 0.013, 6);
     }
     // Outlet
     b.mat("paint_grey").cyl(vec3(-1.4, 0.55, 1.9), vec3(-1.4, 0.55, 2.62), 0.14, 0.14, 18);
