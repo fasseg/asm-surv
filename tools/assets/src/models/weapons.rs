@@ -183,6 +183,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_flamethrower" => flamethrower(b),
         "wpn_launcher" if made(name) => made_launcher(b),
         "wpn_launcher" => launcher(b),
+        "wpn_coilgun" if made(name) => made_coilgun(b),
         "wpn_coilgun" => coilgun(b),
         "wpn_laser_pistol" if made(name) => made_laser_pistol(b),
         "wpn_laser_pistol" => laser_pistol(b),
@@ -190,6 +191,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_laser_rifle" => laser_rifle(b),
         "wpn_plasma_rifle" if made(name) => made_plasma_rifle(b),
         "wpn_plasma_rifle" => plasma_rifle(b),
+        "wpn_tesla" if made(name) => made_tesla(b),
         "wpn_tesla" => tesla(b),
         "wpn_railgun" if made(name) => made_railgun(b),
         "wpn_railgun" => railgun(b),
@@ -1595,6 +1597,34 @@ fn coilgun(b: &mut B) {
     iron_sights(b, 0.13, 0.036, -0.59);
     b.bx([-0.0025, 0.055, -0.598], [0.0025, 0.128, -0.582], 0.001);
     b.mat("glow_cyan").cyl(vec3(0.0, 0.052, -0.615), vec3(0.0, 0.052, -0.622), 0.006, 0.006, 10);
+}
+
+fn made_coilgun(b: &mut B) {
+    made_gun(b, "wpn_coilgun", ry(-90.0), 0.3979, 0.7, &[(0.0, -0.6), (0.6, -0.0796), (0.82, 0.0744), (1.0, 0.26)], 1.0, [0.95, 1.0], None);
+    // The game aims over higher sights than the made ones.
+    iron_sights(b, 0.13, -0.02, -0.546);
+    b.bx([-0.0088, 0.095, -0.0255], [0.0088, 0.118, -0.0145], 0.001);
+    b.bx([-0.0032, 0.11, -0.552], [0.0032, 0.129, -0.54], 0.001);
+    b.mat("screen").at(t(-0.0391, 0.05, -0.05) * ry(-90.0), |b| {
+        b.decal(Vec3::ZERO, vec3(0.022, 0.0, 0.0), vec3(0.0, 0.017, 0.0), screen(6));
+    });
+    b.mat("glow_cyan").cyl(vec3(0.0, 0.0565, -0.598), vec3(0.0, 0.0565, -0.602), 0.006, 0.006, 10);
+}
+
+fn made_tesla(b: &mut B) {
+    // The other hand holds the rod between the two rings.
+    made_gun(b, "wpn_tesla", ry(180.0), 0.344, 0.702, &[(0.0, -0.51), (0.278, -0.34), (0.389, -0.215), (0.489, -0.14), (0.667, -0.0166), (0.822, 0.0926), (1.0, 0.28)], 1.0, [0.88, 1.0], None);
+    let ball = vec3(0.002, 0.0595, -0.4945);
+    b.mat("glow_blue").sphere(ball, vec3(0.0208, 0.0208, 0.0182), 14);
+    for i in 0..3 {
+        let a = i as f32 * TAU / 3.0 + 0.5;
+        let d = vec3(a.cos(), a.sin(), 0.0);
+        let mut path = vec![ball];
+        for k in 1..6 {
+            path.push(ball + Vec3::Z * 0.026 * k as f32 + d * 0.0095 * k as f32 + b.rng.dir() * 0.008);
+        }
+        b.tube(&path, 0.0012, 4);
+    }
 }
 
 fn made_laser_pistol(b: &mut B) {
