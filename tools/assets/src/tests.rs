@@ -559,5 +559,17 @@ fn worn_pieces_lie_on_made_clothes() {
                 assert!(skin.pos.iter().any(|p| (p.y - y).abs() < 0.03 && p.x * x > 0.0), "{name}: no shin at {y} m");
             }
         }
+        // And the shins stay inside the made trouser legs, between their few points too: seen from the middle of
+        // the leg, cloth comes after every place on them
+        use glam::Vec3;
+        let legs = &chars::made_player(name.contains("woman")).expect("asked above").trousers;
+        let high = |p: &Vec3| p.y > 0.3 && p.y < 0.36;
+        for x in [-1.0, 1.0] {
+            let (sum, n) = skin.pos.iter().filter(|p| high(p) && p.x * x > 0.0).fold((Vec3::ZERO, 0.0), |(s, n), p| (s + *p, n + 1.0));
+            let middle = sum / n;
+            let places = skin.idx.as_chunks::<3>().0.iter().map(|t| t.iter().map(|&i| skin.pos[i as usize]).sum::<Vec3>() / 3.0).filter(|p| high(p) && p.x * x > 0.0);
+            let bare = places.filter(|p| crate::body::hit(legs, *p, (*p - middle).with_y(0.0).normalize_or(Vec3::X)).is_none()).count();
+            assert_eq!(bare, 0, "{name}: shin outside the made trouser leg");
+        }
     }
 }

@@ -171,12 +171,29 @@ are fitted to its clothes by three rules, and nothing else knows of it:
 - **Hers are his, moved over** (`for_her`), as before; then every point is put as high above her made clothes
   as it was above his (`as_high`), hard parts as a whole.
 - **Our own shins** (`SHIN` in `models/chars.rs`) are part of the player's skin, from 12 to 37 cm above the
-  ground, 6 mm inside the made boots and trouser legs where they would come near them or through. Worn footwear comes in place of the made boots; where it is
-  lower than they were (sandals), the shin shows and not a hole.
+  ground, 6 mm inside the made boots and trouser legs, seen from the middle of the made leg at each height (it
+  does not hang around our bone everywhere). The shin has few, long triangles and a made trouser leg is gathered
+  into its boot: the places between its points are pulled inside the trouser leg too, or a wedge of skin stands
+  in front of the cloth. Worn footwear comes in place of the made boots; where it is lower than they were
+  (sandals), the shin shows and not a hole.
+- **Worn trousers** have their belt right under the made shirt's hem, where the made belt was, and what of them
+  is higher than that hem is laid 4 mm under the made shirt (`tucked_in`): the made shirt is not as wide as our
+  skin everywhere. Their knee patches are of a cloth near their own tone (grey canvas, linen, brown leather on
+  hide): under a coat's hem only the patches show, and a dark one read as a hole, one of tan leather as skin.
+- `as_high` leaves alone what lies beside a rim of her clothes and not over them: a glove before a cuff went
+  into her hand by the length his hand is longer.
 
 The exosuit hides the made boots as the hazmat suit does (`shod` in `leave_out`, human.c): both have boots of
 their own. `assets preview` leaves out the same parts as the game when a figure wears something.
 
 The made picture is a patchwork in which shirt lies beside trousers and skin. A thinned out triangle with its
 corners in two patches showed what lies between them, as a white speck on trousers or a speck of skin on a
-sleeve: `body::clothes` gives such a triangle one plain place of its own cloth.
+sleeve: `body::clothes` gives such a triangle one plain place of its own cloth. It looks at the whole triangle,
+edges too (two places of 28 that are not its cloth are enough), and takes the new place from its inside, where
+it is most like the cloth, or else the cloth's most usual place. On the legs "not its cloth" is all that is far
+lighter than the trousers and grey: the shirt beside them in the picture, and the white threads painted on torn
+knees, which were white specks from a few steps away (the torn knees are still there as shape).
+
+Trousers may sit high: the picture decides between shirt and trousers up to 6 cm above the middle of the trunk
+(`spine_b`). Below that limit her belt and a hand of her trousers were shirt at her back and right hip, in the
+shirt's tint and left standing over worn trousers.

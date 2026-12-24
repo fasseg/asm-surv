@@ -725,7 +725,8 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
     };
     let (shirt, trousers, boots) = (mean(0), mean(2), mean(4));
     // What the picture may decide: below the middle of the trunk shirt or trousers, on the shins trousers or boots
-    let belt = height("spine_b");
+    // Trousers may sit high: with a belt above the middle of the trunk, all above it was shirt, belt and all
+    let belt = height("spine_b") + 0.06;
     let open = |t: &(usize, Vec3, Vec3)| match t.0 {
         1 if t.2.y < belt => Some((SHIRT, TROUSERS)),
         3 => Some((TROUSERS, BOOTS)),
@@ -797,26 +798,44 @@ pub fn clothes(id: &str, h: &Human, triangles: usize) -> Clothes {
     // corners in two patches and shows what lies between them: a white speck on the trousers, one of skin or of
     // boot on a sleeve. Such a triangle gets one plain place of its own cloth
     let light = |c: Vec3| c.dot(Vec3::new(0.3, 0.6, 0.1));
+    // A place for what has none of its own: the middle of the triangle that is most like the cloth
+    let means = [shirt, trousers, boots];
+    let home: Vec<Option<glam::Vec2>> = [SHIRT, TROUSERS, BOOTS]
+        .iter()
+        .map(|&which| {
+            let like = |i: &usize| seen[*i].1.distance_squared(means[which as usize]);
+            let sure = (0..tris.len()).filter(|&i| label[i] == which && open(&seen[i]).is_none());
+            sure.min_by(|a, b| like(a).total_cmp(&like(b))).map(|i| tris[i].iter().map(|&v| m.uv[v as usize]).sum::<glam::Vec2>() / 3.0)
+        })
+        .collect();
+    // Far lighter than the legs' cloth and grey: the shirt beside it in the picture, and white threads painted on
+    // torn knees, which are white specks from a few steps away
+    let shirt_grey = |c: Vec3| c.max_element() - c.min_element() < 0.12 && light(c) > light(trousers) + 0.2;
+    // A leg seen through a slit in a cuff: lighter and redder than any cloth of the legs
+    let bare = |c: Vec3| c.x - c.z > 0.22 && c.x > c.y + 0.04 && light(c) > light(trousers) + 0.04;
     let strange = |which: u8, c: Vec3| match which {
-        // As light and as grey as the shirt: frayed threads and worn knees are neither
-        TROUSERS => c.max_element() - c.min_element() < 0.08 && light(c) > light(shirt) - 0.12,
-        SHIRT => skin(c) || light(c) < 0.4 * light(shirt),
-        _ => false,
+        TROUSERS => shirt_grey(c) || bare(c),
+        // Laces and eyelets are light, too
+        BOOTS => bare(c),
+        _ => skin(c) || light(c) < 0.4 * light(shirt),
     };
     let plain = |t: &[u32; 3], which: u8| {
         const STEPS: usize = 6;
         let [a, b, c] = t.map(|i| m.uv[i as usize]);
-        // Not on its edges: there a patch ends, and the next one may show
         let mid = (a + b + c) / 3.0;
-        let at = |i: usize, j: usize| mid.lerp(a + (b - a) * (i as f32 / STEPS as f32) + (c - a) * (j as f32 / STEPS as f32), 0.85);
-        let all: Vec<(glam::Vec2, Vec3)> = (0..=STEPS).flat_map(|i| (0..=STEPS - i).map(move |j| (i, j))).map(|(i, j)| (at(i, j), texel(at(i, j)))).collect();
-        let own: Vec<&(glam::Vec2, Vec3)> = all.iter().filter(|s| !strange(which, s.1)).collect();
-        if own.len() + 3 > all.len() || own.is_empty() {
+        let at = |i: usize, j: usize, inside: f32| mid.lerp(a + (b - a) * (i as f32 / STEPS as f32) + (c - a) * (j as f32 / STEPS as f32), inside);
+        let grid = |inside: f32| -> Vec<(glam::Vec2, Vec3)> { (0..=STEPS).flat_map(|i| (0..=STEPS - i).map(move |j| (i, j))).map(|(i, j)| (at(i, j, inside), texel(at(i, j, inside)))).collect() };
+        // A sliver along the rim of a patch has the next patch on its edge only: looked for on the whole triangle
+        let all = grid(1.0);
+        let odd = all.iter().filter(|s| strange(which, s.1)).count();
+        if odd < 2 {
             return None;
         }
-        // The one most like the others
-        let mean = own.iter().map(|s| s.1).sum::<Vec3>() / own.len() as f32;
-        own.iter().min_by(|x, y| x.1.distance_squared(mean).total_cmp(&y.1.distance_squared(mean))).map(|s| s.0)
+        // Its new place not on its edges: there the patch ends. Where it is most like its cloth, or the cloth's own
+        let inner = grid(0.7);
+        let mean = means[which as usize];
+        let own = inner.iter().filter(|s| !strange(which, s.1)).min_by(|x, y| x.1.distance_squared(mean).total_cmp(&y.1.distance_squared(mean)));
+        own.filter(|s| s.1.distance(mean) < 0.12).map(|s| s.0).or(home[which as usize])
     };
     let piece = |which: u8| {
         let mut place = vec![u32::MAX; m.pos.len()];

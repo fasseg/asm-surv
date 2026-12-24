@@ -397,14 +397,50 @@ impl Outfit<'_> {
             (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12) || shin(c)
         });
         // Made legs are not ours: where our shin comes near the made boot or trouser leg, or through it, it goes
-        // 6 mm inside
-        for (p, n) in left.pos.iter_mut().zip(&left.nrm).filter(|(p, _)| p.y < SHIN.1 + 0.05) {
-            let n = n.normalize_or_zero();
-            let from = *p - n * 0.03;
-            let near = [&made.trousers, &made.boots].iter().filter_map(|m| body::hit(m, from, n)).map(|q| (q - from).dot(n)).fold(f32::INFINITY, f32::min);
-            if near < 0.036 {
-                *p = from + n * (near - 0.006);
+        // 6 mm inside. Seen from the middle of the made leg at that height: it may be thinner than ours by more than
+        // any margin, and it does not hang around our bone everywhere
+        const STEP: f32 = 0.02;
+        let low = |p: Vec3| p.y < SHIN.1 + 0.05;
+        let lower = [&made.trousers, &made.boots].map(|m| only(m, |t| t.iter().any(|&i| low(m.pos[i as usize]))));
+        let middles: Vec<[Vec3; 2]> = (0..((SHIN.1 + 0.1) / STEP) as usize)
+            .map(|i| {
+                [-1.0f32, 1.0].map(|side| {
+                    let slab = |p: &&Vec3| p.x * side > 0.0 && (p.y - i as f32 * STEP).abs() < STEP;
+                    let (sum, n) = made.trousers.pos.iter().chain(&made.boots.pos).filter(slab).fold((Vec3::ZERO, 0.0f32), |(s, n), p| (s + *p, n + 1.0));
+                    sum / n.max(1.0)
+                })
+            })
+            .collect();
+        let middle = |p: Vec3| middles[((p.y / STEP).round().max(0.0) as usize).min(middles.len() - 1)][(p.x > 0.0) as usize].with_y(p.y);
+        // How far a point is out of the made leg, or nearer to it than those 6 mm
+        let out_by = |p: Vec3, of: &[MeshData]| {
+            let from = middle(p);
+            let out = (p - from).normalize_or_zero();
+            let near = of.iter().filter_map(|m| body::hit(m, from, out)).map(|q| (q - from).dot(out)).fold(f32::INFINITY, f32::min);
+            ((p - from).length() + 0.006 - near).max(0.0)
+        };
+        let pulled = |p: Vec3, by: f32| {
+            let (from, far) = (middle(p), (p - middle(p)).length());
+            if far > 1e-5 { from + (p - from) * ((far - by).max(0.0) / far) } else { p }
+        };
+        for p in left.pos.iter_mut().filter(|p| low(**p)) {
+            *p = pulled(*p, out_by(*p, &lower));
+        }
+        // And what lies between its points: our shin has few and long triangles, a made trouser leg is gathered
+        // into its boot where they go straight. Not for the boots: under sandals the shin would be a stick
+        for _ in 0..4 {
+            let mut by = vec![0.0f32; left.pos.len()];
+            for t in left.idx.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| left.pos[i as usize]);
+                if [a, b, c].into_iter().all(low) {
+                    let most = [(a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5, (a + b + c) / 3.0].into_iter().map(|p| out_by(p, &lower[..1])).fold(0.0, f32::max);
+                    t.iter().for_each(|&i| by[i as usize] = by[i as usize].max(most));
+                }
             }
+            if by.iter().all(|by| *by <= 0.0) {
+                break;
+            }
+            left.pos.iter_mut().zip(&by).for_each(|(p, by)| *p = pulled(*p, *by));
         }
         b.mat_id(mat);
         b.add_raw(left);

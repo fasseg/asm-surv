@@ -241,8 +241,8 @@ fn hand_style(name: &str) -> &'static [(&'static str, &'static str)] {
         "wear_gloves-sealed" => &[("leather", "plastic_yellow"), ("steel_dark", "plastic_black")],
         "wear_boots-wool" => &[("leather", "wool_grey")],
         "wear_boots-combat" => &[("leather", "leather_dark"), ("rope", "plastic_black")],
-        "wear_trousers-fiber" => &[("canvas_olive", "burlap"), ("leather", "linen"), ("leather_dark", "rope")],
-        "wear_trousers-hide" => &[("canvas_olive", "leather_tan"), ("leather", "leather_dark")],
+        "wear_trousers-fiber" => &[("canvas_olive", "burlap"), ("canvas_grey", "linen"), ("leather_dark", "rope")],
+        "wear_trousers-hide" => &[("canvas_olive", "leather_tan"), ("canvas_grey", "leather")],
         "wear_leg_armor-combat" => &[("rust_light", "plastic_olive"), ("sheet", "plastic_olive"), ("iron_raw", "gunmetal"), ("leather_dark", "canvas_grey")],
         "wear_leg_armor-exo" => &[("rust_light", "composite"), ("sheet", "composite_dark"), ("iron_raw", "titanium"), ("leather_dark", "rubber")],
         "wear_helmet_combat-lamp" => &[("plastic_olive", "plastic_yellow"), ("canvas_olive", "plastic_black"), ("label", "")],
@@ -540,6 +540,27 @@ fn off_the_clothes(h: &Human, m: &mut MeshData, gap: f32) {
         let high = (*p - under.pos[k]).dot(under.nrm[k]);
         if under.pos[k].distance(*p) < 0.05 && high < gap {
             *p += under.nrm[k] * (gap - high);
+        }
+    }
+}
+
+/// Worn trousers go on up under the made shirt, which ends where the belt of the made trousers was. What of them
+/// is higher than its hem is laid under it: the made shirt is not as wide as our skin everywhere.
+fn tucked_in(h: &Human, m: &mut MeshData) {
+    const GAP: f32 = 0.004;
+    let _on = Wearing(ON.replace(SHIRT));
+    let Some(shirt) = made_under(h) else { return };
+    for p in &mut m.pos {
+        // The hem above or below this point; a strip of 15 mm hangs under it (`body::hem`)
+        let near = |q: &&Vec3| (q.x - p.x).powi(2) + (q.z - p.z).powi(2) < 0.05 * 0.05 && (q.y - p.y).abs() < 0.2;
+        let rim = shirt.pos.iter().filter(near).map(|q| q.y).fold(f32::INFINITY, f32::min) + 0.015;
+        if !rim.is_finite() || p.y < rim - 0.005 {
+            continue;
+        }
+        let k = (0..shirt.pos.len()).min_by(|&a, &b| shirt.pos[a].distance_squared(*p).total_cmp(&shirt.pos[b].distance_squared(*p))).expect("a shirt");
+        let high = (*p - shirt.pos[k]).dot(shirt.nrm[k]);
+        if high > -GAP {
+            *p -= shirt.nrm[k] * (high + GAP) * smooth(rim - 0.005, rim + 0.01, p.y);
         }
     }
 }
@@ -1087,6 +1108,9 @@ pub fn for_her(model: &mut Model) {
         if let (Some(from), Some(to)) = (made_under(him), made_under(her)) {
             as_high(&his, &mut p.mesh, from, to, p.bone.is_some());
         }
+        if p.bone.is_none() && model.name.starts_with("wear_trousers") {
+            tucked_in(her, &mut p.mesh);
+        }
         if made && ["wear_gasmask", "wear_goggles"].iter().any(|n| model.name.starts_with(n)) {
             off_the_skin(her, &mut p.mesh, 0.008);
         }
@@ -1099,9 +1123,13 @@ pub fn for_her(model: &mut Model) {
 fn as_high(his: &[Vec3], m: &mut MeshData, from: &Under, to: &Under, hard: bool) {
     use rayon::prelude::*;
     // Height above the nearest point of the clothes, the way out there, and how far that point is
+    // Beside a rim nothing lies under the point: a glove before a cuff is as far before hers as her hand is long,
+    // not as his is. Such a point counts as far away
     let over = |u: &Under, p: Vec3| {
         let k = (0..u.pos.len()).min_by(|&a, &b| u.pos[a].distance_squared(p).total_cmp(&u.pos[b].distance_squared(p))).expect("clothes");
-        ((p - u.pos[k]).dot(u.nrm[k]), u.nrm[k], u.pos[k].distance(p))
+        let (to, n) = (p - u.pos[k], u.nrm[k]);
+        let beside = (to - n * to.dot(n)).length();
+        (to.dot(n), n, to.length().max(beside * 4.0))
     };
     let lift = |was: Vec3, is: Vec3| {
         let ((high, _, far), (now, out, far_now)) = (over(from, was), over(to, is));
@@ -1554,17 +1582,21 @@ fn trousers(b: &mut B, h: &Human) {
     // And they end on the shaft of the made boots: around the foot they would come through worn boots, which are
     // only as wide as the made ones from there up
     let low = if hem.is_some() { 0.17 } else { ankle + 0.01 };
+    // The belt right under that hem, where the made belt was: lower, a hand of trouser cloth shows above it
+    let waist = hem.map_or(hips + 0.06, |y| (y - 0.022).max(hips + 0.06));
     let keep = keep_in(h, &bones, |p| p.y < top && p.y > low);
-    b.mat("canvas_olive").add(h.shell("helper-tights", &keep, &|p| {
+    let mut cloth = h.shell("helper-tights", &keep, &|p| {
         // Narrow at the bottom, boots go over it.
         let wide = smooth(0.2, 0.42, p.y);
-        let tucked = smooth(hips + 0.075, hips + 0.11, p.y);
+        let tucked = smooth(waist + 0.015, waist + 0.05, p.y);
         (over(h, p, 0.01 + 0.01 * wide, 0.003 + 0.005 * wide) + folds(p, 0.008) * wide) * (1.0 - tucked) + 0.004 * tucked
-    }, 3));
-    fitted(b, h, "leather_dark", waist_band(h, hips + 0.06, 0.024, 0.036));
-    let z = torso_z(h, 0.0, hips + 0.06, -1.0);
-    on_bone(b, h, "hips", |b| {
-        b.mat("steel").cube(vec3(0.0, hips + 0.06, z - 0.036), vec3(0.024, 0.024, 0.004), 0.002);
+    }, 3);
+    tucked_in(h, &mut cloth);
+    b.mat("canvas_olive").add(cloth);
+    fitted(b, h, "leather_dark", waist_band(h, waist, 0.024, 0.036));
+    let z = torso_z(h, 0.0, waist, -1.0);
+    on_bone(b, h, if hem.is_some() { "spine" } else { "hips" }, |b| {
+        b.mat("steel").cube(vec3(0.0, waist, z - 0.036), vec3(0.024, 0.024, 0.004), 0.002);
     });
     for (s, x) in [("l", -1.0f32), ("r", 1.0)] {
         let (hip, knee) = (joint(h, &format!("upper_leg_{s}")), joint(h, &format!("lower_leg_{s}")));
@@ -1577,7 +1609,9 @@ fn trousers(b: &mut B, h: &Human) {
                 b.cube(vec3(x * 0.002, 0.055, 0.0), vec3(0.01, 0.026, 0.058), 0.005);
             });
         });
-        knee_pad(b, h, s, knee, "leather", 0.03, 0.085);
+        // A patch near the cloth's own tone: under a coat's hem only the patches show, a dark one as a hole, one
+        // of tan leather as bare skin
+        knee_pad(b, h, s, knee, "canvas_grey", 0.03, 0.085);
     }
 }
 
