@@ -4,7 +4,8 @@ use std::f32::consts::{PI, TAU};
 
 use glam::{Vec3, vec2, vec3};
 
-use super::weapons::gear;
+use super::weapons::{FULL, gear};
+use crate::made::has as made;
 use crate::mb::{B, rx, ry, rz, t};
 use crate::texgen::label;
 
@@ -128,6 +129,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "loot_locker" => {
             b.scan_fit("utility_box_01", &[], 4400, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.4, 0.95, 0.3));
+        }
+        "loot_medkit" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.21, 0.005), vec3(0.3, 0.21, 0.155));
         }
         "loot_medkit" => medkit(b, 0.3, 0.2, 0.15),
         "loot_toolbox" => toolbox(b),

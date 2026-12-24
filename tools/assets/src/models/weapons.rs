@@ -10,6 +10,9 @@ use crate::mb::{B, rx, ry, rz, spline, t};
 use crate::rig::{Bone, Clip, Key, Skeleton};
 use crate::texgen::{label, screen};
 
+/// Made models come with the triangles the game shows: taking more away tears their patchwork of texture.
+pub const FULL: usize = 9000;
+
 pub fn build(b: &mut B, name: &str) -> bool {
     // Head up in the source: lay the haft down, head axis upright.
     let hammer = rz(90.0) * rx(-90.0);
@@ -25,7 +28,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             lashing(b, -0.32, 0.02, 0.029);
         }
         "tool_hatchet_metal" => hold(b, "wooden_axe_03", &[], 3900, axe, [0.5, 0.5, 0.8], 0.44),
-        "tool_pickaxe_stone" if made(name) => hold_haft(b, name, 8000, hammer, [0.5, 0.5, 0.66], 0.76, 0.0195, -0.36),
+        "tool_pickaxe_stone" if made(name) => hold_haft(b, name, FULL, hammer, [0.5, 0.5, 0.66], 0.76, 0.0195, -0.36),
         "tool_pickaxe_stone" => {
             haft(b, 0.25, -0.5, 0.019, "wood_fresh");
             for (s, l) in [(1.0f32, 0.26), (-1.0, 0.2)] {
@@ -39,12 +42,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "tool_wrench" => hold(b, "adjustable_wrench", &[], 4500, hammer, [0.5, 0.5, 0.8], 0.29),
         "tool_drill" => hold(b, "Drill_01", &[], 2900, ry(-90.0), [0.5, 0.5, 0.6], 0.24),
         "tool_knife" => hold(b, "fish_knife", &[], 2700, rx(-90.0), [0.5, 0.5, 0.74], 0.235),
-        "tool_sickle" if made(name) => hold_haft(b, name, 6000, ry(-90.0), [0.5, 0.94, 0.74], 0.34, 0.0165, -0.1),
+        "tool_sickle" if made(name) => hold_haft(b, name, FULL, ry(-90.0), [0.5, 0.94, 0.74], 0.34, 0.0165, -0.1),
         "tool_sickle" => sickle(b),
         "tool_chainsaw" if made(name) => made_chainsaw(b),
         "tool_chainsaw" => chainsaw(b),
         "tool_scanner" if made(name) => {
-            hold_gun(b, name, 6500, ry(180.0), [0.5, 0.451, 0.625], 0.24, [0.78, 0.7]);
+            hold_gun(b, name, FULL, ry(180.0), [0.5, 0.451, 0.625], 0.24, [0.78, 0.7]);
             b.at(t(0.0, 0.09, 0.0915) * rx(-20.0), |b| {
                 b.mat("plastic_black").cube(Vec3::ZERO, vec3(0.047, 0.034, 0.008), 0.004);
                 b.mat("screen").decal(vec3(0.0, 0.0, 0.0085), vec3(0.041, 0.0, 0.0), vec3(0.0, 0.028, 0.0), screen(0));
@@ -58,13 +61,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
             hold(b, "small_plastic_torch", &[], 9000, ry(180.0), [0.5, 0.42, 0.62], 0.21);
             b.mat("glow_white").cyl(vec3(0.0206, 0.004, -0.1262), vec3(0.0206, 0.004, -0.1268), 0.0225, 0.0225, 24);
         },
-        "tool_hammer_stone" if made(name) => hold_haft(b, name, 8000, hammer, [0.5, 0.5, 0.75], 0.48, 0.0165, -0.25),
+        "tool_hammer_stone" if made(name) => hold_haft(b, name, FULL, hammer, [0.5, 0.5, 0.75], 0.48, 0.0165, -0.25),
         "tool_hammer_stone" => {
             haft(b, 0.12, -0.33, 0.0165, "wood_fresh");
             b.scan_in("stone_01", &[], 1600, rz(90.0), vec3(0.0, 0.0, -0.3), vec3(0.045, 0.078, 0.045));
             lashing(b, -0.3, 0.031, 0.034);
         }
-        "tool_knife_stone" if made(name) => hold_haft(b, name, 5200, hammer, [0.5, 0.5, 0.83], 0.26, 0.0155, -0.065),
+        "tool_knife_stone" if made(name) => hold_haft(b, name, FULL, hammer, [0.5, 0.5, 0.83], 0.26, 0.0155, -0.065),
         "tool_knife_stone" => {
             b.mat("wood_fresh").cyl(vec3(0.0, 0.0, 0.062), vec3(0.0, 0.0, -0.05), 0.0135, 0.0125, 16);
             b.at(t(0.0, 0.0, -0.035), |b| flint(b, 0.15, 0.021, 0.0075, 0.0, "stone_knapped"));
@@ -98,7 +101,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             bandage(b, "leather_dark", |_| 0.0128, 0.046, -0.044, 0.012, 8.0);
             b.mat("rope").wrap(vec3(0.0, 0.0, -0.034), vec3(0.0, 0.0, -0.05), 0.0135, 0.0018, 5);
         }
-        "tool_shovel_wood" if made(name) => hold_haft(b, name, 7300, rz(180.0) * rx(90.0) * rz(42.3), [0.5, 0.5, 0.64], 1.01, 0.0165, -0.3),
+        "tool_shovel_wood" if made(name) => hold_haft(b, name, FULL, rz(180.0) * rx(90.0) * rz(42.3), [0.5, 0.5, 0.64], 1.01, 0.0165, -0.3),
         "tool_shovel_wood" => {
             haft(b, 0.36, -0.42, 0.0165, "wood_fresh");
             b.mat("wood").vary().at(t(0.0, 0.0, -0.36), |b| {
@@ -123,7 +126,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             lashing(b, -0.385, 0.018, 0.024);
         }
         "wpn_club" => club(b),
-        "wpn_mace" if made(name) => hold_haft(b, name, 8500, hammer * rx(-7.1), [0.73, 0.5, 0.82], 0.69, 0.017, -0.4),
+        "wpn_mace" if made(name) => hold_haft(b, name, FULL, hammer * rx(-7.1), [0.73, 0.5, 0.82], 0.69, 0.017, -0.4),
         "wpn_mace" => mace(b),
         "wpn_spear_stone" => {
             haft(b, 0.85, -0.95, 0.016, "wood_fresh");
@@ -198,7 +201,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.bone(None);
         }
         "wpn_grenade" if made(name) => {
-            b.scan_in(name, &[], 5000, ry(0.0), vec3(0.004, 0.0105, 0.0), vec3(0.05, 0.0625, 0.05));
+            b.scan_in(name, &[], FULL, ry(0.0), vec3(0.004, 0.0105, 0.0), vec3(0.05, 0.0625, 0.05));
         }
         "wpn_grenade" => grenade(b),
         "wpn_molotov" => {
@@ -239,7 +242,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "wpn_mine" if made(name) => {
             // Flatter than it was made and cut off below, where it bulges
             let place = t(0.0, 0.0008, 0.0) * Affine3A::from_scale(vec3(1.0, 0.75, 1.0)) * rz(-1.2) * rx(-38.4);
-            for (mat, mut mesh) in crate::scan::parts(name, &[], 5000) {
+            for (mat, mut mesh) in crate::scan::parts(name, &[], FULL) {
                 mesh.transform(&place);
                 mesh.pos.iter_mut().for_each(|p| p.y = p.y.max(-0.03));
                 b.mat_id(mat);
@@ -581,7 +584,7 @@ fn torch(b: &mut B) {
 fn made_torch(b: &mut B) {
     const HEAD: f32 = -0.27;
     let mut hot = Vec::new();
-    for (mat, mut mesh) in crate::scan::parts("tool_torch", &[], 7000) {
+    for (mat, mut mesh) in crate::scan::parts("tool_torch", &[], FULL) {
         mesh.transform(&(t(0.0, 0.0, -0.295) * rx(-90.0)));
         for (p, n) in mesh.pos.iter_mut().zip(&mesh.nrm) {
             if p.truncate().length() < 0.0145 && p.z > -0.31 {
@@ -1741,7 +1744,7 @@ fn made_chainsaw(b: &mut B) {
     let level = Affine3A::from_quat(Quat::from_xyzw(-0.1774, -0.46113, -0.04656, 0.86817));
     // Places along the made one and in the game: tip, root of the bar, front handle, rear handle, end
     const ALONG: [(f32, f32); 5] = [(-0.477, -0.66), (-0.047, -0.277), (0.066, -0.2), (0.41, -0.005), (0.491, 0.05)];
-    for (mat, mut mesh) in crate::scan::parts("tool_chainsaw", &[], 8800) {
+    for (mat, mut mesh) in crate::scan::parts("tool_chainsaw", &[], FULL) {
         mesh.transform(&level);
         for p in &mut mesh.pos {
             let k = ALONG[1..4].iter().filter(|a| a.0 < p.z).count();
