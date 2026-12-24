@@ -181,10 +181,10 @@ pub fn lash(alpha: f32, uv: Vec2) -> f32 {
     alpha.powf(1.6) * if lower_lash(uv) { 0.78 } else { 1.12 }
 }
 
-/// The same for a brow: between the hairs the skin shows wherever the picture is not dense, so that a full
-/// brow is no slab.
+/// The same for a brow: between the hairs the skin shows where the picture is thin, at the fringe of a brow.
+/// In the thick of it gaps are flecks of skin on a dark brow, so there the strands differ only in colour.
 pub fn brow(alpha: f32, ridge: f32) -> f32 {
-    alpha * 1.5 * (1.0 - 0.75 * smooth(0.35, 0.0, ridge) * smooth(0.3, 0.55, alpha) * (1.0 - 0.7 * smooth(0.7, 0.95, alpha)))
+    alpha * 1.5 * (1.0 - 0.75 * smooth(0.35, 0.0, ridge) * smooth(0.3, 0.5, alpha) * smooth(0.68, 0.52, alpha))
 }
 
 /// Lashes as a face wears them: his has none on the lower lids, which makes them lighter than hers.
@@ -293,7 +293,9 @@ impl Look {
         let depth = smooth(LIPS.1, LIPS.0 + 1.0, mark);
         let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.8, 0.57, 0.58) }, fair) * Vec3::ONE.lerp(vec3(0.86, 0.66, 0.66), depth);
         c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.7, 1.1), lip * 0.92);
-        c *= 1.0 - 0.22 * lip * smooth(LIPS.0 + 1.0, LIPS.0 - 0.5, mark);
+        // Where they meet no light gets in: dark and dull, or the inside of the lower lip shines as a pale line
+        let meet = lip * smooth(LIPS.0 + 1.6, LIPS.0 - 0.3, mark);
+        c *= 1.0 - 0.45 * meet;
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
         let fine = smooth(0.3, 0.0, noise(vec3(p.x * 2900.0, p.y * 260.0, p.z * 500.0), 0, 86).abs());
         let lines = (0.7 * split + 0.5 * fine) * smooth(LIPS.1, LIPS.1 - 1.2, mark);
@@ -303,6 +305,7 @@ impl Look {
         }
         c *= 1.0 - 0.14 * lip * lines;
         rough += (0.36 - 0.08 * depth + 0.12 * lines - rough) * lip;
+        rough += (0.62 - rough) * meet;
         // The rim of a lid is wet and pink
         if mark < 0.0 {
             c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
