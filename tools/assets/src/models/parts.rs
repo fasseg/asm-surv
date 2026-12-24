@@ -40,6 +40,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "plate_titanium" => plates(b, "titanium", 3, false),
         "plate_composite" => plate_composite(b),
         "rail_slug" => rail_slug(b),
+        "ingot_super" | "ingot_steel" | "ingot_titanium" | "ingot_aluminium" if made(name) => {
+            b.scan_fit(name, &[], 2500, ry(0.0), vec3(0.0, 0.044, 0.0), vec3(0.072, 0.044, 0.097));
+        }
         "ingot_super" => ingot_super(b),
         "ingot_steel" => ingot_steel(b),
         "ingot_titanium" => ingot_titanium(b),
@@ -60,6 +63,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "regulator" => regulator(b),
         "magazine" => magazine(b),
         "filter_membrane" => filter_membrane(b),
+        "lithium" if made(name) => put(b, name, 2500, ry(-25.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "lithium" => super::supplies::open_sack(b, "linen", "salt_white", Some("crystal_pink")),
         "deuterium" => deuterium(b),
         "lab_notes" => lab_notes(b),

@@ -11,6 +11,7 @@ use crate::texgen::label;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name.strip_prefix("item_").unwrap_or("") {
+        "berries" if made(name) => put(b, name, 2500, ry(0.0), [-0.065, 0.0, -0.065], [0.065, 0.06, 0.065]),
         "berries" => {
             b.at(Affine3A::from_scale(Vec3::splat(0.62)), berries);
         }
@@ -47,6 +48,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "fat" if made(name) => put(b, name, 1500, ry(0.0), [-0.075, 0.0, -0.06], [0.075, 0.07, 0.06]),
         "fat" => {
             for (p, r) in [(vec3(-0.03, 0.036, 0.0), 0.05f32), (vec3(0.042, 0.028, 0.014), 0.038), (vec3(0.0, 0.022, 0.05), 0.03)] {
                 lump(b, "fat", p, r, 0.16, 60.0);
@@ -77,6 +79,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
             b.mat("wood_handle").cyl(vec3(0.03, 0.07, 0.0), vec3(0.115, 0.135, -0.03), 0.0055, 0.0065, 10);
         }
+        "tea" if made(name) => put(b, name, 1800, ry(0.0), [-0.045, 0.0, -0.045], [0.07, 0.085, 0.045]),
         "tea" => {
             b.mat("clay").vary().lathe(&[(0.0, 0.0), (0.03, 0.0), (0.034, 0.004), (0.041, 0.05), (0.042, 0.078), (0.0395, 0.08), (0.038, 0.074), (0.0, 0.072)], 30, TAU);
             b.cable(&[vec3(0.04, 0.064, 0.0), vec3(0.064, 0.063, 0.0), vec3(0.067, 0.04, 0.0), vec3(0.054, 0.022, 0.0), vec3(0.037, 0.021, 0.0)], 0.0055, 9);
@@ -88,6 +91,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "resin" if made(name) => put(b, name, 2000, ry(0.0), [-0.07, 0.0, -0.06], [0.07, 0.08, 0.06]),
         "resin" => {
             for (p, r) in [(vec3(-0.026, 0.032, 0.0), 0.04f32), (vec3(0.034, 0.026, 0.012), 0.032), (vec3(0.002, 0.018, 0.042), 0.023), (vec3(0.004, 0.062, 0.004), 0.023)] {
                 lump(b, "resin", p, r, 0.13, 70.0);
@@ -160,9 +164,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "sulfur" if made("item_sulfur") => put(b, "item_sulfur", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "sulfur" => open_sack(b, "burlap", "sulfur", Some("sulfur")),
-        "salt" if made("item_salt") => put(b, "item_salt", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
+        "salt" if made("item_salt") => put(b, "item_salt", 2500, ry(-20.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "salt" => open_sack(b, "linen", "salt_white", None),
-        "saltpeter" if made("item_saltpeter") => put(b, "item_saltpeter", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
+        "saltpeter" if made("item_saltpeter") => put(b, "item_saltpeter", 2500, ry(35.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "saltpeter" => open_sack(b, "burlap", "saltpeter", Some("crystal")),
         "sand" if made("item_sand") => put(b, "item_sand", 2500, ry(0.0), [-0.105, 0.0, -0.1], [0.105, 0.16, 0.1]),
         "sand" => open_sack(b, "burlap", "sand_pale", None),
@@ -198,6 +202,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("steel_dark").loft(&[(0.027f32, 0.018f32, 0.018f32), (0.07, 0.003, 0.018)].map(|(x, y, z)| vec![vec3(x, -y, -z), vec3(x, y, -z), vec3(x, y, z), vec3(x, -y, z)]), true, true, 20.0);
             b.mat("rubber").cube(vec3(-0.008, 0.0177, 0.0), vec3(0.013, 0.0006, 0.0085), 0.0);
         }).done(),
+        "mace_head" if made(name) => put(b, name, 2200, ry(0.0), [-0.053, 0.0, -0.053], [0.053, 0.11, 0.053]),
         "mace_head" => {
             b.mat("steel_dark").vary().lathe(&[(0.0, 0.0), (0.017, 0.0), (0.019, 0.003), (0.0185, 0.03), (0.026, 0.045), (0.028, 0.065), (0.024, 0.088), (0.012, 0.1), (0.0, 0.104)], 26, TAU);
             b.mat("steel");
