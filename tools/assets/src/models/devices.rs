@@ -26,7 +26,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "workbench" => workbench(b),
         "workbench_metal" => workbench_metal(b),
+        "kiln" if made("kiln") => kiln_made(b),
         "kiln" => kiln(b),
+        "forge" if made("forge") => forge_made(b),
         "forge" => forge(b),
         "tannery_rack" => tannery(b),
         "loom" => loom(b),
@@ -459,6 +461,25 @@ fn kiln(b: &mut B) {
     });
 }
 
+/// The made kiln is hollow: soot, fire and pots go inside.
+fn kiln_made(b: &mut B) {
+    b.scan_fit("kiln", &[], 9000, ry(0.0), vec3(0.0, 0.9, 0.0), vec3(0.7, 0.9, 0.7));
+    b.mat("bark_burnt").lathe(&[(0.4, 0.2), (0.4, 1.0), (0.2, 1.2), (0.0, 1.2)], 20, TAU);
+    b.mat("ember").cube(vec3(0.0, 0.34, 0.385), vec3(0.15, 0.1, 0.03), 0.0).cube(vec3(0.0, 0.92, 0.375), vec3(0.13, 0.07, 0.03), 0.0);
+    for i in 0..26 {
+        let s = b.rng.range(0.014, 0.034);
+        let p = vec3(b.rng.range(-0.13, 0.13), 0.215, b.rng.range(0.42, 0.6));
+        b.mat(if i % 3 == 0 { "ore_coal" } else { "ember" });
+        crag(b, p, Vec3::splat(s), 0.3);
+    }
+    for (x, a) in [(-0.07f32, 12.0f32), (0.05, -9.0)] {
+        b.at(t(x, 0.265, 0.5) * ry(a), |b| log(b, Vec3::Z * -0.12, Vec3::Z * 0.15, 0.032, "bark_burnt"));
+    }
+    b.at(t(0.02, 0.84, 0.47), |b| {
+        b.mat("clay").lathe(&[(0.03, 0.0), (0.06, 0.04), (0.063, 0.08), (0.036, 0.12), (0.045, 0.138), (0.033, 0.138), (0.024, 0.11), (0.0, 0.03)], 18, TAU);
+    });
+}
+
 fn forge(b: &mut B) {
     b.mat("brick").bx([-0.9, 0.0, -0.6], [0.35, 0.72, 0.5], 0.01);
     b.mat("stonework").bx([-0.93, 0.0, -0.63], [0.38, 0.14, 0.53], 0.02);
@@ -518,6 +539,34 @@ fn forge(b: &mut B) {
         b.mat("wood_dark").lathe(&[(0.13, 0.0), (0.15, 0.3), (0.135, 0.3), (0.12, 0.05), (0.0, 0.05)], 16, TAU);
         b.mat("water").lathe(&[(0.134, 0.26), (0.0, 0.26)], 16, TAU);
         b.mat("rust").lathe(&[(0.139, 0.08), (0.143, 0.08), (0.146, 0.11), (0.14, 0.11)], 16, TAU);
+    });
+}
+
+/// Hearth, hood and blower are one made model; fire, anvil and tub are added.
+fn forge_made(b: &mut B) {
+    b.scan_fit("forge", &[], 10000, ry(0.0), vec3(-0.28, 0.925, -0.05), vec3(0.65, 0.925, 0.57));
+    for i in 0..34 {
+        let (a, r) = (i as f32 * 2.4, 0.2 * (i as f32 / 34.0).sqrt());
+        let s = b.rng.range(0.016, 0.036);
+        b.mat(if i < 20 { "ember" } else { "ore_coal" });
+        crag(b, vec3(-0.2 + a.cos() * r * 1.2, 0.71, 0.12 + a.sin() * r), Vec3::splat(s), 0.3);
+    }
+    b.at(t(-0.12, 0.755, 0.22) * ry(-60.0), |b| {
+        b.mat("glow_orange").cube(vec3(-0.1, 0.0, 0.0), vec3(0.1, 0.012, 0.014), 0.003);
+        b.mat("iron_raw").cube(vec3(0.2, 0.0, 0.0), vec3(0.2, 0.012, 0.014), 0.003);
+    });
+    // Anvil on a stump
+    log(b, vec3(0.64, 0.0, 0.36), vec3(0.64, 0.46, 0.36), 0.17, "bark_dead");
+    b.at(t(0.64, 0.46, 0.36), |b| {
+        b.mat("iron_raw").bx([-0.12, 0.0, -0.08], [0.12, 0.04, 0.08], 0.008).bx([-0.055, 0.04, -0.04], [0.055, 0.12, 0.04], 0.012);
+        b.bx([-0.15, 0.11, -0.05], [0.12, 0.18, 0.05], 0.006);
+        b.cyl(vec3(-0.14, 0.15, 0.0), vec3(-0.27, 0.165, 0.0), 0.045, 0.006, 12);
+    });
+    b.scan("cross_pein_hammer", &[], 450, t(0.7, 0.655, 0.36) * ry(80.0));
+    b.at(t(0.64, 0.0, -0.3), |b| {
+        b.mat("wood_dark").lathe(&[(0.15, 0.0), (0.17, 0.36), (0.155, 0.36), (0.14, 0.05), (0.0, 0.05)], 18, TAU);
+        b.mat("water").lathe(&[(0.154, 0.31), (0.0, 0.31)], 18, TAU);
+        b.mat("rust").lathe(&[(0.155, 0.08), (0.16, 0.08), (0.163, 0.11), (0.157, 0.11)], 18, TAU).lathe(&[(0.163, 0.26), (0.168, 0.26), (0.17, 0.29), (0.165, 0.29)], 18, TAU);
     });
 }
 

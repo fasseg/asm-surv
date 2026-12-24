@@ -62,6 +62,32 @@ pub fn build(b: &mut B, name: &str) -> bool {
             debris_at(b, 26, 0.28, 2.6, 2.6, 0.1);
             b.at(t(0.0, 0.28, 0.0), |b| bricks(b, 26, 2.6, 2.6, 0.02));
         }
+        "rubble_pile" if made("rubble") => {
+            b.mat("rubble");
+            mound(b, 1.66, 1.46, 0.42, 0.14, 21);
+            // One made heap in three sizes, sunk into the gravel
+            for (x, y, z, r, turn, lean) in [(0.0f32, 0.42f32, -0.1f32, 1.3f32, 0.0f32, 0.0f32), (-0.82, 0.24, 0.6, 0.78, 130.0, 5.0), (0.88, 0.24, 0.45, 0.8, 235.0, 4.0)] {
+                b.at(t(x, y, z) * rx(lean) * ry(turn), |b| {
+                    b.scan_fit("rubble", &[], 4600, ry(0.0), Vec3::ZERO, vec3(r, r * 0.36, r * 0.94));
+                });
+            }
+            for _ in 0..44 {
+                let (a, f) = (b.rng.range(0.0, TAU), b.rng.range(0.55, 1.0));
+                let p = vec3(a.cos() * 1.5 * f, 0.4 * (1.0 - f * f) + 0.02, a.sin() * 1.3 * f);
+                let h = vec3(b.rng.range(0.04, 0.13), b.rng.range(0.03, 0.07), b.rng.range(0.04, 0.1));
+                let m = Affine3A::from_translation(p) * ry(b.rng.range(0.0, 180.0)) * rx(b.rng.range(-30.0, 30.0));
+                let kind = b.rng.below(2);
+                b.mat(["concrete_old", "concrete_dark"][kind]).vary();
+                b.at(m, |b| crag(b, Vec3::ZERO, h, 0.28));
+            }
+            bricks(b, 60, 1.6, 1.4, 0.34);
+            for i in 0..7 {
+                let a = i as f32 * 2.4;
+                let p = vec3(a.cos() * 0.8, 0.3, a.sin() * 0.7);
+                let d = vec3(a.cos() * 0.5, b.rng.range(0.3, 0.8), a.sin() * 0.5);
+                b.mat("rust").tube(&spline(&[p, p + d * 0.5, p + d * 0.75 + vec3(0.1, 0.02, 0.0)], 4), 0.011, 5);
+            }
+        }
         "rubble_pile" => {
             b.mat("rubble");
             mound(b, 1.66, 1.46, 0.66, 0.22, 21);
