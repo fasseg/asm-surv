@@ -113,6 +113,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "concrete_barrier" => {
             b.scan_fit("concrete_road_barrier", &[], 1200, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(1.0, 0.45, 0.25));
         }
+        "shipping_container" if made("shipping_container") => {
+            wreck(b, "shipping_container", 14000, -90.0, vec3(-1.22, 0.0, -3.05), vec3(1.22, 2.6, 3.05));
+            for s in [-1.0f32, 1.0] {
+                text(b, t(s * 1.146, 1.95, 1.6 * s) * ry(90.0 * s), 0.8, 0.2, "atlas");
+                text(b, t(s * 1.146, 1.55, 2.2 * s) * ry(90.0 * s), 0.3, 0.12, "number");
+            }
+        }
         "shipping_container" => container(b),
         "car_wreck" if made("car_wreck") => wreck(b, "car_wreck", 22000, -90.0, vec3(-0.97, -0.01, -2.27), vec3(0.97, 1.47, 2.27)),
         "car_wreck" => vehicles::car(b, Kind::Saloon, "paint_car_blue"),
@@ -120,7 +127,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "deco_car_estate" => vehicles::car(b, Kind::Estate, "paint_cream"),
         "deco_car_burnt" if made("deco_car_burnt") => wreck(b, "deco_car_burnt", 22000, 90.0, vec3(-0.97, -0.01, -2.27), vec3(0.97, 1.47, 2.27)),
         "deco_car_burnt" => vehicles::car(b, Kind::Burnt, "rust"),
-        "deco_car_red" if made("deco_car_red") => wreck(b, "deco_car_red", 22000, 180.0, vec3(-0.97, -0.01, -2.27), vec3(0.97, 1.47, 2.27)),
+        "deco_car_red" if made("deco_car_red") => wreck(b, "deco_car_red", 22000, -90.0, vec3(-0.97, -0.01, -2.27), vec3(0.97, 1.47, 2.27)),
         "deco_car_red" => vehicles::car(b, Kind::Saloon, "paint_car_red"),
         "bus_wreck" if made("bus_wreck") => wreck(b, "bus_wreck", 24000, 180.0, vec3(-1.27, -0.03, -5.05), vec3(1.27, 2.83, 5.03)),
         "bus_wreck" => bus(b),
@@ -147,6 +154,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("scrap_heap", &[], 14000, ry(0.0), vec3(0.0, 0.4, -0.05), vec3(1.08, 0.48, 1.05));
         }
         "scrap_heap" => scrap_heap(b),
+        "antenna_dish" if made("antenna_dish") => {
+            b.scan_fit("antenna_dish", &[], 12000, ry(0.0), vec3(0.0, 1.525, 0.325), vec3(1.5, 1.625, 1.175));
+        }
         "antenna_dish" => antenna_dish(b),
         "turbine_blade" => turbine_blade(b),
         "sign_post" => sign_post(b),
