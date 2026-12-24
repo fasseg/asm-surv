@@ -49,3 +49,18 @@ What does not move as on our own bodies:
   do not lie where ours do: do not use it before fingers are found in the made mesh.
 - **Face.** A made face is one skin with the eyes and teeth painted on. Lids, eyes and brows go with the head.
   `jaw: true` lets the chin follow the jaw bone: the painted mouth stretches, nothing opens.
+
+So what has to move stays our own, and the made body ends there (`body::Seam`, `body::handless`,
+`body::headless`). One cut does both: the triangles beyond a plane that hang on the bones of that part go, and
+the hole is closed with a fan that takes the picture and the bones of its rim. Our part starts `body::LAP`
+(3 cm) before the plane, inside the made sleeve or collar.
+- **Hands**, for everyone who holds something: the plane lies 2 cm above the wrist joint, across the forearm.
+  Our hand goes on in whole gloves (`mitts` in `models/dress.rs`); grip bone and finger poses are untouched.
+- **Head**, for the players, who talk, blink and look: the plane lies half way between our neck and head
+  joint, across the neck bone. Our head is `Human::part("body", ..)` with the faces of the head and neck bones
+  down to 3 cm below the plane, with its own skin, eyes, lids, brows, teeth and hair as today. What has to
+  match: the made body is stretched so that its neck and head joint lie on ours, so the place is right by
+  itself; the made neck at the plane must be as wide as ours or wider (ours then disappears in it), which a
+  collar, scarf or roll neck in the picture secures, and it also hides that the made closing fan is flat; the
+  made body should show no skin of its own, or its tone will not follow the tone of our head and hands. The
+  made head above the plane is thrown away, so the picture may show any head.

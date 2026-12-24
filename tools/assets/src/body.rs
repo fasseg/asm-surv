@@ -3,12 +3,12 @@
 //! where that bone rests, so that the made joints lie on ours; every vertex then takes the weights that our own
 //! skin has at that place. All clips of the skeleton play on it as they are.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::{Affine3A, Mat3, Quat, Vec3};
 use rayon::prelude::*;
 
-use crate::human::{FACE, FINGERS, Human, Sample};
+use crate::human::{FACE, FINGERS, Human, Sample, hand_bones};
 use crate::mats::MatId;
 use crate::mb::MeshData;
 use crate::rig::{Skeleton, skin_from, swing};
@@ -362,3 +362,98 @@ pub fn bound(id: &str, h: &Human, moves: Moves) -> (MatId, MeshData) {
     mesh.skin = of.iter().map(|&k| skin_from(&weights[k].iter().copied().enumerate().collect::<Vec<_>>())).collect();
     (mat, mesh)
 }
+
+/// Where a made body ends and a part of our own body goes on: what lies beyond the point, along the direction,
+/// is ours. Our part starts `LAP` before it, inside the made sleeve or collar.
+#[derive(Clone, Copy)]
+pub struct Seam {
+    pub at: Vec3,
+    pub dir: Vec3,
+}
+
+/// How far our part reaches into the made body
+pub const LAP: f32 = 0.03;
+
+impl Seam {
+    /// A little above the wrist. Our hand has fingers, a made one has none.
+    pub fn wrist(h: &Human, left: bool) -> Self {
+        let side = if left { "_l" } else { "_r" };
+        let (elbow, wrist) = (joint(h, &format!("lower_arm{side}")), joint(h, &format!("hand{side}")));
+        let dir = (wrist - elbow).normalize();
+        Self { at: wrist - dir * 0.02, dir }
+    }
+
+    /// Half way up the neck. Our head has a jaw, lids and eyes that move, a made one has none.
+    pub fn neck(h: &Human) -> Self {
+        let (neck, head) = (joint(h, "neck"), joint(h, "head"));
+        Self { at: neck.lerp(head, 0.5), dir: (head - neck).normalize() }
+    }
+
+    /// How far beyond the seam a place is.
+    pub fn beyond(&self, p: Vec3) -> f32 {
+        (p - self.at).dot(self.dir)
+    }
+}
+
+fn joint(h: &Human, bone: &str) -> Vec3 {
+    let s = &h.skeleton;
+    s.world(&s.bind())[s.find(bone)].translation.into()
+}
+
+/// Takes away the triangles beyond the seam that mostly hang on `bones`, and closes the hole with the picture
+/// and the bones of its rim.
+fn cut(m: &mut MeshData, seam: Seam, bones: &[usize]) {
+    let (of, _) = welded(m);
+    let hangs = |v: u32| {
+        let s = &m.skin[v as usize];
+        s.bones.iter().zip(s.weights).filter(|b| bones.contains(&usize::from(*b.0))).map(|b| u32::from(b.1)).sum::<u32>()
+    };
+    let gone = |t: &[u32; 3]| seam.beyond(t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0) > 0.0 && t.iter().map(|&v| hangs(v)).sum::<u32>() > 3 * 255 / 2;
+    let (gone, kept): (Vec<[u32; 3]>, Vec<[u32; 3]>) = m.idx.as_chunks::<3>().0.iter().partition(|t| gone(t));
+    let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    let lost: HashSet<(usize, usize)> = gone.iter().flat_map(edges).map(|(a, b)| (of[a as usize], of[b as usize])).collect();
+    let rim: Vec<(u32, u32)> = kept.iter().flat_map(edges).filter(|&(a, b)| lost.contains(&(of[b as usize], of[a as usize]))).collect();
+    m.idx = kept.into_iter().flatten().collect();
+    let centre = rim.iter().map(|e| m.pos[e.0 as usize]).sum::<Vec3>() / rim.len().max(1) as f32;
+    for (a, b) in rim {
+        let c = m.push(centre, seam.dir, (m.uv[a as usize] + m.uv[b as usize]) * 0.5);
+        m.skin.push(m.skin[a as usize]);
+        m.idx.extend([b, a, c]);
+    }
+}
+
+fn found(h: &Human, names: &[&str]) -> Vec<usize> {
+    names.iter().map(|n| h.skeleton.find(n)).collect()
+}
+
+/// Ends the made arms at the wrist seams and closes the sleeves there, for our own hands.
+pub fn handless(m: &mut MeshData, h: &Human) {
+    let hands = hand_bones();
+    for left in [true, false] {
+        let side = if left { "_l" } else { "_r" };
+        let mut bones = found(h, &hands.iter().map(String::as_str).filter(|n| n.ends_with(side)).collect::<Vec<_>>());
+        bones.extend(found(h, &[&format!("lower_arm{side}"), &format!("twist{side}")]));
+        cut(m, Seam::wrist(h, left), &bones);
+    }
+}
+
+/// Ends the made body at the neck seam and closes the collar there, for our own head.
+pub fn headless(m: &mut MeshData, h: &Human) {
+    cut(m, Seam::neck(h), &found(h, &FACE.iter().copied().chain(["neck"]).collect::<Vec<_>>()));
+}
+
+/// Where a ray first meets the body.
+pub fn hit(m: &MeshData, from: Vec3, dir: Vec3) -> Option<Vec3> {
+    let near = m.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        let (e, f) = (b - a, c - a);
+        let p = dir.cross(f);
+        let det = e.dot(p);
+        let s = from - a;
+        let (u, q) = (s.dot(p) / det, s.cross(e));
+        let (v, far) = (dir.dot(q) / det, f.dot(q) / det);
+        (det.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 0.0).then_some(far)
+    });
+    near.min_by(f32::total_cmp).map(|far| from + dir * far)
+}
+

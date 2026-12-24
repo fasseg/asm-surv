@@ -9,6 +9,7 @@ use glam::{Vec2, Vec3, vec2, vec3};
 
 use super::animals::{painted, scratch, smooth, taper};
 use super::chars::{CAST, on_bone};
+use crate::body::{LAP, Seam};
 use crate::fur::{self, Tuft, strands};
 use crate::human::{FACE, Human, hand_bones};
 use crate::mats::{Mat, MatId};
@@ -76,7 +77,7 @@ const fn slot(name: &'static str, make: fn() -> Piece) -> Slot {
     Slot { name, make, piece: OnceLock::new(), painted: OnceLock::new() }
 }
 
-static SLOTS: [Slot; 28] = [
+static SLOTS: [Slot; 30] = [
     slot("skin_survivor", || skin(&CAST.survivor, "young_caucasian_male/young_lightskinned_male_diffuse.png", Face { tint: vec3(0.8, 0.72, 0.66), stubble: 0.55, scalp: 0.95, dirt: 0.35, scar: false, size: 2048 })),
     slot("skin_raider", || skin(&CAST.raider, "middleage_caucasian_male/middleage_lightskinned_male_diffuse.png", Face { tint: vec3(0.66, 0.57, 0.5), stubble: 1.0, scalp: 0.75, dirt: 0.85, scar: true, size: 2048 })),
     slot("skin_heavy", || skin(&CAST.heavy, "middleage_african_male/middleage_darkskinned_male_diffuse.png", Face { tint: vec3(0.85, 0.82, 0.8), stubble: 0.7, scalp: 0.8, dirt: 0.7, scar: true, size: 2048 })),
@@ -100,6 +101,8 @@ static SLOTS: [Slot; 28] = [
     slot("rig", rig),
     slot("bag", bag),
     slot("gloves", gloves),
+    slot("mitts", || mitts(&CAST.raider, vec3(0.062, 0.042, 0.027), 0.0028)),
+    slot("mitts_heavy", || mitts(&CAST.heavy, vec3(0.03, 0.028, 0.026), 0.0045)),
     slot("armor_heavy", armor_heavy),
     slot("helmet_heavy", helmet_heavy),
     slot("growths", growths),
@@ -689,6 +692,25 @@ fn gloves() -> Piece {
         let c = dirty(p, vec3(0.062, 0.042, 0.027) * (0.8 + 0.4 * (grain.1 - grain.0)), 0.8);
         let worn = smooth(0.1, 0.5, fbm(p * 50.0, 3, 0, 97));
         Texel { color: c.lerp(c * 1.9, worn * 0.6), rough: 0.7 + 0.15 * worn, height: (grain.1 - grain.0) * 0.00025, normal: at.nrm, metal: 0.0 }
+    };
+    Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
+}
+
+/// Whole gloves on the hands of `h`, for a made body, whose arms end above the wrist (`body::handless`).
+fn mitts(h: &'static Human, leather: Vec3, thick: f32) -> Piece {
+    let hand: Vec<usize> = hand_bones().iter().map(String::as_str).chain(["lower_arm_l", "lower_arm_r", "twist_l", "twist_r"]).map(|n| h.skeleton.find(n)).collect();
+    let seam = Seam::wrist(h, false);
+    let along = move |p: Vec3| seam.beyond(vec3(p.x.abs(), p.y, p.z));
+    // The cuff goes into the sleeve
+    let mesh = cover(h, thick, 1, &|p, bone| hand.contains(&bone) && along(p) > -LAP);
+    let painter = move |at: &Point| {
+        let p = at.pos;
+        let grain = worley(p * 380.0, 0, 96);
+        let c = dirty(p, leather * (0.8 + 0.4 * (grain.1 - grain.0)), 0.8);
+        let worn = smooth(0.1, 0.5, fbm(p * 50.0, 3, 0, 97));
+        // A hem around the wrist
+        let hem = smooth(0.006, 0.003, (along(p) - 0.016).abs());
+        Texel { color: c.lerp(c * 1.9, worn * 0.6) * (1.0 - 0.35 * hem), rough: 0.7 + 0.15 * worn, height: (grain.1 - grain.0) * 0.00025 + hem * 0.0012, normal: at.nrm, metal: 0.0 }
     };
     Piece { mesh, size: 1024, painter: Box::new(painter), relief: None }
 }
