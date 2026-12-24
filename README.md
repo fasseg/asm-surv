@@ -52,7 +52,7 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 | Graphics | Vulkan 1.3, **8 GB of video memory** |
 | Disk | about 4 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
 
-Measured on an Intel Arc 140T at 2560 x 1440: Low 138, Medium 90, High 65, Ultra 42 frames per second.
+Measured on an Intel Arc 140T at 2560 x 1440: Low 134, Medium 88, High 65, Ultra 42 frames per second. With 128 people in view Low stays at about 90.
 
 ## Build
 
