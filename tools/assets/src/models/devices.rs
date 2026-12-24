@@ -28,6 +28,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("workbench", &[], 10000, ry(0.0), vec3(0.0, 0.5, 0.0), vec3(0.9, 0.5, 0.45));
         }
         "workbench" => workbench(b),
+        "workbench_metal" if made("workbench_metal") => workbench_metal_made(b),
         "workbench_metal" => workbench_metal(b),
         "kiln" if made("kiln") => kiln_made(b),
         "kiln" => kiln(b),
@@ -96,6 +97,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_fit("rain_collector", &[], 9000, ry(0.0), vec3(0.0, 0.6, 0.0), vec3(0.69, 0.6, 0.69));
         }
         "rain_collector" => rain_collector(b),
+        "water_tank" if made("water_tank") => water_tank_made(b),
         "water_tank" => water_tank(b),
         "purifier" if made("purifier") => {
             b.scan_fit("purifier", &[], 11000, ry(0.0), vec3(0.0, 0.78, 0.0), vec3(0.48, 0.78, 0.38));
@@ -115,7 +117,17 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.bx([x - 0.025, 0.02, 0.295], [x + 0.025, 0.66, 0.308], 0.003).bx([x - 0.025, 0.675, -0.3], [x + 0.025, 0.69, 0.305], 0.003);
             }
         }
+        "crate_metal" if made("crate_metal") => {
+            b.scan_fit("crate_metal", &[], 6000, ry(0.0), vec3(0.0, 0.445, 0.005), vec3(0.65, 0.445, 0.415));
+            sign(b, t(-0.2, 0.2, 0.3825), 0.15, 0.075, "number");
+            sign(b, t(0.24, 0.165, 0.3825), 0.16, 0.04, "atlas");
+        }
         "crate_metal" => crate_metal(b),
+        "locker" if made("locker") => {
+            b.scan_fit("locker", &[], 6000, ry(0.0), vec3(0.0, 0.95, 0.01), vec3(0.4, 0.95, 0.31));
+            sign(b, t(0.2, 1.42, 0.2625), 0.06, 0.03, "number");
+            sign(b, t(-0.2, 1.38, 0.2625), 0.05, 0.05, "cross");
+        }
         "locker" => locker(b),
         "conveyor" => conveyor(b),
         "sorter" => sorter(b),
@@ -408,6 +420,35 @@ impl Flat for B {
             b.extrude(p, depth, 0.0);
         })
     }
+}
+
+/// The bench is made; vice, tools, press and lamp lie on it as before.
+fn workbench_metal_made(b: &mut B) {
+    b.scan_fit("workbench_metal", &[], 6500, ry(0.0), vec3(0.0, 0.4535, 0.0), vec3(1.0, 0.4535, 0.48));
+    b.scan_in("bench_vice_01", &[], 1600, ry(180.0), vec3(-0.68, 1.0, 0.25), vec3(0.16, 0.14, 0.24));
+    b.scan("metal_toolbox", &[], 1100, t(-0.35, 0.19, 0.05));
+    b.scan("adjustable_wrench", &[], 500, t(0.05, 0.876, 0.18) * ry(35.0));
+    for i in 0..5 {
+        let x = -0.25 + 0.08 * i as f32;
+        b.mat("steel").cyl(vec3(x, 0.862, -0.25), vec3(x, 0.93 + 0.012 * i as f32, -0.25), 0.012 + 0.002 * i as f32, 0.012 + 0.002 * i as f32, 10);
+    }
+    // Reloading press and cases
+    b.at(t(0.62, 0.862, 0.12), |b| {
+        b.mat("paint_red").bx([-0.05, 0.0, -0.06], [0.05, 0.02, 0.06], 0.004);
+        for s in [-1.0f32, 1.0] {
+            b.cyl(vec3(s * 0.045, 0.02, 0.0), vec3(s * 0.045, 0.13, 0.0), 0.009, 0.009, 8);
+        }
+        b.bx([-0.06, 0.12, -0.035], [0.06, 0.14, 0.035], 0.006);
+        b.mat("steel").cyl(vec3(0.0, 0.02, 0.0), vec3(0.0, 0.08, 0.0), 0.014, 0.014, 10).tube(&[vec3(0.05, 0.03, 0.03), vec3(0.09, 0.1, 0.09), vec3(0.1, 0.14, 0.11)], 0.006, 6);
+        b.mat("plastic_black").sphere(vec3(0.1, 0.14, 0.11), Vec3::splat(0.014), 8);
+    });
+    for i in 0..9 {
+        let (x, z) = (0.36 + 0.022 * (i % 3) as f32, 0.28 + 0.022 * (i / 3) as f32);
+        b.mat("brass").cyl(vec3(x, 0.862, z), vec3(x, 0.91, z), 0.006, 0.0055, 7);
+    }
+    b.at(t(0.05, 0.866, -0.1), |b| papers(b, Vec3::ZERO, 2));
+    b.scan_in("metal_tool_chest", &[], 1800, ry(0.0), vec3(0.64, 1.06, -0.24), vec3(0.33, 0.2, 0.18));
+    desk_lamp(b, t(-0.86, 0.862, -0.33) * ry(50.0));
 }
 
 fn workbench_metal(b: &mut B) {
@@ -1682,6 +1723,29 @@ fn rain_collector(b: &mut B) {
     }
     b.mat("water").lathe(&[(0.1, 0.918), (0.0, 0.918)], 16, TAU);
     b.mat("brass").cyl(vec3(0.0, 0.16, 0.29), vec3(0.0, 0.16, 0.36), 0.014, 0.014, 8).cyl(vec3(0.0, 0.17, 0.35), vec3(0.0, 0.12, 0.37), 0.012, 0.012, 8).cube(vec3(0.0, 0.195, 0.33), vec3(0.028, 0.004, 0.007), 0.002);
+}
+
+/// Tank, lid, tap and base are made; gauge glass, inlet pipe and label are added.
+fn water_tank_made(b: &mut B) {
+    b.scan_fit("water_tank", &[], 8000, ry(0.0), vec3(0.0, 1.075, 0.025), vec3(0.8, 1.075, 0.845));
+    let (gx, gz) = (0.26f32, 0.615f32);
+    b.mat("steel_dark").bx([gx - 0.025, 0.3, 0.54], [gx + 0.025, 0.34, gz + 0.02], 0.004).bx([gx - 0.025, 1.5, 0.54], [gx + 0.025, 1.54, gz + 0.02], 0.004);
+    b.mat("glass").cyl(vec3(gx, 0.32, gz), vec3(gx, 1.52, gz), 0.014, 0.014, 10);
+    b.mat("glow_blue").cyl(vec3(gx, 0.32, gz), vec3(gx, 1.02, gz), 0.0145, 0.0145, 10);
+    b.mat("paint_grey").tube(&spline(&[vec3(0.0, 0.0, -0.785), vec3(0.0, 1.5, -0.79), vec3(0.0, 2.0, -0.72), vec3(0.0, 2.05, -0.5), vec3(0.0, 1.88, -0.42)], 5), 0.03, 10);
+    b.mat("steel_dark");
+    for y in [0.7f32, 1.3] {
+        b.bx([-0.042, y - 0.015, -0.822], [0.042, y + 0.015, -0.72], 0.004);
+    }
+    let l = label("water");
+    let at = |f: f32, y: f32| {
+        let q = (f - 0.5) * 0.9 - 0.2;
+        vec3(0.708 * q.sin(), y, 0.708 * q.cos() - 0.07)
+    };
+    for i in 0..10 {
+        let (f, g) = (i as f32 / 10.0, (i + 1) as f32 / 10.0);
+        b.mat("label").card([at(f, 1.24), at(g, 1.24), at(g, 1.41), at(f, 1.41)], [vec2(l[0] + l[2] * f, l[1] + l[3]), vec2(l[0] + l[2] * g, l[1] + l[3]), vec2(l[0] + l[2] * g, l[1]), vec2(l[0] + l[2] * f, l[1])], None);
+    }
 }
 
 fn water_tank(b: &mut B) {
