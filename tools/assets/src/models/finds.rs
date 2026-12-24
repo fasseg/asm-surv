@@ -282,6 +282,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 super::weapons::bandage(b, "leather", |_| 0.0148, 0.17, 0.06, 0.018, 8.0);
             });
         }
+        "hide" if made("item_hide") => heap(b, "item_hide", 0.0, vec3(0.14, 0.04, 0.115)),
         "hide" => hide(b),
         "fiber" => {
             for i in 0..46 {
