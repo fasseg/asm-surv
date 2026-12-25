@@ -422,6 +422,10 @@ always are. The game leaves the made body's own boots out under worn ones; its t
 - **Colours**: a triangle that got its corners in two patches of the picture when it was thinned out takes the picture
   of its neighbour (`own_colours`). His wool came out orange: `DYED` multiplies his picture.
 - **At most 3,000 triangles** for the pair, one draw, one-sided; the outside gets four fifths of it.
+- **Around our foot** (`around_foot`): the bare foot of the player stands in every worn boot, and the feet of a figure point
+  elsewhere (up to 5 cm aside at the toes). Below 7 cm the boot is moved, slice by slice, over our foot and made as long
+  and wide as that wants, then pushed to 5 mm off it; below the ankle it hangs on the same bones as the foot. Test:
+  `bare_feet_stay_in_footwear`, which runs alone in a minute.
 - **On the ground** (`fold_boots` and its looks, `pair` in `models/carried.rs`) lies his worn pair of that look: the made
   one, or without a file the hand-built one in its style.
 
