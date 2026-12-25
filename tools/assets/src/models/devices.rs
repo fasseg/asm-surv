@@ -46,6 +46,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "crusher" => crusher(b),
         "arc_furnace" => arc_furnace(b),
         "machine_shop" => machine_shop(b),
+        "chem_lab" if made("chem_lab") => {
+            b.scan_fit("chem_lab", &[], 6500, ry(0.0), vec3(0.0, 0.8, 0.0), vec3(1.0, 0.8, 0.48));
+            b.scan_in("chemistry_set", &[], 5200, ry(0.0), vec3(0.12, 1.095, 0.12), vec3(0.62, 0.24, 0.3));
+            b.at(t(0.0, 1.325, 0.0), |b| glassware(b, -0.86, 0.86, -0.31, 15));
+            b.at(t(0.0, 0.854, 0.0), |b| glassware(b, -0.5, 0.86, -0.34, 9));
+            sign(b, t(-0.41, 0.58, 0.4145), 0.07, 0.07, "biohazard");
+            sign(b, t(0.41, 0.58, 0.4145), 0.07, 0.07, "radiation");
+        }
         "chem_lab" => chem_lab(b),
         "electronics_bench" => electronics_bench(b),
         "fabricator" => fabricator(b),
@@ -60,6 +68,20 @@ pub fn build(b: &mut B, name: &str) -> bool {
             desk_lamp(b, t(0.6, 0.8, -0.22) * ry(-140.0));
             papers(b, vec3(0.32, 0.803, 0.1), 4);
             b.scan_in("classic_laptop", &["=classic_laptop", "=classic_laptop_screen"], 1600, ry(-9.0), vec3(-0.48, 0.92, -0.06), vec3(0.18, 0.12, 0.19));
+        }
+        "console_panel" if made("console_panel") => {
+            b.scan_fit("console_panel", &[], 9000, ry(0.0), vec3(0.0, 0.605, 0.01), vec3(0.79, 0.605, 0.38));
+            for (x, y, w, h, page) in [(-0.47f32, 0.985f32, 0.154f32, 0.09f32, 5usize), (-0.054, 1.0, 0.161, 0.092, 1)] {
+                b.at(t(x, y, 0.166 - 0.274 * y) * rx(-15.3), |b| {
+                    b.mat("screen").decal(Vec3::ZERO, vec3(w, 0.0, 0.0), vec3(0.0, h, 0.0), screen(page));
+                });
+            }
+            for (x, m) in [(0.27f32, "glow_green"), (0.4, "glow_green"), (0.53, "glow_red")] {
+                b.mat(m).at(t(x, 0.86, 0.161 - 0.274 * 0.86) * rx(-15.3), |b| {
+                    b.cube(Vec3::ZERO, vec3(0.011, 0.011, 0.007), 0.002);
+                });
+            }
+            sign(b, t(-0.4, 0.46, 0.199), 0.12, 0.06, "danger");
         }
         "console_panel" => console_panel(b),
         "server_rack" => server_rack(b),
