@@ -265,7 +265,7 @@ fn hand_style(name: &str) -> &'static [(&'static str, &'static str)] {
         "arms_gloves-wraps" => &[("leather", "linen")],
         "arms_gloves-wool" => &[("leather", "wool_grey")],
         "arms_gloves-sealed" => &[("leather", "plastic_yellow")],
-        "arms_gauntlets-power" => &[("leather_dark", "rubber"), ("gunmetal", "titanium")],
+        "arms_gauntlets-power" => &[("leather_dark", "rubber"), ("sheet", "titanium"), ("rust_light", "composite"), ("iron_raw", "glow_cyan")],
         "wpn_shotgun-pipe" => &[("gunmetal", "rust_light"), ("steel_dark", "iron_raw"), ("steel_bright", "steel"), ("wood_handle", "wood_dark"), ("leather", "burlap"), ("leather_dark", "rope"), ("rubber", "leather"), ("plastic_black", "rust_dark")],
         _ => &[],
     }

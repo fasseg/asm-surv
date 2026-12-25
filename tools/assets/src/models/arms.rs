@@ -921,6 +921,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.add_raw(simplify(&m, 13000));
             if heavy {
                 plates(b);
+                guards(b);
             }
         }
         "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0, CUFF, FINE),
@@ -954,7 +955,7 @@ fn plates(b: &mut B) {
     let s = CAST.survivor.arm_skeleton();
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
-        b.mat("gunmetal");
+        b.mat("sheet").vary();
         for f in 1..5 {
             let j = &m.fingers[f];
             for k in 0..2 {
@@ -985,6 +986,24 @@ fn plates(b: &mut B) {
 
 /// Composite shells with a light strip on the forearm.
 fn bracers(b: &mut B) {
+    shells(b, "composite", |b| {
+        b.mat("gunmetal").cube(vec3(0.0, 0.0515, 0.0), vec3(0.014, 0.0035, 0.045), 0.002);
+        b.mat("glow_cyan").cube(vec3(0.0, 0.0553, 0.0), vec3(0.0022, 0.0006, 0.034), 0.0003);
+    });
+}
+
+/// The sheet guard of the gauntlets with its row of bolts, as others see it.
+fn guards(b: &mut B) {
+    shells(b, "rust_light", |b| {
+        b.mat("iron_raw");
+        for z in [-0.045, -0.012, 0.021, 0.05] {
+            b.bolt(vec3(0.0, 0.0452 + (z + 0.064) * 0.0887, z), Vec3::Y, 0.006);
+        }
+    });
+}
+
+/// A shell over the back of each forearm; `more` adds to it in its frame (y outwards, z towards the elbow).
+fn shells(b: &mut B, mat: &str, more: impl Fn(&mut B)) {
     let s = CAST.survivor.arm_skeleton();
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
@@ -1003,9 +1022,8 @@ fn bracers(b: &mut B) {
                 .iter()
                 .map(|&(z, a, i)| ring(z, a).into_iter().chain(inner(z, i)).collect())
                 .collect();
-            b.mat("composite").loft(&shell, true, true, 30.0);
-            b.mat("gunmetal").cube(vec3(0.0, 0.0515, 0.0), vec3(0.014, 0.0035, 0.045), 0.002);
-            b.mat("glow_cyan").cube(vec3(0.0, 0.0553, 0.0), vec3(0.0022, 0.0006, 0.034), 0.0003);
+            b.mat(mat).vary().loft(&shell, true, true, 30.0);
+            more(b);
         });
         b.bone(None);
     }
