@@ -126,9 +126,12 @@ What `beast.rs` makes of it:
 - **Attack**: the head is at its goal after 0.3 s, when the game lands the blow, and the clip is over after 1 s. Wolf
   and boar jump up around their hind paws besides: the game shows a low animal with its jaws at the player's face.
 - **Threat** is the middle of `head_low`, without the way down and up.
-- **Head**: localpipe can put the head joint beside the skull (deer: half a metre, bear: 21 cm). More than 15 cm off, it
+- **Head**: localpipe can put the head joint beside the skull (deer: half a metre, bear: 24 cm). More than 15 cm off, it
   is moved to where the skin of head and neck meet. `skull` in `KINDS` draws the line between the two by hand where the
-  weights do not follow the skull (deer), and `straight` turns back a head that was made turned aside (deer, bear).
+  weights do not follow the skull (deer), and `straight` turns back a head that was made turned aside (deer).
+- **The bear** is made with `model: pixal3d` from a picture recoloured to an even dark brown with `edit_picture`.
+  TRELLIS.2 put a second pair of ears with dark holes on its shoulder hump, and a pale stripe in the picture becomes a
+  pale band over neck and shoulders in the model.
 - **Dead**: the movement `die` lies up to 17 cm in the ground. The trunk is laid on it, then neck, tail and legs are
   turned up until nothing is under it.
 

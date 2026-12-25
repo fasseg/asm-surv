@@ -461,7 +461,7 @@ fn made_animals_are_what_they_say() {
         let mut pose = bind.clone();
         pose[neck].rot *= Quat::from_rotation_y(0.5);
         let turned = s.world(&pose)[head];
-        assert!(turned.translation.x - rest[head].translation.x < -0.03 && (turned.translation.y - rest[head].translation.y).abs() < 0.005, "{}: its neck turns about another axis", m.name);
+        assert!(turned.translation.x - rest[head].translation.x < -0.02 && (turned.translation.y - rest[head].translation.y).abs() < 0.005, "{}: its neck turns about another axis", m.name);
         assert!(turned.transform_vector3(Vec3::Y).distance(Vec3::Y) < 0.01, "{}: its head tilts", m.name);
 
         let lowest = |pose: &[Key], of: &dyn Fn(usize) -> bool| {
