@@ -500,3 +500,23 @@ The sandals (at most 2,000 triangles for the pair, one draw):
 What such figures have to look like: cloth of another colour than shirt and skin (the light trim of his hood is taken
 for shirt in places); the hood on the head, its face free, no knot under the chin; bare feet, straps that are no
 nearer to the colour of skin than leather is, nothing wound up the shin.
+
+### Worn pieces cut out of a made figure: the hazmat suit and the rubber boots
+
+One figure for him and one for her wears both (`models/wear/hazmat.rs`). Each piece has its own file:
+`wear_hazmat`, `wear_boots_sealed`, hers with `_w`. Any that is missing is the hand-built piece.
+
+- **The suit** is bound bone by bone like a body and comes in place of shirt, trousers and boots. `Figure::whole` ends
+  it at the seams of neck and wrists: nothing is left beyond them, and what lay inside collar and cuffs goes, the
+  figure's own neck and arms with it. The rim gets a wall and a lining down to a floor just above where our own part begins.
+- **No holes**: what is still open and less than 20 cm across is closed with a fan. Points at one place share their
+  weights, or a seam of the picture opens when the head nods.
+- **Gloves** are a shell of our own hands in the rubber of the figure's boots, 2,000 of at most 8,600 triangles.
+- **Colour**: both are dyed to one yellow (`DYED`). A triangle that shows a stain, skin or a nick in the belt gets a
+  plain square of cloth, belt or rubber. Patches of more than 32 cm² stay.
+- **The cooling suit** is the same suit: its picture in grey, with a pale tint.
+- **The boots** go the way of the other pairs. They end where the yellow legs begin, are pulled up to 0.66 of the knee's
+  height, his and hers, and go over the made trousers and over the suit's own shafts. The exo look is hand-built.
+- Not clean yet: a fold at his seat looks torn when he walks, a smear below her belt is still faintly there, and the
+  shafts of her boots have a dent at the back.
+- The figures have no air bottle, hose, straps or label, so the made suit has none.
