@@ -134,7 +134,8 @@ pub(super) fn shapes(b: &mut B, name: &str) -> bool {
         "deco_car_burnt" => vehicles::car(b, Kind::Burnt, "rust"),
         "deco_car_red" if made("deco_car_red") => wreck(b, "deco_car_red", 22000, -90.0, vec3(-0.97, -0.01, -2.27), vec3(0.97, 1.47, 2.27)),
         "deco_car_red" => vehicles::car(b, Kind::Saloon, "paint_car_red"),
-        "bus_wreck" if made("bus_wreck") => wreck(b, "bus_wreck", 24000, 180.0, vec3(-1.27, -0.03, -5.05), vec3(1.27, 2.83, 5.03)),
+        // The steps of its doorway stand out by 15 cm
+        "bus_wreck" if made("bus_wreck") => wreck(b, "bus_wreck", 24000, 180.0, vec3(-1.42, -0.03, -5.05), vec3(1.42, 2.83, 5.03)),
         "bus_wreck" => bus(b),
         "truck_wreck" if made("truck_wreck") => wreck(b, "truck_wreck", 24000, -90.0, vec3(-1.25, -0.02, -3.51), vec3(1.25, 2.7, 3.51)),
         "truck_wreck" => truck(b),
