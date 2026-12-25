@@ -70,6 +70,7 @@ static void embody(human *h, u32 look) {
     const int model = assets_model(name);
     rig_create(&h->body, model < 0 ? assets_model("char_survivor") : model, TINT_DEFAULT);
     h->body.motion = old.motion; h->body.phase = old.phase;
+    h->body.person.wide = l.woman;
     if (model >= 0) {
         vis_tint_part(&h->body.v, PART_SHIRT, 0x80000000u | shirt_tints[l.shirt]);
         vis_tint_part(&h->body.v, PART_IRIS, 0x80000000u | eye_tints[eyes_of[l.skin][l.eyes]]);

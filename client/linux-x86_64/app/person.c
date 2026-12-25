@@ -195,7 +195,8 @@ static void face(const rig *r, const kind *k, bone_pose *local) {
     const rig_person *p = &r->person;
     const int *b = k->part;
     const float blink = p->blink < 0 ? sinf(clampf(-p->blink / 0.16f, 0, 1) * PI_F) : 0, shut = maxf(p->shut, blink);
-    if (b[LID_L] >= 0 && b[LID_R] >= 0 && shut > 0.01f) { turn(&local[b[LID_L]], about_x(-28 * shut)); turn(&local[b[LID_R]], about_x(-28 * shut)); }
+    const float lids = (p->wide ? -35 : -28) * shut;           /* her eyes are higher: at 28 a slit of white stays */
+    if (b[LID_L] >= 0 && b[LID_R] >= 0 && shut > 0.01f) { turn(&local[b[LID_L]], about_x(lids)); turn(&local[b[LID_R]], about_x(lids)); }
     if (b[JAW] >= 0 && p->talk > 0.01f) {
         const float t = g.time + (float)(p->who % 16);
         turn(&local[b[JAW]], about_x(-p->talk * (3 + 13 * fabsf(sinf(t * 9.5f)) * (0.55f + 0.45f * sinf(t * 2.3f)))));

@@ -60,6 +60,7 @@ typedef struct rig_person {
     float fwd, right, back, side, heading, idle_time, blink;
     float ground[2], tip[2];                                /* under each foot: metres against where the body stands, slope */
     u32 blinks; u8 backing, begun, grounded;
+    u8 wide;                                                /* wide eyes: the lids turn further to shut */
 } rig_person;
 
 typedef struct rig {
