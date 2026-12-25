@@ -289,12 +289,17 @@ impl Look {
         let depth = smooth(LIPS.1, LIPS.0 + 1.0, mark);
         let red = vec3(0.8, 0.6, 0.6).lerp(if self.woman { vec3(0.8, 0.4, 0.42) } else { vec3(0.8, 0.57, 0.58) }, fair) * Vec3::ONE.lerp(vec3(0.86, 0.66, 0.66), depth);
         c = c.lerp(self.plain * red * (luma(c) / luma(self.plain)).clamp(0.7, 1.1), lip * 0.92);
-        // Where they meet no light gets in: dark and dull, or the inside of the lower lip shines as a pale line
-        let meet = lip * smooth(LIPS.0 + 1.6, LIPS.0 - 0.3, mark);
-        c *= 1.0 - 0.45 * meet;
-        // Closed lips lie in each other by a millimetre, and here and there the one comes out in front of the
-        // other: from a little before the line on they are as dark as the gap between them, or that is a pale dash
-        c *= 1.0 - 0.62 * lip * smooth(LIPS.0 + 2.3, LIPS.0 + 0.4, mark);
+        // Where they meet no light gets in. Closed lips lie in each other by a millimetre, and here and there
+        // the one comes out in front of the other: from two rings before the line on they darken, or that is a
+        // pale dash. Dull, too: shiny, the dark band mirrored the sky as a blue stripe along every lower lip
+        let meet = lip * smooth(LIPS.0 + 2.0, LIPS.0 + 0.2, mark);
+        // Towards red: in the shade of the upper lip only the sky lights it, and an even grey there turns blue
+        c *= Vec3::ONE.lerp(vec3(0.36, 0.2, 0.2), meet);
+        // Behind the line a lip is wet red skin whatever the tone of the face, darker the deeper it lies: an
+        // open mouth shows it
+        let inside = lip * smooth(LIPS.0 + 0.3, LIPS.0 - 1.0, mark);
+        let deep = smooth(LIPS.0 - 0.5, LIPS.0 - 4.0, mark);
+        c = c.lerp(vec3(0.22, 0.06, 0.058) * (0.7 + 0.3 * fair) * (1.0 - 0.6 * deep), inside);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
         let fine = smooth(0.3, 0.0, noise(vec3(p.x * 2900.0, p.y * 260.0, p.z * 500.0), 0, 86).abs());
         let lines = (0.7 * split + 0.5 * fine) * smooth(LIPS.1, LIPS.1 - 1.2, mark);
@@ -304,7 +309,7 @@ impl Look {
         }
         c *= 1.0 - 0.14 * lip * lines;
         rough += (0.36 - 0.08 * depth + 0.12 * lines - rough) * lip;
-        rough += (0.62 - rough) * meet;
+        rough += (0.8 - rough) * meet.max(inside);
         // The rim of a lid is wet and pink
         if mark < 0.0 {
             c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);

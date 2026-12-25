@@ -461,7 +461,8 @@ impl Outfit<'_> {
             b.mat_id(mat);
             b.add_raw(simplify(&m, triangles));
         };
-        let mat = Mat::register(file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", [0.62, 0.56, 0.48], 0.3, 0.0));
+        // Ivory and not too smooth: darker and shinier they mirrored the sky and read as grey metal in an open mouth
+        let mat = Mat::register(file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", [0.86, 0.8, 0.68], 0.55, 0.0));
         piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.94), 1400);
         let mat = Mat::register(file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", [0.3, 0.17, 0.16], 0.65, 0.0));
         piece("tongue/tongue01/tongue01", mat, vec3(0.78, 0.55, 0.8), 300);
