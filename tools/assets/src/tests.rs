@@ -822,18 +822,22 @@ fn shut_lids_hide_the_eyes() {
 
 /// The coat (assets/MADE.md), for him and for her. Where its file is there it is made: one-sided cloth in one
 /// draw, on the skirt's bones, no heavier than the hand-built coat; `-rain` and `-parka` are then that coat in
-/// dyed cloth, and `-fur` stays the hand-built coat with its baked picture. Without the file all four are that.
+/// dyed cloth. `-fur` is a coat of its own where it has a file, lighter than its picture and at most 5,600
+/// triangles, else the hand-built coat with its baked picture. Without files all four are that.
 #[test]
 fn the_coat_and_its_looks_are_what_they_say() {
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
     let pictures = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
-    for (file, sex, who, jeans) in [("wear_coat", "", "char_man_3_0", "wear_jeans"), ("wear_coat_w", "_w", "char_woman_0_0", "wear_jeans_w")] {
-        let made = crate::made::has(file);
+    for (coat, sex, who, jeans) in [("wear_coat", "", "char_man_3_0", "wear_jeans"), ("wear_coat_w", "_w", "char_woman_0_0", "wear_jeans_w")] {
+        let made = crate::made::has(coat);
         let plain = pictures(&format!("wear_coat{sex}"));
-        for (look, dyed) in [("", true), ("-fur", false), ("-rain", true), ("-parka", true)] {
+        for look in ["", "-fur", "-rain", "-parka"] {
             let m = model(&format!("wear_coat{look}{sex}"));
             let own = pictures(&m.name);
-            if !(made && dyed) {
+            let file = if look == "-fur" { m.name.as_str() } else { coat };
+            println!("{}: {} triangles, {} points (made: {})", m.name, m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), crate::made::has(file));
+            assert!(look != "-fur" || !crate::made::has(file) || m.triangles() <= 5600, "{}: {} triangles", m.name, m.triangles());
+            if !crate::made::has(file) {
                 // Hand-built: baked into a picture of its own, with its hems and its dirt
                 assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_coat{look}:"))), "{}: {own:?}", m.name);
                 assert!(own.iter().all(|key| !key.starts_with("made:")), "{}: {own:?}", m.name);

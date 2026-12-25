@@ -253,9 +253,26 @@ out of the figure and `made_coat` in `models/wear.rs` puts it on the player:
 
 Its looks are explicit in `DYED` in `models/wear.rs`: `wear_coat-rain` and `wear_coat-parka` are the made coat
 with its picture in grey times a colour (rain half as rough and with half the relief, like oilcloth);
-`wear_coat-fur`, which is not in that list, is the hand-built coat in fur until a fur coat is made. The made coat's
+`wear_coat-fur` is a coat of its own (below) or, without its file, the hand-built coat in fur. The made coat's
 material is named `scan_…`, which the baker of worn things leaves alone, so the hand-built looks keep their baked
-picture. Without the two files, or with `ASSETS_NO_MADE=1`, all four are the hand-built coat.
+picture. Without the files, or with `ASSETS_NO_MADE=1`, all four are the hand-built coat.
+
+**The fur coat** has figures of its own, `wear_coat-fur.glb` and `wear_coat-fur_w.glb` in `made/clothes/`
+(`made_fur` in `models/wear/coat.rs`, whose list `MADE` names the looks that can have one). It is bound, fitted and
+hung as the dust coat is (`hung_coat`). What differs:
+
+- **The hem is found by shape**, in 24 directions around the hips: where the figure is suddenly less wide. Colour
+  does not tell, his dark fur is like his trousers in the shade. The skirt is then stretched in each direction until
+  it ends at one height (`Figure::moved`), and cut 1.8 cm above that: the seam along the hem stays level and the
+  lumps of hers are gone. Both end 12 to 16 cm above the knee joint, the dust coat at the knee.
+- **Sleeve and trunk under the arms** are spread apart on the figure and lie on each other on us. There the cloth is
+  evened (`evened`), small holes are zipped (`closed`), triangles that show their back get their other side too
+  (`folds_closed`), and the weights are the made shirt's (`with_the_shirt`). It lies 22 mm above the shirt, fur is
+  thick, the dust coat 12.
+- **The collar** has a lining (`doubled`), loses its strands (`unravelled`), and its rim is smoothed along itself.
+- **Tint**: the pictures are so dark that no pelt or seam shows in daylight. The material's tint `LIFT` makes them
+  1.6, 1.55 and 1.5 times as light in red, green and blue. His belt is brown then, not black.
+- At most 5,600 triangles with all of that; 4,200 are asked for the outside.
 
 The sleeves one sees of oneself (`arms_sleeve_coat`) and the folded coat (`fold_coat`) are in its cloth, too:
 `coat_cloth` in `models/arms.rs` takes a patch of 128 texels without seams and creases from his picture

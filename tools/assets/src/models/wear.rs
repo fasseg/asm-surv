@@ -17,6 +17,7 @@ use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
+mod coat;
 mod legs;
 mod vest;
 
@@ -159,6 +160,8 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
         "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
         "wear_coat" => made_coat(b, h, name, None),
+        // A coat with a figure of its own; without it, that look is the hand-built coat (`restyle`)
+        _ if coat::MADE.contains(&name) => coat::made_fur(b, h, name),
         // Each a garment of its own with its own figure; a look without one is the hand-built vest (`restyle`)
         _ if vest::MADE.contains(&name) => vest::made_vest(b, h, name),
         // So are the trousers
@@ -1231,8 +1234,16 @@ pub fn for_her(model: &mut Model) {
         model.skeleton = Some(coat_index() + 1);
         return;
     }
-    // So is a vest: each look that has a figure of her is cut out of that one
+    // So is a coat or a vest of its own: each look that has a figure of her is cut out of that one
     let own = format!("{}_w", model.name);
+    if coat::MADE.contains(&model.name.as_str()) && has(&own) {
+        let mut b = B::new("wear_coat");
+        coat::made_fur(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(coat_index() + 1);
+        return;
+    }
     if vest::MADE.contains(&model.name.as_str()) && has(&own) {
         let mut b = B::new("wear_vest");
         vest::made_vest(&mut b, her, &own);
@@ -1470,7 +1481,16 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
     // The made body under it, and room for the skirt's lining
     let under = if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" };
     let fit = crate::body::Fit { under: Some(under), whole: true, skirt: true };
-    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 3 / 4, knee, fit, &keep);
+    let (mat, m) = crate::body::worn(id, h, MADE_COAT * 3 / 4, knee, fit, &keep);
+    let m = hung_coat(h, id, m, MADE_COAT, &|_| ());
+    b.mat_id(coat_cloth(id, mat, look)).add_raw(m);
+    b.skeleton = Some(coat_index());
+}
+
+/// What was cut out of the figure `id` as a coat, fitted over our clothes and hung on the skirt's bones, with a
+/// lining in the skirt as far as `most` triangles in all go. `fitted` may even out what lies on our clothes.
+fn hung_coat(h: &Human, id: &str, mut m: MeshData, most: usize, fitted: &dyn Fn(&mut MeshData)) -> MeshData {
+    let hips = joint(h, "upper_leg_r").y;
     // The sleeves end lower than the hips begin, and are no skirt
     let regions = crate::body::regions(&h.skeleton);
     let arms = |s: &cooker::scene::Skin| s.bones.iter().zip(s.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum::<u32>();
@@ -1489,6 +1509,7 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
     widened(h, &mut m, 0.01, joint(h, "upper_arm_r").y - 0.08, &trunk);
     // Its triangles are a few centimetres long and the sleeves under it round: the middle of one lies lower
     lifted(h, &mut m, 0.012, 0.08);
+    fitted(&mut m);
     // What that folded over is a hole from outside: the cloth has one side. So is what lay folded over before,
     // under the arms, where the sleeves are laid along our arms and the trunk is not (`body::bind`): one sees the
     // shirt through it, lit or in the coat's shadow. Not the rims that `body::worn` turned in at cuffs and hem:
@@ -1523,7 +1544,7 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
         m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| m.pos[i as usize].y < hips + 0.05 && !arm(&body[i as usize]))).copied().collect();
     let top = |t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize].y).fold(f32::MIN, f32::max);
     skirt.sort_by(|a, b| top(a).total_cmp(&top(b)));
-    skirt.truncate(MADE_COAT.saturating_sub(m.idx.len() / 3));
+    skirt.truncate(most.saturating_sub(m.idx.len() / 3));
     let lining = skirt.len();
     let mut inner: HashMap<u32, u32> = HashMap::new();
     for t in skirt {
@@ -1539,8 +1560,7 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
     if std::env::var_os("ASSETS_COUNT").is_some() {
         eprintln!("{id}: {} triangles, {lining} of them the skirt's lining", m.idx.len() / 3);
     }
-    b.mat_id(coat_cloth(id, mat, look)).add_raw(m);
-    b.skeleton = Some(coat_index());
+    m
 }
 
 fn coat(b: &mut B, h: &Human) {

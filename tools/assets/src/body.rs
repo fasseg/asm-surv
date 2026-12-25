@@ -1397,3 +1397,15 @@ fn met(m: &MeshData, from: Vec3, dir: Vec3) -> Option<(f32, usize, bool)> {
     near.min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
+impl Figure<'_> {
+    /// Moves every place of the figure before a piece is cut out of it, to even out what was made crooked. `to` is
+    /// asked with the place and the share of it that hangs on the arms.
+    pub fn moved(&mut self, to: &dyn Fn(Vec3, f32) -> Vec3) {
+        let regions = &self.regions;
+        for (p, skin) in self.mesh.pos.iter_mut().zip(&self.mesh.skin) {
+            let arms: u32 = skin.bones.iter().zip(skin.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum();
+            *p = to(*p, arms as f32 / 255.0);
+        }
+    }
+}
+
