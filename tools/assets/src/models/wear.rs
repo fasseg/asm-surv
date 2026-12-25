@@ -17,6 +17,8 @@ use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
+mod vest;
+
 pub fn build(b: &mut B, name: &str) -> bool {
     if !name.starts_with("wear_") {
         return false;
@@ -156,6 +158,8 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
         "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
         "wear_coat" => made_coat(b, h, name, None),
+        // Each a garment of its own with its own figure; a look without one is the hand-built vest (`restyle`)
+        _ if vest::MADE.contains(&name) => vest::made_vest(b, h, name),
         _ => return false,
     }
     true
@@ -1222,6 +1226,16 @@ pub fn for_her(model: &mut Model) {
         model.parts = b.finish("wear_coat_w").parts;
         model.name.push_str("_w");
         model.skeleton = Some(coat_index() + 1);
+        return;
+    }
+    // So is a vest: each look that has a figure of her is cut out of that one
+    let own = format!("{}_w", model.name);
+    if vest::MADE.contains(&model.name.as_str()) && has(&own) {
+        let mut b = B::new("wear_vest");
+        vest::made_vest(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
         return;
     }
     model.name.push_str("_w");

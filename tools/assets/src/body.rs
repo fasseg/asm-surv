@@ -991,12 +991,14 @@ pub struct Figure<'a> {
     regions: Vec<usize>,
 }
 
-/// A triangle of a figure: what it hangs on most (`regions`), its middle and its colour in the figure's picture.
+/// A triangle of a figure: what it hangs on most (`regions`), its middle, its colour in the figure's picture
+/// and its area.
 #[derive(Clone, Copy)]
 pub struct Patch {
     pub region: usize,
     pub at: Vec3,
     pub colour: Vec3,
+    pub area: f32,
 }
 
 /// How a piece is cut out of a figure (`Figure::cut`).
@@ -1041,7 +1043,13 @@ impl<'a> Figure<'a> {
         let [a, b, c] = t.map(|i| m.uv[i as usize]);
         let mid = (a + b + c) / 3.0;
         let colour = [mid, mid.lerp(a, 0.5), mid.lerp(b, 0.5), mid.lerp(c, 0.5)].map(texel).iter().sum::<Vec3>() / 4.0;
-        Patch { region: (0..5).max_by_key(|&r| share[r]).expect("five"), at: t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0, colour }
+        let [p, q, r] = t.map(|i| m.pos[i as usize]);
+        Patch { region: (0..5).max_by_key(|&r| share[r]).expect("five"), at: t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0, colour, area: (q - p).cross(r - p).length() * 0.5 }
+    }
+
+    /// All triangles of the figure at full detail, head and hands too.
+    pub fn patches(&self) -> Vec<Patch> {
+        self.mesh.idx.as_chunks::<3>().0.iter().map(|t| self.patch(&self.mesh, t)).collect()
     }
 
     /// The piece: the figure ended at neck and wrists, and of the rest what `keep` takes by region, place and

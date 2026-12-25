@@ -137,9 +137,10 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let model = if base.starts_with("wpn_") || base == "wear_coat" {
+        let model = if base.starts_with("wpn_") || base == "wear_coat" || base == "wear_vest" {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
-            // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`)
+            // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
+            // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
             let mut b = crate::mb::B::new(base);
             assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
             b.finish(base)
@@ -853,5 +854,41 @@ fn the_coat_and_its_looks_are_what_they_say() {
         }
         let (body, legs, coat) = (model(who).triangles(), model(jeans).triangles(), model(&format!("wear_coat{sex}")).triangles());
         println!("{who}: {body} triangles, {jeans} {legs}, wear_coat{sex} {coat} (made: {made}), together {}", body + legs + coat);
+    }
+}
+
+/// The vests (assets/MADE.md), for him and for her. Each look that the tool can make and whose figure is in the
+/// made set is a garment of its own: one-sided cloth in one draw with the figure's picture, on the trunk's bones,
+/// without sleeves, at most 4,000 triangles. Any other, and all of them without the files, is the hand-built vest
+/// in that look's materials with its baked picture.
+#[test]
+fn the_vests_are_what_they_say() {
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    for (look, can) in [("", true), ("-fiber", false), ("-hide", false), ("-nano", false)] {
+        for sex in ["", "_w"] {
+            let file = format!("wear_vest{look}{sex}");
+            let (m, made) = (model(&file), can && crate::made::has(&file));
+            let own: Vec<String> = m.parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect();
+            println!("{file}: {} triangles in {} draws (made: {made})", m.triangles(), m.parts.len());
+            if !made {
+                assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_vest{look}:"))), "{file}: {own:?}");
+                assert!(own.iter().all(|key| !key.starts_with("made:")), "{file}: {own:?}");
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{file}: one draw");
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(own[0].starts_with(&format!("made:{file}:diff")), "{file}: {own:?}");
+            // Drawn from both sides it lies in its own shadow in patches
+            assert!(!mat.double, "{file}: cloth of two sides");
+            assert!(m.triangles() <= 4000, "{file}: {} triangles", m.triangles());
+            let s = &set().skeletons[m.skeleton.expect("a vest has bones")];
+            let trunk = ["hips", "spine", "spine_b", "chest", "neck", "shoulder_l", "shoulder_r"];
+            let on_trunk = |v: &cooker::scene::Skin| v.bones.iter().zip(v.weights).filter(|b| trunk.contains(&s.bones[usize::from(*b.0)].name.as_str())).map(|b| u32::from(b.1)).sum::<u32>() > 127;
+            let held = mesh.skin.iter().filter(|v| on_trunk(v)).count();
+            assert!(held * 4 > mesh.pos.len() * 3, "{file}: {held} of {} points are on the trunk's bones", mesh.pos.len());
+            let shoulder = s.world(&s.bind())[s.find("upper_arm_r")].translation.x;
+            let wide = mesh.pos.iter().map(|p| p.x.abs()).fold(0.0, f32::max);
+            assert!(wide < shoulder + 0.1, "{file}: it has sleeves, {wide} m from the middle, the shoulder joint {shoulder}");
+        }
     }
 }
