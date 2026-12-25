@@ -290,10 +290,38 @@ hung as the dust coat is (`hung_coat`). What differs:
   1.6, 1.55 and 1.5 times as light in red, green and blue. His belt is brown then, not black.
 - At most 5,600 triangles with all of that; 4,200 are asked for the outside.
 
+**The long dust coat, the rain coat and the parka** are cut out as the fur coat is (`cut_out` in
+`models/wear/coat.rs`; what one coat needs otherwise than the next is in `Kind`). `wear_coat-rain.glb`,
+`wear_coat-parka.glb` and hers with `_w` are coats of their own; without such a file the look is the dyed dust coat
+as before. The long dust coat is `wear_coat_long.glb` and `wear_coat_long_w.glb`: with them the model `wear_coat` is
+cut out of those, without them out of `wear_coat.glb` as before. That one stays needed for dyed looks, sleeve and
+folded coat. **Only the parka is good enough so far.** The long dust coat has threads at his front hem and a ragged belt
+on her, the rain coat dark patches on him: their files are not in the set. What differs from the fur coat:
+
+- **The hem** (`level_hem`): one direction alone takes a pocket or a fold for it. All 24 say first at about what
+  height the figure gets less wide, then each one looks 7 cm around that.
+- **Sleeves** are cut 2.5 cm and more behind the end of their cloth. `to_the_wrists` draws them out along the
+  forearm to the seam of our wrists. Their rims have teeth, so each gets a built cuff of its own cloth around it (`cuffs`).
+- **The picture stays in its islands**, as for the trousers (`body::islands`, `body::within`): no slivers of skin or
+  boot in the cloth.
+- **The second skin** is pushed back in where it came through the cloth (`tucked`): the coat's flat parts have large
+  triangles and a waist is hollow. Not in the armpits, where it holds the shirt in.
+- **Holes are closed in the colour of the cloth**, not of the belt beside them.
+- **His dust coat** has a flap standing off the back that is none of the coat: that place is laid flat and gets a
+  clean piece of the picture (`laid_flat`), and so do the grey stripes above it. Black there is a fault but for the belt,
+  whose height is measured by its colour.
+- **The parka's hood** is torn where the figure's head goes off. All of it is cut away, with whatever stands more than
+  4.5 cm off the shoulders (`clipped`), the second skin goes up to the neck, and a built roll in the hood's own light
+  fur lies around it (`rolled`), his white, hers cream. The rain coat's ends 6 cm above the neck seam.
+- **Armpits**: triangles at a rim there whose corners hang on arm and trunk are spikes when the arm goes up, and go.
+- **Tints**: his rain coat came out olive and hers brown; both are drawn to one yellow.
+
 The sleeves one sees of oneself (`arms_sleeve_coat`) and the folded coat (`fold_coat`) are in its cloth, too:
 `coat_cloth` in `models/arms.rs` takes a patch of 128 texels without seams and creases from his picture
 (`#t96,1152,128`) and lays it there and back. With another `wear_coat.glb` look for a new patch, and set the tints in `COAT` there until `own_arms_are_the_bodys`
-passes. There is one sleeve for him and her, in the colour of his coat; hers is lighter.
+passes. There is one sleeve for him and her, in the colour of his coat; hers is lighter. For the long dust coat, the rain
+coat and the parka this is **not done yet**: with a figure of their own, sleeve and folded coat are still the short-sleeved
+coat's cloth, plain or dyed, and the test leaves them out.
 
 What the figure has to look like, for this piece and the next: the same person as the made body, same height and
 stance, arms straight and well away from the body so that sleeves and trunk do not touch; the piece closed
