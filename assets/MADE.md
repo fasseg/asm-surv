@@ -223,7 +223,7 @@ shirt's tint and left standing over worn trousers.
 
 A worn piece can be made, too: not as a thing of its own, but as a figure like the players' bodies that wears it
 over their clothes. `made/clothes/wear_coat.glb` and `wear_coat_w.glb` are such figures (a man and a woman in a
-belted dust coat down to the knees), brought in with `ingest-body` like a body, 2048. `body::worn` cuts the piece
+belted dust coat down to the knees), brought in with `ingest-body` like a body. `body::worn` cuts the piece
 out of the figure and `made_coat` in `models/wear.rs` puts it on the player:
 
 - **Only what one sees from outside** (`body::outside`): the figure is a skin with an inside, legs under the skirt,
