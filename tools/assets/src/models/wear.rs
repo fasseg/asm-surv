@@ -1414,6 +1414,12 @@ pub fn for_her(model: &mut Model) {
             p.mesh.pos.iter_mut().for_each(|p| *p += way);
             continue;
         }
+        // Steel on the back of the hand stays as high as on his, snug it sinks into the glove, which is open under it
+        let hands = ["hand_l", "hand_r"].map(|b| Some(her.skeleton.find(b) as u32));
+        if model.name.starts_with("wear_gauntlets") && hands.contains(&p.bone) {
+            him.refit(her, &mut p.mesh, 0.05, 0.0);
+            continue;
+        }
         // What is hard keeps more of its shape
         let his = p.mesh.pos.clone();
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);

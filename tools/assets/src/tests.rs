@@ -1319,3 +1319,53 @@ fn bare_feet_stay_in_footwear() {
     }
     assert!(bare.is_empty(), "skin outside of footwear: {bare:#?}");
 }
+
+/// Under the plate and the knuckles of the gauntlets the glove is open (`worn::bake`). On her they sank into it, and
+/// her skin looked out: they have to lie on the glove as on him, and no hand shows, at rest and in `aim`.
+#[test]
+fn hands_stay_in_the_gauntlets() {
+    use crate::mb::MeshData;
+    use glam::Vec3;
+    ready();
+    let few = models::build_all(&["char_man_0_0", "char_woman_0_0", "wear_gauntlets", "wear_gauntlets_w", "wear_gauntlets-power", "wear_gauntlets-power_w"]);
+    let middles = |m: &MeshData| -> Vec<(Vec3, Vec3)> {
+        let of = |t: &[u32; 3]| { let [a, b, c] = t.map(|i| m.pos[i as usize]); ((a + b + c) / 3.0, (b - a).cross(c - a).normalize_or_zero()) };
+        m.idx.as_chunks::<3>().0.iter().map(of).collect()
+    };
+    let mut on_top = Vec::new();
+    for (body, name) in [("char_man_0_0", "wear_gauntlets"), ("char_woman_0_0", "wear_gauntlets_w"), ("char_man_0_0", "wear_gauntlets-power"), ("char_woman_0_0", "wear_gauntlets-power_w")] {
+        let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+        let (body, worn) = (model(body), model(name));
+        let s = &few.skeletons[worn.skeleton.expect("gauntlets have bones")];
+        let hands = ["hand_l", "hand_r"].map(|b| s.find(b));
+        let joints = |pose: &[crate::rig::Key]| hands.map(|b| Vec3::from(s.world(pose)[b].translation));
+        let skin = body.parts.iter().find(|p| Mat::get(p.mat).name.starts_with("skin_man") || Mat::get(p.mat).name.starts_with("skin_woman")).expect("skin");
+        let mut hand = skin.mesh.clone();
+        let at = joints(&s.bind());
+        // Out from the wrist, where the arms hang down a little
+        hand.idx = hand.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| {
+            let p = hand.pos[i as usize];
+            at.iter().any(|j| p.distance(*j) < 0.22 && p.x.abs() > j.x.abs() + 0.005)
+        })).flatten().copied().collect();
+        for (pose_name, pose) in [("rest", s.bind()), ("aim", s.clips.iter().find(|c| c.name == "aim").expect("every body has it").frames[0].clone())] {
+            let posed = |m: &MeshData, bone: Option<u32>| { let mut m = m.clone(); s.deform(&mut m, bone, &pose); m };
+            let (mut all, mut glove, mut steel) = (MeshData::default(), MeshData::default(), MeshData::default());
+            for p in &worn.parts {
+                let m = posed(&p.mesh, p.bone);
+                all.append(&m);
+                match p.bone { None => glove.append(&m), Some(b) if hands.contains(&(b as usize)) => steel.append(&m), _ => {} }
+            }
+            let skin = middles(&posed(&hand, skin.bone));
+            let shown = skin.iter().filter(|(p, n)| crate::body::hit(&all, *p - *n * 0.0005, *n).is_none_or(|q| q.distance(*p) > 0.03)).count();
+            let steel: Vec<_> = middles(&steel);
+            let free = steel.iter().filter(|(p, n)| crate::body::hit(&glove, *p + *n * 0.0002, *n).is_none_or(|q| q.distance(*p) > 0.03)).count();
+            println!("{name}, {pose_name}: {shown} of {} places of the hands to be seen, {free} of {} of the steel on them", skin.len(), steel.len());
+            assert!(!skin.is_empty() && !steel.is_empty(), "{name}: no hands");
+            on_top.push((shown as f32 / skin.len() as f32, free as f32 / steel.len() as f32));
+        }
+    }
+    for (his, hers) in [(0, 2), (1, 3), (4, 6), (5, 7)] {
+        assert!(on_top[hers].0 < on_top[his].0 + 0.003, "her hands show through: {on_top:.3?}, him and her in turn");
+        assert!(on_top[hers].1 > on_top[his].1 - 0.05, "her plates lie in the glove: {on_top:.3?}, him and her in turn");
+    }
+}
