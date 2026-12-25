@@ -17,23 +17,78 @@ use crate::models::chars;
 use crate::rig::skin_from;
 
 /// The looks of the coat that can be a garment of their own, by the names of their models; her figures have `_w`
-/// after them. Without its figure in the made set such a look is the hand-built coat in that look's materials.
-pub const MADE: [&str; 1] = ["wear_coat-fur"];
+/// after them. Without its figure in the made set such a look is what `restyle` in wear.rs makes of it.
+pub const MADE: [&str; 3] = ["wear_coat-fur", "wear_coat-rain", "wear_coat-parka"];
+/// The dust coat with long sleeves, his figure and hers: with it `wear_coat` is cut out of that one, and not out of
+/// `wear_coat.glb`, whose sleeves are short.
+pub const LONG: &str = "wear_coat_long";
+pub const LONG_W: &str = "wear_coat_long_w";
 /// How many triangles such a coat may have, the lining of its skirt counted.
 pub const MADE_FUR: usize = 5600;
-/// The fur came out so dark that neither pelts nor seams show in daylight: its picture times this.
-const LIFT: [f32; 3] = [1.6, 1.55, 1.5];
+
+/// What one coat needs otherwise than the next; all else is measured on its figure.
+#[derive(Clone, Copy)]
+struct Kind {
+    /// So many centimetres its hem may be below the hips, less 16 above and 2 below
+    rings: usize,
+    /// How far above our clothes it lies
+    thick: f32,
+    /// Its picture times this
+    tint: [f32; 3],
+    /// Painted faults: lighter than the cloth by so much and by the sum of the three colours, and darker than that
+    pale: (f32, f32),
+    black: f32,
+    /// Light and grey on cloth that has a colour is a fault, too
+    grey: bool,
+    /// Its sleeves end at the figure's wrists and are drawn out to ours, and its picture stays in its islands
+    long: bool,
+    /// A hood lies behind the neck: what stands higher than the figure's neck there is no splinter
+    hood: bool,
+    /// It has an edge of light fur that is no shirt: that is in front, inside the collar
+    edged: bool,
+    /// Something stands off the back in the middle that is none of the coat: how high, and how far around that the
+    /// cloth is laid flat and gets a clean picture
+    flap: Option<(f32, f32)>,
+}
+
+impl Kind {
+    fn of(id: &str) -> Self {
+        let long = Self { rings: 46, thick: 0.014, tint: [1.0; 3], pale: (1.8, 1.9), black: 0.42, grey: true, long: true, hood: false, edged: false, flap: None };
+        match id {
+            // It came out so dark that neither pelts nor seams show in daylight
+            "wear_coat-fur" | "wear_coat-fur_w" => Self { rings: 30, thick: 0.022, tint: [1.6, 1.55, 1.5], pale: (1.8, 1.33), black: 0.18, grey: false, long: false, ..long },
+            // The hem is below the knees and the buttons are black. Oilskin that was to be yellow came out olive, hers
+            // brown: both get one colour
+            "wear_coat-rain" => Self { rings: 56, tint: [1.45, 1.35, 1.0], black: 0.0, grey: false, hood: true, ..long },
+            "wear_coat-rain_w" => Self { rings: 56, tint: [1.6, 2.0, 0.5], black: 0.0, grey: false, hood: true, ..long },
+            // Its quilting has black grooves and its hood a light edge
+            "wear_coat-parka" | "wear_coat-parka_w" => Self { thick: 0.022, pale: (9.0, 9.0), black: 0.0, grey: false, hood: true, edged: true, ..long },
+            // A flap of cloth stands off his back, between shoulder blades and belt
+            LONG => Self { flap: Some((1.27, 0.15)), ..long },
+            _ => long,
+        }
+    }
+}
 /// At most so many of them lie between shirt and coat, and so many are kept for the cut that opens the front.
 const BACKING: usize = 800;
 const FRONT: usize = 200;
 /// In how many directions the hem is measured.
 const WAYS: usize = 24;
 
-/// The fur coat off the made figure `id`, which wears it over the clothes of his or her made body: sleeves, trunk
-/// without the figure's own neck and shirt, and the skirt down to a hem that is made level first.
-pub fn made_fur(b: &mut B, h: &Human, id: &str) {
+/// A coat off the made figure `id`, which wears it over the clothes of his or her made body.
+pub fn made_own(b: &mut B, h: &Human, id: &str) {
     let under = if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" };
-    let mut figure = Figure::seen(id, h, Fit { under: Some(under), whole: true, skirt: true });
+    let figure = Figure::seen(id, h, Fit { under: Some(under), whole: true, skirt: true });
+    let cloth = own_cloth(id, figure.mat);
+    let m = cut_out(h, id, figure);
+    b.mat_id(cloth).add_raw(m);
+    b.skeleton = Some(super::coat_index());
+}
+
+/// The coat that `figure` wears: sleeves, trunk without the figure's own neck and shirt, and the skirt down to a hem
+/// that is made level first.
+pub fn cut_out(h: &Human, id: &str, mut figure: Figure) -> MeshData {
+    let kind = Kind::of(id);
     let patches = figure.patches();
     let chest = joint(h, "chest").y;
     let hips = joint(h, "upper_leg_r").y;
@@ -52,16 +107,17 @@ pub fn made_fur(b: &mut B, h: &Human, id: &str) {
     let axis = (joint(h, "upper_leg_l") + joint(h, "upper_leg_r")) * 0.5;
     let way = |p: Vec3| ((p.x - axis.x).atan2(p.z - axis.z) / TAU).rem_euclid(1.0) * WAYS as f32;
     let height = |ring: usize| hips - 0.16 - 0.01 * ring as f32;
-    let mut hem: Vec<f32> = (0..WAYS).map(|k| {
-        let wide: Vec<f32> = (0..30).map(|ring| {
+    let mut hem: Vec<f32> = if kind.long { level_hem(figure.skin(), h, axis, kind.rings, &way, &height) } else { (0..WAYS).map(|k| {
+        let wide: Vec<f32> = (0..kind.rings).map(|ring| {
             let here = patches.iter().filter(|p| p.region != 0 && way(p.at) as usize == k && (p.at.y - height(ring)).abs() < 0.015);
             here.map(|p| (p.at - axis).with_y(0.0).length()).fold(0.0, f32::max)
         }).collect();
         let drop = |ring: &usize| (wide[*ring] - wide[ring + 2]) / wide[*ring].max(0.05);
         // From above, the first that is a clear step, else the clearest: under the hem the legs have steps too
-        let step = (0..28).find(|r| drop(r) > 0.12 && drop(r) >= drop(&(r + 1).min(27))).or_else(|| (0..28).max_by(|a, b| drop(a).total_cmp(&drop(b))));
+        let last = kind.rings - 2;
+        let step = (0..last).find(|r| drop(r) > 0.12 && drop(r) >= drop(&(r + 1).min(last - 1))).or_else(|| (0..last).max_by(|a, b| drop(a).total_cmp(&drop(b))));
         height(step.expect("rings") + 1)
-    }).collect();
+    }).collect() };
     let measured = hem.clone();
     // One direction may err. Then even, as the cloth is
     let three = |of: &[f32], k: usize| [of[(k + WAYS - 1) % WAYS], of[k], of[(k + 1) % WAYS]];
@@ -94,18 +150,33 @@ pub fn made_fur(b: &mut B, h: &Human, id: &str) {
             let light = c.distance_squared(shirt) < c.distance_squared(fur);
             let far = (p - neck.at).reject_from(neck.dir).length();
             let at_neck = neck.beyond(p) > -0.1 && far < 0.078 || neck.beyond(p) > -0.05 && far < 0.095;
+            let light = light && (!kind.edged || (far < 0.1 && p.z < neck.at.z + 0.02));
             // What of the collar stands higher than the figure's neck is cut in splinters where its head goes off
-            !(p.y > chest + 0.05 && ((light && p.x.abs() < 0.12) || at_neck || neck.beyond(p) > -0.004))
+            let above = neck.beyond(p);
+            // Nor is what of the hood reaches up to the ears: there it is torn, and the figure's nape and jaw are near
+            let head = c.x > c.z * 1.35 && c.distance(fur) > 0.16;
+            let high = above > -0.004 && (!kind.hood || far < 0.105 || above > 0.055 || (kind.edged && head));
+            !(p.y > chest + 0.05 && ((light && p.x.abs() < 0.12) || at_neck || high))
         }
         2 | 3 => true,
         _ => false,
     };
-    let mut m = figure.cut(&Cut { triangles: MADE_FUR * 7 / 10, low, turned: true, mended: true }, &keep);
+    let mut m = figure.cut(&Cut { triangles: if kind.long { MADE_FUR * 31 / 50 } else { MADE_FUR * 7 / 10 }, low, turned: true, mended: !kind.edged }, &keep);
+    let mut drawn = 0;
+    if kind.long {
+        // Cloth, and not the skin, the shirt or the boot beside it in the picture
+        let hands = [true, false].map(|left| Seam::wrist(h, left));
+        let hand = |p: &Patch| p.region == 0 && hands.iter().any(|w| w.beyond(p.at) > -0.012 && (p.at - w.at).reject_from(w.dir).length() < 0.12);
+        let may = crate::body::islands(&figure, &|p| p.at.y > low && !hand(p) && keep(p.region, p.at, p.colour));
+        drawn = crate::body::within(&may, &mut m);
+        to_the_wrists(&mut m, h);
+    }
     // The straight rims stay as they were cut
     let wrists = [true, false].map(|left| Seam::wrist(h, left).at);
     let straight = |p: Vec3| p.y < low + 0.02 || wrists.iter().any(|w| w.distance(p) < 0.14);
     let strands = unravelled(&mut m, 0.009, 12, &straight);
-    let holes = closed(&mut m, &straight);
+    // The hood stands open around the head
+    let holes = closed(&mut m, &|p| straight(p) || (kind.hood && neck.beyond(p) > -0.06),&|uv| if kind.long { figure.colour(uv).distance(fur) } else { 0.0 });
     // Where sleeve and trunk were spread apart on the figure and lie on each other on us, the cloth is torn into
     // points: evened there, before it is lifted off our clothes and after
     let pits = ["upper_arm_l", "upper_arm_r"].map(|bone| joint(h, bone) - Vec3::Y * 0.1);
@@ -116,10 +187,25 @@ pub fn made_fur(b: &mut B, h: &Human, id: &str) {
     smoothed(&mut m, 8, &|p| p.y > shoulder);
     let collar = |p: Vec3| p.y > neck.at.y - 0.17 && p.x.abs() < 0.17;
     let belt = chest - 0.09..chest + 0.03;
+    // A dark belt is no painted fault: where it is, by its colour around the trunk
+    let mut dark: Vec<(f32, f32)> = patches.iter().filter(|p| p.region == 1 && p.at.y > hips + 0.03 && p.at.y < shoulder - 0.15 && p.colour.element_sum() < 0.55 * fur.element_sum()).map(|p| (p.at.y, p.area)).collect();
+    dark.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let area: f32 = dark.iter().map(|d| d.1).sum();
+    let share = |of: f32| dark.iter().scan(0.0, |s, d| { *s += d.1; Some((d.0, *s)) }).find(|d| d.1 >= of * area).map_or(0.0, |d| d.0);
+    let strap = if !kind.long { belt.clone() } else if area > 0.015 { share(0.1) - 0.03..share(0.9) + 0.03 } else { 0.0..0.0 };
+    // The light edge of a hood: where it lies behind the neck, neither cloth nor skin
+    let edge = kind.edged.then(|| {
+        let whole = figure.skin();
+        let light = |p: &Patch| p.region == 1 && p.at.y > chest + 0.05 && p.at.z > neck.at.z && p.colour.y > 0.76 * p.colour.x && p.colour.x > 0.35;
+        let idx: Vec<u32> = whole.idx.as_chunks::<3>().0.iter().filter(|t| light(&figure.patch(whole, t))).flatten().copied().collect();
+        let colour = mean("light edge", &light);
+        Fur::of(id, &MeshData { idx, ..whole.clone() }, colour, Kind { black: 0.75 * colour.element_sum(), ..kind }, &|_| true)
+    });
+    let yoke = |p: Vec3| p.y > shoulder - 0.07 && (p - neck.at).reject_from(neck.dir).length() < 0.24;
     let mended = |m: &mut MeshData| {
         // Fur is thick, and so much room keeps the shirt inside when the arms move
         evened(m, 1, &torn);
-        lifted(h, m, 0.022, 0.08);
+        lifted(h, m, kind.thick, 0.08);
         with_the_shirt(m, h, &torn);
         // What stands across or shows its back on sleeves and in the armpits is torn cloth, and so is what is left
         // of it at its rims
@@ -131,29 +217,380 @@ pub fn made_fur(b: &mut B, h: &Human, id: &str) {
         let scraps = without_scraps(m, 60);
         smoothed(m, 8, &|p| !straight(p) && p.y > hips + 0.03);
         // Strokes and cracks painted on the fur, but not on the belt and not the seam along the hem
-        let picture = Fur::of(id, m, fur, &|p| p.y < hips - 0.03 && p.y > low + 0.05);
-        let flecks = picture.without_flecks(m, &|p| p.y < low + 0.05 || (belt.contains(&p.y) && p.x.abs() < 0.25));
+        let picture = Fur::of(id, m, fur, kind, &|p| p.y < hips - 0.03 && p.y > low + 0.05);
+        if kind.long {
+            // At a rim in the armpits what hangs on the arm at one corner and on the trunk at the next is a spike as
+            // soon as the arm goes up. Then the holes there are closed once more
+            let regions = crate::body::regions(&h.skeleton);
+            for _ in 0..3 {
+                let (of, _) = places(m);
+                let rim = rims(m, &of);
+                m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| {
+                    let arm = t.map(|i| Shirt::carried(&regions, &m.skin[i as usize]));
+                    let apart = arm.iter().copied().fold(0.0, f32::max) - arm.iter().copied().fold(1.0, f32::min);
+                    !(apart > 0.45 && torn(m.pos[t[0] as usize]) > 0.3 && edges(t).iter().any(|e| rim.contains(&(of[e.0 as usize], of[e.1 as usize]))))
+                }).flatten().copied().collect();
+            }
+            closed(m, &|p| straight(p) || torn(p) <= 0.0, &|uv| picture.colour(uv).distance(fur));
+            // Nothing stands off the hem in front, where one sees it from the side
+            let was = m.pos.clone();
+            evened(m, 3, &|p| if p.y < low + 0.03 && p.z < axis.z { 1.0 } else { 0.0 });
+            m.pos.iter_mut().zip(was).for_each(|(p, was)| p.y = was.y);
+        }
+        let mut rest = MeshData::default();
+        if let Some(edge) = &edge {
+            // The hood goes as a whole, with whatever stands off the shoulders, and a roll of its edge comes for it
+            let under = Shirt::of(h).expect("a shirt");
+            clipped(m, &|p, s| {
+                if p.y < chest + 0.02 || (p.y < shoulder && Shirt::carried(&under.regions, s) > 0.6) {
+                    return 1.0;
+                }
+                let near = under.nearest(p, None, s);
+                let off = (p - under.mesh.pos[near]).length();
+                (0.045 + 0.3 * smooth(shoulder - 0.01, shoulder - 0.09, p.y) - off).min(beside_neck(&neck, p) - HOOD)
+            });
+            without_folds(m, h, &|p, _| yoke(p));
+            unravelled(m, 0.02, 3, &|p| !yoke(p));
+            without_scraps(m, 40);
+            smoothed(m, 6, &yoke);
+            // And its fur that is painted on the cloth beside it
+            let painted: Vec<usize> = m.idx.as_chunks::<3>().0.iter().enumerate().filter(|(_, t)| {
+                let [a, b, c] = t.map(|i| m.uv[i as usize]);
+                let middle = (a + b + c) / 3.0;
+                m.pos[t[0] as usize].y > chest + 0.08 && [middle, middle.lerp(a, 0.6), middle.lerp(b, 0.6), middle.lerp(c, 0.6)].iter().any(|uv| {
+                    let c = picture.colour(*uv);
+                    c.x > 0.15 && c.y > 0.6 * c.x
+                })
+            }).map(|t| t.0).collect();
+            picture.laid(m, &painted, picture.piece(fur));
+            rest.append(&rolled(h, edge, kind.thick));
+        } else if kind.hood {
+            // Nothing beside our own head
+            m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().any(|&i| neck.beyond(m.pos[i as usize]) > 0.06)).flatten().copied().collect();
+            unravelled(m, 0.03, 8, &|p| neck.beyond(p) < -0.06 || (p - neck.at).reject_from(neck.dir).length() > 0.24);
+            smoothed(m, 12, &|p| neck.beyond(p) > -0.05);
+            without_scraps(m, 40);
+        }
+        if kind.long {
+            rest.append(&cuffs(m, h, &picture));
+        }
+        let mut flecks = picture.without_flecks(m, &|p| p.y < low + 0.05 || (strap.contains(&p.y) && p.x.abs() < 0.25));
+        if let Some((high, far)) = kind.flap {
+            let above = |p: Vec3| p.z > axis.z && p.y > strap.end;
+            flecks += laid_flat(m, &picture, &|p| if above(p) { smooth(far, far * 0.6, p.with_z(0.0).distance(Vec3::Y * high)) } else { 0.0 });
+            // Only there: what hangs over elsewhere is not lifted a second time
+            let was = m.pos.clone();
+            lifted(h, m, kind.thick, 0.08);
+            m.pos.iter_mut().zip(was).for_each(|(p, was)| if !above(was) || was.with_z(0.0).distance(Vec3::Y * high) > far { *p = was });
+        }
         let own = m.idx.len() / 3;
-        doubled(m, &collar);
+        if edge.is_none() {
+            doubled(m, &collar);
+        }
         let lined = m.idx.len() / 3 - own;
         // And under all of it a second skin of fur: whatever is open in the cut-out cloth shows that
-        let skirt = under_skirt(m, h, &picture, axis, low + 0.004, belt.start + 0.05);
-        let used = own + lined + skirt.idx.len() / 3 + FRONT;
-        let shirt = over_shirt(m, h, &picture, belt.start + 0.02, MADE_FUR.saturating_sub(used).min(BACKING));
+        let mut skirt = under_skirt(m, h, &picture, axis, low + 0.004, belt.start + 0.05);
+        let used = own + lined + (skirt.idx.len() + rest.idx.len()) / 3 + FRONT;
+        let mut shirt = over_shirt(m, h, &picture, belt.start + 0.02, edge.is_some(), MADE_FUR.saturating_sub(used).min(BACKING));
+        if kind.long {
+            tucked(m, &mut skirt);
+            // Not in the armpits: the coat is torn there, and this keeps the shirt in
+            let was = shirt.pos.clone();
+            tucked(m, &mut shirt);
+            shirt.pos.iter_mut().zip(was).for_each(|(p, was)| if torn(was) > 0.3 || (edge.is_some() && yoke(was)) { *p = was });
+        }
         if std::env::var_os("ASSETS_COUNT").is_some() {
             eprintln!("{id}: gone {across} triangles of folds, {teeth} of ragged rims, {scraps} of scraps; {flecks} with flecks; {} pieces of clean fur", picture.places.len());
             eprintln!("{id}: {own} of the figure, {lined} the collar's lining, {} under the skirt, {} over the shirt", skirt.idx.len() / 3, shirt.idx.len() / 3);
         }
         m.append(&skirt);
         m.append(&shirt);
+        m.append(&rest);
     };
     let m = hung_coat(h, id, m, 0, &mended);
     assert!(m.idx.len() / 3 <= MADE_FUR, "{id}: {} triangles", m.idx.len() / 3);
     if std::env::var_os("ASSETS_COUNT").is_some() {
         eprintln!("{id}: fur {fur:.2}, shirt {shirt:.2}; hem measured {measured:.2?}, level {level:.3}, cut at {low:.3}; {} vertices", m.pos.len());
-        eprintln!("{id}: {strands} triangles of strands gone, holes closed {holes:.3?}");
+        eprintln!("{id}: {strands} triangles of strands gone, holes closed {holes:.3?}; {drawn} kept in their islands");
     }
-    b.mat_id(fur_cloth(id, figure.mat)).add_raw(m);
+    m
+}
+
+/// Where the hem is in each of `WAYS` directions around `axis`, `height` of ring after ring of a centimetre: all
+/// around at about one height the figure gets suddenly less wide. Each direction on its own takes a fold or a
+/// pocket for it, so all of them say first about where, and then each one exactly.
+fn level_hem(m: &MeshData, h: &Human, axis: Vec3, rings: usize, way: &dyn Fn(Vec3) -> f32, height: &dyn Fn(usize) -> f32) -> Vec<f32> {
+    let regions = crate::body::regions(&h.skeleton);
+    let mut wide = vec![vec![0.0f32; rings]; WAYS];
+    for t in m.idx.as_chunks::<3>().0.iter().filter(|t| Shirt::carried(&regions, &m.skin[t[0] as usize]) < 0.3) {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        for (u, v) in (0..=6).flat_map(|i| (0..=6 - i).map(move |j| (i as f32 / 6.0, j as f32 / 6.0))) {
+            let p = a + (b - a) * u + (c - a) * v;
+            let ring = (height(0) + 0.005 - p.y) / 0.01;
+            if ring >= 0.0 && (ring as usize) < rings {
+                let at = &mut wide[way(p) as usize % WAYS][ring as usize];
+                *at = at.max((p - axis).with_y(0.0).length());
+            }
+        }
+    }
+    let drop = |k: usize, r: usize| ((wide[k][r] - wide[k][r + 2]) / wide[k][r].max(0.05)).clamp(0.0, 0.5);
+    let all = |r: usize| (0..WAYS).map(|k| drop(k, r)).sum::<f32>();
+    let about = (1..rings - 3).max_by(|&a, &b| (all(a - 1) + all(a) + all(a + 1)).total_cmp(&(all(b - 1) + all(b) + all(b + 1)))).expect("rings");
+    (0..WAYS).map(|k| {
+        let best = (about.saturating_sub(7)..(about + 8).min(rings - 2)).max_by(|&a, &b| drop(k, a).total_cmp(&drop(k, b))).expect("rings");
+        height(if drop(k, best) > 0.06 { best } else { about } + 1)
+    }).collect()
+}
+
+/// Pushes what lies behind the coat back in where it comes out of it: over a waist or a fold that is hollow, its large
+/// triangles reach through the cloth.
+fn tucked(coat: &MeshData, skin: &mut MeshData) {
+    use rayon::prelude::*;
+    const DEEP: f32 = 0.05;
+    let cloth: Vec<[Vec3; 4]> = coat.idx.as_chunks::<3>().0.iter().map(|t| {
+        let [a, b, c] = t.map(|i| coat.pos[i as usize]);
+        [a, b - a, c - a, (b - a).cross(c - a).normalize_or_zero()]
+    }).collect();
+    let (of, count) = places(skin);
+    for _ in 0..3 {
+        let out: Vec<(Vec3, f32)> = skin.idx.as_chunks::<3>().0.par_iter().map(|t| {
+            let [a, b, c] = t.map(|i| skin.pos[i as usize]);
+            let (n, middle) = ((b - a).cross(c - a).normalize_or_zero(), (a + b + c) / 3.0);
+            let near: Vec<&[Vec3; 4]> = cloth.iter().filter(|c| c[3].dot(n) > 0.2 && c[0].distance(middle) < 0.2 + c[1].length().max(c[2].length())).collect();
+            let mut by = 0.0f32;
+            for (i, j) in (0..=4).flat_map(|i| (0..=4 - i).map(move |j| (i as f32 / 4.0, j as f32 / 4.0))) {
+                let q = middle.lerp(a + (b - a) * i + (c - a) * j, 0.98);
+                // How far the cloth is before this place, or behind it
+                let (mut before, mut behind) = (false, f32::INFINITY);
+                for [o, e, f, _] in near.iter().map(|c| **c) {
+                    let p = n.cross(f);
+                    let det = e.dot(p);
+                    if det.abs() < 1e-12 {
+                        continue;
+                    }
+                    let s = q - o;
+                    let (u, r) = (s.dot(p) / det, s.cross(e));
+                    let v = n.dot(r) / det;
+                    if u < 0.0 || v < 0.0 || u + v > 1.0 {
+                        continue;
+                    }
+                    let far = f.dot(r) / det;
+                    if (0.001..DEEP).contains(&far) {
+                        before = true;
+                    } else if far <= 0.001 && far > -DEEP {
+                        behind = behind.min(-far);
+                    }
+                }
+                if !before && behind.is_finite() {
+                    // Large triangles swing a little otherwise than small ones
+                    by = by.max(behind + 0.007);
+                }
+            }
+            (n, by)
+        }).collect();
+        let mut push = vec![(Vec3::ZERO, 0.0f32); count];
+        for (t, (n, by)) in skin.idx.as_chunks::<3>().0.iter().zip(out).filter(|t| t.1.1 > 0.0) {
+            t.iter().map(|&i| of[i as usize]).for_each(|k| push[k] = (push[k].0 + n * by, push[k].1.max(by)));
+        }
+        skin.pos.iter_mut().zip(&of).for_each(|(p, &k)| *p -= push[k].0.normalize_or_zero() * push[k].1);
+    }
+}
+
+/// Cuts away the cloth where `field` is not more than nothing, straight through the triangles.
+fn clipped(m: &mut MeshData, field: &dyn Fn(Vec3, &Skin) -> f32) {
+    let by: Vec<f32> = (0..m.pos.len()).map(|v| field(m.pos[v], &m.skin[v])).collect();
+    let mut cut: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in std::mem::take(&mut m.idx).as_chunks::<3>().0 {
+        if t.iter().all(|&i| by[i as usize] > 0.0) {
+            m.idx.extend(t);
+            continue;
+        }
+        let mut rim = Vec::new();
+        for (i, j) in edges(t) {
+            if by[i as usize] > 0.0 {
+                rim.push(i);
+            }
+            if (by[i as usize] > 0.0) != (by[j as usize] > 0.0) {
+                rim.push(*cut.entry((i.min(j), i.max(j))).or_insert_with(|| {
+                    // From the same end on both sides of a seam of the picture, or it opens
+                    let (i, j) = if m.pos[i as usize].to_array().map(f32::to_bits) < m.pos[j as usize].to_array().map(f32::to_bits) { (i as usize, j as usize) } else { (j as usize, i as usize) };
+                    let f = by[i] / (by[i] - by[j]);
+                    m.skin.push(m.skin[if f < 0.5 { i } else { j }]);
+                    m.push(m.pos[i].lerp(m.pos[j], f), m.nrm[i].lerp(m.nrm[j], f).normalize_or(m.nrm[i]), m.uv[i].lerp(m.uv[j], f))
+                }));
+            }
+        }
+        for k in 2..rim.len() {
+            m.idx.extend([rim[0], rim[k - 1], rim[k]]);
+        }
+    }
+}
+
+/// A sheet of `rows` by `cols` places, closed around, from what `at` says of each: place, normal, where in the clean
+/// piece of `picture` in metres, and its bones.
+fn band(picture: &Fur, piece: Vec2, rows: usize, cols: usize, at: &dyn Fn(usize, usize) -> (Vec3, Vec3, Vec2, Skin)) -> MeshData {
+    let mut out = MeshData::default();
+    for (row, col) in (0..rows).flat_map(|r| (0..=cols).map(move |c| (r, c))) {
+        let (p, n, uv, skin) = at(row, col);
+        out.skin.push(skin);
+        out.push(p, n, picture.within(piece, uv));
+    }
+    let wide = cols as u32 + 1;
+    for (row, col) in (0..rows as u32 - 1).flat_map(|r| (0..cols as u32).map(move |c| (r, c))) {
+        let [a, b, c, d] = [row * wide + col, row * wide + col + 1, (row + 1) * wide + col, (row + 1) * wide + col + 1];
+        for t in [[a, b, d], [a, d, c]] {
+            let [p, q, r] = t.map(|i| out.pos[i as usize]);
+            let up = t.iter().map(|&i| out.nrm[i as usize]).sum::<Vec3>();
+            out.idx.extend(if (q - p).cross(r - p).dot(up) < 0.0 { [t[0], t[2], t[1]] } else { t });
+        }
+    }
+    out
+}
+
+/// The sleeves were cut where the figure's hand comes out of them, and that rim has teeth. Each gets a cuff of its
+/// own cloth around it that ends at our wrist's seam and reaches up as far as the rim is not whole.
+fn cuffs(m: &mut MeshData, h: &Human, picture: &Fur) -> MeshData {
+    const COLS: usize = 12;
+    let regions = crate::body::regions(&h.skeleton);
+    let mut out = MeshData::default();
+    for left in [true, false] {
+        let wrist = Seam::wrist(h, left);
+        let across = wrist.dir.any_orthonormal_vector();
+        let up = wrist.dir.cross(across);
+        let off = |p: Vec3| (p - wrist.at).reject_from(wrist.dir);
+        let of_arm = |p: Vec3, s: &Skin| Shirt::carried(&regions, s) > 0.5 && (p.x < 0.0) == left && off(p).length() < 0.15;
+        clipped(m, &|p, s| if of_arm(p, s) { -0.012 - wrist.beyond(p) } else { 1.0 });
+        // How wide the sleeve is all around, and how far down it is whole: points on it, not only its corners
+        let (mut wide, mut down) = (vec![Vec::new(); COLS], [f32::MIN; COLS]);
+        let mut colours = (Vec3::ZERO, 0.0);
+        for t in m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| of_arm(m.pos[i as usize], &m.skin[i as usize]) && wrist.beyond(m.pos[i as usize]) > -0.2)) {
+            let [a, b, c] = t.map(|i| (m.pos[i as usize], m.uv[i as usize]));
+            for (u, v) in (0..=5).flat_map(|i| (0..=5 - i).map(move |j| (i as f32 / 5.0, j as f32 / 5.0))) {
+                let p = a.0 + (b.0 - a.0) * u + (c.0 - a.0) * v;
+                let (to, along) = (off(p), wrist.beyond(p));
+                let col = (to.dot(up).atan2(to.dot(across)) / TAU * COLS as f32).rem_euclid(COLS as f32) as usize % COLS;
+                down[col] = down[col].max(along);
+                if along > -0.1 {
+                    wide[col].push(to.length());
+                    colours = (colours.0 + picture.colour(a.1 + (b.1 - a.1) * u + (c.1 - a.1) * v), colours.1 + 1.0);
+                }
+            }
+        }
+        let mut all: Vec<f32> = wide.iter().flatten().copied().collect();
+        all.sort_by(f32::total_cmp);
+        let Some(&usual) = all.get(all.len() / 2) else { continue };
+        let own: Vec<f32> = wide.iter_mut().map(|w| {
+            w.sort_by(f32::total_cmp);
+            w.get(w.len() * 9 / 10).map_or(usual, |r| r.clamp(usual * 0.8, usual * 1.2))
+        }).collect();
+        let own: Vec<f32> = (0..COLS).map(|k| (own[(k + COLS - 1) % COLS] + 2.0 * own[k] + own[(k + 1) % COLS]) / 4.0).collect();
+        let from = (down.iter().copied().fold(f32::MAX, f32::min) - 0.012).clamp(-0.08, -0.04);
+        if std::env::var_os("ASSETS_COUNT").is_some() {
+            eprintln!("cuff from {from:.3} m, {usual:.3} m wide; the sleeve goes down to {down:.3?}");
+        }
+        // It dives into the sleeve above and turns in below
+        let rows = [(from, -0.004), (from + 0.008, 0.004), (-0.004, 0.004), (0.0, 0.0), (-0.004, -0.007), (-0.035, -0.009)];
+        let skins: Vec<Skin> = rows.iter().map(|r| {
+            let p = wrist.at + wrist.dir * r.0.min(-0.02);
+            let far = |v: &usize| (wrist.at + wrist.dir * wrist.beyond(m.pos[*v])).distance_squared(p) + if of_arm(m.pos[*v], &m.skin[*v]) { 0.0 } else { 9.0 };
+            m.skin[(0..m.pos.len()).min_by(|a, b| far(a).total_cmp(&far(b))).expect("a sleeve")]
+        }).collect();
+        let piece = picture.piece(colours.0 / f32::max(colours.1, 1.0));
+        out.append(&band(picture, piece, rows.len(), COLS, &|row, col| {
+            let (s, c) = (((col % COLS) as f32 + 0.5) * TAU / COLS as f32).sin_cos();
+            let (way, (along, more)) = (across * c + up * s, rows[row]);
+            let n = match row { 0 => way - wrist.dir * 0.5, 3 => way * 0.4 + wrist.dir, 4 => wrist.dir - way * 0.4, 5 => -way, _ => way };
+            (wrist.at + wrist.dir * along + way * (own[col % COLS] + more), n.normalize(), vec2(col as f32 / COLS as f32 * TAU * usual, along - more), skins[row])
+        }));
+    }
+    out
+}
+
+/// A lowered hood as a roll of `picture` around the neck, on the shirt's shoulders and thicker behind: the figure's own
+/// is torn where its head goes off. `on` is how far above the shirt the coat lies.
+fn rolled(h: &Human, picture: &Fur, on: f32) -> MeshData {
+    const COLS: usize = 24;
+    const AROUND: usize = 9;
+    let Some(under) = Shirt::of(h) else { return MeshData::default() };
+    let neck = Seam::neck(h);
+    let across = Vec3::X.reject_from(neck.dir).normalize();
+    let behind = across.cross(neck.dir);
+    let behind = if behind.z < 0.0 { -behind } else { behind };
+    let way = |col: usize| {
+        let (s, c) = (col as f32 / COLS as f32 * TAU).sin_cos();
+        behind * c + across * s
+    };
+    let back = |col: usize| 0.5 + 0.5 * (col as f32 / COLS as f32 * TAU).cos();
+    let thick = |col: usize| 0.024 + 0.016 * back(col);
+    let mut at: Vec<Vec3> = (0..COLS).map(|col| {
+        let o = neck.at + way(col) * (HOOD + 0.022 * back(col));
+        let ground = crate::body::hit(under.mesh, o + neck.dir * 0.08, -neck.dir).unwrap_or(o - neck.dir * 0.08);
+        ground + neck.dir * (on + thick(col) * 0.5)
+    }).collect();
+    for _ in 0..4 {
+        at = (0..COLS).map(|k| (at[(k + COLS - 1) % COLS] + 2.0 * at[k] + at[(k + 1) % COLS]) / 4.0).collect();
+    }
+    let skins: Vec<Skin> = at.iter().map(|p| under.mesh.skin[under.nearest(*p - neck.dir * 0.05, None, &Skin::default())]).collect();
+    let long: f32 = (0..COLS).map(|k| at[k].distance(at[(k + 1) % COLS])).sum();
+    band(picture, picture.piece(picture.colour), COLS + 1, AROUND, &|row, k| {
+        let col = row % COLS;
+        let along = (at[(col + 1) % COLS] - at[(col + COLS - 1) % COLS]).normalize();
+        let out = neck.dir.cross(along).normalize();
+        let a = (k % AROUND) as f32 / AROUND as f32 * TAU;
+        let n = out * a.cos() + neck.dir.reject_from(along).normalize() * a.sin();
+        // Not as even as a tyre
+        let lump = 1.0 + 0.07 * (col as f32 * 2.4 + a).sin() + 0.05 * (col as f32 * 4.1 - 2.0 * a).sin();
+        (at[col] + n * thick(col) * lump, n, vec2(row as f32 / COLS as f32 * long, k as f32 / AROUND as f32 * TAU * thick(col)), skins[col])
+    })
+}
+
+/// How far from the neck's axis the hood's roll begins in front.
+const HOOD: f32 = 0.098;
+
+/// How far a place is from the neck's axis. That one goes on down into the back: below the neck everything is far.
+fn beside_neck(neck: &Seam, p: Vec3) -> f32 {
+    (p - neck.at).reject_from(neck.dir).length() + 3.0 * (-0.1 - neck.beyond(p)).max(0.0)
+}
+
+/// Lays the cloth flat where `share` is more than nothing, and covers it with a clean piece of the picture where it
+/// is half and more. How many triangles got that.
+fn laid_flat(m: &mut MeshData, picture: &Fur, share: &dyn Fn(Vec3) -> f32) -> usize {
+    let by: Vec<f32> = m.pos.iter().map(|p| share(*p)).collect();
+    evened(m, 40, share);
+    let (of, count) = places(m);
+    let mut up = vec![Vec3::ZERO; count];
+    for t in m.idx.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        t.iter().for_each(|&i| up[of[i as usize]] += (b - a).cross(c - a));
+    }
+    for v in 0..by.len() {
+        m.nrm[v] = m.nrm[v].lerp(up[of[v]].normalize_or(m.nrm[v]), by[v]).normalize_or(m.nrm[v]);
+    }
+    let tris: Vec<usize> = m.idx.as_chunks::<3>().0.iter().enumerate().filter(|t| t.1.iter().all(|&i| by[i as usize] >= 0.5)).map(|t| t.0).collect();
+    picture.laid(m, &tris, picture.piece(picture.colour));
+    tris.len()
+}
+
+/// Draws each sleeve out along the forearm, less and less towards the elbow, until its rim is at our wrist's seam:
+/// it was cut behind the rim that its cloth had on the figure.
+fn to_the_wrists(m: &mut MeshData, h: &Human) {
+    let regions = crate::body::regions(&h.skeleton);
+    for left in [true, false] {
+        let (elbow, wrist) = (joint(h, if left { "lower_arm_l" } else { "lower_arm_r" }), Seam::wrist(h, left));
+        let along = |p: Vec3| (p - elbow).dot(wrist.dir);
+        let own: Vec<usize> = (0..m.pos.len()).filter(|&i| Shirt::carried(&regions, &m.skin[i]) > 0.5 && (m.pos[i].x < 0.0) == left && along(m.pos[i]) > 0.0).collect();
+        let end = own.iter().map(|&i| along(m.pos[i])).fold(0.0, f32::max);
+        let by = along(wrist.at) - 0.002 - end;
+        if std::env::var_os("ASSETS_COUNT").is_some() {
+            eprintln!("sleeve ends {by:.3} m before the wrist");
+        }
+        if (0.0..0.12).contains(&by) {
+            for i in own {
+                let far = along(m.pos[i]) / end;
+                m.pos[i] += wrist.dir * by * far;
+            }
+        }
+    }
 }
 
 /// The places of a mesh, whatever seams its picture has: which one every vertex is at, and how many there are.
@@ -200,7 +637,9 @@ fn unravelled(m: &mut MeshData, thin: f32, times: usize, straight: &dyn Fn(Vec3)
 
 /// Closes the small holes in the cloth, where the figure had a fold that nobody sees from outside while its arms
 /// are spread: with a fan in the plain colour of one place of the rim. Where they were and how long their rims.
-fn closed(m: &mut MeshData, straight: &dyn Fn(Vec3) -> bool) -> Vec<(Vec3, f32)> {
+///
+/// That place is the one `strange` says least of: a hole beside the belt is filled with cloth, not with belt.
+fn closed(m: &mut MeshData, straight: &dyn Fn(Vec3) -> bool, strange: &dyn Fn(Vec2) -> f32) -> Vec<(Vec3, f32)> {
     const LONGEST: f32 = 0.7;
     let (of, _) = places(m);
     let mut next: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -227,7 +666,10 @@ fn closed(m: &mut MeshData, straight: &dyn Fn(Vec3) -> bool) -> Vec<(Vec3, f32)>
             }
             continue;
         }
-        let uv = m.uv[ring[0] as usize];
+        // The belt is a piece of its own on the figure, and all around such a hole there may be nothing but belt
+        let middle = at.iter().sum::<Vec3>() / at.len() as f32;
+        let beside = (0..of.len()).filter(|&i| m.pos[i].distance(middle) < 0.1).map(|i| i as u32);
+        let uv = ring.iter().copied().chain(beside).map(|i| m.uv[i as usize]).min_by(|a, b| strange(*a).total_cmp(&strange(*b))).expect("three");
         let mut own: Vec<u32> = ring.iter().map(|&i| {
             let (p, n, skin) = (m.pos[i as usize], m.nrm[i as usize], m.skin[i as usize]);
             m.skin.push(skin);
@@ -354,6 +796,7 @@ fn without_scraps(m: &mut MeshData, least: usize) -> usize {
 
 /// Clean pieces of fur in the figure's picture, to lay where the figure has none.
 struct Fur {
+    kind: Kind,
     picture: cooker::scene::Image,
     /// Their corners in the picture's points, and their colours
     places: Vec<(Vec2, Vec3)>,
@@ -368,8 +811,9 @@ impl Fur {
     const CELLS: (usize, usize) = (4, 24);
     const CELL: usize = 8;
 
-    /// Looked for in the picture of the figure `id` where the cloth `which` of the coat has it; `colour` is the fur's.
-    fn of(id: &str, m: &MeshData, colour: Vec3, which: &dyn Fn(Vec3) -> bool) -> Self {
+    /// Looked for in the picture of the figure `id` where the cloth `which` of the coat has it; `colour` is the fur's,
+    /// and `kind` says what is a fault on it.
+    fn of(id: &str, m: &MeshData, colour: Vec3, kind: Kind, which: &dyn Fn(Vec3) -> bool) -> Self {
         let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
         let (wide, high) = (picture.width as usize, picture.height as usize);
         let size = vec2(wide as f32, high as f32);
@@ -393,7 +837,7 @@ impl Fur {
             }
         }
         scales.sort_by(f32::total_cmp);
-        let mut fur = Self { picture, places: Vec::new(), side: 0.0, dense: scales.get(scales.len() / 2).copied().unwrap_or(1000.0), colour };
+        let mut fur = Self { kind, picture, places: Vec::new(), side: 0.0, dense: scales.get(scales.len() / 2).copied().unwrap_or(1000.0), colour };
         let (across, down) = (wide / Self::CELL, high / Self::CELL);
         let cells: Vec<(Vec3, usize)> = (0..across * down).map(|k| {
             let (x0, y0) = (k % across * Self::CELL, k / across * Self::CELL);
@@ -432,11 +876,28 @@ impl Fur {
     }
 
     fn pale(&self, c: Vec3) -> bool {
-        c.element_sum() > (self.colour.element_sum() * 1.8).max(1.33)
+        let tone = |c: Vec3| (c.max_element() - c.min_element()) / c.max_element().max(1e-3);
+        let own = self.colour.element_sum();
+        c.element_sum() > (own * self.kind.pale.0).max(self.kind.pale.1) || (self.kind.grey && c.element_sum() > own * 1.15 && tone(c) < tone(self.colour) * 0.5)
     }
 
     fn black(&self, c: Vec3) -> bool {
-        c.element_sum() < 0.18
+        c.element_sum() < self.kind.black
+    }
+
+    /// The picture's colour at a place in it.
+    fn colour(&self, uv: Vec2) -> Vec3 {
+        self.point((uv.x.max(0.0) * self.picture.width as f32) as usize, (uv.y.max(0.0) * self.picture.height as f32) as usize)
+    }
+
+    /// Where in the picture a place of so many metres across and down is, on the clean `piece` laid there and back.
+    fn within(&self, piece: Vec2, at: Vec2) -> Vec2 {
+        let side = self.side - 4.0;
+        let fold = |v: f32| {
+            let v = (v * self.dense).rem_euclid(2.0 * side);
+            2.0 + if v > side { 2.0 * side - v } else { v }
+        };
+        (piece + vec2(fold(at.x), fold(at.y))) / vec2(self.picture.width as f32, self.picture.height as f32)
     }
 
     /// The clean piece of a colour nearest to `like`.
@@ -447,12 +908,6 @@ impl Fur {
     /// Lays one clean piece over the triangles `tris`, straight from the side they face, there and back again where
     /// they are larger than it.
     fn laid(&self, m: &mut MeshData, tris: &[usize], piece: Vec2) {
-        let size = vec2(self.picture.width as f32, self.picture.height as f32);
-        let side = self.side - 4.0;
-        let fold = |v: f32| {
-            let v = (v * self.dense).rem_euclid(2.0 * side);
-            2.0 + if v > side { 2.0 * side - v } else { v }
-        };
         let mut new: HashMap<(u32, usize), u32> = HashMap::new();
         for &k in tris {
             let t = [0, 1, 2].map(|i| m.idx[k * 3 + i]);
@@ -464,7 +919,7 @@ impl Fur {
                     let (p, n, skin) = (m.pos[v as usize], m.nrm[v as usize], m.skin[v as usize]);
                     let at = [vec2(p.z, p.y), vec2(p.x, p.z), vec2(p.x, p.y)][axis];
                     m.skin.push(skin);
-                    m.push(p, n, (piece + vec2(fold(at.x), fold(at.y))) / size)
+                    m.push(p, n, self.within(piece, at))
                 });
             }
         }
@@ -606,8 +1061,9 @@ fn under_skirt(m: &MeshData, h: &Human, fur: &Fur, axis: Vec3, low: f32, top: f3
 
 /// A second skin between the made shirt and the coat: the shirt itself, thinned out to `most` triangles, blown up until
 /// it lies right behind the coat and covered with fur. It has the shirt's shape in the armpits, where the coat is torn,
-/// and moves as the coat around it does. Not at the neck, not in the opening of the collar, not beyond the sleeves.
-fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, most: usize) -> MeshData {
+/// and moves as the coat around it does. Not at the neck, not in the opening of the collar if it is not `shut`, not
+/// beyond the sleeves.
+fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, shut: bool, most: usize) -> MeshData {
     let Some(under) = Shirt::of(h) else { return MeshData::default() };
     let (shirt, neck, chest) = (under.mesh, Seam::neck(h), joint(h, "chest"));
     let (elbow, wrist) = (joint(h, "lower_arm_r"), joint(h, "hand_r"));
@@ -628,7 +1084,7 @@ fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, most: usize) -> Mesh
         let n = (b - a).cross(c - a);
         t.iter().for_each(|&k| skin.nrm[k] += n);
         let middle = (a + b + c) / 3.0;
-        let on = if arm(&skin.skin[t[0]]) > 0.5 { along(middle) < end[(middle.x > 0.0) as usize] } else { middle.y > low && neck.beyond(middle) < -0.02 };
+        let on = if arm(&skin.skin[t[0]]) > 0.5 { along(middle) < end[(middle.x > 0.0) as usize] } else { middle.y > low && neck.beyond(middle) < if shut { -0.06 } else { -0.02 } && (!shut || beside_neck(&neck, middle) > HOOD - 0.04) };
         if on {
             skin.idx.extend(t.map(|k| k as u32));
         }
@@ -640,7 +1096,7 @@ fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, most: usize) -> Mesh
         (far < 0.09).then_some(far - BEHIND)
     }).collect();
     // The opening of the collar shows the shirt
-    let open: Vec<bool> = skin.pos.iter().zip(&known).map(|(p, k)| k.is_none() && p.y > chest.y + 0.1 && p.z < neck.at.z && p.x.abs() < 0.11).collect();
+    let open: Vec<bool> = skin.pos.iter().zip(&known).map(|(p, k)| !shut && k.is_none() && p.y > chest.y + 0.1 && p.z < neck.at.z && p.x.abs() < 0.11).collect();
     skin.idx = skin.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().any(|&i| open[i as usize])).flatten().copied().collect();
     let mut around: Vec<Vec<usize>> = vec![Vec::new(); skin.pos.len()];
     for (a, b) in skin.idx.as_chunks::<3>().0.iter().flat_map(edges) {
@@ -648,8 +1104,10 @@ fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, most: usize) -> Mesh
         around[b as usize].push(a as usize);
     }
     let by = spread(&known, &around, 0.01);
-    (0..by.len()).for_each(|k| skin.pos[k] += skin.nrm[k] * by[k].clamp(0.008, 0.08));
-    lifted(h, &mut skin, 0.008, 0.08);
+    // Where it has to be the coat itself it lies as high as one
+    let least = if shut { 0.015 } else { 0.008 };
+    (0..by.len()).for_each(|k| skin.pos[k] += skin.nrm[k] * by[k].clamp(least, 0.08));
+    lifted(h, &mut skin, least, 0.08);
     // It goes with the coat right over it, or else with the shirt
     for k in 0..skin.pos.len() {
         let (p, own) = (skin.pos[k], arm(&skin.skin[k]));
@@ -722,7 +1180,7 @@ fn smoothed(m: &mut MeshData, times: usize, which: &dyn Fn(Vec3) -> bool) {
     m.pos.iter_mut().zip(&of).for_each(|(p, &k)| *p = at[k]);
 }
 
-/// Its material, from the material `of` its file: named like a scan as the dust coat's is, and lighter.
-fn fur_cloth(id: &str, of: MatId) -> MatId {
-    Mat::register(Mat { name: format!("scan_{id}"), tint: LIFT, ..Mat::get(of).clone() })
+/// Its material, from the material `of` its file: named like a scan as the dust coat's is, and in its `Kind`'s tint.
+fn own_cloth(id: &str, of: MatId) -> MatId {
+    Mat::register(Mat { name: format!("scan_{id}"), tint: Kind::of(id).tint, ..Mat::get(of).clone() })
 }

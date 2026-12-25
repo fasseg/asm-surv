@@ -183,9 +183,10 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
                 }
             });
         }
+        "wear_coat" if has(coat::LONG) => coat::made_own(b, h, coat::LONG),
         "wear_coat" => made_coat(b, h, name, None),
         // A coat with a figure of its own; without it, that look is the hand-built coat (`restyle`)
-        _ if coat::MADE.contains(&name) => coat::made_fur(b, h, name),
+        _ if coat::MADE.contains(&name) => coat::made_own(b, h, name),
         // Each a garment of its own with its own figure; a look without one is the hand-built vest (`restyle`)
         _ if vest::MADE.contains(&name) => vest::made_vest(b, h, name),
         // So are the trousers
@@ -347,7 +348,14 @@ fn coat_cloth(id: &str, of: crate::mats::MatId, look: Option<usize>) -> crate::m
 
 pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     // The made coat was built: a look of its own cloth only changes the material
-    if let Some(look) = dyed(&model.name).filter(|_| has("wear_coat")) {
+    if let Some(look) = dyed(&model.name).filter(|_| has("wear_coat") && !has(&model.name)) {
+        if has(coat::LONG) {
+            // What was built is the long coat, and the dyed one is the other
+            let mut b = B::new("wear_coat");
+            made_coat(&mut b, &CAST.survivor, "wear_coat", Some(look));
+            model.parts = b.finish(&model.name).parts;
+            return;
+        }
         model.parts.iter_mut().for_each(|p| p.mat = coat_cloth("wear_coat", p.mat, Some(look)));
         return;
     }
@@ -1276,9 +1284,12 @@ fn coat_index() -> usize {
 pub fn for_her(model: &mut Model) {
     let (him, her) = (&CAST.survivor, CAST.woman());
     let _on = Wearing::new(&model.name);
-    // A coat made for her is not his, moved over, and its looks of dyed cloth are hers dyed
+    // A coat made for her is not his, moved over, and its looks of dyed cloth are hers dyed, but for those that
+    // have a figure of her
     let look = dyed(&model.name);
-    if (model.name == "wear_coat" || look.is_some()) && has("wear_coat_w") {
+    let own = format!("{}_w", model.name);
+    let long = model.name == "wear_coat" && has(coat::LONG_W);
+    if !long && (model.name == "wear_coat" || (look.is_some() && !has(&own))) && has("wear_coat_w") {
         let mut b = B::new("wear_coat");
         made_coat(&mut b, her, "wear_coat_w", look);
         model.parts = b.finish("wear_coat_w").parts;
@@ -1287,10 +1298,9 @@ pub fn for_her(model: &mut Model) {
         return;
     }
     // So is a coat or a vest of its own: each look that has a figure of her is cut out of that one
-    let own = format!("{}_w", model.name);
-    if coat::MADE.contains(&model.name.as_str()) && has(&own) {
+    if long || (coat::MADE.contains(&model.name.as_str()) && has(&own)) {
         let mut b = B::new("wear_coat");
-        coat::made_fur(&mut b, her, &own);
+        coat::made_own(&mut b, her, if long { coat::LONG_W } else { &own });
         model.parts = b.finish(&own).parts;
         model.name = own;
         model.skeleton = Some(coat_index() + 1);

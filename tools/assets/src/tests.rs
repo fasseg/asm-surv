@@ -696,7 +696,10 @@ fn own_arms_are_the_bodys() {
     }
     // The made coat on him, and what lies folded: the same cloth in each of its looks. There is one sleeve for him
     // and her, and her coat is lighter
-    for look in ["", "-rain", "-parka"].iter().filter(|_| crate::made::has("wear_coat")) {
+    // A coat with a figure of its own has another cloth than the short-sleeved one, whose picture sleeve and folded
+    // coat are made of (`COAT` in arms.rs)
+    let itself = |look: &str| crate::made::has(&if look.is_empty() { "wear_coat_long".into() } else { format!("wear_coat{look}") });
+    for look in ["", "-rain", "-parka"].iter().filter(|look| crate::made::has("wear_coat") && !itself(look)) {
         let own = format!("arms_sleeve_coat{look}");
         let (body, sleeve) = (shown(&format!("wear_coat{look}"), "scan_wear_coat", &forearm, &|_, _| true), shown(&own, &format!("bake_{own}"), &forearm, &|_, _| true));
         let cloth = Mat::get(Mat::by_name(models::arms::coat_cloth(&own).expect("one of its looks")));
@@ -836,8 +839,9 @@ fn shut_lids_hide_the_eyes() {
 
 /// The coat (assets/MADE.md), for him and for her. Where its file is there it is made: one-sided cloth in one
 /// draw, on the skirt's bones, no heavier than the hand-built coat; `-rain` and `-parka` are then that coat in
-/// dyed cloth. `-fur` is a coat of its own where it has a file, lighter than its picture and at most 5,600
-/// triangles, else the hand-built coat with its baked picture. Without files all four are that.
+/// dyed cloth. Each look with a file of its own, and the plain one with `wear_coat_long`, is cut out of that one, of
+/// at most 5,600 triangles. Without files all four are the hand-built coat with its baked picture, and so is `-fur`
+/// without its own.
 #[test]
 fn the_coat_and_its_looks_are_what_they_say() {
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
@@ -848,9 +852,10 @@ fn the_coat_and_its_looks_are_what_they_say() {
         for look in ["", "-fur", "-rain", "-parka"] {
             let m = model(&format!("wear_coat{look}{sex}"));
             let own = pictures(&m.name);
-            let file = if look == "-fur" { m.name.as_str() } else { coat };
-            println!("{}: {} triangles, {} points (made: {})", m.name, m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), crate::made::has(file));
-            assert!(look != "-fur" || !crate::made::has(file) || m.triangles() <= 5600, "{}: {} triangles", m.name, m.triangles());
+            let itself = if look.is_empty() { format!("wear_coat_long{sex}") } else { m.name.clone() };
+            let (file, itself) = if crate::made::has(&itself) || look == "-fur" { (itself.as_str(), crate::made::has(&itself)) } else { (coat, false) };
+            println!("{}: {} triangles, {} points (made: {}, of {file})", m.name, m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), crate::made::has(file));
+            assert!(!itself || m.triangles() <= 5600, "{}: {} triangles", m.name, m.triangles());
             if !crate::made::has(file) {
                 // Hand-built: baked into a picture of its own, with its hems and its dirt
                 assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_coat{look}:"))), "{}: {own:?}", m.name);
@@ -864,7 +869,8 @@ fn the_coat_and_its_looks_are_what_they_say() {
             assert!(!mat.double, "{}: cloth of two sides", m.name);
             assert!(m.triangles() <= 5900, "{}: {} triangles", m.name, m.triangles());
             assert_eq!(look.is_empty(), own == plain, "{}: {own:?}, the plain coat {plain:?}", m.name);
-            assert_eq!(look.is_empty(), mat.tint == [1.0; 3], "{}: {:?}", m.name, mat.tint);
+            // The parka's own figure is red as it is
+            assert_eq!(look.is_empty() || (itself && look == "-parka"), mat.tint == [1.0; 3], "{}: {:?}", m.name, mat.tint);
             let s = &set().skeletons[m.skeleton.expect("a coat has bones")];
             let on_skirt = |v: &cooker::scene::Skin| v.bones.iter().zip(v.weights).filter(|b| s.bones[usize::from(*b.0)].name.starts_with("skirt_")).map(|b| u32::from(b.1)).sum::<u32>() > 127;
             let hangs = mesh.skin.iter().filter(|v| on_skirt(v)).count();
