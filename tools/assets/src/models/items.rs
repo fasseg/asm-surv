@@ -134,8 +134,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "loot_crate" => {
             b.scan_fit("wooden_military_crate", &[], 9000, ry(0.0), vec3(0.0, 0.35, 0.0), vec3(0.45, 0.35, 0.35));
         }
+        "loot_barrel" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(0.32, 0.45, 0.32));
+        }
         "loot_barrel" => {
             b.scan_fit("Barrel_02", &[], 2600, ry(0.0), vec3(0.0, 0.45, 0.0), vec3(0.32, 0.45, 0.32));
+        }
+        "loot_locker" if made(name) => {
+            b.scan_fit(name, &[], FULL, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.4, 0.95, 0.3));
         }
         "loot_locker" => {
             b.scan_fit("utility_box_01", &[], 4400, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.4, 0.95, 0.3));
