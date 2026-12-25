@@ -143,8 +143,8 @@ fn styles_change_something() {
             let mut b = crate::mb::B::new(base);
             assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
             b.finish(base)
-        } else if base == "arms_sleeve_coat" && crate::made::has("wear_coat") {
-            // This follows the made coat: a dyed look is built as it is, the fur one is the old shape
+        } else if matches!(base, "arms_sleeve_coat" | "fold_coat") && crate::made::has("wear_coat") {
+            // These follow the made coat: a dyed look is built as it is, the fur one is the old shape
             if models::arms::coat_cloth(name).is_some() {
                 continue;
             }

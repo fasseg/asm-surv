@@ -98,7 +98,7 @@ pub fn build_all(names: &[&str]) -> Set {
             let (base, style) = name.split_once('-').map_or((*name, &[][..]), |n| (n.0, wear::style(&name.replacen("fold_", "wear_", 1))));
             // In the made coat's cloth each look is built as it is, and the fur one is the old shape in its style
             let (built, style) = match base {
-                "arms_sleeve_coat" if crate::made::has("wear_coat") => (*name, if arms::coat_cloth(name).is_some() { &[][..] } else { style }),
+                "arms_sleeve_coat" | "fold_coat" if crate::made::has("wear_coat") => (*name, if arms::coat_cloth(name).is_some() { &[][..] } else { style }),
                 _ => (base, style),
             };
             let mut b = B::new(base);

@@ -310,7 +310,18 @@ fn fold(b: &mut B, of: &str) -> bool {
                 b.cube(Vec3::ZERO, vec3(0.03, 0.0025, 0.056), 0.002);
             });
         }
-        "coat" => {
+        "coat" | "coat-rain" | "coat-parka" if made("wear_coat") => {
+            // The made coat in its cloth: its dark belt, and the row of buttons down the front
+            let cloth = super::arms::coat_cloth(&format!("fold_{of}")).expect("one of its looks");
+            let top = layers(b, cloth, 2, 0.135, 0.1, 0.0145);
+            collar(b, cloth, top, 0.055);
+            strap(b, "leather_dark", -0.03, top, 0.1, 0.034);
+            buckle(b, "steel_dark", vec3(-0.03, top + 0.007, 0.03), 0.015);
+            for x in [-0.105f32, -0.068, 0.012, 0.05] {
+                b.mat("wood_dark").cyl(vec3(x, top - 0.003, 0.0), vec3(x, top + 0.002, 0.0), 0.0075, 0.007, 12);
+            }
+        }
+        "coat" | "coat-fur" => {
             let top = layers(b, "leather_tan", 2, 0.135, 0.1, 0.0145);
             collar(b, "leather_tan", top, 0.055);
             strap(b, "leather_dark", -0.03, top, 0.1, 0.034);

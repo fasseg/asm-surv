@@ -255,12 +255,11 @@ Its looks are explicit in `DYED` in `models/wear.rs`: `wear_coat-rain` and `wear
 with its picture in grey times a colour (rain half as rough and with half the relief, like oilcloth);
 `wear_coat-fur`, which is not in that list, is the hand-built coat in fur until a fur coat is made. The made coat's
 material is named `scan_…`, which the baker of worn things leaves alone, so the hand-built looks keep their baked
-picture. The folded coat on the ground is still the hand-built coat's leather. Without the two files, or with
-`ASSETS_NO_MADE=1`, all four are the hand-built coat.
+picture. Without the two files, or with `ASSETS_NO_MADE=1`, all four are the hand-built coat.
 
-The sleeves one sees of oneself (`arms_sleeve_coat`) are in the made coat's cloth: `coat_cloth` in `models/arms.rs`
-takes a patch of 128 texels without seams and creases from his picture (`#t96,1152,128`) and lays it there and back.
-With another `wear_coat.glb` look for a new patch, and set the tints in `COAT` there until `own_arms_are_the_bodys`
+The sleeves one sees of oneself (`arms_sleeve_coat`) and the folded coat (`fold_coat`) are in its cloth, too:
+`coat_cloth` in `models/arms.rs` takes a patch of 128 texels without seams and creases from his picture
+(`#t96,1152,128`) and lays it there and back. With another `wear_coat.glb` look for a new patch, and set the tints in `COAT` there until `own_arms_are_the_bodys`
 passes. There is one sleeve for him and her, in the colour of his coat; hers is lighter.
 
 What the figure has to look like, for this piece and the next: the same person as the made body, same height and
