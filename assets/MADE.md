@@ -266,9 +266,14 @@ hung as the dust coat is (`hung_coat`). What differs:
   it ends at one height (`Figure::moved`), and cut 1.8 cm above that: the seam along the hem stays level and the
   lumps of hers are gone. Both end 12 to 16 cm above the knee joint, the dust coat at the knee.
 - **Sleeve and trunk under the arms** are spread apart on the figure and lie on each other on us. There the cloth is
-  evened (`evened`), small holes are zipped (`closed`), triangles that show their back get their other side too
-  (`folds_closed`), and the weights are the made shirt's (`with_the_shirt`). It lies 22 mm above the shirt, fur is
+  evened (`evened`), small holes are zipped (`closed`), triangles that stand across or show their back go
+  (`without_folds`), and the weights are the made shirt's (`with_the_shirt`). It lies 22 mm above the shirt, fur is
   thick, the dust coat 12.
+- **A second skin of fur** lies right behind the cloth, so what is torn shows fur and neither shirt nor sky: the made
+  shirt itself, thinned out and blown up until it reaches the coat (`over_shirt`), and a ring for the skirt
+  (`under_skirt`), which is the skirt's lining too. About 1,550 of the 5,330 triangles.
+- **Pale strokes and black cracks** are painted in the figures' pictures. Triangles that show them are laid on a clean
+  piece of fur of the same picture (`Fur`), but for belt and hem. A lower limit for "pale" makes patches, not less flecks.
 - **The collar** has a lining (`doubled`), loses its strands (`unravelled`), and its rim is smoothed along itself.
 - **Tint**: the pictures are so dark that no pelt or seam shows in daylight. The material's tint `LIFT` makes them
   1.6, 1.55 and 1.5 times as light in red, green and blue. His belt is brown then, not black.

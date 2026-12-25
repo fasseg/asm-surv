@@ -1513,7 +1513,8 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
 }
 
 /// What was cut out of the figure `id` as a coat, fitted over our clothes and hung on the skirt's bones, with a
-/// lining in the skirt as far as `most` triangles in all go. `fitted` may even out what lies on our clothes.
+/// lining in the skirt as far as `most` triangles in all go. `fitted` may mend the coat that lies on our
+/// clothes, before it is cut open and hung.
 fn hung_coat(h: &Human, id: &str, mut m: MeshData, most: usize, fitted: &dyn Fn(&mut MeshData)) -> MeshData {
     let hips = joint(h, "upper_leg_r").y;
     // The sleeves end lower than the hips begin, and are no skirt
@@ -1534,7 +1535,6 @@ fn hung_coat(h: &Human, id: &str, mut m: MeshData, most: usize, fitted: &dyn Fn(
     widened(h, &mut m, 0.01, joint(h, "upper_arm_r").y - 0.08, &trunk);
     // Its triangles are a few centimetres long and the sleeves under it round: the middle of one lies lower
     lifted(h, &mut m, 0.012, 0.08);
-    fitted(&mut m);
     // What that folded over is a hole from outside: the cloth has one side. So is what lay folded over before,
     // under the arms, where the sleeves are laid along our arms and the trunk is not (`body::bind`): one sees the
     // shirt through it, lit or in the coat's shadow. Not the rims that `body::worn` turned in at cuffs and hem:
@@ -1552,6 +1552,7 @@ fn hung_coat(h: &Human, id: &str, mut m: MeshData, most: usize, fitted: &dyn Fn(
     if std::env::var_os("ASSETS_COUNT").is_some() {
         eprintln!("{id}: {turned} triangles turned to the outside, {} left that show their back", over(&m).iter().filter(|o| **o).count());
     }
+    fitted(&mut m);
     let whole = m.pos.len();
     let side = open_front(h, &mut m);
     for v in whole..m.pos.len() {
