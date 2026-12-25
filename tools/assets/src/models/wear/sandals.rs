@@ -1,7 +1,7 @@
 //! Sandals off made figures (assets/MADE.md): sole and straps by their colour, without the figure's foot. The foot
 //! in them is the player's own, in the tone of his or her skin (`chars::barefoot`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
@@ -100,7 +100,8 @@ pub fn tidy(m: &mut MeshData) {
     let mut size: HashMap<usize, usize> = HashMap::new();
     tris.iter().for_each(|t| *size.entry(piece[of[t[0] as usize]]).or_default() += 1);
     let tris: Vec<[u32; 3]> = tris.into_iter().filter(|t| size[&piece[of[t[0] as usize]]] >= 24).collect();
-    let mut edges: HashMap<(usize, usize), i32> = HashMap::new();
+    // In order: where more than two rims meet, a sum in another order is another number
+    let mut edges: BTreeMap<(usize, usize), i32> = BTreeMap::new();
     for t in &tris {
         for k in 0..3 {
             let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
@@ -121,6 +122,26 @@ pub fn tidy(m: &mut MeshData) {
     }
     (0..m.pos.len()).for_each(|i| m.pos[i] = at[of[i]]);
     m.idx = tris.into_flattened();
+}
+
+/// The same cloth is tidied into the same bits every time: where many rims meet in one place, their sum depends on the
+/// order, and a HashMap has another one each time. Building real sandals twice takes a minute, this does not.
+#[cfg(test)]
+#[test]
+fn tidied_twice_is_the_same() {
+    let tidied = || {
+        let mut m = MeshData::default();
+        for k in 0..40 {
+            let at = |turn: f32| vec3(turn.sin(), 0.1 * turn, turn.cos()) / (k as f32 + 3.0);
+            let v = [Vec3::ZERO, at(k as f32 * 0.7), at(k as f32 * 0.7 + 0.3)].map(|p| m.push(p, Vec3::Y, Vec2::ZERO));
+            m.idx.extend(v);
+        }
+        tidy(&mut m);
+        assert_eq!(m.idx.len(), 120);
+        m.pos.iter().flat_map(|p| p.to_array()).map(f32::to_bits).collect::<Vec<_>>()
+    };
+    let first = tidied();
+    assert!((0..20).all(|_| tidied() == first));
 }
 
 /// The figure's foot stood where the soles are open: each gets a level top, a little inside its outline.
