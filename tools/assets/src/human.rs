@@ -1067,15 +1067,16 @@ impl Human {
     }
 
     /// The dark behind the lips of a mouth with teeth: a bag around both rows of teeth, well inside the face.
-    /// MakeHuman's own lining lies 0 to 6 mm under the skin. With it there were black strokes on chins, without it
-    /// none; probably the coarser levels cross there, which is not proven. This one has too few triangles to get
-    /// coarser levels (`MIN_TRIANGLES` in the cooker's mesh.rs).
+    /// MakeHuman's own lining lies 0 to 6 mm under the skin and takes 500 triangles. This one takes 58, too few to
+    /// get coarser levels that could cross the skin (`MIN_TRIANGLES` in the cooker's mesh.rs), and looks the same
+    /// in a mouth. The black strokes on chins that it was made for were not the lining's: the indoor light drew
+    /// them on enlarged previews, see `preview::warn`.
     ///
     /// Also returns the vertices of the skin that it stands for: fewer than the lining has, as the lips have to
     /// reach in behind the bag's rim, or one looks past it out of the head from the side.
     pub fn mouth_bag(&self) -> (MeshData, BTreeSet<usize>) {
         const HALF: usize = 6;
-        // How far it keeps from the face, found in pictures: with 6 mm black still showed on some
+        // How far it keeps from the face. Found in pictures that had the indoor light's marks: nearer may do as well
         const FAR: f32 = 0.011;
         let base = base();
         let (_, lining) = self.mouth(false);

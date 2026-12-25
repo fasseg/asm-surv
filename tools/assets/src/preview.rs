@@ -147,12 +147,28 @@ pub fn build(args: &[&str]) -> Result<(String, Vec<u8>)> {
         bounds.push((c - r * 0.6, c + r * 0.6));
     }
     let mut places = layout(&bounds, &turns, yaw, tilt, real);
+    warn(places.iter().map(|p| p.1.scale).fold(0.0, f32::max), close.is_some() && !origin);
     if origin {
         for (_, p) in &mut places {
             (p.translation, p.scale, p.rotation) = ([0.0; 3], 1.0, [0.0, 0.0, 0.0, 1.0]);
         }
     }
     Ok((out.to_string(), crate::pack::placed(&set, &places)?))
+}
+
+/// Says what a picture of this preview shows that the game never does. Both were taken for faults of faces.
+/// - Enlarged, a model is a wall to the engine's indoor light: a mesh of the pak counts from 0.75 m on, and a head
+///   shown 18 times its size is one. Where its parts lie close to each other the light is shut out, in black
+///   strokes with sharp edges that move with the place on the wall. In the game a player is skinned and small.
+/// - A crop is open where it was cut. A sun behind it shines in and lights what faces backwards inside, the
+///   lining of a mouth for one.
+fn warn(scale: f32, cropped: bool) {
+    if scale > 1.0 {
+        println!("note: shown up to {scale:.0} times its size. Shoot with demo_c --indoor 0, or the indoor light draws black marks");
+    }
+    if cropped {
+        println!("note: a crop is open behind. Keep the sun on the camera's side (demo_c --sun 0..90 or 270..360), or it shines in from the back");
+    }
 }
 
 /// Colours for the grey parts of a player. The game has its own list.
