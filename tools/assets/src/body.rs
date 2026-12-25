@@ -1507,3 +1507,55 @@ impl Figure<'_> {
     }
 }
 
+/// A made figure as it was made, its arms spread, for hard pieces: `Figure` lays every vertex on our body, which
+/// bends a plate. Whoever takes a plate out of this one brings it to our body as a whole.
+pub struct Stood {
+    pub mat: MatId,
+    /// What one sees of the figure from outside, at full detail, without weights
+    pub mesh: MeshData,
+    /// Its joints by the names of our bones
+    pub joints: HashMap<String, Vec3>,
+    /// Per bone of ours what brings the figure's part on it to where the bone rests
+    pub to: Vec<Affine3A>,
+    picture: cooker::scene::Image,
+}
+
+impl Stood {
+    /// The figure `id`, worn over the clothes of the made body `under`, which knows the joints of trunk and legs
+    /// (as in `bind`).
+    pub fn seen(id: &str, h: &Human, under: &str) -> Self {
+        let (mat, mut made) = Made::load(id, &h.skeleton);
+        let (_, own) = Made::load(under, &h.skeleton);
+        let seen = ["neck", "head", "upper_arm_l", "upper_arm_r"];
+        let shift = seen.iter().map(|n| made.joints[*n].z - own.joints[*n].z).sum::<f32>() / seen.len() as f32;
+        for (name, at) in own.joints {
+            let stem = name.trim_end_matches("_l").trim_end_matches("_r");
+            if ["hips", "spine", "spine_b", "chest", "upper_leg", "lower_leg", "foot", "toe"].contains(&stem) {
+                made.joints.insert(name, at + Vec3::Z * shift);
+            }
+        }
+        let to = transforms(h, &made);
+        let Made { mut mesh, joints } = made;
+        let seen = outside(&mesh, &vec![false; mesh.idx.len() / 3]);
+        mesh.idx = mesh.idx.as_chunks::<3>().0.iter().zip(&seen).filter(|t| *t.1).flat_map(|t| *t.0).collect();
+        let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
+        Self { mat, mesh: crate::mb::used(&mesh), joints, to, picture }
+    }
+
+    /// The colour of its picture at a place, over three texels each way.
+    pub fn colour(&self, uv: glam::Vec2) -> Vec3 {
+        let (w, h) = (self.picture.width as i32, self.picture.height as i32);
+        let (x, y) = (((uv.x - uv.x.floor()) * w as f32) as i32, ((uv.y - uv.y.floor()) * h as f32) as i32);
+        let texel = |x: i32, y: i32| {
+            let i = ((y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) * 4) as usize;
+            Vec3::from([0, 1, 2].map(|k| f32::from(self.picture.pixels[i + k]) / 255.0))
+        };
+        (0..9).map(|k| texel(x + k % 3 - 1, y + k / 3 - 1)).sum::<Vec3>() / 9.0
+    }
+}
+
+/// The triangles across the edges of each triangle (`beside`), for pieces that are cut elsewhere.
+pub fn neighbours(m: &MeshData) -> Vec<Vec<usize>> {
+    beside(m)
+}
+

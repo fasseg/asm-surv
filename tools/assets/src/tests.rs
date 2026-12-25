@@ -137,7 +137,11 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots"].contains(&base) {
+        // Folded, too, its looks are of the old shape (`the_armour_is_what_it_says`)
+        if base == "fold_leg_armor" && crate::made::has("wear_leg_armor") {
+            continue;
+        }
+        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots", "wear_plate_armor", "wear_leg_armor"].contains(&base) {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
             // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
             // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
@@ -993,6 +997,42 @@ fn the_boots_are_what_they_say() {
                     let sole = crate::body::hit(mesh, Vec3::new(x + 0.0007, -0.5, z), Vec3::Y);
                     assert!(sole.is_some_and(|p| p.y < 0.045), "{file}: a hole in the sole at {x:.3}, {z:.3}: {sole:?}");
                 }
+            }
+        }
+    }
+}
+
+/// The armour (assets/MADE.md), for him and for her. With its figure in the made set it is plates of that figure:
+/// one draw, one-sided, within its triangles, and hard: every point off the trunk hangs on one bone alone, and
+/// what is on the trunk on two that follow each other. Its looks, and all of it without the files, are hand-built.
+#[test]
+fn the_armour_is_what_it_says() {
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    let materials = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
+    for (piece, most, looks) in [("wear_plate_armor", 5000, &["-composite"][..])] {
+        for sex in ["", "_w"] {
+            let file = format!("{piece}{sex}");
+            let (m, made) = (model(&file), crate::made::has(&file));
+            println!("{file}: {} triangles, {} points in {} draws (made: {made})", m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), m.parts.len());
+            for look in looks {
+                let own = materials(&format!("{piece}{look}{sex}"));
+                assert!(own.iter().all(|key| !key.starts_with("made:")), "{piece}{look}{sex}: {own:?}");
+            }
+            if !made {
+                assert!(materials(&file).iter().all(|key| !key.starts_with("made:")), "{file} is hand-built");
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{file}: one draw");
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(mat.base.as_deref().is_some_and(|key| key.starts_with(&format!("made:{file}:diff"))), "{file}: {:?}", mat.base);
+            assert!(!mat.double, "{file}: drawn from both sides");
+            assert!(m.triangles() <= most, "{file}: {} triangles", m.triangles());
+            let s = &set().skeletons[m.skeleton.expect("armour has bones")];
+            let trunk = ["hips", "spine", "spine_b", "chest"];
+            for v in &mesh.skin {
+                let on: Vec<&str> = v.bones.iter().zip(v.weights).filter(|b| b.1 > 0).map(|b| s.bones[usize::from(*b.0)].name.as_str()).collect();
+                let near = |a: &str, b: &str| trunk.iter().position(|n| *n == a).zip(trunk.iter().position(|n| *n == b)).is_some_and(|(a, b)| a.abs_diff(b) == 1);
+                assert!(on.len() == 1 || (on.len() == 2 && near(on[0], on[1])), "{file}: a plate bends between {on:?}");
             }
         }
     }

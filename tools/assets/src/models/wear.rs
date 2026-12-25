@@ -17,6 +17,7 @@ use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
+mod armor;
 mod boots;
 mod coat;
 mod legs;
@@ -168,6 +169,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         // So are the trousers
         _ if legs::MADE.contains(&name) => legs::made_trousers(b, h, name),
         _ if boots::MADE.contains(&name) => boots::made_boots(b, h, name),
+        _ if armor::can(name) => armor::made_armor(b, h, name),
         _ => return false,
     }
     true
@@ -321,6 +323,10 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     if let Some(look) = dyed(&model.name).filter(|_| has("wear_coat")) {
         model.parts.iter_mut().for_each(|p| p.mat = coat_cloth("wear_coat", p.mat, Some(look)));
         return;
+    }
+    // The folded pair is the made one, its looks are of the hand-built one
+    if model.name.starts_with("fold_leg_armor-") && armor::can("wear_leg_armor") && has("wear_leg_armor") {
+        armor::folded(model);
     }
     // Looks of their own in the made set, or hand-built ones of a piece that is made
     let mut style = style;
@@ -1267,6 +1273,14 @@ pub fn for_her(model: &mut Model) {
     if boots::MADE.contains(&model.name.as_str()) && has(&own) {
         let mut b = B::new("wear_boots");
         boots::made_boots(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    if armor::can(&model.name) && has(&own) {
+        let mut b = B::new(&model.name);
+        armor::made_armor(&mut b, her, &own);
         model.parts = b.finish(&own).parts;
         model.name = own;
         model.skeleton = Some(WOMAN);
