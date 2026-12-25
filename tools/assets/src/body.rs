@@ -558,17 +558,158 @@ fn divide(m: &mut MeshData, seam: Seam, which: &dyn Fn(&MeshData, &[u32; 3]) -> 
     m.idx = idx;
 }
 
-/// Gives a piece points all around at the height `high`, where its triangles reach over it: whoever takes what
-/// is below that height has a straight rim, and the piece stays whole.
-pub fn scored(m: &mut MeshData, high: f32) {
-    divide(m, Seam { at: Vec3::Y * high, dir: Vec3::Y }, &|_, _| true, true);
-}
-
 /// Ends a piece straight at the height `high`: nothing of it is left above. Trousers end so at their belt.
 pub fn topped(m: &mut MeshData, high: f32) {
     divide(m, Seam { at: Vec3::Y * high, dir: Vec3::Y }, &|_, _| true, false);
     m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().map(|&i| m.pos[i as usize].y).sum::<f32>() / 3.0 < high).flatten().copied().collect();
     *m = crate::mb::used(m);
+}
+
+/// The edges of a piece that have a triangle on one side only, whatever seams the picture has: its rims and
+/// those of its holes, each the way its triangle goes along it.
+pub fn rims(m: &MeshData) -> Vec<(u32, u32)> {
+    let (of, _) = welded(m);
+    let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    let mut times: HashMap<(usize, usize), u32> = HashMap::new();
+    for (a, b) in m.idx.as_chunks::<3>().0.iter().flat_map(edges) {
+        let (a, b) = (of[a as usize], of[b as usize]);
+        *times.entry((a.min(b), a.max(b))).or_default() += 1;
+    }
+    let open = |&(a, b): &(u32, u32)| {
+        let (x, y) = (of[a as usize], of[b as usize]);
+        x != y && times[&(x.min(y), x.max(y))] == 1
+    };
+    m.idx.as_chunks::<3>().0.iter().flat_map(edges).filter(open).collect()
+}
+
+/// Keeps the picture of a thinned piece inside what the figure's own skin shows of it. A figure's picture is
+/// many small islands side by side, shirt beside cloth beside skin, with nothing between them. Where the rim of
+/// an island was a curved line, a triangle of the thinned skin has a straight one and shows a sliver of the next
+/// island: light lines in dark cloth, as if one saw through it. `own` names the figure's triangles that the
+/// piece may show (`islands`). A triangle of the piece that shows more draws its picture together, towards the
+/// middle of what it may show, until nothing else is left in it; it has corners of its own then. How many.
+pub fn within(may: &Islands, m: &mut MeshData) -> usize {
+    use glam::Vec2;
+    let size = Vec2::new(may.w as f32, may.h as f32);
+    let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+    let (mut idx, mut drawn) = (Vec::with_capacity(m.idx.len()), 0);
+    for t in tris {
+        let uv = t.map(|i| m.uv[i as usize]);
+        // Every other texel of it
+        let long = (0..3).map(|k| ((uv[(k + 1) % 3] - uv[k]) * size).length()).fold(0.0, f32::max);
+        let n = ((long / 2.0) as usize).clamp(3, 64);
+        let places: Vec<[f32; 2]> = (0..=n).flat_map(|i| (0..=n - i).map(move |j| [i as f32 / n as f32, j as f32 / n as f32])).collect();
+        let at = |uv: &[Vec2; 3], s: &[f32; 2]| uv[0] + (uv[1] - uv[0]) * s[0] + (uv[2] - uv[0]) * s[1];
+        let good: Vec<Vec2> = places.iter().map(|s| at(&uv, s)).filter(|p| may.has(*p)).collect();
+        if good.len() == places.len() || good.is_empty() {
+            idx.extend(t);
+            continue;
+        }
+        let mid = good.iter().sum::<Vec2>() / good.len() as f32;
+        let mid = *good.iter().min_by(|a, b| a.distance_squared(mid).total_cmp(&b.distance_squared(mid))).expect("one");
+        let fits = |by: f32| places.iter().all(|s| may.has(at(&uv.map(|c| mid + (c - mid) * by), s)));
+        let by = [0.85, 0.7, 0.55, 0.4, 0.25, 0.1].into_iter().find(|by| fits(*by)).unwrap_or(0.0);
+        for (&v, c) in t.iter().zip(uv) {
+            let (p, nrm, skin) = (m.pos[v as usize], m.nrm[v as usize], m.skin[v as usize]);
+            m.skin.push(skin);
+            idx.push(m.push(p, nrm, mid + (c - mid) * by));
+        }
+        drawn += 1;
+    }
+    m.idx = idx;
+    *m = crate::mb::used(m);
+    drawn
+}
+
+/// Turns the triangles of a piece so that neighbours across an edge show the same side, whatever seams the
+/// picture has, and all that hangs together shows the side that most of it shows by the normals of its points.
+/// A triangle judged by its own normals alone is turned away where those are poor, and one looks through the
+/// cloth there: a slit, as long and thin as the triangle. How many were turned.
+pub fn one_side(m: &mut MeshData) -> usize {
+    let (of, _) = welded(m);
+    let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+    let mut along: HashMap<(usize, usize), Vec<(usize, bool)>> = HashMap::new();
+    for (i, t) in tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (of[t[k] as usize], of[t[(k + 1) % 3] as usize]);
+            if a != b {
+                along.entry((a.min(b), a.max(b))).or_default().push((i, a < b));
+            }
+        }
+    }
+    // Two that go along their edge the same way show different sides
+    let mut beside: Vec<Vec<(usize, bool)>> = vec![Vec::new(); tris.len()];
+    for pair in along.values().filter(|p| p.len() == 2) {
+        let ((i, x), (j, y)) = (pair[0], pair[1]);
+        beside[i].push((j, x == y));
+        beside[j].push((i, x == y));
+    }
+    let side = |i: usize| {
+        let [a, b, c] = tris[i].map(|v| m.pos[v as usize]);
+        (b - a).cross(c - a).dot(tris[i].iter().map(|&v| m.nrm[v as usize]).sum::<Vec3>().normalize_or_zero())
+    };
+    let mut turn: Vec<Option<bool>> = vec![None; tris.len()];
+    let mut out = vec![false; tris.len()];
+    for first in 0..tris.len() {
+        if turn[first].is_some() {
+            continue;
+        }
+        turn[first] = Some(false);
+        let (mut part, mut next, mut vote) = (vec![first], 0, 0.0f32);
+        while next < part.len() {
+            let i = part[next];
+            next += 1;
+            let mine = turn[i] == Some(true);
+            vote += if mine { -side(i) } else { side(i) };
+            for &(j, other) in &beside[i] {
+                if turn[j].is_none() {
+                    turn[j] = Some(mine != other);
+                    part.push(j);
+                }
+            }
+        }
+        part.iter().for_each(|&i| out[i] = (turn[i] == Some(true)) != (vote < 0.0));
+    }
+    m.idx.as_chunks_mut::<3>().0.iter_mut().zip(&out).filter(|t| *t.1).for_each(|(t, _)| t.swap(1, 2));
+    out.iter().filter(|o| **o).count()
+}
+
+/// What of a figure's picture a piece may show (`within`): the islands of the figure's own triangles that were
+/// named, and a texel around them.
+pub struct Islands {
+    w: i32,
+    h: i32,
+    shown: Vec<bool>,
+}
+
+impl Islands {
+    pub fn has(&self, uv: glam::Vec2) -> bool {
+        let at = |v: f32, n: i32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as i32;
+        self.shown[(at(uv.y, self.h) * self.w + at(uv.x, self.w)) as usize]
+    }
+}
+
+/// The islands of the figure's triangles that `own` names.
+pub fn islands(figure: &Figure, own: &dyn Fn(&Patch) -> bool) -> Islands {
+    use glam::Vec2;
+    let (w, h) = (figure.picture.width as i32, figure.picture.height as i32);
+    let size = Vec2::new(w as f32, h as f32);
+    let mut shown = vec![false; (w * h) as usize];
+    for t in figure.mesh.idx.as_chunks::<3>().0.iter().filter(|t| own(&figure.patch(&figure.mesh, t))) {
+        let [a, b, c] = t.map(|i| figure.mesh.uv[i as usize] * size);
+        let (lo, hi) = (a.min(b).min(c).floor() - 1.0, a.max(b).max(c).ceil() + 1.0);
+        for y in lo.y as i32..=hi.y as i32 {
+            for x in lo.x as i32..=hi.x as i32 {
+                let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                // A texel beyond an edge still shows what is on this side of it
+                let off = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(p - a) * (b - a).perp_dot(c - a).signum() / (b - a).length().max(1e-6);
+                if off(a, b, c) > -1.0 && off(b, c, a) > -1.0 && off(c, a, b) > -1.0 {
+                    shown[(y.rem_euclid(h) * w + x.rem_euclid(w)) as usize] = true;
+                }
+            }
+        }
+    }
+    Islands { w, h, shown }
 }
 
 /// How deep the closing of a hole lies behind its rim: one looks into a sleeve, not onto a lid.
@@ -1052,14 +1193,22 @@ impl<'a> Figure<'a> {
         Self { id, h, mat, mesh, picture, regions: regions(&h.skeleton) }
     }
 
-    /// A triangle of the figure, at full detail or thinned out.
-    fn patch(&self, m: &MeshData, t: &[u32; 3]) -> Patch {
+    /// The figure's skin at full detail.
+    pub fn skin(&self) -> &MeshData {
+        &self.mesh
+    }
+
+    /// The colour of the figure's picture at a place in it.
+    pub fn colour(&self, uv: glam::Vec2) -> Vec3 {
         let picture = &self.picture;
-        let texel = |uv: glam::Vec2| {
-            let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
-            let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
-            Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
-        };
+        let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+        let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+        Vec3::new(f32::from(picture.pixels[i]), f32::from(picture.pixels[i + 1]), f32::from(picture.pixels[i + 2])) / 255.0
+    }
+
+    /// A triangle of the figure, at full detail or thinned out.
+    pub fn patch(&self, m: &MeshData, t: &[u32; 3]) -> Patch {
+        let texel = |uv: glam::Vec2| self.colour(uv);
         let mut share = [0u32; 5];
         for &v in t {
             let k = &m.skin[v as usize];
