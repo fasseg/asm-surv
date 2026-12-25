@@ -864,7 +864,7 @@ fn the_coat_and_its_looks_are_what_they_say() {
 #[test]
 fn the_vests_are_what_they_say() {
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
-    for (look, can) in [("", true), ("-fiber", false), ("-hide", false), ("-nano", false)] {
+    for (look, can) in [("", true), ("-fiber", true), ("-hide", true), ("-nano", false)] {
         for sex in ["", "_w"] {
             let file = format!("wear_vest{look}{sex}");
             let (m, made) = (model(&file), can && crate::made::has(&file));

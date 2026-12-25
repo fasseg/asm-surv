@@ -14,7 +14,7 @@ use crate::mb::{B, MeshData};
 
 /// The vests that can be made, by the names of their models; her figures have `_w` after them. A look that is not
 /// named here, or has no figure in the made set, is the hand-built vest in that look's materials.
-pub const MADE: [&str; 1] = ["wear_vest"];
+pub const MADE: [&str; 3] = ["wear_vest", "wear_vest-fiber", "wear_vest-hide"];
 /// How many triangles a made vest may have, the lining of its rims counted.
 pub const MADE_VEST: usize = 4000;
 /// How thick its cloth is where it ends.

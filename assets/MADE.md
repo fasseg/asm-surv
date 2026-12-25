@@ -269,3 +269,45 @@ shirt shows); under it the body's own clothes in their colours, clearly other th
 found by its colour); no black holes and no pockets standing open painted on it; a collar that lies down.
 To try a piece without touching the shared folder, run the tool in a directory whose `assets/download` has links
 to everything in the real one and a `made` folder of its own with links to the groups plus the new files.
+
+### Worn pieces cut out of a made figure: the vests
+
+The three vests are garments of their own, each with a figure for him and one for her in `made/clothes/`, brought
+in with `ingest-body`: `wear_vest.glb` and `wear_vest_w.glb` (the combat vest, a charcoal plate carrier),
+`wear_vest-fiber.glb` and `wear_vest-fiber_w.glb` (the fibre tunic), `wear_vest-hide.glb` and `wear_vest-hide_w.glb`
+(the hide vest). The file is named like the model. `made_vest` in `models/wear/vest.rs` cuts them out; its list
+`MADE` names the looks that can be made. A look without a file, and `wear_vest-nano` always (it glows), is the
+hand-built vest in that look's materials, as before; with `ASSETS_NO_MADE=1` all of them are.
+
+What is the same as the coat: only what one sees from outside, the joints from the made body under it, the trunk
+as a whole, widened to 1 cm above the made shirt and lifted by 12 mm, triangles that show their back turned,
+one-sided cloth in one draw, a material named `scan_…`. What differs:
+
+- **How it is bound** is said piece by piece (`body::Fit`): a vest takes the joints of the made body and goes on
+  as a whole from hips to neck, but has no skirt. It stays on the body's skeleton and its weights are our skin's.
+- **Where it ends is measured on the figure, not said** (`body::Figure::patches`). The sleeves between elbow and
+  wrist are the shirt, the thighs the trousers, belly and small of the back the vest: three mean colours. Colours
+  are compared by how light they are and, three times as strongly, by their hue (red less green, green less
+  blue): dirt and shade change the first, and grey against straw or charcoal against dark khaki differ only in
+  the second. The hem is straight: ring by ring of 2 cm down from the chest, the last ring whose mean colour is
+  the vest's, and 1 cm above it. A triangle is shirt, and left out, if its colour is nearer the shirt's than the
+  vest's and it lies less than 25 cm below the shoulder joints: armholes and neck. Below that a light seam is a
+  seam. Of what the arms carry only the vest's shoulders stay (above the spread arm, at most 5 cm outside the
+  shoulder joint); nothing between arm and trunk down to 12 cm under the arm, nothing higher than 3 cm above the
+  neck joint (a tail of hair that the 3D model invented hangs there).
+- **Holes are closed** (`Cut::mended`): what `keep` left out inside the cloth, less than a fortieth of the piece
+  and with cloth all around, stays. Lacing, toggles and stains in the colour of the shirt are such holes.
+- **Rims**: none is turned in, armholes and neck are not straight cuts. `lined` gives every rim a wall 6 mm deep
+  and behind it a lining of the vest's own triangles turned over, up to four edges from the rim, as many as the
+  limit leaves.
+- **At most 4,000 triangles** with walls and lining; 3,000 are asked for the outside, and all six use the 4,000
+  (1,100 to 1,350 of them walls and lining). The hand-built vest has about 2,900.
+- **A figure whose cloth came out in the wrong colour** is dyed: `DYED` in `vest.rs`, the picture in grey times a
+  colour. His hide vest came out nearly black and is dyed to the dark reddish brown of hers.
+
+What a vest's figure has to look like, beyond what the coat's needs: the shirt under it in one plain colour
+that is clearly lighter or of another hue than the vest, with the sleeves visible down to the wrists; the vest
+clearly other than the trousers too (charcoal on dark khaki works by hue only); a closed front (toggles or an
+overlap, lacing leaves gaps), clear edges at neck and armholes, a straight level hem; no trim in the colour of
+the shirt (white fur beside a pale sleeve cannot be told from it); hair cropped, nothing hanging down the back;
+pouches flat on the vest, none at the sides under the arms.
