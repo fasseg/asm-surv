@@ -1556,14 +1556,23 @@ fn the_exo_pieces_have_the_colours_of_the_exosuit() {
             let to = style.iter().find(|s| s.0 == Mat::get(p.mat).name).map(|s| s.1);
             to.is_some_and(|to| to.starts_with("composite") || (to == "titanium" && base == "wear_gauntlets"))
         }).flat_map(|p| p.mesh.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| bits(p.mesh.pos[i as usize]))).collect::<Vec<_>>()).collect();
+        // Where they are in the picture: hers are his moved, and of her gauntlets some are left out (`for_her`)
+        let spot = |m: &crate::mb::MeshData, t: &[u32; 3]| {
+            let mut uv = t.map(|i| m.uv[i as usize].to_array().map(f32::to_bits));
+            uv.sort_unstable();
+            uv
+        };
+        let worn = |mat: crate::mats::MatId| Mat::get(mat).base.as_deref().is_some_and(|key| key.starts_with("worn:"));
+        let painted: std::collections::HashSet<[[u32; 2]; 3]> = his.parts.iter().filter(|q| worn(q.mat)).flat_map(|q| {
+            q.mesh.idx.as_chunks::<3>().0.iter().filter(|t| plates.contains(&t.map(|i| bits(q.mesh.pos[i as usize])))).map(|t| spot(&q.mesh, t)).collect::<Vec<_>>()
+        }).collect();
         for (sex, m) in [his, hers].into_iter().enumerate() {
             let own = if made && sex == 1 { format!("worn:{look}_w:") } else { format!("worn:{look}:") };
             let (mut colour, mut rough, mut metal, mut count) = (Vec3::ZERO, 0.0, 0.0, 0.0);
             assert_eq!(m.parts.len(), his.parts.len(), "{}: its draws", m.name);
-            for (p, q) in m.parts.iter().zip(&his.parts).filter(|p| Mat::get(p.0.mat).base.as_deref().is_some_and(|key| key.starts_with("worn:"))) {
+            for p in m.parts.iter().filter(|p| worn(p.mat)) {
                 assert!(Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&own)), "{}: another's picture", m.name);
-                assert_eq!(p.mesh.idx, q.mesh.idx, "{}: other triangles than his", m.name);
-                let which = |t: &[u32; 3]| plates.contains(&t.map(|i| bits(q.mesh.pos[i as usize])));
+                let which = |t: &[u32; 3]| painted.contains(&spot(&p.mesh, t));
                 let area: f32 = p.mesh.idx.as_chunks::<3>().0.iter().filter(|t| which(t)).map(|t| { let [a, b, c] = t.map(|i| p.mesh.pos[i as usize]); (b - a).cross(c - a).length() }).sum();
                 if area > 0.0 {
                     let of = mean(Mat::get(p.mat), &p.mesh, &|t, _| which(t));
