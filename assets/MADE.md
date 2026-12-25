@@ -218,3 +218,47 @@ knees, which were white specks from a few steps away (the torn knees are still t
 Trousers may sit high: the picture decides between shirt and trousers up to 6 cm above the middle of the trunk
 (`spine_b`). Below that limit her belt and a hand of her trousers were shirt at her back and right hip, in the
 shirt's tint and left standing over worn trousers.
+
+### Worn pieces cut out of a made figure: the coat
+
+A worn piece can be made, too: not as a thing of its own, but as a figure like the players' bodies that wears it
+over their clothes. `made/clothes/wear_coat.glb` and `wear_coat_w.glb` are such figures (a man and a woman in a
+belted dust coat down to the knees), brought in with `ingest-body` like a body, 2048. `body::worn` cuts the piece
+out of the figure and `made_coat` in `models/wear.rs` puts it on the player:
+
+- **Only what one sees from outside** (`body::outside`): the figure is a skin with an inside, legs under the skirt,
+  dark inner sides of collar and flaps, walls of folds. It is looked at from 96 sides at full detail, before it is
+  thinned out, as it was made (arms spread); below the hips not from below.
+- **Bound as a whole** (`body::bind` with `hangs`): through a coat localpipe guesses the joints of trunk and legs
+  (her hips 17 cm too low). They are taken from the made body under it, and the coat goes from hem to neck in one
+  piece (a stretch below the hips, one above, a lean, a widening to our shoulders); only the sleeves are laid along
+  our arms. Bound bone by bone, cloth that stands a hand off the bones comes out in steps.
+- **Cut**: head off at the neck seam, each sleeve where its cloth ends (the shirt's cuff comes out of it), a straight
+  hem at the knee joints, the figure's own roll-neck inside the collar by its colour (light and grey), no scraps;
+  cuffs and hem are turned in.
+- **Fitted**: skirt and trunk are widened as a whole to 1 cm above the made clothes (`widened`), the rest is lifted
+  along the cloth (`lifted`). Triangles that show their back afterwards, or did before (under the arms, where
+  sleeve and trunk are bound apart), are turned to the outside: through them one saw the shirt as light or dark
+  patches.
+- **The skirt** is cut open in front and hangs on the four panels' bones of the hand-built coat (skeletons `coat`,
+  `coat_woman`), which the game swings with the thighs.
+- **One-sided cloth with a lining**: the material is never `double`. The engine casts the shadow of a model from a
+  coarser level than it draws, with both sides of a double-sided material in it: such cloth lies in its own shadow
+  in patches. The skirt gets a lining of its own triangles, 4 mm inside, from the hem up.
+- At most 5,900 triangles with the lining (three quarters are asked for the outside; his has 5,036 with 905 of
+  lining, hers 5,575 with 1,280), one draw, less than the hand-built coat's 6,118.
+
+Its looks are explicit in `DYED` in `models/wear.rs`: `wear_coat-rain` and `wear_coat-parka` are the made coat
+with its picture in grey times a colour (rain half as rough and with half the relief, like oilcloth);
+`wear_coat-fur`, which is not in that list, is the hand-built coat in fur until a fur coat is made. The made coat's
+material is named `scan_…`, which the baker of worn things leaves alone, so the hand-built looks keep their baked
+picture. The folded coat on the ground and the sleeves one sees of oneself (`arms_sleeve_coat`) are still the
+hand-built coat's leather. Without the two files, or with `ASSETS_NO_MADE=1`, all four are the hand-built coat.
+
+What the figure has to look like, for this piece and the next: the same person as the made body, same height and
+stance, arms straight and well away from the body so that sleeves and trunk do not touch; the piece closed
+and belted, nothing flying, no hood up, no scarf; sleeves down to the wrists (hers end a hand above them, and the
+shirt shows); under it the body's own clothes in their colours, clearly other than the piece's (the roll-neck is
+found by its colour); no black holes and no pockets standing open painted on it; a collar that lies down.
+To try a piece without touching the shared folder, run the tool in a directory whose `assets/download` has links
+to everything in the real one and a `made` folder of its own with links to the groups plus the new files.
