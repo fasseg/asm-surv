@@ -586,3 +586,86 @@ fn town_keeps_its_shapes() {
         assert!(a.distance(c) < 1e-4 && b.distance(d) < 1e-4, "{name}: {a} .. {b} instead of {c} .. {d}");
     }
 }
+
+/// Colours a table of human.c gives, linear.
+fn tints(table: &str) -> Vec<glam::Vec3> {
+    let line = include_str!("../../../client/linux-x86_64/app/human.c").lines().find(|l| l.contains(table)).unwrap_or_else(|| panic!("human.c has no {table}"));
+    let values = line.split("0x").skip(1).map(|v| u32::from_str_radix(&v[..6], 16).expect("0xBBGGRR"));
+    values.map(|v| glam::Vec3::from([v, v >> 8, v >> 16].map(|c| (c & 255) as f32 / 255.0))).collect()
+}
+
+/// Mean colour of what a model shows on the bones that `on` names and where `side` likes the normal: linear, by area.
+fn shown(model: &str, mat: &str, on: &[&str], side: &dyn Fn(glam::Vec3, glam::Vec3) -> bool) -> glam::Vec3 {
+    let m = set().models.iter().find(|m| m.name == model).unwrap_or_else(|| panic!("no {model}"));
+    let bones = &set().skeletons[m.skeleton.expect("it has bones")].bones;
+    let (mut sum, mut area) = (glam::Vec3::ZERO, 0.0);
+    for p in m.parts.iter().filter(|p| Mat::get(p.mat).name.starts_with(mat)) {
+        let look = Mat::get(p.mat);
+        let picture = crate::tex::load(look.base.as_deref().expect("it has a picture")).expect("the picture is there");
+        let texel = |uv: glam::Vec2| {
+            let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+            let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+            glam::Vec3::from([0, 1, 2].map(|k| crate::tex::srgb_to_linear(f32::from(picture.pixels[i + k]) / 255.0)))
+        };
+        for t in p.mesh.idx.as_chunks::<3>().0 {
+            let v = t.map(|i| i as usize);
+            let there = |i: usize| {
+                let s = &p.mesh.skin[i];
+                let most = (0..4).max_by_key(|&k| s.weights[k]).expect("four");
+                on.iter().any(|n| bones[usize::from(s.bones[most])].name.starts_with(n))
+            };
+            if !v.iter().all(|&i| there(i) && side(p.mesh.pos[i], p.mesh.nrm[i])) {
+                continue;
+            }
+            let [a, b, c] = v.map(|i| p.mesh.pos[i]);
+            let size = (b - a).cross(c - a).length();
+            let [a, b, c] = v.map(|i| p.mesh.uv[i]);
+            let middle = (a + b + c) / 3.0;
+            sum += [middle, middle.lerp(a, 0.6), middle.lerp(b, 0.6), middle.lerp(c, 0.6)].map(texel).iter().sum::<glam::Vec3>() / 4.0 * size;
+            area += size;
+        }
+        sum *= glam::Vec3::from(look.tint);
+    }
+    assert!(area > 0.0, "{model} has no {mat} on {on:?}");
+    sum / area
+}
+
+/// What a player sees of himself is who the others see: the same skin and the same shirt after the game's tints.
+#[test]
+fn own_arms_are_the_bodys() {
+    let hand = ["hand", "thumb", "index", "middle", "ring", "little"];
+    let near = |a: glam::Vec3, b: glam::Vec3| (a / b).to_array().iter().all(|r| (0.93..1.07).contains(r));
+    set();
+    // The backs, which one has in view: palms differ less from tone to tone
+    let palms = [false, true].map(|right| chars::CAST.survivor.hand(right).palm);
+    let back = |p: glam::Vec3, n: glam::Vec3| n.dot(palms[usize::from(p.x > 0.0)]) < -0.3;
+    let palm = |p: glam::Vec3, n: glam::Vec3| n.dot(palms[usize::from(p.x > 0.0)]) > 0.3;
+    let own = |side: &dyn Fn(glam::Vec3, glam::Vec3) -> bool| shown("arms_first_person", "bake_arms_first_person", &hand, side);
+    let (own, inside) = (own(&back), own(&palm));
+    let skins = tints("u32 skin_tints[");
+    let mut wrong = Vec::new();
+    for (i, tint) in skins.iter().enumerate() {
+        let (who, tone) = (["man", "woman"][i / 3], i % 3);
+        let body = |side: &dyn Fn(glam::Vec3, glam::Vec3) -> bool| shown(&format!("char_{who}_0_{tone}"), &format!("skin_{who}_{tone}"), &hand, side);
+        let (body, other) = (body(&back), body(&palm));
+        println!("{who} {tone}: body {body:.3}, own {:.3}, right tint {:.3}; palms {other:.3}, own {:.3}", own * *tint, body / own, inside * *tint);
+        if !near(own * *tint, body) {
+            wrong.push(format!("{who} {tone}: {:.3} instead of {body:.3}", own * *tint));
+        }
+    }
+    // By this the game knows whether hers are sleeves or skin, `bare_arms` in hands.c
+    let far = |name: &str| set().models.iter().find(|m| m.name == name).expect("arms").bounds().1.x;
+    assert_eq!(far("arms_bare") > far("arms_sleeve_shirt") - 0.02, chars::made_player(true).is_some(), "her sleeves end {} m off, his {}", far("arms_bare"), far("arms_sleeve_shirt"));
+    let forearm = ["lower_arm", "twist"];
+    for woman in [false, true] {
+        if chars::made_player(woman).is_some() {
+            let (name, own) = if woman { ("char_woman_0_0", "arms_bare") } else { ("char_man_0_0", "arms_sleeve_shirt") };
+            let (body, sleeve) = (shown(name, "0_shirt", &forearm, &|_, _| true), shown(own, &format!("bake_{own}"), &forearm, &|_, _| true));
+            println!("{name}: shirt {body:.3}, own sleeve {sleeve:.3}");
+            if !near(sleeve, body) {
+                wrong.push(format!("{name}'s sleeve: {sleeve:.3} instead of {body:.3}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

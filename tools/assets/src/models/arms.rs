@@ -736,9 +736,9 @@ fn skin_paint(p: Vec3, n: Vec3) -> Touch {
             tint *= 1.0 - smooth(0.5, 0.72, hair) * 0.3 * rear;
         }
     }
-    // Dirt sits in the folds and where hands touch the ground.
+    // Dirt sits in the folds and where hands touch the ground, no more than on the hands others see
     let grime = smooth(-0.02, 0.62, fbm(p * 38.0, 4, 0, 41) + fbm(p * 210.0, 3, 0, 42) * 0.45);
-    let dirty = (groove * 0.85 + grime * 0.42).min(0.88);
+    let dirty = (groove * 0.6 + grime * 0.16).min(0.7);
     tint *= Vec3::ONE.lerp(vec3(0.4, 0.31, 0.24), dirty);
     rough += grime * 0.14 - (1.0 - grime) * 0.05 * smooth(-0.3, 0.4, blotch);
     // A few healed scratches
@@ -751,13 +751,17 @@ fn skin_paint(p: Vec3, n: Vec3) -> Touch {
 
 pub fn paint(name: &str) -> Option<(Paint, u64)> {
     let paint: Paint = match name {
+        n if long_sleeves(n) => {
+            let hem = if n == "arms_bare" { HER_HEM } else { HIS_CUFF };
+            Arc::new(move |p, _| jersey_paint(p, hem))
+        }
         "arms_first_person" | "arms_bare" => Arc::new(skin_paint),
         "arms_gloves" => Arc::new(|p, n| glove_paint(p, n, false)),
         "arms_gauntlets" => Arc::new(|p, n| glove_paint(p, n, true)),
         n if n.starts_with("arms_sleeve_") => Arc::new(sleeve_paint),
         _ => return None,
     };
-    Some((paint, 3))
+    Some((paint, 4))
 }
 
 /// Seams between the fingers, padded knuckles and creases.
@@ -802,6 +806,25 @@ fn sleeve_uv(p: Vec3) -> (f32, f32) {
     (q.dot(dir), q.dot(y).atan2(q.dot(x)))
 }
 
+/// Fine knit, plain and hardly used, with the hem sewn once around.
+fn jersey_paint(p: Vec3, hem: (f32, f32)) -> Touch {
+    let (s, a) = sleeve_uv(p);
+    let mut t = Touch { height: fbm(p * 60.0, 3, 0, 71) * 0.000_35, tint: Vec3::ONE, rough: 0.0 };
+    // Rows of loops along the arm, each a small V
+    let row = a * 0.045 / 0.0016;
+    let half = (row - row.floor() - 0.5).abs();
+    let loops = ((s / 0.0013 + half * 1.2) * TAU).sin() * 0.5 + 0.5;
+    let knit = (1.0 - (half * 2.0).powi(4)) * (0.55 + 0.45 * loops);
+    t.height += knit * 0.000_04;
+    t.tint *= 0.96 + 0.06 * knit;
+    let thread = bump(s - hem.1 + 0.003, 0.000_6) * smooth(-0.2, 0.2, (a * 0.045 * TAU / 0.0034).sin());
+    t.height += thread * 0.000_2 - bump(s - hem.1 + 0.003, 0.0014) * 0.000_25;
+    // A little dirt where the sleeve rubs
+    let grime = smooth(0.1, 0.6, fbm(p * 24.0, 4, 0, 72)) * 0.1 + smooth(0.05, hem.0, s) * 0.07;
+    t.tint *= Vec3::ONE.lerp(vec3(0.6, 0.53, 0.46), grime);
+    t
+}
+
 /// Seams with stitches and small wrinkles.
 fn sleeve_paint(p: Vec3, n: Vec3) -> Touch {
     let (s, a) = sleeve_uv(p);
@@ -829,22 +852,42 @@ fn sleeve_paint(p: Vec3, n: Vec3) -> Touch {
 
 /// Where the cuff starts and ends, metres from the wrist.
 const CUFF: (f32, f32) = (0.035, 0.078);
+/// The made shirts go on to the wrist: his has a cuff there, hers a narrow hem.
+const HIS_CUFF: (f32, f32) = (0.004, 0.044);
+const HER_HEM: (f32, f32) = (0.004, 0.018);
+/// Points around a sleeve, and rings to each of the four stretches of an arm.
+const FINE: (usize, usize) = (44, 19);
+
+/// Whether these are the sleeves of a made body: hers takes the place of the bare arms.
+fn long_sleeves(name: &str) -> bool {
+    match name {
+        "arms_sleeve_shirt" => crate::made::has("char_man"),
+        "arms_bare" => crate::made::has("char_woman"),
+        _ => false,
+    }
+}
 /// Where arms and sleeves end, as part of the way from elbow to shoulder. More would get before the eye.
 const SLEEVE: f32 = 0.55;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
+        // The made bodies wear long sleeves, she too. The game sees by its length that hers is one
+        "arms_sleeve_shirt" if long_sleeves(name) => sleeves(b, jersey(false), 0.0062, 0.0066, 0.62, HIS_CUFF, FINE),
+        // 4000 triangles, as many as her bare arms have
+        "arms_bare" if long_sleeves(name) => sleeves(b, jersey(true), 0.0068, 0.0066, 0.62, HER_HEM, (25, 9)),
         "arms_first_person" | "arms_bare" => {
             b.skeleton = Some(ARMS);
             let id = Mat::register(Mat {
                 name: "skin_arms".into(),
                 base: Some("file:makehuman_system/skins/young_caucasian_male/young_lightskinned_male_diffuse.png".into()),
-                tint: [0.62, 0.575, 0.54],
+                // As light as the lightest hands there are, his and hers: the game's tints only darken
+                tint: [0.85, 0.8, 0.861],
                 metallic: 0.0,
                 rough: 0.74,
                 ..Mat::default()
             });
             b.mat_id(id);
+            baked(name, cooker::pak::FLAG_SKIN);
             if name == "arms_first_person" {
                 b.add_raw(simplify(&CAST.survivor.arm_skin(1, &|p| sleeve_uv(p).0 < CUFF.1 + 0.045), 14000));
             } else {
@@ -873,22 +916,37 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 m.pos[i] += m.nrm[i] * (if heavy { 0.0026 } else { 0.0016 } + loose);
             }
             let bind = m.pos.clone();
-            m.uv = bind.iter().zip(&m.nrm).map(|(p, n)| crate::mb::planar_uv(*p, *n)).collect();
+            // Grain and stitches as small as on the gloves others see
+            m.uv = bind.iter().zip(&m.nrm).map(|(p, n)| crate::mb::planar_uv(*p, *n) * 1.9).collect();
             b.add_raw(simplify(&m, 13000));
             if heavy {
                 plates(b);
             }
         }
-        "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0),
-        "arms_sleeve_coat" => sleeves(b, "leather_tan", 0.0105, 0.0085, 0.75),
-        "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6),
+        "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0, CUFF, FINE),
+        "arms_sleeve_coat" => sleeves(b, "leather_tan", 0.0105, 0.0085, 0.75, CUFF, FINE),
+        "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6, CUFF, FINE),
         "arms_sleeve_exo" => {
-            sleeves(b, "neoprene", 0.005, 0.0012, 1.4);
+            sleeves(b, "neoprene", 0.005, 0.0012, 1.4, CUFF, FINE);
             bracers(b);
         }
         _ => return false,
     }
     true
+}
+
+/// Names the material that `worn::bake` paints for this model before it does: the first to take a name keeps
+/// it, and only so it gets flags, like the one that lights it as skin.
+fn baked(name: &str, flags: u32) {
+    let key = |map: &str| Some(format!("worn:{name}:{map}"));
+    Mat::register(Mat { name: format!("bake_{name}"), base: key("diff"), mr: key("arm"), normal: key("nor"), plant: flags, ..Mat::default() });
+}
+
+/// The shirt the made players wear, in a light grey for the game's tint: his is warm, hers lighter and cool.
+fn jersey(woman: bool) -> &'static str {
+    let (name, tint) = if woman { ("cotton_jersey_w", [0.58, 0.58, 0.62]) } else { ("cotton_jersey", [0.405, 0.367, 0.367]) };
+    Mat::register(Mat { name: name.into(), tint, metallic: 0.0, rough: 0.9, ..Mat::default() });
+    name
 }
 
 /// Metal over the back of the hand and the first finger bones.
@@ -937,7 +995,8 @@ fn bracers(b: &mut B) {
         b.bone(Some(s.find(&format!("twist{side}")) as u32));
         b.at(q, |b| {
             let ring = |z: f32, r: f32| -> Vec<Vec3> {
-                (0..=14).map(|i| (i as f32 / 14.0 - 0.5) * 3.5).map(|a| vec3(a.sin() * r * 1.05, a.cos() * r, z)).collect()
+                // This way round the faces look outwards
+                (0..=14).map(|i| (0.5 - i as f32 / 14.0) * 3.5).map(|a| vec3(a.sin() * r * 1.05, a.cos() * r, z)).collect()
             };
             let inner = |z: f32, r: f32| ring(z, r).into_iter().rev().collect::<Vec<_>>();
             let shell: Vec<Vec<Vec3>> = [(-0.07, 0.041, 0.037), (-0.064, 0.045, 0.037), (0.06, 0.056, 0.047), (0.066, 0.053, 0.047)]
@@ -953,7 +1012,7 @@ fn bracers(b: &mut B) {
 }
 
 /// Cloth from above the elbow to a folded cuff, with creases where it is pushed together.
-fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
+fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32), (seg, steps): (usize, usize)) {
     b.skeleton = Some(ARMS);
     b.mat(mat);
     let h = &CAST.survivor;
@@ -963,16 +1022,16 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
     for (right, side) in [(false, "_l"), (true, "_r")] {
         let m = &HANDS[usize::from(right)];
         let shoulder = Vec3::from(world[s.find(&format!("upper_arm{side}"))].translation);
-        let path = spline(&[m.elbow.lerp(shoulder, SLEEVE), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * CUFF.0], 19);
+        let path = spline(&[m.elbow.lerp(shoulder, SLEEVE), m.elbow.lerp(shoulder, 0.22), m.elbow.lerp(m.wrist, 0.1), m.elbow.lerp(m.wrist, 0.5), m.wrist + (m.elbow - m.wrist).normalize() * hem.0], steps as u32);
         let total: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
-        let seg = 44;
         // Skin radius by station and angle
         let frame = |i: usize| {
             let dir = (path[(i + 1).min(path.len() - 1)] - path[i.saturating_sub(1)]).normalize();
             let x = m.up.reject_from(dir).normalize();
             (dir, x, dir.cross(x))
         };
-        let near: Vec<Vec3> = skin.pos.iter().copied().filter(|p| (p.x > 0.0) == right).collect();
+        // Without the hand: its thumb would hold the end of a sleeve wide open
+        let near: Vec<Vec3> = skin.pos.iter().copied().filter(|p| (p.x > 0.0) == right && sleeve_uv(*p).0 > 0.0).collect();
         let radius = |i: usize, a: f32| {
             let (dir, x, y) = frame(i);
             let way = x * a.cos() + y * a.sin();
@@ -983,7 +1042,9 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
                 .map(|q| q.reject_from(dir).length())
                 .fold(0.02f32, f32::max)
         };
-        let length = CUFF.1 - CUFF.0;
+        let length = hem.1 - hem.0;
+        // How much the doubled cloth stands out
+        let thick = length * 0.128;
         let mut rings: Vec<Vec<Vec3>> = Vec::new();
         let mut done = 0.0;
         let coarse: Vec<Vec<f32>> = (0..path.len()).map(|i| (0..seg).map(|k| radius(i, k as f32 / seg as f32 * TAU)).collect()).collect();
@@ -1012,7 +1073,7 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
                 // Sharp crests, round valleys
                 let crease = (1.0 - noise(q + vec3(0.0, 0.0, skew + a.sin() * 0.7), 0, 83 + u32::from(right)).abs() * 1.9).max(-0.4);
                 let crease = crease * crease.abs();
-                let r = at(i, k) + gap + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * 0.0055;
+                let r = at(i, k) + gap + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * thick;
                 path[i] + (x * a.cos() + y * a.sin()) * r
             });
             rings.push(ring.collect());
@@ -1021,9 +1082,20 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32) {
         let last = rings.len() - 1;
         let (dir, ..) = frame(last);
         let c = path[last];
-        for (k, back) in [(0.97, -0.0014), (0.9, -0.0005), (0.86, 0.006), (0.84, 0.03)] {
-            let ring = rings[last].iter().map(|p| c + (*p - c) * k - dir * back).collect();
+        if hem.0 < CUFF.0 {
+            // Around the wrist one sees far into it: the inside follows the outside and closes on the arm
+            for (i, thin, out) in [(last, 0.0008, 0.0008), (last, 0.0024, 0.0002), (last - steps / 9, 0.003, 0.0)] {
+                let ring = rings[i].iter().map(|p| *p - (*p - path[i]).normalize_or(Vec3::ZERO) * thin + dir * out).collect();
+                rings.push(ring);
+            }
+            let i = last - steps / 9 * 2;
+            let ring = (0..seg).map(|k| path[i] + (rings[i][k] - path[i]).normalize_or(Vec3::ZERO) * (at(i, k) - 0.005)).collect();
             rings.push(ring);
+        } else {
+            for (k, back) in [(0.97, -0.0014), (0.9, -0.0005), (0.86, 0.006), (0.84, 0.03)] {
+                let ring = rings[last].iter().map(|p| c + (*p - c) * k - dir * back).collect();
+                rings.push(ring);
+            }
         }
         let mut cloth: MeshData = loft_mesh(&rings, true, false, 75.0);
         let outward = (cloth.pos[0] - path[0]).dot(cloth.nrm[0]) > 0.0;

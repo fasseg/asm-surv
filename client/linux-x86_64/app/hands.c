@@ -30,6 +30,7 @@ static struct {
     vec3 tip; int tip_shown;
     bone_pose bind[MAX_BONES_PER_RIG];
     int root, bone_l[5], bone_r[5];                         /* upper arm, lower arm, twist, hand, grip */
+    int bare;                                               /* she wears no long sleeves */
 } h;
 
 void hands_hide(void) {
@@ -86,12 +87,19 @@ static void take(const sim *s, int item) {
     if (h.thing.tip.x > 0 && d->ammo != NONE16) h.round = vis_create_content(s->c->items[d->ammo].model, v3(0, -1000, 0), 0, 1, TINT_INDOOR);
 }
 
+/* "arms_bare" is what she wears on her arms. Her made body has long sleeves, and then it is one, as long as his; on the old
+   body it is skin and ends well before the hand */
+static int bare_arms(void) {
+    const int hers = assets_model("arms_bare"), his = assets_model("arms_sleeve_shirt");
+    return hers >= 0 && his >= 0 && g_assets.models[hers].bounds_max[0] < g_assets.models[his].bounds_max[0] - 0.02f;
+}
+
 static void dress(const player *p, const content *c) {
     static const struct { const char *worn, *arms; int hand; } covers[] = { { "wear_coat", "arms_sleeve_coat", 0 }, { "wear_hazmat", "arms_sleeve_hazmat", 0 }, { "wear_exosuit", "arms_sleeve_exo", 0 },
         { "wear_gloves", "arms_gloves", 1 }, { "wear_gauntlets", "arms_gauntlets", 1 } };
     const look_parts l = look_of(p->look);
     static char arms[2][40];                                   /* in the style of the garment, like coat-fur */
-    const char *sleeve = l.woman ? "arms_bare" : "arms_sleeve_shirt", *glove = 0;             /* she wears short sleeves */
+    const char *sleeve = l.woman ? "arms_bare" : "arms_sleeve_shirt", *glove = 0;
     for (int i = 0; i < WEAR_COUNT; i++) {
         if (stack_empty(&p->worn[i])) continue;
         const int m = c->items[p->worn[i].item].model;
@@ -104,11 +112,16 @@ static void dress(const player *p, const content *c) {
             *(hand ? &glove : &sleeve) = arms[hand];
         }
     }
+    /* That suit has rubber gloves of its own: the leather ones, tinted from its brown to the dark grey of rubber */
+    const int rubber = !glove && !strncmp(sleeve, "arms_sleeve_hazmat", 18);
+    if (rubber) glove = "arms_gloves";
     const int want = assets_model(sleeve), hand = glove ? assets_model(glove) : -1;
     if (want != h.sleeve_model) { rig_free(&h.sleeve); h.sleeve_model = want; if (want >= 0) rig_create(&h.sleeve, want, TINT_INDOOR); }
     vis_tint(&h.arms.v, look_skin_tint(l));
-    vis_tint(&h.sleeve.v, !strcmp(sleeve, "arms_bare") ? look_skin_tint(l) : !strcmp(sleeve, "arms_sleeve_shirt") ? look_shirt_tint(l) : TINT_INDOOR);
+    const int hers = !strcmp(sleeve, "arms_bare");
+    vis_tint(&h.sleeve.v, hers && h.bare ? look_skin_tint(l) : hers || !strcmp(sleeve, "arms_sleeve_shirt") ? look_shirt_tint(l) : TINT_INDOOR);
     if (hand != h.glove_model) { rig_free(&h.glove); h.glove_model = hand; if (hand >= 0) rig_create(&h.glove, hand, TINT_INDOOR); }
+    vis_tint(&h.glove.v, rubber ? TINT_INDOOR & 0xff8a54 : TINT_INDOOR);
 }
 
 static int prepare(void) {
@@ -119,6 +132,7 @@ static int prepare(void) {
     h.skeleton = g_assets.models[model].skeleton;
     if (h.skeleton < 0) return 0;
     pose_sample(h.skeleton, 0, 0, h.bind);
+    h.bare = bare_arms();
     static const char *const names[] = { "upper_arm", "lower_arm", "twist", "hand", "grip" };
     for (int i = 0; i < 5; i++) for (int right = 0; right < 2; right++) {
         char name[24];

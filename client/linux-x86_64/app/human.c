@@ -34,7 +34,7 @@ static const u32 eye_tints[] = { 0x060b1a, 0x0b1b38, 0x1a363d, 0x544738 };      
 static const u8 hair_of[LOOK_SKINS][LOOK_HAIR_TINTS] = { { 0, 1, 2, 3, 4, 5 }, { 0, 1, 0, 2, 1, 5 }, { 0, 1, 0, 0, 1, 5 } };
 static const u8 eyes_of[LOOK_SKINS][LOOK_EYES] = { { 1, 3, 2, 0 }, { 0, 1, 0, 2 }, { 0, 0, 1, 0 } };
 static const u32 shirt_tints[LOOK_SHIRTS] = { 0x2b1f1a, 0x475459, 0x12174d, 0x17291f, 0x2e5473, 0x171717, 0x38331a, 0x1a263d };
-static const u32 skin_tints[2][LOOK_SKINS] = { { 0xffffff, 0x8f9694, 0x292f3b }, { 0xcac2ae, 0xbfcfc4, 0x242830 } };  /* of the arms, against the light man's */
+static const u32 skin_tints[2][LOOK_SKINS] = { { 0xe6ffff, 0x7a9192, 0x2c383f }, { 0xfbf9c6, 0xdef9da, 0x292c2b } };  /* of one's own arms: the backs of the hands are the body's, a test of the assets tool compares them */
 enum { PART_SHIRT, PART_IRIS, PART_FACE_HAIR, PART_EYES, PART_TEETH, PART_TONGUE, PART_MOUTH, PART_SHOES };   /* of char_man_* and char_woman_*, see FORMAT.md */
 
 static u32 hair_color(look_parts l) { return 0x80000000u | hair_tints[hair_of[l.skin][l.hair_tint]]; }
