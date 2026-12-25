@@ -398,3 +398,40 @@ always are. The game leaves the made body's own boots out under worn ones; its t
 
 What a figure for boots has to look like: trousers of another colour than the cuff, tucked in, legs apart; a cuff with a
 level edge; laces and straps that lie on the shaft, bows stand off as loops of a few triangles.
+
+### Hard pieces cut out of a made figure: the armour
+
+One armoured figure for him and one for her carry both pieces. It lies in `made/clothes/` once for each, brought in
+with `ingest-body`: `wear_plate_armor.glb` and `wear_plate_armor_w.glb` (breastplate and back plate with their
+straps, shoulder plates, forearm guards), `wear_leg_armor.glb` and `wear_leg_armor_w.glb` (knee caps, shin guards,
+the straps around the thighs). `made_armor` in `models/wear/armor.rs` cuts them out; its list `MADE` names them with
+their triangles. Their looks (`-composite`, `-combat`, `-exo`), and all of it without the files or with
+`ASSETS_NO_MADE=1`, are the hand-built armour. So are the looks of the folded leg armour (`armor::folded`); the plain
+folded one is the made one.
+
+Steel does not bend, so nothing of it is laid on our body point by point as cloth is:
+
+- **Taken where the figure stood** (`body::Stood`): the figure with its arms spread, only what one sees from outside,
+  at full detail, with no weights.
+- **Cut by colour**, by a table (`COLOURS`): steel and leather stay; shirt, trousers, skin and boots go. Both figures
+  have the same colours within a few hundredths. Another figure's have to be measured first. Triangles in which armour ends
+  are divided twice, so that a rim follows the picture; rims are evened out; what is thinner than 1 cm goes (the
+  brown edge of a boot), gaps under 4 cm² are closed and take the colour of the steel beside them (`stained`).
+- **Taken apart** (`parted`): the shoulder plates touch the straps of the breastplate, a strap above the knee touches
+  the knee cap. They move on their own.
+- **Brought over as a whole** (`placed`). The trunk goes as the vests do, a stretch, a lean and a widening, and leans
+  with the four bones of the spine by height alone, so that front and back stay parallel. A shoulder plate hangs on the
+  upper arm, turned 0.4 of the way from the spread arm to the resting one: turned all the way it slides off the
+  shoulder. Forearm guards, thigh straps and shin guards with their knee caps hang on their one bone and are laid off
+  the clothes by a cone's six numbers (`around`: wider, wider to one end, moved, tilted), so that nine tenths of them
+  are clear. Shin guards aim at 3 cm off the trousers, for a worn boot's shaft; about a tenth of their points lie closer.
+  The leg armour is not clean yet: scraps of the thigh straps stand in the air, more so on the folded pair. Without its
+  files in the set it stays hand-built.
+- **Open behind**: his shin guards end 3 cm behind the middle of the shin. On the figure their straps go on around a
+  tall boot and would stand in the air.
+- **Walls and lining**: 5 mm at every rim, and the inner side of the plate's own triangles. Whole for the small plates,
+  one looks into them when an arm goes up; trunk and shin guards get what is left, from the rims inwards.
+- One draw, one-sided, 5,000 triangles for the plate armour, 3,000 for the leg armour.
+
+What such a figure has to look like: every plate named with its place and clearly apart from the next; steel grey
+and matte, leather dark brown, the shirt nearly white, trousers khaki, boots black; no plates on the thighs.

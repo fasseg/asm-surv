@@ -15,7 +15,7 @@ use crate::scan::simplify;
 
 /// The armour that can be made, by the names of the models, and how many triangles each may have, walls and lining
 /// counted. Her figures have `_w` after them. A look of them (`wear_plate_armor-composite`) is hand-built.
-pub const MADE: [(&str, usize); 1] = [("wear_plate_armor", 5000)];
+pub const MADE: [(&str, usize); 2] = [("wear_plate_armor", 5000), ("wear_leg_armor", 3000)];
 
 /// Whether this model can be made.
 pub fn can(name: &str) -> bool {

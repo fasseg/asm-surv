@@ -1009,7 +1009,11 @@ fn the_boots_are_what_they_say() {
 fn the_armour_is_what_it_says() {
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
     let materials = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
-    for (piece, most, looks) in [("wear_plate_armor", 5000, &["-composite"][..])] {
+    for look in ["-combat", "-exo"] {
+        let own = materials(&format!("fold_leg_armor{look}"));
+        assert!(own.iter().all(|key| !key.starts_with("made:")), "fold_leg_armor{look}: {own:?}");
+    }
+    for (piece, most, looks) in [("wear_plate_armor", 5000, &["-composite"][..]), ("wear_leg_armor", 3000, &["-combat", "-exo"][..])] {
         for sex in ["", "_w"] {
             let file = format!("{piece}{sex}");
             let (m, made) = (model(&file), crate::made::has(&file));
