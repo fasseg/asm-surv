@@ -145,6 +145,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "purifier" => purifier(b),
         "air_filter" if made("air_filter") => air_filter_made(b),
         "air_filter" => air_filter(b),
+        "turret_gun" if made("turret_gun") => turret_gun_made(b),
         "turret_gun" => turret(b, false),
         "turret_laser" => turret(b, true),
         "chest_wood" if made("chest_wood") => {
@@ -182,6 +183,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "farm_plot" => farm_plot(b),
         "alarm" if made("alarm") => alarm_made(b),
         "alarm" => alarm(b),
+        "shield_generator" if made("shield_generator") => shield_generator_made(b),
         "shield_generator" => shield_generator(b),
         "climate_core" => climate_core(b),
         "spike_trap" => spike_trap(b),
@@ -1949,6 +1951,15 @@ fn air_filter(b: &mut B) {
 
 // --- defence -------------------------------------------------------------------------------
 
+/// Stand, gun and ammunition boxes are made; the eye with its lamp, the antenna and the hazard strip are added.
+fn turret_gun_made(b: &mut B) {
+    b.scan_fit("turret_gun", &[], 8800, ry(180.0), vec3(0.0, 0.585, -0.091), vec3(0.39, 0.585, 0.515));
+    b.mat("lens").cyl(vec3(0.016, 1.115, 0.03), vec3(0.016, 1.115, 0.014), 0.022, 0.02, 14);
+    b.mat("glow_green").sphere(vec3(0.045, 1.14, 0.029), Vec3::splat(0.008), 8);
+    b.mat("steel_dark").cyl(vec3(0.02, 1.16, 0.15), vec3(0.02, 1.35, 0.17), 0.003, 0.002, 5);
+    hazard_strip(b, t(0.1, 0.88, 0.4205), 0.045, 0.018);
+}
+
 fn turret(b: &mut B, laser: bool) {
     let (skin, trim) = if laser { ("composite_white", "composite_dark") } else { ("paint_olive", "steel_dark") };
     b.mat(trim);
@@ -2083,6 +2094,27 @@ fn switch_box(b: &mut B) {
         sign(b, t(0.0, 0.07, 0.0365), 0.06, 0.03, "danger");
         b.mat("steel_dark").cyl(vec3(-0.06, 0.38, -0.03), vec3(-0.06, 0.4, -0.03), 0.018, 0.018, 10).cyl(vec3(0.06, 0.38, -0.03), vec3(0.06, 0.4, -0.03), 0.018, 0.018, 10);
     });
+}
+
+/// Base, coil, socket and fins are made; the glowing ball in its rings, the light strips, the screen and the antenna are added.
+fn shield_generator_made(b: &mut B) {
+    // The file has 8,593 triangles, all are used: with fewer the smooth fins tear
+    b.scan_fit("shield_generator", &[], 8600, ry(-90.0), vec3(0.0, 1.0, 0.0), vec3(0.78, 1.0, 0.78));
+    // Along the crease of each fin; they do not stand at even angles
+    b.mat("glow_cyan");
+    for a in [30.0f32, 150.0, 208.0, 330.0] {
+        let d = vec3(a.to_radians().cos(), 0.0, a.to_radians().sin());
+        let path = [(0.785f32, 0.5f32), (0.822, 0.7), (0.85, 0.95), (0.832, 1.2), (0.79, 1.4)].map(|(r, y)| d * r + Vec3::Y * y);
+        b.tube(&path, 0.011, 6);
+    }
+    b.mat("composite_dark").lathe(&[(0.09, 1.7), (0.11, 1.78), (0.16, 1.85), (0.12, 1.85), (0.0, 1.8)], 20, TAU);
+    b.mat("glow_blue").sphere(vec3(0.0, 1.98, 0.0), Vec3::splat(0.17), 20);
+    b.mat("steel_dark");
+    for a in [Vec3::X, Vec3::Z, vec3(1.0, 1.0, 0.4)] {
+        b.torus(vec3(0.0, 1.98, 0.0), a, 0.24, 0.012, 28, 5);
+    }
+    b.cyl(vec3(0.0, 2.21, 0.0), vec3(0.0, 2.36, 0.0), 0.014, 0.006, 8);
+    monitor(b, t(0.005, 0.338, 0.556) * rx(-34.0), 0.18, 0.09, 6, "composite_dark");
 }
 
 fn shield_generator(b: &mut B) {
