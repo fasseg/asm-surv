@@ -1117,7 +1117,8 @@ static void loose_frame(const sim *s, float alpha, float dt) {
         if (!shots[i].count && model >= 0) { shots[i] = vis_create_content(model, pos, 0, 1, TINT_DEFAULT); shot_kind[i] = p->kind; }
         if (shots[i].count) {
             const float flat = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
-            const quat q = flat + fabsf(p->vel.y) > 0.1f ? missile_faces(p->vel) : quat_yaw((float)i);
+            const quat faces = flat + fabsf(p->vel.y) > 0.1f ? missile_faces(p->vel) : quat_yaw((float)i);
+            const quat q = p->kind == PROJ_ROCKET ? quat_mul(faces, quat_yaw(PI_F / 2)) : faces;     /* its model lies along +x, as in the hand */
             /* What leaves the own hand must not fill the view */
             const int thrown = missile || p->kind == PROJ_ROCKET || p->kind == PROJ_GRENADE || p->kind == PROJ_MOLOTOV || p->kind == PROJ_MINE;
             const float near = thrown && !g.third_person && p->from_player && who == g.me && flat > 0.1f ? smoothf(0.4f, 1.5f, v3_dist(pos, player_eye(s, g.me))) : 1;
