@@ -207,6 +207,17 @@ are fitted to its clothes by three rules, and nothing else knows of it:
 - `as_high` leaves alone what lies beside a rim of her clothes and not over them: a glove before a cuff went
   into her hand by the length his hand is longer.
 
+Made masks, helmets and packs (group `gear`) are hard, hang on one bone and are placed in `made_piece`; only their
+straps are hand-built and follow the body. What had to be known for three of them:
+
+- `wear_gasmask_two` is the gas mask with a filter at each cheek, as the hand-built one has. It is worn in place of
+  `wear_gasmask` when it is there, but `wear_gasmask` has to be there too: that file says the piece is a made one.
+  The two sit differently on the face. Filters with grooved faces became tangles; with plain discs they stay round.
+- `wear_backpack_small-basket`: ask for broad flat strips pressed edge to edge, and for the broad side facing the
+  camera. An open weave is a torn mesh. Its colour came out orange, hence its `gain`.
+- `wear_jetpack_frame` (the servo carry frame) is a flat motor unit in a steel tube. Its two orange cylinders are
+  open towards the back in the file, so a hand-built one stands in each.
+
 The exosuit hides the made boots as the hazmat suit does (`shod` in `leave_out`, human.c): both have boots of
 their own. `assets preview` leaves out the same parts as the game when a figure wears something.
 

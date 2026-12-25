@@ -113,6 +113,12 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_helmet_combat-lamp" => {
             on("head", name, 4400, ry(180.0), c + vec3(0.0, 0.093, -0.012), vec3(0.262, 0.19, 0.325));
         }
+        // With two cheek filters, as the hand-built one has. A file of its own, for it sits differently
+        "wear_gasmask" if has("wear_gasmask_two") => {
+            let turn = ry(180.0) * Affine3A::from_scale(Vec3::splat(0.92));
+            at_eyes(b, h, "wear_gasmask_two", 5000, turn, vec3(0.0, 0.037, 0.06), -0.16, vec2(1.12, 1.1), 0.12);
+            mask_straps(b, h);
+        }
         // Leans back in its file. The middle between the eyes is put before those of the face.
         "wear_gasmask" => {
             at_eyes(b, h, name, 4400, ry(180.0) * rx(23.0), vec3(0.0, 0.042, -0.015), -0.162, vec2(1.2, 1.15), 0.12);
@@ -161,6 +167,19 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         // Packs hang on the chest bone, their middle this far above its joint and their inner side on his back
         "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
         "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
+        "wear_backpack_small-basket" => made_pack(b, h, name, 4500, vec3(0.32, 0.4, 0.2), 0.01, 0.0, "rope"),
+        "wear_jetpack_frame" => {
+            made_pack(b, h, name, 5500, vec3(0.42, 0.53, 0.16), 0.03, 0.006, "canvas_grey");
+            fitted(b, h, "canvas_grey", waist_band(h, joint(h, "spine").y, 0.012, 0.045));
+            // The file's cylinders are open towards his back
+            let c = pack_place(h) + vec3(0.0, 0.009, 0.094);
+            on_bone(b, h, "chest", |b| {
+                b.mat("paint_orange");
+                for x in [-0.185f32, 0.185] {
+                    b.cyl(c + vec3(x, -0.15, 0.0), c + vec3(x, 0.15, 0.0), 0.018, 0.018, 14);
+                }
+            });
+        }
         "wear_coat" => made_coat(b, h, name, None),
         // A coat with a figure of its own; without it, that look is the hand-built coat (`restyle`)
         _ if coat::MADE.contains(&name) => coat::made_fur(b, h, name),
@@ -235,6 +254,7 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
         Some((base, _)) if has(base) => match base {
             "wear_helmet_scrap" => &[("made_wear_helmet_scrap", "")],
             "wear_helmet_combat" => &[("made_wear_helmet_combat", "")],
+            "wear_gasmask" if has("wear_gasmask_two") => &[("made_wear_gasmask_two", "")],
             "wear_gasmask" => &[("made_wear_gasmask", "")],
             "wear_goggles" => &[("made_wear_goggles", "")],
             // The folded coat takes these, and the hand-built coat that a look of the made one may be (`DYED`)
