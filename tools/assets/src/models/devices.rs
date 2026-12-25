@@ -118,11 +118,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.mat("planks").bx([-0.66, 0.0, -0.42], [0.66, 0.06, -0.14], 0.01).bx([-0.66, 0.0, 0.14], [0.66, 0.06, 0.42], 0.01);
         }
         "reactor" => reactor(b),
+        "battery" if made("battery") => battery_made(b),
         "battery" => battery(b),
+        "battery_large" if made("battery_large") => battery_large_made(b),
         "battery_large" => battery_large(b),
         "lamp_oil" => lamp_oil(b),
         "lamp_wall" => lamp_wall(b),
         "flood_light" => flood_light(b),
+        "heater" if made("heater") => heater_made(b),
         "heater" => heater(b),
         "cooler" => cooler(b),
         "water_pump" if made("water_pump") => {
@@ -140,6 +143,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             monitor(b, t(-0.27, 0.205, 0.066), 0.075, 0.038, 2, "plastic_black");
         }
         "purifier" => purifier(b),
+        "air_filter" if made("air_filter") => air_filter_made(b),
         "air_filter" => air_filter(b),
         "turret_gun" => turret(b, false),
         "turret_laser" => turret(b, true),
@@ -1547,6 +1551,18 @@ fn reactor(b: &mut B) {
     });
 }
 
+/// Rack and batteries are made; the charge controller with its lamp hangs on the back sheet.
+fn battery_made(b: &mut B) {
+    b.scan_fit("battery", &[], 10500, ry(0.0), vec3(0.0, 0.4, 0.0), vec3(0.39, 0.4, 0.28));
+    b.at(t(0.13, 0.7, -0.19), |b| {
+        b.mat("plastic_olive").bx([-0.1, -0.03, -0.04], [0.1, 0.07, 0.03], 0.008);
+        gauge(b, t(-0.045, 0.02, 0.031), 0.028);
+        b.mat("glow_green").cube(vec3(0.05, 0.035, 0.032), vec3(0.008, 0.008, 0.003), 0.0);
+        b.mat("plastic_black").cyl(vec3(0.05, 0.0, 0.03), vec3(0.05, 0.0, 0.042), 0.011, 0.01, 10);
+    });
+    hoses(b, "plastic_red", &[&[vec3(0.2, 0.68, -0.18), vec3(0.24, 0.65, -0.17), vec3(0.3, 0.7, -0.08), vec3(0.31, 0.65, 0.0)]], 0.006);
+}
+
 fn battery(b: &mut B) {
     // Six car batteries on a rack
     b.mat("rust_dark");
@@ -1578,6 +1594,22 @@ fn battery(b: &mut B) {
         b.mat("glow_green").cube(vec3(0.05, 0.05, 0.082), vec3(0.008, 0.008, 0.003), 0.0);
     });
     hoses(b, "plastic_red", &[&[vec3(0.3, 0.72, 0.13), vec3(0.37, 0.76, 0.16), vec3(0.16, 0.77, 0.05)]], 0.008);
+}
+
+/// The cabinet is made; its screen and the level lights of the drawers are added.
+fn battery_large_made(b: &mut B) {
+    b.scan_fit("battery_large", &[], 9000, ry(0.0), vec3(0.0, 0.95, -0.015), vec3(0.62, 0.95, 0.425));
+    for i in 0..5 {
+        let y = 0.17 + 0.282 * i as f32;
+        for (k, x) in [-0.374f32, 0.0, 0.374].into_iter().enumerate() {
+            b.mat("composite_dark").bx([x - 0.1, y - 0.028, 0.355], [x + 0.1, y + 0.028, 0.376], 0.004);
+            for j in 0..5 {
+                b.mat(if j < 4 - (i + k) % 3 { "glow_cyan" } else { "plastic_black" }).cube(vec3(x - 0.076 + 0.038 * j as f32, y, 0.376), vec3(0.012, 0.018, 0.003), 0.0);
+            }
+        }
+    }
+    monitor(b, t(-0.367, 1.652, 0.378), 0.085, 0.064, 6, "composite_dark");
+    sign(b, t(0.0, 1.65, 0.374), 0.09, 0.045, "danger");
 }
 
 fn battery_large(b: &mut B) {
@@ -1671,6 +1703,27 @@ fn flood_light(b: &mut B) {
 }
 
 // --- air and water -------------------------------------------------------------------------
+
+/// Case, reflector and handle are made; glowing rods and guard wires stand before the reflector.
+fn heater_made(b: &mut B) {
+    b.scan_fit("heater", &[], 6000, ry(180.0), vec3(0.0, 0.46, -0.021), vec3(0.4, 0.46, 0.169));
+    for i in 0..4 {
+        let y = 0.265 + 0.127 * i as f32;
+        b.mat("glow_orange").cyl(vec3(-0.285, y, 0.14), vec3(0.285, y, 0.14), 0.014, 0.014, 10);
+        b.mat("ceramic").cyl(vec3(-0.312, y, 0.14), vec3(-0.285, y, 0.14), 0.022, 0.022, 10).cyl(vec3(0.285, y, 0.14), vec3(0.312, y, 0.14), 0.022, 0.022, 10);
+        b.mat("steel_dark").cyl(vec3(-0.3, y, 0.1), vec3(-0.3, y, 0.14), 0.008, 0.008, 6).cyl(vec3(0.3, y, 0.1), vec3(0.3, y, 0.14), 0.008, 0.008, 6);
+    }
+    b.mat("steel_dark");
+    for i in 0..15 {
+        let x = -0.35 + 0.05 * i as f32;
+        b.tube(&[vec3(x, 0.17, 0.11), vec3(x, 0.19, 0.18), vec3(x, 0.73, 0.18), vec3(x, 0.75, 0.11)], 0.003, 4);
+    }
+    for y in [0.3f32, 0.46, 0.62] {
+        b.cyl(vec3(-0.36, y, 0.183), vec3(0.36, y, 0.183), 0.003, 0.003, 4);
+    }
+    b.mat("glow_red").cube(vec3(0.3, 0.77, 0.113), vec3(0.006, 0.006, 0.004), 0.0);
+    sign(b, t(-0.25, 0.772, 0.1165), 0.04, 0.02, "danger");
+}
 
 fn heater(b: &mut B) {
     b.mat("paint_grey").bx([-0.4, 0.1, -0.16], [0.4, 0.86, 0.1], 0.03);
@@ -1853,6 +1906,18 @@ fn purifier(b: &mut B) {
     valve(b, vec3(0.42, 0.6, 0.1), Vec3::X, 0.05);
     b.mat("brass").cyl(vec3(0.18, 0.2, 0.19), vec3(0.18, 0.2, 0.27), 0.016, 0.016, 10).cyl(vec3(0.18, 0.21, 0.26), vec3(0.18, 0.14, 0.285), 0.013, 0.012, 8);
     hoses(b, "plastic_blue", &[&[vec3(-0.29, 0.88, 0.12), vec3(-0.3, 0.8, 0.0), vec3(-0.05, 0.78, -0.25), vec3(0.18, 0.77, -0.02)]], 0.016);
+}
+
+/// The cabinet is made, its better side to the front; fan, lamp and knob are added.
+fn air_filter_made(b: &mut B) {
+    b.scan_fit("air_filter", &[], 9000, ry(180.0), vec3(0.0, 0.8, 0.005), vec3(0.51, 0.8, 0.37));
+    // The opening is a little higher than wide
+    fan(b, t(0.0, 1.06, 0.362) * Affine3A::from_scale(vec3(1.0, 1.17, 1.0)), 0.185);
+    b.at(t(0.36, 0.71, 0.364), |b| {
+        b.mat("glow_green").cube(vec3(0.0, 0.0, 0.004), vec3(0.01, 0.01, 0.006), 0.0);
+        b.mat("plastic_black").cyl(vec3(-0.06, 0.0, -0.005), vec3(-0.06, 0.0, 0.014), 0.018, 0.015, 12);
+    });
+    sign(b, t(-0.32, 0.71, 0.367), 0.1, 0.025, "atlas");
 }
 
 fn air_filter(b: &mut B) {
