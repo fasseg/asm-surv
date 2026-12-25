@@ -72,6 +72,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "chem_lab" => chem_lab(b),
         "electronics_bench" if made("electronics_bench") => electronics_bench_made(b),
         "electronics_bench" => electronics_bench(b),
+        "fabricator" if made("fabricator") => fabricator_made(b),
         "fabricator" => fabricator(b),
         "assembler" => assembler(b),
         "research_table" => research_table(b),
@@ -1201,6 +1202,33 @@ fn electronics_bench(b: &mut B) {
     }
 }
 
+/// The case is made; gantry, print, lights and controls are put into it.
+fn fabricator_made(b: &mut B) {
+    b.scan_fit("fabricator", &[], 5000, ry(0.0), vec3(0.0, 1.09, 0.0), vec3(1.0, 1.09, 0.78));
+    // The made roof has slits
+    b.mat("composite_white").bx([-0.93, 2.02, -0.7], [0.93, 2.05, 0.65], 0.0);
+    b.mat("glow_cyan").bx([-0.6, 0.76, 0.7], [-0.588, 1.86, 0.72], 0.0).bx([0.588, 0.76, 0.7], [0.6, 1.86, 0.72], 0.0).bx([-0.5, 1.85, -0.4], [0.5, 1.865, -0.36], 0.0).bx([-0.5, 1.85, 0.4], [0.5, 1.865, 0.44], 0.0);
+    b.mat("steel_dark");
+    for s in [-1.0f32, 1.0] {
+        b.cyl(vec3(s * 0.53, 0.7, -0.4), vec3(s * 0.53, 1.88, -0.4), 0.02, 0.02, 8).cyl(vec3(s * 0.53, 0.7, 0.45), vec3(s * 0.53, 1.88, 0.45), 0.02, 0.02, 8);
+        b.cube(vec3(s * 0.53, 1.42, 0.02), vec3(0.035, 0.04, 0.5), 0.008);
+    }
+    b.cube(vec3(0.0, 1.42, 0.05), vec3(0.52, 0.03, 0.04), 0.008);
+    b.mat("composite").cube(vec3(0.12, 1.38, 0.05), vec3(0.09, 0.12, 0.09), 0.02);
+    b.mat("copper").cyl(vec3(0.12, 1.26, 0.05), vec3(0.12, 1.2, 0.05), 0.03, 0.006, 12);
+    b.mat("glow_cyan").sphere(vec3(0.12, 1.195, 0.05), Vec3::splat(0.014), 8);
+    hoses(b, "rubber", &[&[vec3(0.12, 1.5, 0.05), vec3(0.1, 1.72, -0.1), vec3(-0.3, 1.76, -0.3), vec3(-0.4, 1.88, -0.3)], &[vec3(0.16, 1.5, 0.02), vec3(0.3, 1.74, -0.2), vec3(0.42, 1.88, -0.3)]], 0.014);
+    // Half printed part, layers visible
+    for i in 0..9 {
+        let f = i as f32 / 9.0;
+        b.mat("composite").at(t(0.08, 0.713 + 0.052 * i as f32, 0.02), |b| layer(b, 0.24 - 0.09 * f, 0.044));
+    }
+    monitor(b, t(0.36, 0.36, 0.774), 0.2, 0.14, 4, "composite_dark");
+    buttons(b, t(-0.02, 0.36, 0.764), 3, 3, 0.06);
+    sign(b, t(0.0, 1.965, 0.752), 0.2, 0.05, "atlas");
+    vent(b, t(-1.0, 0.9, -0.28) * ry(-90.0), 0.4, 0.2);
+}
+
 fn fabricator(b: &mut B) {
     b.mat("composite_dark").bx([-0.98, 0.0, -0.78], [0.98, 0.62, 0.78], 0.04);
     b.mat("composite_white");
@@ -1310,9 +1338,22 @@ fn assembler(b: &mut B) {
         b.mat("composite").bx([x - 0.12 * s, 0.76, -0.1], [x + 0.12 * s, 0.76 + 0.1 * s, 0.1], 0.015);
         b.mat("copper").cyl(vec3(x, 0.76 + 0.1 * s, 0.0), vec3(x, 0.81 + 0.1 * s, 0.0), 0.04, 0.04, 14);
     }
-    arm(b, t(-0.6, 0.15, -0.78), [32.0, 78.0, 62.0], "grip");
-    arm(b, t(0.6, 0.15, -0.78) * ry(-12.0), [20.0, 92.0, 60.0], "weld");
-    arm(b, t(0.05, 0.15, 0.82) * ry(188.0), [26.0, 88.0, 58.0], "grip");
+    if made("assembler_arm") {
+        // Each reaches 0.97 m from the middle of its foot, to one of the parts on the belt
+        for (x, z, turn, weld) in [(0.93f32, -0.72f32, -23.0f32, true), (-0.3, 0.72, 208.0, false)] {
+            b.at(t(x, 0.15, z) * ry(turn), |b| {
+                b.scan_fit("assembler_arm", &[], 2500, ry(0.0), vec3(0.0, 0.76, 0.35), vec3(0.337, 0.76, 0.715));
+                if weld {
+                    b.mat("copper").cyl(vec3(0.0, 0.74, 0.97), vec3(0.0, 0.655, 0.97), 0.015, 0.004, 8);
+                    b.mat("glow_blue").sphere(vec3(0.0, 0.65, 0.97), Vec3::splat(0.012), 8);
+                }
+            });
+        }
+    } else {
+        arm(b, t(-0.6, 0.15, -0.78), [32.0, 78.0, 62.0], "grip");
+        arm(b, t(0.6, 0.15, -0.78) * ry(-12.0), [20.0, 92.0, 60.0], "weld");
+        arm(b, t(0.05, 0.15, 0.82) * ry(188.0), [26.0, 88.0, 58.0], "grip");
+    }
     // Overhead rail, lights, console
     b.mat("steel_dark").bx([-1.3, 2.12, -0.08], [1.3, 2.24, 0.08], 0.01).bx([-0.3, 1.9, -0.12], [0.05, 2.12, 0.12], 0.02);
     b.mat("glow_white").bx([-1.0, 2.24, 0.4], [1.0, 2.255, 0.46], 0.0);
