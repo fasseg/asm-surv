@@ -1454,9 +1454,10 @@ fn the_exosuit_is_what_it_says() {
                 let seen: Vec<Vec3> = leg.idx.as_chunks::<3>().0.iter().filter_map(|t| {
                     let ([a, b, c], stood) = (t.map(|i| leg.pos[i as usize]), t.iter().map(|i| skin.mesh.pos[*i as usize]).sum::<Vec3>() / 3.0);
                     let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
-                    // Its middle and near its corners
+                    // Its middle, near its corners and all along its edges, where thin lines of it showed
                     let mid = (a + b + c) / 3.0;
-                    let bare = [mid, mid.lerp(a, 0.8), mid.lerp(b, 0.8), mid.lerp(c, 0.8)].into_iter().find(|p| !hidden(&over, *p, n))?;
+                    let edges = [(a, b), (b, c), (c, a)].into_iter().flat_map(|(p, q)| [0.15, 0.32, 0.5, 0.68, 0.85].map(|f| mid.lerp(p.lerp(q, f), 0.97)));
+                    let bare = [mid, mid.lerp(a, 0.8), mid.lerp(b, 0.8), mid.lerp(c, 0.8)].into_iter().chain(edges).find(|p| !hidden(&over, *p, n))?;
                     if std::env::var_os("ASSETS_COUNT").is_some() {
                         let deep = crate::body::hit(&over, bare, -n).map_or(-1.0, |q| q.distance(bare));
                         println!("  {file} shin in {name}: {bare:.3} is {:.1} mm out, looks {n:.1}, corners {a:.2} {b:.2} {c:.2}", deep * 1e3);

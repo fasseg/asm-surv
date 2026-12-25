@@ -515,8 +515,13 @@ fn around_shin(h: &Human, m: &mut MeshData, light: &[bool], cloth: &[Vec2; 3]) -
     let mut black = MeshData::default();
     for t in ours.idx.as_chunks::<3>().0 {
         let (at, n) = middle(&ours, t);
-        for i in t.map(|i| i as usize) {
-            let p = at + (ours.pos[i] - at) * 1.1 + n * 0.003;
+        for k in 0..3 {
+            let [i, a, b] = [0, 1, 2].map(|j| t[(k + j) % 3] as usize);
+            // Every edge out by as much, a thin triangle's, too: over a ridge the pieces stand apart, and our skin
+            // showed there as a thin line
+            let (u, v) = ((ours.pos[i] - ours.pos[a]).normalize_or_zero(), (ours.pos[i] - ours.pos[b]).normalize_or_zero());
+            let wider = (u + v) * (0.0018 / u.cross(v).length().max(0.2));
+            let p = at + (ours.pos[i] - at) * 1.1 + wider + n * 0.003;
             black.skin.push(ours.skin[i]);
             let new = black.push(p, ours.nrm[i], cloth[0] + (cloth[1] * there(p.x + p.z) + cloth[2] * there(p.y)) * 0.03);
             black.idx.push(new);
