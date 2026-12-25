@@ -143,6 +143,12 @@ fn styles_change_something() {
             let mut b = crate::mb::B::new(base);
             assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
             b.finish(base)
+        } else if base == "arms_sleeve_coat" && crate::made::has("wear_coat") {
+            // This follows the made coat: a dyed look is built as it is, the fur one is the old shape
+            if models::arms::coat_cloth(name).is_some() {
+                continue;
+            }
+            models::raw(name)
         } else {
             models::raw(base)
         };
@@ -670,6 +676,25 @@ fn own_arms_are_the_bodys() {
             println!("{name}: shirt {body:.3}, own sleeve {sleeve:.3}");
             if !near(sleeve, body) {
                 wrong.push(format!("{name}'s sleeve: {sleeve:.3} instead of {body:.3}"));
+            }
+        }
+    }
+    // The made coat on him, and what lies folded: the same cloth in each of its looks. There is one sleeve for him
+    // and her, and her coat is lighter
+    for look in ["", "-rain", "-parka"].iter().filter(|_| crate::made::has("wear_coat")) {
+        let own = format!("arms_sleeve_coat{look}");
+        let (body, sleeve) = (shown(&format!("wear_coat{look}"), "scan_wear_coat", &forearm, &|_, _| true), shown(&own, &format!("bake_{own}"), &forearm, &|_, _| true));
+        let cloth = Mat::get(Mat::by_name(models::arms::coat_cloth(&own).expect("one of its looks")));
+        let picture = crate::tex::load(cloth.base.as_deref().expect("it has a picture")).expect("the picture is there");
+        let texels = picture.pixels.as_chunks::<4>().0;
+        let folded = texels.iter().map(|p| glam::Vec3::from([p[0], p[1], p[2]].map(|v| crate::tex::srgb_to_linear(f32::from(v) / 255.0)))).sum::<glam::Vec3>() / texels.len() as f32 * glam::Vec3::from(cloth.tint);
+        println!("coat{look}: body {body:.3}, own sleeve {sleeve:.3}, folded {folded:.3}");
+        if crate::made::has("wear_coat_w") {
+            println!("coat{look}: on her {:.3}", shown(&format!("wear_coat{look}_w"), "scan_wear_coat", &forearm, &|_, _| true));
+        }
+        for (what, c) in [("own sleeve", sleeve), ("folded", folded)] {
+            if !near(c, body) {
+                wrong.push(format!("coat{look}, {what}: {c:.3} instead of {body:.3}"));
             }
         }
     }

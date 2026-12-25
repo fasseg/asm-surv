@@ -758,6 +758,10 @@ pub fn paint(name: &str) -> Option<(Paint, u64)> {
         "arms_first_person" | "arms_bare" => Arc::new(skin_paint),
         "arms_gloves" => Arc::new(|p, n| glove_paint(p, n, false)),
         "arms_gauntlets" => Arc::new(|p, n| glove_paint(p, n, true)),
+        n if n.starts_with("arms_sleeve_") && coat_cloth(n).is_some() => {
+            let oiled = n.ends_with("-rain");
+            Arc::new(move |p, _| coat_paint(p, oiled))
+        }
         n if n.starts_with("arms_sleeve_") => Arc::new(sleeve_paint),
         _ => return None,
     };
@@ -825,6 +829,25 @@ fn jersey_paint(p: Vec3, hem: (f32, f32)) -> Touch {
     t
 }
 
+/// The made coat's cloth: a fine twill that its picture is too coarse for, one seam below and a hem. Oilcloth is smooth.
+fn coat_paint(p: Vec3, smooth_cloth: bool) -> Touch {
+    let (s, a) = sleeve_uv(p);
+    let mut t = Touch { height: fbm(p * 55.0, 4, 0, 71) * 0.000_6, tint: Vec3::ONE, rough: 0.0 };
+    let around = (a + 2.2) * 0.05;
+    if !smooth_cloth {
+        let twill = ((around / 0.0011 + s / 0.0016) * TAU).sin() * 0.5 + 0.5;
+        t.height += twill * 0.000_035;
+        t.tint *= 0.95 + 0.08 * twill;
+    }
+    t.height -= bump(around, 0.0012) * 0.000_7 + bump(s - COAT_HEM.1, 0.0014) * 0.000_4;
+    t.tint *= (1.0 - 0.35 * bump(around, 0.0013)) * (1.0 - 0.25 * bump(s - COAT_HEM.1, 0.0016));
+    let thread = bump(around - 0.005, 0.000_6) * smooth(-0.2, 0.2, (s * TAU / 0.0036).sin()) + bump(s - COAT_HEM.1 + 0.004, 0.000_6) * smooth(-0.2, 0.2, (a * 0.05 * TAU / 0.0036).sin());
+    t.height += thread * 0.000_25;
+    let grime = smooth(0.05, 0.55, fbm(p * 24.0, 4, 0, 72)) * 0.18 + smooth(COAT_HEM.1 + 0.02, COAT_HEM.0, s) * 0.15;
+    t.tint *= Vec3::ONE.lerp(vec3(0.5, 0.42, 0.33), grime);
+    t
+}
+
 /// Seams with stitches and small wrinkles.
 fn sleeve_paint(p: Vec3, n: Vec3) -> Touch {
     let (s, a) = sleeve_uv(p);
@@ -855,6 +878,8 @@ const CUFF: (f32, f32) = (0.035, 0.078);
 /// The made shirts go on to the wrist: his has a cuff there, hers a narrow hem.
 const HIS_CUFF: (f32, f32) = (0.004, 0.044);
 const HER_HEM: (f32, f32) = (0.004, 0.018);
+/// The made coat's sleeves end in a plain hem.
+const COAT_HEM: (f32, f32) = (0.036, 0.056);
 /// Points around a sleeve, and rings to each of the four stretches of an arm.
 const FINE: (usize, usize) = (44, 19);
 
@@ -925,7 +950,11 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0, CUFF, FINE),
-        "arms_sleeve_coat" => sleeves(b, "leather_tan", 0.0105, 0.0085, 0.75, CUFF, FINE),
+        // Wide and without a turned up cuff, as the made coat's are
+        "arms_sleeve_coat" | "arms_sleeve_coat-rain" | "arms_sleeve_coat-parka" if crate::made::has("wear_coat") => {
+            sleeves(b, coat_cloth(name).expect("one of its looks"), 0.0155, 0.0085, 0.6, COAT_HEM, FINE);
+        }
+        "arms_sleeve_coat" | "arms_sleeve_coat-fur" => sleeves(b, "leather_tan", 0.0105, 0.0085, 0.75, CUFF, FINE),
         "arms_sleeve_hazmat" => sleeves(b, "hazmat", 0.012, 0.0095, 0.6, CUFF, FINE),
         "arms_sleeve_exo" => {
             sleeves(b, "neoprene", 0.005, 0.0012, 1.4, CUFF, FINE);
@@ -948,6 +977,33 @@ fn jersey(woman: bool) -> &'static str {
     let (name, tint) = if woman { ("cotton_jersey_w", [0.58, 0.58, 0.62]) } else { ("cotton_jersey", [0.405, 0.367, 0.367]) };
     Mat::register(Mat { name: name.into(), tint, metallic: 0.0, rough: 0.9, ..Mat::default() });
     name
+}
+
+/// The looks of the made coat that are its own cloth, in its colour or dyed: tint, roughness and relief. The tints
+/// are those of `DYED` in wear.rs times 0.87: this patch of its picture is lighter than its sleeves are.
+/// `own_arms_are_the_bodys` compares them.
+const COAT: [(&str, &str, [f32; 3], f32, f32); 3] =
+    [("", "coat_cloth", [0.87, 0.865, 0.86], 0.91, 0.5), ("-rain", "coat_cloth_rain", [1.99, 1.34, 0.121], 0.455, 0.25), ("-parka", "coat_cloth_parka", [1.09, 0.148, 0.113], 0.91, 0.5)];
+
+/// The material for sleeves or a folded coat of this name: a patch of the made coat's picture without seams and
+/// creases, as large as on the body. None without that coat, and for the fur one, which is still hand-built.
+pub fn coat_cloth(name: &str) -> Option<&'static str> {
+    let look = name.strip_prefix("arms_sleeve_coat").or_else(|| name.strip_prefix("fold_coat"))?;
+    let &(look, mat, tint, rough, normal_scale) = COAT.iter().find(|c| c.0 == look && crate::made::has("wear_coat"))?;
+    Mat::register(Mat {
+        name: mat.into(),
+        base: Some(format!("made:wear_coat:diff#t96,1152,128{}", if look.is_empty() { "" } else { "#d100" })),
+        normal: Some("ph:rough_linen:nor".into()),
+        tint,
+        rough,
+        // As in its file, on all of its cloth
+        metallic: 0.4,
+        normal_scale,
+        // Its picture has 706 texels to the metre
+        tile: 256.0 / 706.0,
+        ..Mat::default()
+    });
+    Some(mat)
 }
 
 /// Metal over the back of the hand and the first finger bones.
@@ -1116,6 +1172,11 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32
             }
         }
         let mut cloth: MeshData = loft_mesh(&rings, true, false, 75.0);
+        if mat.starts_with("coat_cloth") {
+            // A picture, so as large as it is. The other cloths are stretched to a metre
+            let tile = Mat::get(Mat::by_name(mat)).tile;
+            cloth.uv.iter_mut().for_each(|uv| *uv /= tile);
+        }
         let outward = (cloth.pos[0] - path[0]).dot(cloth.nrm[0]) > 0.0;
         if !outward {
             cloth.idx.as_chunks_mut::<3>().0.iter_mut().for_each(|t| t.swap(1, 2));

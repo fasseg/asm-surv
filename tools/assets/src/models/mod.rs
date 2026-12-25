@@ -96,6 +96,11 @@ pub fn build_all(names: &[&str]) -> Set {
             let hers = name.strip_prefix("wear_").is_some_and(|n| n.ends_with("_w") && n != "jeans_w");
             let name = &if hers { &name[..name.len() - 2] } else { *name };
             let (base, style) = name.split_once('-').map_or((*name, &[][..]), |n| (n.0, wear::style(&name.replacen("fold_", "wear_", 1))));
+            // In the made coat's cloth each look is built as it is, and the fur one is the old shape in its style
+            let (built, style) = match base {
+                "arms_sleeve_coat" if crate::made::has("wear_coat") => (*name, if arms::coat_cloth(name).is_some() { &[][..] } else { style }),
+                _ => (base, style),
+            };
             let mut b = B::new(base);
             if let Some(id) = name.strip_prefix("scan:") {
                 // For looking at the sources in previews
@@ -104,7 +109,7 @@ pub fn build_all(names: &[&str]) -> Set {
             }
             let builder = (0..BUILDERS.len()).find(|i| {
                 b.wear = if WEATHERED.iter().any(|w| w.0 == *i) { 0.8 } else { 0.0 };
-                BUILDERS[*i](&mut b, base)
+                BUILDERS[*i](&mut b, built)
             });
             if builder.is_none() {
                 eprintln!("warning: {name} is a stand-in");
@@ -121,7 +126,7 @@ pub fn build_all(names: &[&str]) -> Set {
             if let Some(&(_, spend)) = WEATHERED.iter().find(|w| Some(w.0) == builder) {
                 crate::bake::weather(&mut model, spend);
             }
-            if let Some(o) = painted(base) {
+            if let Some(o) = painted(built) {
                 worn::bake(&mut model, o);
             }
             if hers {
