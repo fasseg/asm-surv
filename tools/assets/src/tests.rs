@@ -1482,7 +1482,7 @@ fn bare_feet_stay_in_footwear() {
                 }).max_by_key(|w| w.0).expect("poses");
                 println!("{}: {name}: {} of {} triangles seen at worst, in {}", player.name, worst.0, foot.idx.len() / 3, worst.1);
                 // In a deep crouch, with the toes bent, three small ones look out at the arch of his own boots
-                if worst.0 > 3 {
+                if worst.0 > if name == "its own boots" { 3 } else { 0 } {
                     bare.push(format!("{} in {name} ({}): {}", player.name, worst.1, worst.0));
                 }
             }

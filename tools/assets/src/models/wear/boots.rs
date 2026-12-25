@@ -116,17 +116,12 @@ pub fn made_boots(b: &mut B, h: &Human, id: &str) {
     if body.is_some() {
         around_foot(&mut m, &crate::models::chars::bare_foot(h, woman), id);
     }
-    // What shows its back after that is turned, as at the coat and the vests
-    let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
-        let [a, b, c] = t.map(|i| m.pos[i as usize]);
-        (b - a).cross(c - a).dot(t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>()) < 0.0
-    }).collect();
-    m.idx.as_chunks_mut::<3>().0.iter_mut().zip(&back).filter(|t| *t.1).for_each(|(t, _)| t.swap(1, 2));
+    // What shows its back after that is turned as its neighbours are: by its own poor normals it would be a slit
+    let turned = crate::body::one_side(&mut m);
     let outside = m.idx.len() / 3;
     leg.finished(&mut m, high);
     assert!(m.idx.len() / 3 <= MADE_BOOTS, "{id}: {} triangles", m.idx.len() / 3);
     if std::env::var_os("ASSETS_COUNT").is_some() {
-        let turned = back.iter().filter(|b| **b).count();
         eprintln!("{id}: {} triangles, {} of them rims and lining, {turned} turned to the outside, {} vertices", m.idx.len() / 3, m.idx.len() / 3 - outside, m.pos.len());
         eprintln!("{id}: shafts end at {top:.3?} m on the figure, at {high:.3?} worn; cuff {cuff:.2}, trousers {trousers:.2}");
     }
@@ -285,30 +280,43 @@ impl Leg {
         let mut times: HashMap<(usize, usize), u32> = HashMap::new();
         let pair = |a: u32, b: u32| (of[a as usize].min(of[b as usize]), of[a as usize].max(of[b as usize]));
         tris.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).for_each(|(a, b)| *times.entry(pair(a, b)).or_default() += 1);
-        // Every open edge with the third corner of its triangle
-        let open: Vec<[u32; 3]> = tris.iter().flat_map(|t| [[t[0], t[1], t[2]], [t[1], t[2], t[0]], [t[2], t[0], t[1]]]).filter(|e| times[&pair(e[0], e[1])] == 1).collect();
+        // Every open edge with the third corner of its triangle. One that three triangles share is open as well: only
+        // with those does every hole come round to where it began
+        let mut met: HashMap<(usize, usize), u32> = HashMap::new();
+        let open: Vec<[u32; 3]> = tris.iter().flat_map(|t| [[t[0], t[1], t[2]], [t[1], t[2], t[0]], [t[2], t[0], t[1]]]).filter(|e| {
+            let k = pair(e[0], e[1]);
+            let nth = met.entry(k).or_default();
+            *nth += 1;
+            k.0 != k.1 && times[&k] % 2 == 1 && *nth == 1
+        }).collect();
         let at_rim = |m: &MeshData, v: u32| { let p = m.pos[v as usize]; (p.y - high[usize::from(p.x > 0.0)]).abs() < 1e-3 };
         let (rim, holes): (Vec<[u32; 3]>, Vec<[u32; 3]>) = open.into_iter().partition(|e| at_rim(m, e[0]) && at_rim(m, e[1]));
-        // Around each hole, from edge to edge
-        let mut next: BTreeMap<usize, Vec<[u32; 3]>> = BTreeMap::new();
-        holes.iter().for_each(|e| next.entry(of[e[0] as usize]).or_default().push(*e));
-        while let Some(start) = next.iter().find(|n| !n.1.is_empty()).map(|n| *n.0) {
-            let (mut ring, mut at) = (Vec::new(), start);
-            while let Some(e) = next.get_mut(&at).and_then(Vec::pop) {
-                at = of[e[1] as usize];
-                ring.push(e);
-                if at == start {
-                    break;
+        for ring in rings(&holes, &of) {
+            let at: Vec<Vec3> = ring.iter().map(|&v| m.pos[v as usize]).collect();
+            let (area, patch) = patched(&at);
+            // A slit may be long, but no hole is large: that would be a strap or a cuff that ends there
+            if ring.len() > 40 || area > LARGEST {
+                if std::env::var_os("ASSETS_COUNT").is_some() {
+                    eprintln!("hole left open: {} edges, {:.1} cm2, at {:.3}", ring.len(), area * 1e4, at.iter().sum::<Vec3>() / at.len() as f32);
                 }
-            }
-            let mid = ring.iter().map(|e| m.pos[e[0] as usize]).sum::<Vec3>() / ring.len() as f32;
-            let wide = ring.iter().map(|e| m.pos[e[0] as usize].distance(mid)).fold(0.0, f32::max);
-            if at != start || ring.len() < 3 || ring.len() > 24 || wide > 0.05 {
                 continue;
             }
-            // Its first corner to all others: no new point needs a place in the picture
-            for e in &ring[1..ring.len() - 1] {
-                m.idx.extend([e[1], e[0], ring[0][0]]);
+            for t in patch {
+                let mut t = t.map(|i| ring[i]);
+                let [a, b, c] = t.map(|v| m.pos[v as usize]);
+                if (b - a).cross(c - a).dot(t.iter().map(|&v| m.nrm[v as usize]).sum::<Vec3>()) < 0.0 {
+                    t.swap(1, 2);
+                }
+                // Across a seam of the picture lies anything: there it has the colour of one corner
+                let uv = t.map(|v| m.uv[v as usize]);
+                if uv[0].distance(uv[1]).max(uv[1].distance(uv[2])).max(uv[2].distance(uv[0])) > 0.05 {
+                    t = t.map(|v| {
+                        let (p, n, skin) = (m.pos[v as usize], m.nrm[v as usize], m.skin[v as usize]);
+                        m.skin.push(skin);
+                        m.push(p, n, uv[0])
+                    });
+                }
+                m.idx.extend(t);
             }
         }
         let shell = m.clone();
@@ -347,6 +355,59 @@ impl Leg {
             m.idx.extend([b2, a2, middle]);
         }
     }
+}
+
+/// The largest hole that is closed, in square metres.
+const LARGEST: f32 = 0.003;
+
+/// The open edges put together to rings, whichever way each of them goes: a triangle that was turned has its edges
+/// the other way round. `of` is the place of each point; a ring that meets itself in one is two.
+fn rings(edges: &[[u32; 3]], of: &[usize]) -> Vec<Vec<u32>> {
+    let mut at: BTreeMap<usize, Vec<(usize, u32)>> = BTreeMap::new();
+    for (k, e) in edges.iter().enumerate() {
+        at.entry(of[e[0] as usize]).or_default().push((k, e[1]));
+        at.entry(of[e[1] as usize]).or_default().push((k, e[0]));
+    }
+    let mut used = vec![false; edges.len()];
+    let mut out = Vec::new();
+    for first in 0..edges.len() {
+        let mut path = vec![edges[first][0]];
+        while let Some(&(k, to)) = at[&of[path[path.len() - 1] as usize]].iter().find(|n| !used[n.0]) {
+            used[k] = true;
+            if let Some(from) = path.iter().position(|&v| of[v as usize] == of[to as usize]) {
+                let ring: Vec<u32> = path.drain(from + 1..).collect();
+                let ring: Vec<u32> = [path[from]].into_iter().chain(ring).collect();
+                if ring.len() > 2 {
+                    out.push(ring);
+                }
+            } else {
+                path.push(to);
+            }
+        }
+    }
+    out
+}
+
+/// The triangles between the corners of a ring that have the least area together, and that area.
+fn patched(at: &[Vec3]) -> (f32, Vec<[usize; 3]>) {
+    let n = at.len();
+    let area = |a: usize, b: usize, c: usize| (at[b] - at[a]).cross(at[c] - at[a]).length() * 0.5;
+    let mut best = vec![vec![(0.0f32, 0usize); n]; n];
+    for span in 2..n {
+        for a in 0..n - span {
+            let c = a + span;
+            best[a][c] = (a + 1..c).map(|b| (best[a][b].0 + best[b][c].0 + area(a, b, c), b)).min_by(|x, y| x.0.total_cmp(&y.0)).expect("one between");
+        }
+    }
+    let (mut out, mut todo) = (Vec::new(), vec![(0, n - 1)]);
+    while let Some((a, c)) = todo.pop() {
+        if c - a > 1 {
+            let b = best[a][c].1;
+            out.push([a, b, c]);
+            todo.extend([(a, b), (b, c)]);
+        }
+    }
+    (best[0][n - 1].0, out)
 }
 
 /// The place on a triangle that is nearest to `p`.
