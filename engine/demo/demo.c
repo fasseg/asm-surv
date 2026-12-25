@@ -2,6 +2,10 @@
  * Options: --scene FILE, --stress N, --lights N, --shot FILE, --frames N, --validate, --vsync, --headless
  * --size W H, and --fx N [--sun AZIMUTH ELEVATION in degrees] for the ENG_FX renderer under a clear sky, N: 0 high,
  * 1 medium, 2 the cheapest, 3 everything. What only ENG_FX draws, skin for one, is looked at this way.
+ * --debug N: the sum of ENG_DEBUG_ flags (4 the finest level everywhere, 8 no shadows), to tell what a mark is.
+ * --view N with --fx: eng_gfx's debug_view (1 ao, 2 normals, 4 roughness, 6 depth, 8 indoor light).
+ * --indoor N with --fx: eng_gfx's indoor in place of the preset's. 0 for anything shown larger than life: a pak's
+ * mesh of 0.75 m and more is a wall to the indoor light, a head enlarged 18 times too, and gets black marks from it.
  * Keys: WASD move, Q/E down/up, Shift faster, M mouse look, F fullscreen, O overlay, Esc quits */
 #include "engine.h"
 #include <math.h>
@@ -17,6 +21,7 @@ static eng_light lights[MAX_LIGHTS];
 static float light_base[MAX_LIGHTS];
 static float spin_time;
 static int fullscreen, captured, overlay, fx = -1;
+static uint32_t debug, view, indoor = 3;
 static float sun[2] = { 45, 55 };
 static const eng_gfx presets[4] = {    /* those of tests/test_fx.c */
     { 1, 1, 2048, 120, 2, 1, 1, 1, 2, 2, 12, 40, 1, 0.3f, 0, 0, 2, 0, 1, 0, 2, 0 },
@@ -95,6 +100,7 @@ static void on_init(void *user) {
     if (stress) scatter(s);
     place_lights(s);
     eng_camera_set(&camera);
+    eng_debug_set(debug);
     if (fx < 0) return;
     const float turn = sun[0] * 0.017453292f, rise = sun[1] * 0.017453292f;
     eng_env *e = eng_env_get();
@@ -104,7 +110,10 @@ static void on_init(void *user) {
         .sky_sun = { sinf(turn) * cosf(rise), sinf(rise), cosf(turn) * cosf(rise) },
     };
     eng_sun_set(e->sky_sun);
-    eng_gfx_set(&presets[fx]);
+    eng_gfx gfx = presets[fx];
+    gfx.debug_view = view;
+    if (indoor < 3) gfx.indoor = indoor;
+    eng_gfx_set(&gfx);
 }
 
 static void fly(const eng_input *in, float dt) {
@@ -157,10 +166,13 @@ int main(int argc, char **argv) {
         else if (value && !strcmp(argv[i], "--stress")) stress = eng_parse_u64(value);
         else if (value && !strcmp(argv[i], "--lights")) light_count = eng_parse_u64(value);
         else if (value && !strcmp(argv[i], "--frames")) desc.max_frames = eng_parse_u64(value);
+        else if (value && !strcmp(argv[i], "--debug")) debug = (uint32_t)eng_parse_u64(value);
+        else if (value && !strcmp(argv[i], "--view")) view = (uint32_t)eng_parse_u64(value);
+        else if (value && !strcmp(argv[i], "--indoor")) indoor = (uint32_t)eng_parse_u64(value);
         else if (value && !strcmp(argv[i], "--fx") && (fx = (int)eng_parse_u64(value)) < 4) desc.flags |= ENG_FX;
         else if (i + 2 < argc && !strcmp(argv[i], "--size")) { desc.width = (uint32_t)eng_parse_u64(value); desc.height = (uint32_t)eng_parse_u64(argv[++i + 1]); }
         else if (i + 2 < argc && !strcmp(argv[i], "--sun")) { sun[0] = (float)eng_parse_u64(value); sun[1] = (float)eng_parse_u64(argv[++i + 1]); }
-        else eng_panic("usage: demo_c [--scene FILE] [--stress N] [--lights N] [--shot FILE] [--frames N] [--validate] [--vsync] [--headless] [--size W H] [--fx 0..3 [--sun AZIMUTH ELEVATION]]");
+        else eng_panic("usage: demo_c [--scene FILE] [--stress N] [--lights N] [--shot FILE] [--frames N] [--debug FLAGS] [--view N] [--indoor 0..2] [--validate] [--vsync] [--headless] [--size W H] [--fx 0..3 [--sun AZIMUTH ELEVATION]]");
         i++;
     }
     if (light_count > MAX_LIGHTS) eng_panic("demo_c: at most 256 lights");
