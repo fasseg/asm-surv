@@ -369,3 +369,32 @@ What a figure for trousers has to look like, beyond the above: the shirt tucked 
 than cloth and belt, and not hanging over the belt (it stays as a light fleck beside the buckle); a belt as the
 upper edge; legs clearly apart; boots of another colour than the cloth, as low as they can be, because what is
 below their tops is laid there a second time; no patches right above the boots.
+
+### Worn pieces cut out of a made figure: the boots
+
+The three pairs of boots are made the same way, each off a figure for him and one for her in `made/clothes/`:
+`wear_boots` (pale hide), `wear_boots-wool`, `wear_boots-combat`, hers with `_w`. The figures wear trousers, too: those
+are pieces of their own. `made_boots` in `models/wear/boots.rs` cuts them out, its list `MADE` names them. A look
+without a file is the hand-built pair in that look's materials, as before; `wear_boots_sealed` and `wear_sandals`
+always are. The game leaves the made body's own boots out under worn ones; its trousers stay.
+
+- **Bound bone by bone** as the made body is (`Fit { under, .. }` alone): ankle and toe bend.
+- **Where they end is measured**: on twelve sides of each leg, up from the cuff, where the colour is more like the
+  trousers than like the cuff; the lowest side but one counts, less 12 mm. Only what is outside is asked: in a wide
+  cuff one sees the trouser leg inside. `Figure::below` cuts there, straight, and takes no trousers inside the cuff.
+- **High enough**: a shaft that ends lower than the lower edge of the made body's trousers plus 12 mm is stretched from
+  10 cm up (his wool and hide boots by up to 4 cm), or the shin shows.
+- **Room for trousers**: made trousers go inside and lie up to 15 mm off the made body's legs; the shafts are widened to
+  23 mm (`Leg::widened`), one measure per 2 cm of height and 15 degrees, evened. It begins at the ankle and is whole
+  6 cm above, over the instep higher. Counted cell by cell it is 20 mm and more nearly everywhere; at the tongue of the
+  body's own boots, which are not drawn, less.
+- **Closed**: soles are kept by the 96 views, small holes are closed. Each shaft has a wall of 4 mm at its rim, a lining
+  8 cm down and a floor there, in one patch of the cuff's picture.
+- **Colours**: a triangle that got its corners in two patches of the picture when it was thinned out takes the picture
+  of its neighbour (`own_colours`). His wool came out orange: `DYED` multiplies his picture.
+- **At most 3,000 triangles** for the pair, one draw, one-sided; the outside gets four fifths of it.
+- **On the ground** (`fold_boots` and its looks, `pair` in `models/carried.rs`) lies his worn pair of that look: the made
+  one, or without a file the hand-built one in its style.
+
+What a figure for boots has to look like: trousers of another colour than the cuff, tucked in, legs apart; a cuff with a
+level edge; laces and straps that lie on the shaft, bows stand off as loops of a few triangles.
