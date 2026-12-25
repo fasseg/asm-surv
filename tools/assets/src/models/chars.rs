@@ -593,6 +593,19 @@ pub fn raised(p: Vec3) -> Vec3 {
     if p.y < HIGH { p.with_y(SOLE + p.y.max(0.0) * (HIGH - SOLE) / HIGH) } else { p }
 }
 
+/// The bare feet of a player as they stand in footwear, a skin of points with bones: what a boot has to go around.
+pub fn bare_foot(h: &Human, woman: bool) -> MeshData {
+    let mut m = MeshData::default();
+    for (p, n) in h.pos[..13380].iter().zip(&h.nrm).filter(|p| p.0.y < 0.14) {
+        m.push(*p, n.normalize_or(Vec3::Y), glam::Vec2::ZERO);
+    }
+    h.attach(&mut m);
+    if let Some(c) = made_player(woman) {
+        barefoot(&mut m, &c.boots);
+    }
+    m
+}
+
 /// Our own feet stand in the made boots, and sandals show them in the tone of the skin: no nearer to the boots'
 /// outside than 4 mm.
 fn barefoot(m: &mut MeshData, boots: &MeshData) {

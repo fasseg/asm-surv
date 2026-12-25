@@ -16,10 +16,15 @@ const ARM: &[&str] = &[
 const LEG: &[&str] = &["upper_leg", "lower_leg", "foot", "toe"];
 const CLIPS: &[&str] = &["idle", "walk", "run", "attack", "hit", "die"];
 
+fn ready() {
+    static READY: std::sync::Once = std::sync::Once::new();
+    READY.call_once(|| crate::init().expect("run assets/fetch.sh first"));
+}
+
 fn set() -> &'static Set {
     static SET: OnceLock<Set> = OnceLock::new();
     SET.get_or_init(|| {
-        crate::init().expect("run assets/fetch.sh first");
+        ready();
         let defs = defs::load().expect("models.def is valid");
         models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>())
     })
@@ -1077,4 +1082,97 @@ fn the_armour_is_what_it_says() {
             }
         }
     }
+}
+
+/// The bare feet that the skin of a player has for sandals stay inside everything else that comes in place of the
+/// made boots, and inside these: standing, walking, running and with bent toes. Straight out from every place on a
+/// foot the first thing is the inside of footwear. Builds these few models itself: so it can run alone in a minute.
+#[test]
+fn bare_feet_stay_in_footwear() {
+    use glam::{Quat, Vec3};
+    use rayon::prelude::*;
+    ready();
+    const SHOES: [&str; 7] = ["wear_boots", "wear_boots-wool", "wear_boots-combat", "wear_boots_sealed", "wear_boots_sealed-exo", "wear_hazmat", "wear_exosuit"];
+    let names: Vec<String> = ["", "_w"].iter().flat_map(|end| SHOES.iter().map(move |n| format!("{n}{end}"))).chain(["char_man_0_0", "char_woman_0_0"].map(String::from)).collect();
+    let few = models::build_all(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    // Whether somebody out there in that direction sees the place: no surface between has its face to him
+    let hidden = |m: &crate::mb::MeshData, from: Vec3, dir: Vec3| m.idx.as_chunks::<3>().0.iter().any(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        let (e, f, s) = (b - a, c - a, from - a);
+        let (p, q) = (dir.cross(f), s.cross(e));
+        let det = e.dot(p);
+        let (u, v, far) = (s.dot(p) / det, dir.dot(q) / det, f.dot(q) / det);
+        det < -1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 1e-4
+    });
+    let mut bare = Vec::new();
+    for woman in [false, true] {
+        if chars::made_player(woman).is_none() {
+            continue;
+        }
+        let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+        let (body, end) = if woman { ("char_woman", "_w") } else { ("char_man", "") };
+        let s = &few.skeletons[model(&format!("{body}_0_0")).skeleton.expect("a player has bones")];
+        let mut poses = vec![("rest".to_string(), s.bind())];
+        for toe in [-20.0f32, 30.0] {
+            let mut pose = s.bind();
+            for side in ["toe_l", "toe_r"] {
+                pose[s.find(side)].rot *= Quat::from_rotation_x(toe.to_radians());
+            }
+            poses.push((format!("toes {toe}"), pose));
+        }
+        for (name, frames) in [("idle", 1), ("walk", 4), ("run", 4), ("crouch_walk", 2)] {
+            let c = s.clips.iter().find(|c| c.name == name).expect("every body has it");
+            poses.extend((0..frames).map(|k| (format!("{name} {k}"), c.frames[c.frames.len() * k / frames].clone())));
+        }
+        let mut shoes: Vec<(String, Vec<&crate::mb::Part>)> = Vec::new();
+        for name in SHOES {
+            shoes.push((format!("{name}{end}"), model(&format!("{name}{end}")).parts.iter().collect()));
+        }
+        {
+            let player = model(&format!("{body}_0_0"));
+            let skin = player.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(if woman { "skin_woman_" } else { "skin_man_" })).expect("skin");
+            let mut foot = skin.mesh.clone();
+            foot.idx = foot.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| foot.pos[i as usize].y < 0.1)).flatten().copied().collect();
+            assert!(!foot.idx.is_empty(), "{}: no feet", player.name);
+            let own = player.parts.iter().filter(|p| Mat::get(p.mat).name.starts_with("shoes_made")).collect();
+            for (name, parts) in shoes.iter().chain([&("its own boots".to_string(), own)]) {
+                let worst = poses.par_iter().map(|(pose_name, pose)| {
+                    let mut foot = foot.clone();
+                    s.deform(&mut foot, skin.bone, pose);
+                    let mut shoe = crate::mb::MeshData::default();
+                    for p in parts {
+                        let mut m = p.mesh.clone();
+                        m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().any(|&i| m.pos[i as usize].y < 0.2)).flatten().copied().collect();
+                        s.deform(&mut m, p.bone, pose);
+                        shoe.append(&m);
+                    }
+                    shoe.append(&foot);
+                    let turned = ["foot_l", "foot_r"].map(|f| (s.world(pose)[s.find(f)] * s.world(&s.bind())[s.find(f)].inverse()).matrix3);
+                    let bind = &skin.mesh.pos;
+                    let around: Vec<[Vec3; 2]> = [-0.8f32, -0.35, 0.0, 0.35].iter().flat_map(|y| (0..8).map(move |k| {
+                        let (sin, cos) = (k as f32 * std::f32::consts::TAU / 8.0 + y).sin_cos();
+                        Vec3::new(sin * (1.0 - y * y).sqrt(), *y, cos * (1.0 - y * y).sqrt())
+                    })).map(|d| turned.map(|t| t * d)).collect();
+                    let out = foot.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+                        let [a, b, c] = t.map(|i| foot.pos[i as usize]);
+                        let (at, n) = ((a + b + c) / 3.0, (b - a).cross(c - a).normalize_or(Vec3::Y));
+                        // From in front of it, not from above: that is the shaft, and the leg in it
+                        // From one or two sides: that is through a crack
+                        let seen = around.iter().map(|d| &d[usize::from(bind[t[0] as usize].x > 0.0)]).filter(|d| d.dot(n) > 0.25).filter(|d| !hidden(&shoe, at, **d)).count() > 2;
+                        if seen && pose_name == "rest" && std::env::var_os("ASSETS_COUNT").is_some() {
+                            println!("  {name}: {at:.3} looks {n:.2}");
+                        }
+                        seen.then_some(at)
+                    }).count();
+                    (out, pose_name)
+                }).max_by_key(|w| w.0).expect("poses");
+                println!("{}: {name}: {} of {} triangles seen at worst, in {}", player.name, worst.0, foot.idx.len() / 3, worst.1);
+                // In a deep crouch, with the toes bent, three small ones look out at the arch of his own boots
+                if worst.0 > 3 {
+                    bare.push(format!("{} in {name} ({}): {}", player.name, worst.1, worst.0));
+                }
+            }
+        }
+    }
+    assert!(bare.is_empty(), "skin outside of footwear: {bare:#?}");
 }

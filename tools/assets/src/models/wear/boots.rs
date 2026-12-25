@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::TAU;
 
-use glam::Vec3;
+use glam::{Vec2, Vec3, vec2, vec3};
 
-use super::{BOOTS, CAST, ON, TROUSERS, Under, Wearing, coat_cloth, joint, made_under};
+use super::{BOOTS, CAST, ON, TROUSERS, Under, Wearing, coat_cloth, joint, made_under, smooth};
 use crate::body::{Figure, Fit, Patch};
 use crate::human::Human;
 use crate::mats::{Mat, MatId};
@@ -112,6 +112,9 @@ pub fn made_boots(b: &mut B, h: &Human, id: &str) {
                 eprintln!("{id}: shafts stand {:.0} to {:.0} mm off the legs from {from} m up, {:.0} in the middle, a tenth under {:.0}", at(0), at(100), at(50), at(10));
             }
         }
+    }
+    if body.is_some() {
+        around_foot(&mut m, &crate::models::chars::bare_foot(h, woman), id);
     }
     // What shows its back after that is turned, as at the coat and the vests
     let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
@@ -343,5 +346,165 @@ impl Leg {
             let middle = m.push(floor[s], Vec3::Y, cloth[2].lerp(cloth[0], 0.3));
             m.idx.extend([b2, a2, middle]);
         }
+    }
+}
+
+/// The place on a triangle that is nearest to `p`.
+fn nearest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let edge = |a: Vec3, b: Vec3| a + (b - a) * ((p - a).dot(b - a) / (b - a).length_squared().max(1e-12)).clamp(0.0, 1.0);
+    let n = (b - a).cross(c - a);
+    if n.length_squared() > 1e-14 {
+        let n = n.normalize();
+        let q = p - n * (p - a).dot(n);
+        if [(a, b), (b, c), (c, a)].iter().all(|(u, v)| (*v - *u).cross(q - *u).dot(n) >= 0.0) {
+            return q;
+        }
+    }
+    [edge(a, b), edge(b, c), edge(c, a)].into_iter().min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p))).expect("three")
+}
+
+/// How far a boot stays off the foot in it.
+const OFF: f32 = 0.005;
+
+/// The bare foot of the player stands in every worn boot (`chars::barefoot`), and a figure has feet of its own: the
+/// boot becomes as long and, slice by slice, as wide as ours wants, goes off it where it is still too near, and
+/// bends with it.
+fn around_foot(m: &mut MeshData, foot: &MeshData, id: &str) {
+    const SLICES: usize = 14;
+    let (mut longer, mut wider, mut aside) = (0.0f32, 0.0f32, 0.0f32);
+    for side in [-1.0f32, 1.0] {
+        let on = |p: &Vec3| p.x * side > 0.0;
+        let feet: Vec<Vec3> = foot.pos.iter().copied().filter(|p| on(p) && p.y < 0.07).collect();
+        // Along the foot from the heel to its farthest point
+        let heel = feet.iter().copied().fold(Vec3::NEG_INFINITY, |a, p| if p.z > a.z { p } else { a });
+        let tip = feet.iter().copied().fold(Vec3::INFINITY, |a, p| if p.z < a.z { p } else { a });
+        let d = (tip - heel).with_y(0.0).normalize_or(Vec3::NEG_Z);
+        let across = vec3(-d.z, 0.0, d.x);
+        let flat = |p: Vec3| vec2(p.dot(across), p.dot(d));
+        let feet: Vec<Vec2> = feet.into_iter().map(flat).collect();
+        let mut boot: Vec<Vec2> = Vec::new();
+        for t in m.idx.as_chunks::<3>().0 {
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                let (a, b) = (m.pos[t[a] as usize], m.pos[t[b] as usize]);
+                boot.extend((0..8).map(|k| a.lerp(b, k as f32 / 8.0)).filter(|p| on(p) && p.y < 0.07).map(flat));
+            }
+        }
+        let ends = |of: &[Vec2]| of.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |e, p| (e.0.min(p.y), e.1.max(p.y)));
+        let ((lo, hi), (foot_lo, foot_hi)) = (ends(&boot), ends(&feet));
+        let to = (lo.min(foot_lo - OFF - 0.001), hi.max(foot_hi + OFF + 0.009));
+        longer = longer.max(to.1 - hi).max(lo - to.0);
+        let along = |a: f32| to.0 + (a - lo) / (hi - lo) * (to.1 - to.0);
+        let slice = |of: &[Vec2], at: f32, half: f32| of.iter().filter(|p| (p.y - at).abs() < half).fold((f32::INFINITY, f32::NEG_INFINITY), |e, p| (e.0.min(p.x), e.1.max(p.x)));
+        let step = (hi - lo) / (SLICES - 1) as f32;
+        let edges: Vec<(f32, f32)> = (0..SLICES).map(|k| slice(&boot, lo + step * k as f32, step * 0.75)).collect();
+        // As wide as it is, or as our foot wants, with the foot in its middle: our feet do not point where a figure's
+        // do. How far the left and the right edge move; before the toes and behind the heel as the next slice
+        let mut need: Vec<Option<(f32, f32)>> = edges.iter().enumerate().map(|(k, e)| {
+            let f = slice(&feet, along(lo + step * k as f32), step * 0.75);
+            let half = ((f.1 - f.0) * 0.5 + OFF).max((e.1 - e.0) * 0.5);
+            let middle = (f.0 + f.1) * 0.5;
+            (f.0 < f.1 && e.0 < e.1).then_some((middle - half - e.0, middle + half - e.1))
+        }).collect();
+        for k in 1..SLICES {
+            need[k] = need[k].or(need[k - 1]);
+        }
+        for k in (0..SLICES - 1).rev() {
+            need[k] = need[k].or(need[k + 1]);
+        }
+        let need: Vec<(f32, f32)> = need.into_iter().map(|n| n.expect("a slice with foot and boot")).collect();
+        // No steps between the slices
+        let even = |of: &dyn Fn(usize) -> f32| -> Vec<f32> {
+            let near = |k: usize, by: isize| of(k.saturating_add_signed(by).min(SLICES - 1));
+            (0..SLICES).map(|k| (near(k, -1) + near(k, 0) * 2.0 + near(k, 1)) / 4.0).collect()
+        };
+        let (left, right) = (even(&|k| need[k].0), even(&|k| need[k].1));
+        wider = left.iter().zip(&right).map(|(l, r)| r - l).fold(wider, f32::max);
+        aside = left.iter().chain(&right).map(|by| by.abs()).fold(aside, f32::max);
+        for p in m.pos.iter_mut().filter(|p| on(p) && p.y < 0.15) {
+            let q = flat(*p);
+            let f = ((q.y - lo) / step).clamp(0.0, (SLICES - 1) as f32 - 0.001);
+            let (k, f) = (f as usize, f.fract());
+            let mix = |a: f32, b: f32| a + (b - a) * f;
+            let (l, r) = (mix(edges[k].0, edges[k + 1].0), mix(edges[k].1, edges[k + 1].1));
+            let u = ((q.x - l) / (r - l).max(0.001)).clamp(0.0, 1.0);
+            let out = mix(right[k], right[k + 1]) * u + mix(left[k], left[k + 1]) * (1.0 - u);
+            *p += (across * out + d * (along(q.y) - q.y)) * (1.0 - smooth(0.07, 0.15, p.y));
+        }
+    }
+    // Off the foot, the middles of the triangles, too. Points at one place stay together
+    let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+    let of: Vec<usize> = m.pos.iter().map(|p| {
+        let next = places.len();
+        *places.entry(p.to_array().map(f32::to_bits)).or_insert(next)
+    }).collect();
+    let need = |s: Vec3| {
+        let near = (0..foot.pos.len()).min_by(|&a, &b| foot.pos[a].distance_squared(s).total_cmp(&foot.pos[b].distance_squared(s))).expect("a foot");
+        let (off, n) = (s - foot.pos[near], foot.nrm[near]);
+        let gap = off.dot(n);
+        // What lies under the foot is the sole, it does not go aside
+        if off.y > -0.006 && gap < OFF && (off - n * gap).length() < 0.016 { n * (OFF - gap).min(0.02) } else { Vec3::ZERO }
+    };
+    let mut most = 0.0f32;
+    for _ in 0..10 {
+        let mut by = vec![Vec3::ZERO; places.len()];
+        for t in m.idx.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            if a.y.min(b.y).min(c.y) > 0.13 {
+                continue;
+            }
+            let more = |by: &mut Vec<Vec3>, i: u32, n: Vec3| { let at = &mut by[of[i as usize]]; if n.length_squared() > at.length_squared() { *at = n; } };
+            for (p, i) in [a, b, c].into_iter().zip(t) {
+                more(&mut by, *i, need(p));
+            }
+            for p in [(a + b + c) / 3.0, (a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5] {
+                let n = need(p);
+                t.iter().for_each(|i| more(&mut by, *i, n));
+            }
+        }
+        // And seen from the foot: a triangle may be longer than what comes through it, at the arch above all. What is
+        // outside of the nearest one takes that out with it
+        let tris: Vec<([usize; 3], [Vec3; 3], Vec3)> = m.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            let out = t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>().dot(n);
+            (a.y.min(b.y).min(c.y) < 0.13 && n != Vec3::ZERO).then_some((t.map(|i| of[i as usize]), [a, b, c], if out < 0.0 { -n } else { n }))
+        }).collect();
+        for q in foot.pos.iter().filter(|q| q.y < 0.12) {
+            let near = tris.iter().map(|t| (nearest(*q, t.1), t)).min_by(|a, b| a.0.distance_squared(*q).total_cmp(&b.0.distance_squared(*q)));
+            let Some((s, (t, _, n))) = near else { continue };
+            let through = (*q - s).dot(*n);
+            if through > 0.7 * q.distance(s) && through > 1e-5 && through < 0.03 {
+                let out = *n * (through + OFF).min(0.015);
+                t.iter().for_each(|k| if out.length_squared() > by[*k].length_squared() { by[*k] = out; });
+            }
+        }
+        // What is beside goes along half the way, or the rim gets teeth
+        let first = by.clone();
+        for t in m.idx.as_chunks::<3>().0 {
+            let far = t.iter().map(|&i| first[of[i as usize]]).max_by(|a, b| a.length_squared().total_cmp(&b.length_squared())).expect("three") * 0.5;
+            t.iter().for_each(|&i| if far.length_squared() > by[of[i as usize]].length_squared() { by[of[i as usize]] = far; });
+        }
+        most = by.iter().map(|n| n.length()).fold(most, f32::max);
+        for (p, k) in m.pos.iter_mut().zip(&of) {
+            // Not into the ground
+            let low = p.y.min(0.0);
+            *p += by[*k];
+            p.y = p.y.max(low);
+        }
+    }
+    for i in 0..m.pos.len() {
+        let p = m.pos[i];
+        let share = 1.0 - smooth(0.08, 0.13, p.y);
+        if share > 0.0 {
+            let near = (0..foot.pos.len()).min_by(|&a, &b| foot.pos[a].distance_squared(p).total_cmp(&foot.pos[b].distance_squared(p))).expect("a foot");
+            let mut mix: BTreeMap<usize, f32> = BTreeMap::new();
+            for (s, share) in [(foot.skin[near], share), (m.skin[i], 1.0 - share)] {
+                s.bones.iter().zip(s.weights).for_each(|(b, w)| *mix.entry(usize::from(*b)).or_default() += f32::from(w) * share);
+            }
+            m.skin[i] = crate::rig::skin_from(&mix.into_iter().collect::<Vec<_>>());
+        }
+    }
+    if std::env::var_os("ASSETS_COUNT").is_some() {
+        eprintln!("{id}: for our foot longer by {:.0} mm, wider by {:.0}, aside by {:.0}, then off it by {:.0}", longer * 1000.0, wider * 1000.0, aside * 1000.0, most * 1000.0);
     }
 }
