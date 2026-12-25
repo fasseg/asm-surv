@@ -1062,7 +1062,7 @@ fn under_skirt(m: &MeshData, h: &Human, fur: &Fur, axis: Vec3, low: f32, top: f3
 /// A second skin between the made shirt and the coat: the shirt itself, thinned out to `most` triangles, blown up until
 /// it lies right behind the coat and covered with fur. It has the shirt's shape in the armpits, where the coat is torn,
 /// and moves as the coat around it does. Not at the neck, not in the opening of the collar if it is not `shut`, not
-/// beyond the sleeves.
+/// beyond the sleeves. Behind, a shut collar's roll sits lower than in front, so it ends lower there.
 fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, shut: bool, most: usize) -> MeshData {
     let Some(under) = Shirt::of(h) else { return MeshData::default() };
     let (shirt, neck, chest) = (under.mesh, Seam::neck(h), joint(h, "chest"));
@@ -1084,7 +1084,7 @@ fn over_shirt(m: &MeshData, h: &Human, fur: &Fur, low: f32, shut: bool, most: us
         let n = (b - a).cross(c - a);
         t.iter().for_each(|&k| skin.nrm[k] += n);
         let middle = (a + b + c) / 3.0;
-        let on = if arm(&skin.skin[t[0]]) > 0.5 { along(middle) < end[(middle.x > 0.0) as usize] } else { middle.y > low && neck.beyond(middle) < if shut { -0.06 } else { -0.02 } && (!shut || beside_neck(&neck, middle) > HOOD - 0.04) };
+        let on = if arm(&skin.skin[t[0]]) > 0.5 { along(middle) < end[(middle.x > 0.0) as usize] } else { middle.y > low && neck.beyond(middle) < if shut && middle.z > neck.at.z { -0.06 } else { -0.02 } && (!shut || beside_neck(&neck, middle) > HOOD - 0.04) };
         if on {
             skin.idx.extend(t.map(|k| k as u32));
         }
