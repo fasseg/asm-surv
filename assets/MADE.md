@@ -523,9 +523,14 @@ One figure for him and one for her wears both (`models/wear/hazmat.rs`). Each pi
   leaked in between them as a ragged bright line. Seen from behind, valleys less than 8 cm wide are closed. Creases of
   the sleeves are drawn tight (`tightened`). What moved gets plain cloth: in the picture it is dark.
 - **Bottle, straps, hose, zip and label** are the hand-built suit's, laid on the made cloth (`equipment`): the figures
-  have none. A strap is as high as the highest cloth under it, leans as the cloth does and has its weights, so that it
-  goes where the cloth goes. The cooling suit has a blue bottle and no label. They have a picture of 512 texels.
+  have none. The way of a strap is the cloth under its middle, evened over a few centimetres; from there both edges and
+  the middle go to the cloth, and up where a fold would come through. It has the cloth's weights, so that it goes where
+  the cloth goes. A test measures how far it is off the cloth, at rest and as the body moves. The cooling suit has a
+  blue bottle and no label. They have a picture of 512 texels.
+- **The bottle stays inside of packs**, which nothing hides it under: it is as far off the body (not off the loose
+  cloth) as the hand-built one, on her 25 mm less, and hangs on the chest bone alone, as packs do.
 - With them the suit has three draws, the cooling suit two, and at most 10,500 triangles.
-- **The shafts of her boots** are filled to one even tube: pushed out point by point they got dents.
-- Not clean yet: the shoulder straps span the hollows of the cloth, so their middle lies about 2 cm over it, at the
-  worst place 6 cm (`ASSETS_COUNT=1` prints it), and a short slit is left in a crease of his sleeve at the elbow.
+- **The shafts of her boots** are filled to one even tube: pushed out point by point they got dents. At last both pairs
+  go around our own bare foot as the leather pairs do (`around_foot`).
+- Not clean yet: his glove comes through the inner side of his cuff in a small spot, and straps of packs, made for the
+  body and not for this suit, sink into its loose cloth at the shoulders and the hips.
