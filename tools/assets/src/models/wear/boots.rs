@@ -143,7 +143,7 @@ fn leather(id: &str, of: MatId) -> MatId {
 }
 
 /// The line through ankle and knee, of the right leg; the left one is its mirror.
-struct Leg {
+pub struct Leg {
     ankle: Vec3,
     knee: Vec3,
 }
@@ -160,29 +160,29 @@ fn cell(side: usize, row: usize, col: usize) -> usize {
 }
 
 impl Leg {
-    fn new(h: &Human) -> Self {
+    pub fn new(h: &Human) -> Self {
         Self { ankle: joint(h, "foot_r"), knee: joint(h, "lower_leg_r") }
     }
 
     /// From the middle of the leg that a place is on, at its height.
-    fn from_middle(&self, p: Vec3) -> Vec3 {
+    pub fn from_middle(&self, p: Vec3) -> Vec3 {
         let t = ((p.y - self.ankle.y) / (self.knee.y - self.ankle.y)).clamp(0.0, 1.0);
         let mid = self.ankle.lerp(self.knee, t);
         (p - mid.with_x(mid.x * if p.x < 0.0 { -1.0 } else { 1.0 })).with_y(0.0)
     }
 
-    fn out(&self, p: Vec3) -> Vec3 {
+    pub fn out(&self, p: Vec3) -> Vec3 {
         self.from_middle(p).normalize_or(Vec3::Z)
     }
 
     /// Its direction as a share of the turn.
-    fn turn(&self, p: Vec3) -> f32 {
+    pub fn turn(&self, p: Vec3) -> f32 {
         let d = self.from_middle(p);
         (d.x.atan2(d.z) / TAU).rem_euclid(1.0)
     }
 
     /// The highest place of the lower edge of the made body's trousers, left and right.
-    fn trousers_end(&self, woman: bool) -> [f32; 2] {
+    pub fn trousers_end(&self, woman: bool) -> [f32; 2] {
         let clothes = crate::models::chars::made_player(woman).expect("asked for before");
         let mut low = [[f32::INFINITY; AROUND]; 2];
         for t in clothes.trousers.idx.as_chunks::<3>().0 {
@@ -198,7 +198,7 @@ impl Leg {
 
     /// Widens the shafts to `ROOM` off the legs under them: one measure per height and direction, evened, so that
     /// laces and folds stay as they are. Nothing below the ankle, all of it 4 cm above.
-    fn widened(&self, m: &mut MeshData, under: &Under) {
+    pub(super) fn widened(&self, m: &mut MeshData, under: &Under) {
         let legs = self.legs(under);
         let around = |grid: &[f32], i: usize| -> [f32; 9] {
             let (s, r, c) = (i / AROUND / ROWS, i / AROUND % ROWS, i % AROUND);
@@ -275,7 +275,7 @@ impl Leg {
 
     /// Closes the small holes that the figure has, and gives each shaft at its rim, `high` on the left and the
     /// right, a wall and a lining down into it that ends in a floor: one looks into it from above, past the leg.
-    fn finished(&self, m: &mut MeshData, high: [f32; 2]) {
+    pub fn finished(&self, m: &mut MeshData, high: [f32; 2]) {
         let mut places: HashMap<[u32; 3], usize> = HashMap::new();
         let of: Vec<usize> = m.pos.iter().map(|p| {
             let next = places.len();

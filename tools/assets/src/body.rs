@@ -1717,3 +1717,157 @@ impl Figure<'_> {
         self.own_colours(m, full, strange);
     }
 }
+
+/// Ends a suit straight at the seam, for our neck or our hand, which comes out of it there: nothing of it is left
+/// beyond, within `wide` or `tail` of the seam's axis. Collar and cuff keep their outer side alone; what lay inside, their
+/// inner side and the figure's own neck and arm (`strange` colours), goes. Instead the rim gets a wall and a lining
+/// down to a floor, a little higher than our part begins, so that one never looks into the suit.
+fn sealed(m: &mut MeshData, seam: Seam, wide: f32, tail: f32, strange:&dyn Fn(&MeshData, &[u32; 3]) -> bool) {
+    const DEEP: f32 = LAP - 0.002;
+    const THICK: f32 = 0.004;
+    let mid = |m: &MeshData, t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
+    let off = |p: Vec3| (p - seam.at).reject_from(seam.dir);
+    let near = |p: Vec3| off(p).length() < wide && seam.beyond(p) < 3.0 * wide;
+    let here = |m: &MeshData, t: &[u32; 3]| near(mid(m, t));
+    divide(m, seam, &here, true);
+    // Hair that hangs down behind the head is further out than any collar
+    let gone = |p: Vec3| seam.beyond(p) > 0.0 && (near(p) || off(p).length() < tail);
+    m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !gone(mid(m, t))).flatten().copied().collect();
+    // No deeper than the floor: below it nobody sees them, and what faces inwards there may be a fold's valley
+    let inner = |t: &[u32; 3]| {
+        let c = mid(m, t);
+        if !near(c) || seam.beyond(c) < -DEEP - 0.008 {
+            return false;
+        }
+        let [p, q, r] = t.map(|i| m.pos[i as usize]);
+        let out = off(c).normalize_or(Vec3::X);
+        let covered = || hit(m, c + out * 0.0005, out).is_some_and(|q| q.distance(c) < 0.06);
+        strange(m, t) || ((q - p).cross(r - p).normalize_or_zero().dot(out) < -0.1 && covered())
+    };
+    m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !inner(t)).flatten().copied().collect();
+    // Bits that hung on what went
+    let beside = beside(m);
+    let mut of = vec![usize::MAX; beside.len()];
+    let mut size: Vec<usize> = Vec::new();
+    for first in 0..of.len() {
+        let mut next = vec![first];
+        let mut count = 0;
+        while let Some(i) = next.pop() {
+            if of[i] == usize::MAX {
+                of[i] = size.len();
+                count += 1;
+                next.extend(&beside[i]);
+            }
+        }
+        size.push(count);
+    }
+    m.idx = m.idx.as_chunks::<3>().0.iter().enumerate().filter(|(i, t)| !(here(m, t) && size[of[*i]] < 40)).flat_map(|t| *t.1).collect();
+
+    let on = |p: Vec3| seam.beyond(p).abs() < 1e-4 && near(p);
+    let rim: Vec<(u32, u32)> = rims(m).into_iter().filter(|r| on(m.pos[r.0 as usize]) && on(m.pos[r.1 as usize])).collect();
+    let axis = rim.iter().map(|r| m.pos[r.0 as usize]).sum::<Vec3>() / rim.len().max(1) as f32;
+    let floor = axis - seam.dir * DEEP;
+    let shell = m.clone();
+    let faced = |m: &mut MeshData, t: [u32; 3], out: Vec3| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        m.idx.extend(if (b - a).cross(c - a).dot(out) < 0.0 { [t[0], t[2], t[1]] } else { t });
+    };
+    let mut made: HashMap<u32, [u32; 4]> = HashMap::new();
+    for (a, b) in rim {
+        let [a, b] = [a, b].map(|v| {
+            *made.entry(v).or_insert_with(|| {
+                let (p, uv, skin) = (m.pos[v as usize], m.uv[v as usize], m.skin[v as usize]);
+                let out = (p - axis).normalize_or(Vec3::X);
+                let far = p.distance(axis);
+                // Down there inside the cloth, however narrow that is
+                let low = hit(&shell, floor, out).map_or(far, |q| q.distance(floor)).min(far) - THICK;
+                m.skin.extend([skin; 4]);
+                let inside = p - out * THICK;
+                [m.push(p, seam.dir, uv), m.push(inside, (seam.dir - out).normalize(), uv), m.push(floor + out * low, (seam.dir - out).normalize(), uv), m.push(floor, seam.dir, uv)]
+            })
+        });
+        let inwards = axis - (m.pos[a[0] as usize] + m.pos[b[0] as usize]) * 0.5;
+        faced(m, [a[0], b[0], b[1]], seam.dir);
+        faced(m, [a[0], b[1], a[1]], seam.dir);
+        faced(m, [a[1], b[1], b[2]], inwards);
+        faced(m, [a[1], b[2], a[2]], inwards);
+        faced(m, [a[2], b[2], b[3]], seam.dir);
+    }
+}
+
+/// Closes the holes that are less than `wide` across, each with a fan in the colours of its rim.
+fn closed(m: &mut MeshData, wide: f32) {
+    let (of, _) = welded(m);
+    let rim = rims(m);
+    let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, (a, b)) in rim.iter().enumerate() {
+        [a, b].iter().for_each(|v| at.entry(of[**v as usize]).or_default().push(i));
+    }
+    let mut used = vec![false; rim.len()];
+    for first in 0..rim.len() {
+        if used[first] {
+            continue;
+        }
+        used[first] = true;
+        let (start, mut here) = (of[rim[first].0 as usize], of[rim[first].1 as usize]);
+        let mut hole = vec![first];
+        while here != start {
+            let Some(&next) = at[&here].iter().find(|i| !used[**i]) else { break };
+            used[next] = true;
+            hole.push(next);
+            let ends = [rim[next].0, rim[next].1].map(|v| of[v as usize]);
+            here = if ends[0] == here { ends[1] } else { ends[0] };
+        }
+        let places: Vec<Vec3> = hole.iter().flat_map(|i| [rim[*i].0, rim[*i].1]).map(|v| m.pos[v as usize]).collect();
+        let (lo, hi) = places.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+        if here != start || hole.len() < 3 || lo.distance(hi) > wide {
+            continue;
+        }
+        let mid = places.iter().sum::<Vec3>() / places.len() as f32;
+        // One set of weights for the middle
+        let skin = m.skin[rim[first].0 as usize];
+        for (a, b) in hole.iter().map(|i| rim[*i]) {
+            m.skin.push(skin);
+            let c = m.push(mid, m.nrm[a as usize], m.uv[a as usize]);
+            m.idx.extend([b, a, c]);
+        }
+    }
+}
+
+impl Figure<'_> {
+    /// All that the figure wears, from neck to soles, for a suit in place of a body's clothes: ended at the seams
+    /// of neck and wrists (`sealed`), the collar around our neck and the cuffs around our wrists, which are `thick`
+    /// with what they wear. `strange` is a colour that collar and cuffs do not have. In at most `triangles`.
+    pub fn whole(&self, triangles: usize, thick: f32, strange: &dyn Fn(Vec3) -> bool) -> MeshData {
+        let odd = |m: &MeshData, t: &[u32; 3]| strange(self.patch(m, t).colour);
+        let ends = |target: usize| {
+            let mut m = crate::scan::simplify(&self.mesh, target);
+            let cuff = |left: bool| (Seam::wrist(self.h, left), 0.1, 0.1, thick + 0.0015);
+            for (seam, wide, tail, room) in [(Seam::neck(self.h), 0.14, 0.4, 0.004), cuff(true), cuff(false)] {
+                around(&mut m, self.h, seam, room, true);
+                sealed(&mut m, seam, wide, tail, &odd);
+            }
+            closed(&mut m, 0.2);
+            // Points at one place that hang on different bones come apart in a pose
+            let (of, _) = welded(&m);
+            let mut first = HashMap::new();
+            for (i, place) in of.iter().enumerate() {
+                m.skin[i] = *first.entry(*place).or_insert(m.skin[i]);
+            }
+            crate::mb::used(&m)
+        };
+        let mut target = triangles;
+        let mut m = ends(target);
+        for _ in 0..5 {
+            let all = m.idx.len() / 3;
+            if all <= triangles && all >= triangles * 19 / 20 {
+                break;
+            }
+            target = target * triangles / all.max(1) * 49 / 50;
+            m = ends(target);
+        }
+        assert!(m.idx.len() / 3 <= triangles, "{}: {} triangles", self.id, m.idx.len() / 3);
+        m
+    }
+}
+

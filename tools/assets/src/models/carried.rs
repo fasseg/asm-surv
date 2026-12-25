@@ -367,7 +367,7 @@ fn fold(b: &mut B, of: &str) -> bool {
             let (y, turn) = if right { (0.075, 17.0) } else { (0.035, -4.0) };
             t(0.0, y, 0.0) * ry(turn) * lay
         }),
-        "boots" | "boots-wool" | "boots-combat" | "boots_sealed" | "sandals" => pair(b, of, |right| {
+        "boots" | "boots-wool" | "boots-combat" | "boots_sealed" | "boots_sealed-exo" | "sandals" => pair(b, of, |right| {
             let side = if right { 1.0 } else { -1.0 };
             let ankle = joint(&CAST.survivor, if right { "foot_r" } else { "foot_l" });
             t(side * 0.062, 0.012, 0.0) * ry(side * 4.0) * t(-ankle.x, 0.0, -ankle.z)

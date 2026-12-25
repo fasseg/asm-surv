@@ -146,7 +146,7 @@ fn styles_change_something() {
         if base == "fold_leg_armor" && crate::made::has("wear_leg_armor") {
             continue;
         }
-        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots", "wear_plate_armor", "wear_leg_armor", "wear_hood"].contains(&base) {
+        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots", "wear_plate_armor", "wear_leg_armor", "wear_hood", "wear_hazmat", "wear_boots_sealed"].contains(&base) {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
             // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
             // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
@@ -159,7 +159,7 @@ fn styles_change_something() {
                 continue;
             }
             models::raw(name)
-        } else if base == "fold_boots" {
+        } else if matches!(base, "fold_boots" | "fold_boots_sealed") {
             // The pair worn in that look, made or hand-built, has other materials than the plain one
             let of = |name: &str| models::raw(name).parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect::<Vec<_>>();
             assert_ne!(of(name), of(base), "{name} looks like {base}");
@@ -1039,6 +1039,60 @@ fn the_boots_are_what_they_say() {
                     let sole = crate::body::hit(mesh, Vec3::new(x + 0.0007, -0.5, z), Vec3::Y);
                     assert!(sole.is_some_and(|p| p.y < 0.045), "{file}: a hole in the sole at {x:.3}, {z:.3}: {sole:?}");
                 }
+            }
+        }
+    }
+}
+
+/// The hazmat suit and the rubber boots (assets/MADE.md), for him and for her. With their figures in the made set
+/// each is one one-sided draw within its triangles, the suit without a hole and in fewer triangles than what it
+/// comes in place of, its cooling look the same in grey cloth. The exo look of the boots, and all without the
+/// files, is hand-built.
+#[test]
+fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
+    use crate::body::Seam;
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    let materials = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
+    let points = |m: &crate::mb::Model| m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>();
+    for (piece, look, most) in [("wear_hazmat", "-cooling", 8600), ("wear_boots_sealed", "-exo", 3000)] {
+        let mut b = crate::mb::B::new(piece);
+        assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, piece));
+        let old = b.finish(piece);
+        println!("{piece}, hand-built: {} triangles, {} points in {} draws", old.triangles(), points(&old), old.parts.len());
+        for woman in [false, true] {
+            let sex = if woman { "_w" } else { "" };
+            let (file, styled) = (format!("{piece}{sex}"), format!("{piece}{look}{sex}"));
+            let (m, made) = (model(&file), crate::made::has(&file));
+            println!("{file}: {} triangles, {} points in {} draws (made: {made})", m.triangles(), points(m), m.parts.len());
+            if !made || piece == "wear_boots_sealed" {
+                assert!(materials(&styled).iter().all(|key| !key.starts_with("made:")), "{styled} is hand-built");
+            }
+            if !made {
+                assert!(materials(&file).iter().all(|key| !key.starts_with("made:")), "{file} is hand-built");
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{file}: one draw");
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(mat.base.as_deref().is_some_and(|key| key.starts_with(&format!("made:{file}:diff"))), "{file}: {:?}", mat.base);
+            assert!(!mat.double, "{file}: drawn from both sides");
+            assert!(m.triangles() <= most, "{file}: {} triangles", m.triangles());
+            let low = mesh.pos.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            assert!(low.abs() < 0.015, "{file}: the soles are {low} m above the ground");
+            if piece == "wear_boots_sealed" {
+                continue;
+            }
+            assert!(materials(&styled).iter().all(|key| key.starts_with(&format!("made:{file}:diff")) && key.ends_with("#d100")), "{styled}: {:?}", materials(&styled));
+            // Open is only where the gloves begin, inside the cuffs
+            let h = if woman { chars::CAST.woman() } else { &chars::CAST.survivor };
+            for (a, _) in crate::body::rims(mesh) {
+                let p = mesh.pos[a as usize];
+                let far = Seam::wrist(h, false).beyond(p.with_x(p.x.abs()));
+                assert!((-0.06..0.0).contains(&far), "{file}: a hole at {p:.3}");
+            }
+            if let Some(c) = chars::made_player(woman) {
+                let under = [&c.shirt, &c.trousers, &c.boots].map(|m| m.idx.len() / 3);
+                println!("{file}: in place of shirt, trousers and boots of {under:?} triangles");
+                assert!(m.triangles() < old.triangles() + under.iter().sum::<usize>(), "{file}: heavier than what it replaces");
             }
         }
     }

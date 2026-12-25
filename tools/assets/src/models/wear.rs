@@ -20,6 +20,7 @@ use crate::texgen::label;
 mod armor;
 mod boots;
 mod coat;
+mod hazmat;
 mod hood;
 mod legs;
 mod sandals;
@@ -193,6 +194,8 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         _ if armor::can(name) => armor::made_armor(b, h, name),
         "wear_hood" => hood::made_hood(b, h, name),
         "wear_sandals" => sandals::made_sandals(b, h, name),
+        hazmat::SUIT => hazmat::made_suit(b, h, name, false),
+        hazmat::RUBBER_BOOTS => hazmat::made_boots(b, h, name),
         _ => return false,
     }
     true
@@ -346,6 +349,13 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     // The made coat was built: a look of its own cloth only changes the material
     if let Some(look) = dyed(&model.name).filter(|_| has("wear_coat")) {
         model.parts.iter_mut().for_each(|p| p.mat = coat_cloth("wear_coat", p.mat, Some(look)));
+        return;
+    }
+    // So does the cooling suit
+    if model.name == hazmat::COOLING_SUIT && has(hazmat::SUIT) {
+        let mut b = B::new(hazmat::SUIT);
+        hazmat::made_suit(&mut b, &CAST.survivor, hazmat::SUIT, true);
+        model.parts = b.finish(&model.name).parts;
         return;
     }
     // The folded pair is the made one, its looks are of the hand-built one
@@ -1332,6 +1342,24 @@ pub fn for_her(model: &mut Model) {
     if boots::MADE.contains(&model.name.as_str()) && has(&own) {
         let mut b = B::new("wear_boots");
         boots::made_boots(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    if model.name == hazmat::RUBBER_BOOTS && has(&own) {
+        let mut b = B::new(hazmat::RUBBER_BOOTS);
+        hazmat::made_boots(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    // The cooling suit is the same suit in other cloth
+    let cooling = model.name == hazmat::COOLING_SUIT;
+    if (model.name == hazmat::SUIT || cooling) && has("wear_hazmat_w") {
+        let mut b = B::new(hazmat::SUIT);
+        hazmat::made_suit(&mut b, her, "wear_hazmat_w", cooling);
         model.parts = b.finish(&own).parts;
         model.name = own;
         model.skeleton = Some(WOMAN);
