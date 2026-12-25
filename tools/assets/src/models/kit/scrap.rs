@@ -338,49 +338,86 @@ impl Scrap {
     }
 
     fn stairs(&self, b: &mut B) {
+        const X: f32 = 1.35;
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
-            let (y, z) = (0.3 * (i + 1) as f32, 1.35 - 0.3 * i as f32);
-            let (mat, tilt) = (if b.rng.below(4) == 0 { self.plate } else { self.tread }, b.rng.range(-0.3, 0.3));
-            b.at(t(0.0, y, z) * ry(tilt), |b| {
-                b.mat_id(mat).vary().cube(vec3(0.0, -0.006, 0.0), vec3(1.33, 0.006, 0.15), 0.002);
-                // The front edge is folded down
-                b.cube(vec3(0.0, -0.03, 0.146), vec3(1.33, 0.026, 0.004), 0.001);
-            });
+            let (y, z) = (0.3 * (i + 1) as f32, 1.5 - 0.3 * i as f32);
+            // Trays of whatever was thick enough, both edges folded down
+            let mat = if [3, 7].contains(&i) { self.rust } else { self.tread };
+            let (at, lip) = (vec2(b.rng.f(), b.rng.f()), b.rng.range(0.05, 0.07));
+            let (top, back) = (y - 0.002, z - 0.298);
+            b.mat_id(mat);
+            across(b, X, &[vec2(back, y - 0.05), vec2(back, top), vec2(z, top), vec2(z, y - lip), vec2(z - 0.006, y - lip), vec2(z - 0.006, y - 0.01), vec2(back, y - 0.01)], at);
+            // Bar welded on where the feet have worn the edge bright
+            let wear = std::mem::take(&mut b.wear);
+            b.mat("iron_raw").vary().cube(vec3(0.0, y - 0.005, z - 0.007), vec3(X, 0.005, 0.007), 0.0);
+            b.wear = wear;
+            // Risers where there was a piece left over
+            if [0, 2, 5, 8].contains(&i) {
+                let (face, foot) = (z - 0.04, y - 0.29);
+                let (x, w, h) = (b.rng.range(-0.15, 0.15), b.rng.range(2.1, 2.36), y - 0.02 - foot);
+                let tilt = b.rng.range(-0.4, 0.4);
+                b.at(t(x, foot + h * 0.5, face) * rz(tilt), |b| self.patch(b, self.plate, w, h));
+            }
             for s in [-1.0f32, 1.0] {
-                self.gusset(b, vec3(s * 1.34, y - 0.012, z), -s, -1.0);
+                self.gusset(b, vec3(s * 1.34, y - 0.012, z - 0.15), -s, -1.0);
             }
         }
-        b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
-            for s in [-1.0f32, 1.0] {
-                // Channels, open to the outside
-                self.bar(b, [s * 1.348 - 0.008, -0.16, -2.11], [s * 1.348 + 0.008, 0.1, 2.11]);
-                for y in [-0.16f32, 0.1] {
-                    self.bar(b, [s * 1.37 - 0.03, y - 0.009, -2.11], [s * 1.37 + 0.03, y + 0.009, 2.11]);
-                }
+        // Corrugated sheets below, screwed to the channels: they keep the rain and the dust off what stands there
+        b.at(t(0.0, 1.5, 0.0) * rx(45.0) * t(0.0, -0.065, 0.0), |b| {
+            for (i, mat) in [self.ceiling, self.rust, self.ceiling].into_iter().enumerate() {
+                let (x, y) = (0.89 * (i as f32 - 1.0), 0.004 * (i % 2) as f32);
+                // Cut off above the floor and before the beam of the next one
+                b.at(t(x, y, -0.05) * rx(-90.0), |b| self.ribbed(b, mat, 0.9, 4.0, 1));
+                b.at(t(x, y - 0.003, -0.05) * rx(90.0), |b| self.ribbed(b, self.ceiling, 0.9, 4.0, 1));
+            }
+            for z in [-1.2f32, 0.0, 1.2] {
+                self.bar(b, [-1.33, -0.075, z - 0.025], [1.33, -0.035, z + 0.025]);
             }
         });
+        // Channels, open to the outside, cut level on the floor below and plumb against the one above
+        for s in [-1.0f32, 1.0] {
+            b.mat_id(self.steel);
+            slant(b, [s * 1.352 - 0.008, s * 1.352 + 0.008], 1.37, 1.82);
+            for foot in [1.365f32, 1.8] {
+                slant(b, [s * 1.372 - 0.028, s * 1.372 + 0.028], foot, foot + 0.026);
+            }
+        }
     }
 
     fn pillar(&self, b: &mut B) {
-        for z in [-0.12f32, 0.12] {
-            self.bar(b, [-0.12, 0.02, z - 0.012], [0.12, 2.88, z + 0.012]);
+        // Four angle irons, held together by flat bars welded across them in a zigzag: the leg of an old mast
+        const A: f32 = 0.125;
+        let legs = [vec2(A, A), vec2(A - 0.065, A), vec2(A - 0.065, A - 0.009), vec2(A - 0.009, A - 0.009), vec2(A - 0.009, A - 0.065), vec2(A, A - 0.065)];
+        for side in 0..4 {
+            b.at(ry(90.0 * side as f32), |b| {
+                b.mat_id(self.steel).vary().at(t(0.0, 1.45, 0.0) * rx(-90.0), |b| {
+                    b.extrude(&legs, 2.86, 0.0);
+                });
+                let wear = std::mem::take(&mut b.wear);
+                b.mat_id(self.steel);
+                const PITCH: f32 = 0.3;
+                for i in 0..6 {
+                    // Neighbouring sides start at the other leg, so the bars meet at the corners
+                    let lean = if (i + side) % 2 == 0 { 1.0f32 } else { -1.0 };
+                    let slope = (PITCH / (2.0 * A - 0.05)).atan().to_degrees();
+                    b.vary().at(t(0.0, 1.05 + PITCH * (i as f32 + 0.5), A - 0.013) * rz(lean * slope), |b| {
+                        b.cube(Vec3::ZERO, vec3(0.195, 0.018, 0.004), 0.0);
+                    });
+                }
+                b.wear = wear;
+                // Bent around the foot where carts run into it, one plate over the other
+                let (mat, tilt) = ([self.plate, self.tread][side % 2], b.rng.range(-1.5, 1.5));
+                b.at(t(0.0, 0.6, A + 0.004 + 0.003 * (side % 2) as f32) * rz(tilt), |b| self.patch(b, mat, 0.262, 0.86));
+                self.gusset(b, vec3(A, 2.875, 0.0), 0.12, -0.6);
+            });
         }
-        self.bar(b, [-0.012, 0.02, -0.11], [0.012, 2.88, 0.11]);
         for y in [0.0f32, 2.875] {
             self.bar(b, [-0.15, y, -0.15], [0.15, y + 0.025, 0.15]);
         }
-        for (y, up) in [(0.025f32, 1.0f32), (2.875, -1.0)] {
-            for s in [-1.0f32, 1.0] {
-                b.at(t(0.0, y, 0.0) * ry(90.0), |b| self.gusset(b, vec3(s * 0.0, 0.0, s * 0.05), 0.5 * s, up));
-            }
-        }
-        // Where it was too short: two plates over the joint, on both flanges, and a patch of car body
-        for side in [0.0f32, 180.0] {
-            b.at(ry(side), |b| {
-                b.at(t(0.0, 1.62, 0.135), |b| self.patch(b, self.rust, 0.23, 0.5));
-                b.at(t(0.01, 0.62, 0.135) * rz(3.0), |b| self.patch(b, self.plate, 0.22, 0.34));
-            });
+        // Collars where two lengths were joined, and around the plates
+        for (y, h) in [(1.0f32, 0.022f32), (0.24, 0.022)] {
+            self.bar(b, [-A - 0.012, y - h, -A - 0.012], [A + 0.012, y + h, A + 0.012]);
         }
     }
 
