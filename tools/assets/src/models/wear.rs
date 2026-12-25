@@ -1443,7 +1443,8 @@ fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
     };
     // The made body under it, and room for the skirt's lining
     let under = if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" };
-    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 3 / 4, knee, Some(under), &keep);
+    let fit = crate::body::Fit { under: Some(under), whole: true, skirt: true };
+    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 3 / 4, knee, fit, &keep);
     // The sleeves end lower than the hips begin, and are no skirt
     let regions = crate::body::regions(&h.skeleton);
     let arms = |s: &cooker::scene::Skin| s.bones.iter().zip(s.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum::<u32>();
