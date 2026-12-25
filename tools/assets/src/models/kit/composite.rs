@@ -1,6 +1,8 @@
 //! The last tier: laminated panels, sealed at their seams and bolted onto a frame of alloy, with strips of light.
 //! The panels are modelled, each shows another place of the same picture.
 
+use glam::Mat3;
+
 use super::*;
 use crate::texgen::label;
 
@@ -449,7 +451,22 @@ impl Composite {
 
     fn stairs(&self, b: &mut B) {
         let x = 1.36f32;
-        flight(b, x, self.panel, self.under);
+        let seal = crate::mats::Mat::by_name("composite_dark");
+        flight(b, x, self.panel, seal);
+        // Panels below, like those of a ceiling: local y runs up the slope, z out of it
+        let (foot, head) = (vec3(0.0, 0.0, 1.1), vec3(0.0, 2.55, -1.5));
+        let (up, long) = ((head - foot).normalize(), foot.distance(head));
+        let slope = Mat3::from_cols(-Vec3::X, up, -Vec3::X.cross(up));
+        let third = x / 1.5;
+        b.at(Affine3A::from_mat3_translation(slope, foot), |b| {
+            for row in 0..4 {
+                let y = [0.03, 0.03 + (long - 0.04) * 0.25].map(|y| y + (long - 0.04) * 0.25 * row as f32);
+                for i in 0..3 {
+                    self.tray(b, self.under, [third * i as f32 - x, third * (i + 1) as f32 - x], y, 0.014);
+                }
+            }
+        });
+        b.at(t(0.0, 2.775, -1.5) * ry(180.0), |b| self.tray(b, self.under, [-x, x], [-0.22, 0.225], 0.01));
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
             let (y, z) = (0.3 * (i + 1) as f32, 1.5 - 0.3 * i as f32);
