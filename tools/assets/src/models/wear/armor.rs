@@ -6,9 +6,10 @@ use std::collections::HashMap;
 
 use glam::{Affine3A, Mat3, Quat, Vec3};
 
-use super::{CAST, ON, TROUSERS, Wearing, coat_cloth, joint, lifted, made_under, widened};
+use super::{CAST, ON, TROUSERS, Under, Wearing, coat_cloth, joint, lifted, made_under, widened};
 use crate::body::{Stood, neighbours};
 use crate::human::Human;
+use crate::made::has;
 use crate::mb::{B, MeshData, Model, used};
 use crate::rig::skin_from;
 use crate::scan::simplify;
@@ -31,8 +32,13 @@ const GAP: f32 = 0.0004;
 const THIN: f32 = 0.005;
 /// How much of the way from the figure's spread arm down to our resting one a shoulder plate goes.
 const LOWERED: f32 = 0.4;
-/// How far shin guards stay off the trousers: a made boot's shaft goes between them.
-const BOOT: f32 = 0.03;
+/// How far shin guards stay off the trousers: a worn boot's shaft goes between them.
+const BOOT: f32 = 0.02;
+/// How far behind the middle of the shin a guard ends, and how far above the knee joint its knee cap does.
+const BEHIND: f32 = -0.002;
+const CAP: f32 = 0.038;
+/// Where on the shin (`around`) the knee cap begins.
+const HINGE: f32 = -0.4;
 
 /// The colours on both figures as `feel` has them, and whether that is armour: steel, leather, and what is under it.
 const COLOURS: [(Vec3, bool); 11] = [
@@ -66,12 +72,11 @@ enum On {
     Trunk,
     Shoulder(bool),
     Forearm(bool),
-    Thigh(bool),
     Shin(bool),
 }
 
-/// The armour off the made figure `id`, in at most `most` triangles: what of it has the colours of steel and
-/// leather, on trunk and arms or on the legs.
+/// The armour off the made figure `id`, in at most as many triangles as `MADE` says: what of it has the colours of
+/// steel and leather on trunk and arms, or the knee caps and shin guards.
 pub fn made_armor(b: &mut B, h: &Human, id: &str) {
     let base = id.trim_end_matches("_w");
     let most = MADE.iter().find(|m| m.0 == base).expect("asked before").1;
@@ -93,28 +98,32 @@ pub fn made_armor(b: &mut B, h: &Human, id: &str) {
     let (joint_at, knee) = (side("upper_arm", true), side("lower_leg", true));
     let mut pieces = Vec::new();
     for mut m in cut(&figure, &within) {
-        if legs {
-            // How far behind the middle of the shin
-            open_behind(&mut m, &|p| {
-                let (top, low) = (side("lower_leg", p.x > 0.0), side("foot", p.x > 0.0));
-                (p.y < knee.y + 0.035).then(|| p.z - top.lerp(low, (top.y - p.y) / (top.y - low.y)).z)
-            });
-        }
         for right in [false, true] {
             let there = |p: Vec3| (p.x > 0.0) == right;
-            let parted = if legs {
-                parted(&figure, &mut m, &|leather, p| there(p) && leather && p.y > knee.y + 0.035)
-            } else {
-                // Over the edge that the breastplate has at the armhole, and lower the further out
-                parted(&figure, &mut m, &|leather, p| {
-                    let (out, up) = (p.x.abs() - joint_at.x, p.y - joint_at.y);
-                    let edge = if out < -0.055 { -0.055 - (out + 0.055) * 2.0 } else { -0.055 - (out + 0.055) * 0.6 };
-                    there(p) && !leather && (-0.085..0.14).contains(&out) && up > edge
-                })
-            };
-            pieces.extend(parted);
+            if legs {
+                parted(&figure, &mut m, &|leather, p| there(p) && leather && p.y > knee.y + 0.035);
+                continue;
+            }
+            // Over the edge that the breastplate has at the armhole, and lower the further out
+            pieces.extend(parted(&figure, &mut m, &|leather, p| {
+                let (out, up) = (p.x.abs() - joint_at.x, p.y - joint_at.y);
+                let edge = if out < -0.055 { -0.055 - (out + 0.055) * 2.0 } else { -0.055 - (out + 0.055) * 0.6 };
+                there(p) && !leather && (-0.085..0.14).contains(&out) && up > edge
+            }));
+        }
+        if legs {
+            // How far behind the middle of the shin
+            m = largest(&clipped(&m, &|p| {
+                let (top, low) = (side("lower_leg", p.x > 0.0), side("foot", p.x > 0.0));
+                p.z - top.lerp(low, (top.y - p.y) / (top.y - low.y)).z - BEHIND
+            }));
         }
         pieces.push(m);
+    }
+    if legs {
+        // One guard for each leg and nothing else: straps lie on the figure's legs, not on ours
+        pieces.sort_by(|a, b| middle(b).1.total_cmp(&middle(a).1));
+        pieces.truncate(2);
     }
     let mut plates: Vec<(On, MeshData)> = pieces.into_iter().map(|m| {
         let (c, area) = middle(&m);
@@ -122,7 +131,6 @@ pub fn made_armor(b: &mut B, h: &Human, id: &str) {
         let arm = (c - side("lower_arm", right)).dot((side("hand", right) - side("lower_arm", right)).normalize());
         let shoulder = side("upper_arm", right);
         let on = match legs {
-            true if c.y > knee.y + 0.035 => On::Thigh(right),
             true => On::Shin(right),
             false if arm > 0.0 => On::Forearm(right),
             false if c.x.abs() > shoulder.x.abs() && c.y > shoulder.y - 0.06 => On::Shoulder(right),
@@ -339,21 +347,61 @@ fn parted(figure: &Stood, m: &mut MeshData, goes: &dyn Fn(bool, Vec3) -> bool) -
     Some(piece)
 }
 
-/// A shin guard that is open behind ends where its steel does: on the figure its straps go on around a boot, and
-/// without that boot they stand in the air like claws. One that closes behind the calf stays as it is.
-fn open_behind(m: &mut MeshData, behind: &dyn Fn(Vec3) -> Option<f32>) {
-    let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
-    let of: Vec<(Option<f32>, f32)> = tris.iter().map(|t| {
-        let [a, b, c] = t.map(|i| m.pos[i as usize]);
-        (behind((a + b + c) / 3.0), (b - a).cross(c - a).length())
-    }).collect();
-    let area = |far: f32| of.iter().filter(|o| o.0.is_some_and(|b| b > far)).map(|o| o.1).sum::<f32>();
-    if area(0.05) > area(f32::NEG_INFINITY) * 0.15 {
-        return;
+/// What of a mesh lies where `far` is below zero, cut straight through the triangles in between.
+fn clipped(m: &MeshData, far: &dyn Fn(Vec3) -> f32) -> MeshData {
+    let mut out = m.clone();
+    let off: Vec<f32> = m.pos.iter().map(|p| far(*p)).collect();
+    let place = |i: u32| m.pos[i as usize].to_array().map(f32::to_bits);
+    let mut new: HashMap<(u32, u32), u32> = HashMap::new();
+    out.idx.clear();
+    for t in m.idx.as_chunks::<3>().0 {
+        let mut left: Vec<u32> = Vec::new();
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            if off[a as usize] < 0.0 {
+                left.push(a);
+            }
+            if (off[a as usize] < 0.0) != (off[b as usize] < 0.0) {
+                // From the same end on both sides of a seam, so that both get the same place
+                let (a, b) = if place(a) < place(b) { (a, b) } else { (b, a) };
+                left.push(*new.entry((a, b)).or_insert_with(|| {
+                    let (a, b) = (a as usize, b as usize);
+                    let f = off[a] / (off[a] - off[b]);
+                    out.push(m.pos[a].lerp(m.pos[b], f), m.nrm[a].lerp(m.nrm[b], f).normalize_or(m.nrm[a]), m.uv[a].lerp(m.uv[b], f))
+                }));
+            }
+        }
+        (1..left.len().max(1) - 1).for_each(|k| out.idx.extend([left[0], left[k], left[k + 1]]));
     }
-    m.idx = tris.iter().zip(&of).filter(|t| t.1.0.is_none_or(|b| b < 0.03)).flat_map(|t| *t.0).collect();
-    *m = used(m);
-    even(m);
+    used(&out)
+}
+
+/// The largest part of a mesh that is of one piece.
+fn largest(m: &MeshData) -> MeshData {
+    let tris = m.idx.as_chunks::<3>().0;
+    let beside = neighbours(m);
+    let mut seen = vec![false; tris.len()];
+    let mut best: (f32, MeshData) = (0.0, MeshData::default());
+    for i in 0..tris.len() {
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        let (mut one, mut next) = (vec![i], 0);
+        while next < one.len() {
+            for &j in &beside[one[next]] {
+                if !std::mem::replace(&mut seen[j], true) {
+                    one.push(j);
+                }
+            }
+            next += 1;
+        }
+        let part = used(&MeshData { idx: one.iter().flat_map(|&i| tris[i]).collect(), ..m.clone() });
+        let area = middle(&part).1;
+        if area > best.0 {
+            best = (area, part);
+        }
+    }
+    best.1
 }
 
 /// The leg armour as it lies on a pile, hand-built, for its looks: they are other materials of that one, and the
@@ -558,20 +606,73 @@ fn placed(h: &Human, figure: &Stood, on: On, m: &mut MeshData) {
             let need = clear(h, m, 0.008);
             m.pos.iter_mut().for_each(|p| *p += way * need);
         }
-        On::Forearm(right) | On::Thigh(right) | On::Shin(right) => {
-            let (bone, end, gap) = match on {
-                On::Forearm(_) => ("lower_arm", "hand", 0.008),
-                On::Thigh(_) => ("upper_leg", "lower_leg", 0.01),
-                _ => ("lower_leg", "foot", BOOT),
-            };
+        On::Forearm(right) | On::Shin(right) => {
+            let shin = matches!(on, On::Shin(_));
+            let (bone, end, gap) = if shin { ("lower_leg", "foot", BOOT) } else { ("lower_arm", "hand", 0.008) };
             let bone = name(bone, right);
             let k = s.find(&bone);
             by(m, figure.to[k]);
             hang(m, &[(k, 1.0)]);
             let from = joint(h, &bone);
-            // A worn boot takes the place of the body's own: shins are measured from the trousers
-            let _on = Wearing(ON.replace(if matches!(on, On::Shin(_)) { TROUSERS } else { ON.get() }));
-            around(h, m, from, joint(h, &name(end, right)) - from, gap);
+            let limb = joint(h, &name(end, right)) - from;
+            if shin {
+                // The figure's joint is not in the middle of its knee cap. Ours is, or the cap stands up off a
+                // bent knee
+                let along = limb.normalize();
+                let far = |p: &Vec3| (*p - from).dot(along);
+                let (top, low) = m.pos.iter().map(far).fold((f32::MAX, f32::MIN), |b, d| (b.0.min(d), b.1.max(d)));
+                let end = low.min(limb.length() - 0.01);
+                if std::env::var_os("ASSETS_COUNT").is_some() {
+                    eprintln!("  knee cap {:.0} mm above the joint, rim {:.0} mm down the {:.0} mm of the shin", top * -1e3, low * 1e3, limb.length() * 1e3);
+                }
+                m.pos.iter_mut().for_each(|p| *p += along * ((far(p) - top) / (low - top) * (end + CAP) - CAP - far(p)));
+            }
+            if !shin {
+                around(m, from, limb, f32::MIN, &|m| needs(h, m, gap));
+                return;
+            }
+            // A worn boot takes the place of the body's own: shins are measured from the trousers, and from the
+            // hide boots, whose cuffs are the widest
+            let _on = Wearing(ON.replace(TROUSERS));
+            let Some(legs) = made_under(h) else { return };
+            let mine = |u: &Under| {
+                let (pos, nrm) = u.pos.iter().zip(&u.nrm).filter(|p| (p.0.x > 0.0) == right).unzip();
+                Under { pos, nrm }
+            };
+            let (legs, boot) = (mine(legs), hide_boots(h).map(mine));
+            let need = |m: &MeshData, cloth: f32, leather: f32| -> Vec<Option<f32>> {
+                let cloth = off(&legs, m, cloth);
+                let Some(boot) = &boot else { return cloth };
+                cloth.into_iter().zip(off(boot, m, leather)).map(|(a, b)| a.into_iter().chain(b).reduce(f32::max)).collect()
+            };
+            around(m, from, limb, HINGE, &|m| need(m, gap, 0.005));
+            // Where a cuff still comes through, the guard is wider all around, and evenly less above and below
+            let down = |p: &Vec3| (*p - from).dot(limb) / limb.length_squared();
+            let mut lack: Vec<(f32, f32)> = need(m, 0.005, 0.009).iter().zip(&m.pos).filter_map(|(n, p)| Some((down(p), n.filter(|n| *n > 0.0)?))).filter(|l| l.0 > HINGE + 0.5).collect();
+            lack.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let most = lack.get(lack.len() * 95 / 100).map_or(0.0, |l| l.1.min(0.022));
+            if std::env::var_os("ASSETS_COUNT").is_some() {
+                eprintln!("  up to {:.0} mm wider for the cuff", most * 1e3);
+            }
+            for p in &mut m.pos {
+                let wider = lack.iter().map(|l| { let t = (1.0 - (l.0 - down(p)).abs() / 0.3).max(0.0); l.1.min(most) * t * t * (3.0 - 2.0 * t) }).fold(0.0, f32::max);
+                *p += (*p - from).reject_from(limb).normalize_or_zero() * wider;
+            }
+            // The knee cap goes back to the knee, the more the higher: the guard under it is wide for the boot
+            let up = |p: &Vec3| ((HINGE + 0.5 - down(p)) / 0.2).clamp(0.0, 1.0);
+            let front = Vec3::NEG_Z.reject_from(limb.normalize()).normalize();
+            let ahead = |p: &Vec3| (*p - from).reject_from(limb).normalize_or_zero().dot(front) > 0.8;
+            let mut high: Vec<f32> = off(&legs, m, 0.0).iter().zip(&m.pos).filter(|n| up(n.1) > 0.6 && ahead(n.1)).filter_map(|n| n.0.map(|n| -n)).collect();
+            high.sort_by(f32::total_cmp);
+            let room = high.get(high.len() / 5).copied().unwrap_or(0.0);
+            // Nor does its upper edge lean out: a bent knee goes back from it
+            let reach = |lo: f32, hi: f32| m.pos.iter().filter(|p| (lo..=hi).contains(&up(p)) && ahead(p)).map(|p| (*p - from).dot(front)).fold(0.0, f32::max);
+            let lean = reach(0.75, 1.0) - reach(0.01, 0.2);
+            let back = (room - 0.005).max(lean + 0.01).clamp(0.0, 0.03);
+            if std::env::var_os("ASSETS_COUNT").is_some() {
+                eprintln!("  knee cap {:.0} mm back to the knee: {:.0} mm off it, leans {:.0} mm out", back * 1e3, room * 1e3, lean * 1e3);
+            }
+            m.pos.iter_mut().for_each(|p| *p -= front * back * up(p));
         }
     }
 }
@@ -579,8 +680,27 @@ fn placed(h: &Human, figure: &Stood, on: On, m: &mut MeshData) {
 /// How much further out every point of a plate has to be to lie `gap` off the clothes under it. None where there
 /// are none.
 fn needs(h: &Human, m: &MeshData, gap: f32) -> Vec<Option<f32>> {
+    made_under(h).map_or_else(|| vec![None; m.pos.len()], |under| off(under, m, gap))
+}
+
+/// The made hide boots, his or hers, as something to wear armour over. None where the set has none.
+fn hide_boots(h: &Human) -> Option<&'static Under> {
+    static BOOTS: [std::sync::OnceLock<Option<Under>>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let woman = std::ptr::eq(h, CAST.woman());
+    BOOTS[woman as usize].get_or_init(|| {
+        let id = if woman { "wear_boots_w" } else { "wear_boots" };
+        has(id).then(|| {
+            let mut b = B::new("wear_boots");
+            super::boots::made_boots(&mut b, h, id);
+            let parts = b.finish("wear_boots").parts;
+            Under { pos: parts.iter().flat_map(|p| p.mesh.pos.clone()).collect(), nrm: parts.iter().flat_map(|p| p.mesh.nrm.clone()).collect() }
+        })
+    }).as_ref()
+}
+
+/// How much further out every point of a plate has to be to lie `gap` off `under`. None where that is far away.
+fn off(under: &Under, m: &MeshData, gap: f32) -> Vec<Option<f32>> {
     use rayon::prelude::*;
-    let Some(under) = made_under(h) else { return vec![None; m.pos.len()] };
     m.pos.par_iter().map(|p| {
         let k = (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(*p).total_cmp(&under.pos[b].distance_squared(*p)))?;
         let high = (*p - under.pos[k]).dot(under.nrm[k]);
@@ -596,19 +716,22 @@ fn clear(h: &Human, m: &MeshData, gap: f32) -> f32 {
 }
 
 /// Lays a plate that goes around a limb `gap` off the clothes, close but clear of them: wider or narrower, and
-/// moved aside, both as evenly from one end to the other as a cone is. What is left is as stiff as it was.
-fn around(h: &Human, m: &mut MeshData, from: Vec3, limb: Vec3, gap: f32) {
+/// moved aside, both as evenly from one end to the other as a cone is. What is left is as stiff as it was. Above
+/// `first`, from -0.5 at the limb's beginning to 0.5 at its end, it goes along with what is there. `needs` says how
+/// much further out every point has to be.
+fn around(m: &mut MeshData, from: Vec3, limb: Vec3, first: f32, needs: &dyn Fn(&MeshData) -> Vec<Option<f32>>) {
     /// So much of it is to be clear
     const CLEAR: f32 = 0.9;
     let (along, long) = (limb.normalize(), limb.length());
     let (u, v) = along.any_orthonormal_pair();
     for round in 0..3 {
         let what: Vec<([f32; 6], Vec3)> = m.pos.iter().map(|p| {
-            let f = (*p - from).dot(along) / long - 0.5;
+            let f = ((*p - from).dot(along) / long - 0.5).max(first);
             let out = (*p - from).reject_from(along).normalize_or_zero();
             ([1.0, f, out.dot(u), out.dot(v), out.dot(u) * f, out.dot(v) * f], out)
         }).collect();
-        let need = needs(h, m, gap);
+        let mut need = needs(m);
+        need.iter_mut().zip(&what).filter(|n| n.1.0[1] <= first).for_each(|n| *n.0 = None);
         let by = |w: &[f32; 6], x: &[f32; 6]| w.iter().zip(x).map(|(a, b)| a * b).sum::<f32>();
         let mut w = [0.0f32; 6];
         let count = need.iter().flatten().count().max(1) as f32;
@@ -621,10 +744,10 @@ fn around(h: &Human, m: &mut MeshData, from: Vec3, limb: Vec3, gap: f32) {
             w.iter_mut().zip(way).for_each(|(w, s)| *w -= s * 0.012 * (1.0 - step as f32 / 600.0));
         }
         if std::env::var_os("ASSETS_COUNT").is_some() {
-            let mut off: Vec<f32> = need.iter().flatten().map(|n| (gap - n) * 1e3).collect();
-            off.sort_by(f32::total_cmp);
-            let at = |share: usize| off.get(off.len() * share / 100).copied().unwrap_or(0.0);
-            eprintln!("  {round}: off the clothes {:.0} mm at 5 %, {:.0} at 15 %, {:.0} at half, {:.0} at 90 %; {:.1} mm wider", at(5), at(15), at(50), at(90), w[0] * 1e3);
+            let mut room: Vec<f32> = need.iter().flatten().map(|n| -n * 1e3).collect();
+            room.sort_by(f32::total_cmp);
+            let at = |share: usize| room.get(room.len() * share / 100).copied().unwrap_or(0.0);
+            eprintln!("  {round}: more room than asked for {:.0} mm at 5 %, {:.0} at 15 %, {:.0} at half, {:.0} at 90 %; {:.1} mm wider", at(5), at(15), at(50), at(90), w[0] * 1e3);
         }
         for (p, (x, _)) in m.pos.iter_mut().zip(&what) {
             // The way it is moved is one for all, only the widening goes outwards
