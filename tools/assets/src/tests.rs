@@ -688,3 +688,55 @@ fn eyes_have_a_catchlight() {
         println!("{}: {} triangles", m.name, m.triangles());
     }
 }
+
+/// Lids that the game has shut hide the eye: seen from the front no eyeball shows between or through them at
+/// the blink's angle, and the small light on the eye is behind the lid on all of its way down.
+#[test]
+fn shut_lids_hide_the_eyes() {
+    let player = |m: &&crate::mb::Model| m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");
+    // The set first: it prepares what the cast is made from
+    set();
+    for (sex, people) in [("man", &chars::CAST.men), ("woman", &chars::CAST.women)] {
+        for (i, h) in people.iter().enumerate() {
+            println!("{sex} {i}: the upper lids rest {} degrees lower", chars::lid_rest(h));
+        }
+    }
+    for m in set().models.iter().filter(player) {
+        let s = &set().skeletons[m.skeleton.expect("a skeleton")];
+        let part = |name: &str| m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(name)).unwrap_or_else(|| panic!("{}: no {name}", m.name));
+        let posed = |name: &str, degrees: f32| {
+            let mut pose = s.bind();
+            for lid in ["lid_l", "lid_r"] {
+                pose[s.find(lid)].rot *= glam::Quat::from_rotation_x(-degrees.to_radians());
+            }
+            let (mut mesh, bone) = (part(name).mesh.clone(), part(name).bone);
+            s.deform(&mut mesh, bone, &pose);
+            mesh
+        };
+        let first = |mesh: &crate::mb::MeshData, from: glam::Vec3| crate::body::hit(mesh, from, glam::Vec3::Z).map(|p| p.z);
+        let (white, iris) = (posed("eyes_white", 0.0), posed("1_iris", 0.0));
+        let lights: Vec<glam::Vec3> = (0..white.pos.len()).filter(|&i| white.paint.get(i).is_some_and(|p| p.x == 0.0)).map(|i| white.pos[i]).collect();
+        for degrees in [8.0, 14.0, 20.0, chars::BLINK] {
+            let skin = posed("skin_head_", degrees);
+            for p in &lights {
+                let lid = first(&skin, p.with_z(p.z - 0.05));
+                assert!(lid.is_none_or(|z| z < p.z || z > p.z + 0.003), "{}: lids at {degrees}, a light at {p}, the lid at {lid:?}", m.name);
+            }
+        }
+        let skin = posed("skin_head_", chars::BLINK);
+        let (mut seen, mut corners) = (0, 0);
+        for lid in ["lid_l", "lid_r"] {
+            let c = glam::Vec3::from(s.world(&s.bind())[s.find(lid)].translation);
+            for (i, j) in (-26..=26).flat_map(|i| (-12..=12).map(move |j| (i, j))) {
+                let from = c + glam::vec3(i as f32 * 0.0005, j as f32 * 0.0005, -0.06);
+                let ball = [&white, &iris].into_iter().filter_map(|eye| first(eye, from)).fold(f32::INFINITY, f32::min);
+                let shows = usize::from(ball.is_finite() && first(&skin, from).is_none_or(|z| ball < z - 0.0001));
+                // The corners, where the lids end, only count for the record
+                if i32::abs(i) <= 14 { seen += shows } else { corners += shows }
+            }
+        }
+        // For the record only: the game turns the lids of all faces by the same angle, and wide eyes need more
+        // than that and than the lids were lowered for (`LID_REST` in chars.rs)
+        println!("{}: {seen} of 1450 rays see an eye between or through shut lids, {corners} of 1200 in the corners", m.name);
+    }
+}

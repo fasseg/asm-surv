@@ -247,7 +247,11 @@ pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
     for (item, cell) in [(format!("eyebrows/eyebrow{:03}/eyebrow{:03}", BROWS[brow], BROWS[brow]), brow), ("eyelashes/eyelashes01/eyelashes01".into(), BROWS.len())] {
         let (mut m, _) = h.wear(&format!("{PACK}/{item}.mhclo")).unwrap_or_else(|e| panic!("{item}: {e}"));
         in_cell(crate::face::lashes(&mut m, woman, cell == BROWS.len()), cell);
-        b.add_raw(simplify(&m, 400));
+        // The lashes go where their lids rest. Thinned out before that: upper and lower ones that come close
+        // would be joined, and a blink would draw the joints out over the cheek
+        let mut m = simplify(&m, 400);
+        super::chars::lower_lids(h, &mut m, super::chars::lid_rest(h));
+        b.add_raw(m);
     }
     if !woman && face == BEARDED {
         let mut m = short_beard().0;

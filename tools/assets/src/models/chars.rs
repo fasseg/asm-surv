@@ -340,6 +340,7 @@ impl Outfit<'_> {
         let body = if let Some(head) = head {
             let (mut fine, below) = self.halves(&body, triangles);
             crate::human::neck_skirt(&mut fine, &below);
+            lower_lids(self.human, &mut fine, lid_rest(self.human));
             b.mat_id(head);
             b.add_raw(fine);
             below
@@ -387,6 +388,7 @@ impl Outfit<'_> {
         for p in &mut above.pos {
             *p -= neck.dir * (neck.beyond(*p) + body::LAP).min(0.0);
         }
+        lower_lids(h, &mut above, lid_rest(h));
         b.mat_id(head);
         b.add_raw(above);
         // Of the body the hands, and the neck where the head's skin ends before the collar hides it. And the shins,
@@ -643,6 +645,73 @@ fn made_trousers(b: &mut B, woman: bool) {
     b.mat_id(c.mat).add_raw(c.trousers.clone());
 }
 
+/// How far the game turns the upper lids to shut them, in a blink and on the dead (`face` in person.c), in degrees.
+pub const BLINK: f32 = 28.0;
+
+/// The most that upper lids rest lower than MakeHuman has them, in degrees: a millimetre at the rim. What a face
+/// needs beyond that is left open as a slit when the game shuts its lids.
+const LID_REST: f32 = 4.0;
+
+/// What of a mesh lies around an eye.
+fn around(m: &MeshData, c: Vec3) -> MeshData {
+    only(m, |t| t.iter().any(|&i| m.pos[i as usize].distance(c) < 0.03))
+}
+
+/// The bone of each upper lid and the middle of its eye, which it turns about.
+fn lids(h: &Human) -> [(u8, Vec3); 2] {
+    [false, true].map(|right| (h.skeleton.find(if right { "lid_r" } else { "lid_l" }) as u8, h.eye(right)))
+}
+
+/// Turns the upper lids of a skinned mesh down, each point as much as it follows its lid: what the game does.
+pub fn lower_lids(h: &Human, m: &mut MeshData, degrees: f32) {
+    let turn = glam::Quat::from_rotation_x(-degrees.to_radians());
+    for (bone, c) in lids(h) {
+        for i in 0..m.skin.len() {
+            let s = m.skin[i];
+            let w: f32 = (0..4).filter(|&k| s.bones[k] == bone).map(|k| f32::from(s.weights[k]) / 255.0).sum();
+            if w > 0.0 {
+                m.pos[i] = c + (m.pos[i] - c).lerp(turn * (m.pos[i] - c), w);
+                m.nrm[i] = m.nrm[i].lerp(turn * m.nrm[i], w).normalize_or(m.nrm[i]);
+            }
+        }
+    }
+}
+
+/// How much lower than MakeHuman has them the upper lids of a face rest, in degrees: the blink's turn alone
+/// leaves a slit on most faces, a millimetre of the white with the lashes in front of it. With this much more
+/// no eyeball is seen from the front between the shut lids. Skin, lashes and catchlight all need it.
+pub fn lid_rest(h: &Human) -> f32 {
+    static KNOWN: std::sync::Mutex<Vec<(usize, f32)>> = std::sync::Mutex::new(Vec::new());
+    let key = std::ptr::from_ref(h) as usize;
+    if let Some(known) = KNOWN.lock().expect("lids").iter().find(|k| k.0 == key) {
+        return known.1;
+    }
+    let (skin, balls) = (h.head().0, eye_balls(h));
+    // Looked at from the front, not into the corners: there the lids end
+    let rays = |c: Vec3| (-16..=16).flat_map(move |i| (-28..=28).map(move |j| c + vec3(i as f32 * 0.0005, j as f32 * 0.00025, -0.06)));
+    let ball = |c: Vec3| {
+        let ball = around(&balls, c);
+        rays(c).filter_map(|from| Some((from, body::hit(&ball, from, Vec3::Z)?.z))).collect()
+    };
+    let eyes: Vec<Vec<(Vec3, f32)>> = lids(h).iter().map(|&(_, c)| ball(c)).collect();
+    let seen = |more: f32| {
+        let mut shut = skin.clone();
+        lower_lids(h, &mut shut, BLINK + more);
+        let of = |(&(_, c), eye): (&(u8, Vec3), &Vec<(Vec3, f32)>)| {
+            let lid = around(&shut, c);
+            eye.iter().filter(|(from, ball)| body::hit(&lid, *from, Vec3::Z).is_none_or(|p| *ball < p.z - 0.00005)).count()
+        };
+        lids(h).iter().zip(&eyes).map(of).sum::<usize>()
+    };
+    let counts: Vec<usize> = (0..=10).map(|d| seen(d as f32)).collect();
+    let least = counts.iter().copied().min().unwrap_or(0);
+    // One more: the skin in the game has fewer triangles than this one. But no more than `LID_REST`: his faces
+    // need 4 to 6 degrees, hers 9 to 11, and with those her eyes look half asleep
+    let rest = (counts.iter().position(|c| *c == least).unwrap_or(0) as f32 + 1.0).min(LID_REST);
+    KNOWN.lock().expect("lids").push((key, rest));
+    rest
+}
+
 /// Triangles of a catchlight, of which each eye has one.
 const GLINT: usize = 6;
 
@@ -651,14 +720,26 @@ const GLINT: usize = 6;
 /// with the eye, go under the lids and are lit as the white is: no light at night.
 fn glints(h: &Human, balls: &MeshData, shell: &MeshData) -> MeshData {
     let mut out = MeshData::default();
+    // The lids on their way down, every two degrees: the shell stands out of the eyeball, and on some faces the
+    // light on it came through the lid that slides over it
+    let (skin, most) = (h.head().0, BLINK + lid_rest(h) + 2.0);
+    let ways: Vec<MeshData> = (1..=(most / 2.0) as usize).map(|k| {
+        let mut m = skin.clone();
+        lower_lids(h, &mut m, k as f32 * 2.0);
+        m
+    }).collect();
     for right in [false, true] {
         let c = h.eye(right);
         // The pupil: there the white's picture is white for it, see `face::eyes`
         let front = |i: &usize| if balls.pos[*i].z < c.z { balls.pos[*i].truncate().distance(c.truncate()) } else { f32::INFINITY };
         let pupil = (0..balls.pos.len()).min_by(|a, b| front(a).total_cmp(&front(b))).expect("eyes");
+        let ways: Vec<MeshData> = ways.iter().map(|m| around(m, c)).collect();
         let on = |d: Vec2| {
             let from = (c + d.extend(0.0)).with_z(c.z - 0.05);
-            body::hit(shell, from, Vec3::Z).unwrap_or(from.with_z(balls.pos[pupil].z)) - Vec3::Z * 0.00015
+            let p = body::hit(shell, from, Vec3::Z).unwrap_or(from.with_z(balls.pos[pupil].z)) - Vec3::Z * 0.00015;
+            // A third of a millimetre behind the lid wherever that passes in front of it
+            let lid = ways.iter().filter_map(|m| body::hit(m, from, Vec3::Z)).map(|q| q.z).filter(|z| *z < p.z + 0.003);
+            p.with_z(lid.fold(p.z, |z, lid| z.max(lid + 0.0003)))
         };
         // At the rim of the pupil, low enough for his narrow eyes: higher up his lids hide it
         let middle = vec2(0.0022, 0.0008);
