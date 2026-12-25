@@ -192,8 +192,23 @@ pub fn lashes(m: &mut MeshData, woman: bool, lash: bool) -> &mut MeshData {
     m
 }
 
-/// `head_man_0` to `head_woman_2`, `head_iris` and `head_white`
+/// Colour of the teeth: ivory in front, and the farther back the darker, as little light finds its way there. In the
+/// picture and not in the vertex paint, which the cheapest setting does not draw.
+fn teeth() -> Image {
+    let src = Picture::open("makehuman_system/teeth/teeth_base/teeth.png");
+    let (mesh, _) = CAST.survivor.wear("makehuman_system/teeth/teeth_base/teeth_base.mhclo").unwrap_or_else(|e| panic!("teeth: {e}"));
+    let front = mesh.pos.iter().map(|p| p.z).fold(f32::INFINITY, f32::min);
+    paint(&mesh, &[], 512, &|at| {
+        let light = 1.0 - 0.9 * smooth(0.003, 0.021, at.pos.z - front);
+        Texel { color: src.color(at.uv) * light, rough: 0.55, height: 0.0, normal: at.nrm, metal: 0.0 }
+    }).base
+}
+
+/// `head_man_0` to `head_woman_2`, `head_iris`, `head_white` and `head_teeth`
 pub fn baked(name: &str, map: &str) -> Option<Image> {
+    if name == "head_teeth" {
+        return Some(teeth());
+    }
     if let "head_iris" | "head_white" = name {
         return Some(eyes(name == "head_iris"));
     }

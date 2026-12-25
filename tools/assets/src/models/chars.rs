@@ -329,7 +329,7 @@ impl Outfit<'_> {
 
     /// Face and hands lose the fewest triangles. With `head` the skin above the neck seam is a part of its own.
     fn skin_with(&mut self, b: &mut B, mat: MatId, head: Option<MatId>, triangles: usize) {
-        let (lining, inside) = self.human.mouth(!self.teeth);
+        let (lining, inside) = self.mouth();
         self.hidden.extend(inside);
         let mut body = if head.is_some() { self.human.skin_fine(&self.hidden) } else { self.human.part("body", &self.hidden, &|_, _| true) };
         if !self.hair.is_empty() {
@@ -351,7 +351,16 @@ impl Outfit<'_> {
         b.add_raw(body);
         // Dark, as no light finds its way in
         b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
-        b.add_raw(simplify(&lining, 500));
+        b.add_raw(lining);
+    }
+
+    /// The dark of the mouth and the vertices of the skin it stands for.
+    fn mouth(&self) -> (MeshData, BTreeSet<usize>) {
+        if self.teeth {
+            return self.human.mouth_bag();
+        }
+        let (lining, inside) = self.human.mouth(true);
+        (simplify(&lining, 500), inside)
     }
 
     /// Only our head, down into the collar of a made body that ends at the neck (`body::headless`).
@@ -371,7 +380,7 @@ impl Outfit<'_> {
     /// body, and of the rest the hands, each from a little before its seam on, inside the made collar or sleeve.
     fn ends(&mut self, b: &mut B, mat: MatId, head: MatId, triangles: usize, made: &body::Clothes) {
         let h = self.human;
-        let (lining, inside) = h.mouth(!self.teeth);
+        let (lining, inside) = self.mouth();
         self.hidden.extend(inside);
         let mut skin = h.skin_fine(&self.hidden);
         if !self.hair.is_empty() {
@@ -447,7 +456,7 @@ impl Outfit<'_> {
         b.mat_id(mat);
         b.add_raw(left);
         b.mat_id(plain_mat("mouth", [0.05, 0.011, 0.01], 0.9));
-        b.add_raw(simplify(&lining, 500));
+        b.add_raw(lining);
     }
 
     /// Both rows of teeth and the tongue, the lower ones follow the jaw.
@@ -461,10 +470,11 @@ impl Outfit<'_> {
             b.mat_id(mat);
             b.add_raw(simplify(&m, triangles));
         };
-        // Ivory and not too smooth: darker and shinier they mirrored the sky and read as grey metal in an open mouth
-        let mat = Mat::register(file_mat("human_teeth", "teeth/teeth_base/teeth.png", "#s512", [0.86, 0.8, 0.68], 0.55, 0.0));
+        // Ivory and not too smooth: darker and shinier they mirrored the sky and read as grey metal in an open mouth.
+        // The back teeth end in the dark, see `face::teeth`
+        let mat = Mat::register(Mat { base: Some("body:head_teeth:base".into()), ..file_mat("human_teeth", "teeth/teeth_base/teeth.png", "", [0.86, 0.8, 0.68], 0.55, 0.0) });
         piece("teeth/teeth_base/teeth_base", mat, vec3(0.94, 1.0, 0.94), 1400);
-        let mat = Mat::register(file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", [0.3, 0.17, 0.16], 0.65, 0.0));
+        let mat = Mat::register(file_mat("human_tongue", "tongue/tongue01/tongue01_diffuse.png", "#s256", [0.17, 0.085, 0.08], 0.75, 0.0));
         piece("tongue/tongue01/tongue01", mat, vec3(0.78, 0.55, 0.8), 300);
     }
 }

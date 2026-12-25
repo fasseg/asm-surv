@@ -695,6 +695,52 @@ fn eyes_have_a_catchlight() {
     }
 }
 
+/// The dark of a player's mouth, teeth and tongue stay behind the skin of the face, whatever the jaw does. Only of
+/// the finest level and from the front.
+#[test]
+fn mouths_stay_behind_the_face() {
+    // Every face once: a skin tone changes no shape
+    let player = |m: &&crate::mb::Model| (m.name.starts_with("char_man_") || m.name.starts_with("char_woman_")) && m.name.ends_with("_0");
+    let mut faces = 0;
+    for m in set().models.iter().filter(player) {
+        faces += 1;
+        let s = &set().skeletons[m.skeleton.expect("a skeleton")];
+        let eyes = ["lid_l", "lid_r"].map(|b| glam::Vec3::from(s.world(&s.bind())[s.find(b)].translation));
+        let middle = (eyes[0] + eyes[1]) * 0.5;
+        // The game opens the jaw by up to 12.8 degrees in a blow
+        for jaw in [0.0f32, 6.4, 12.8] {
+            let mut pose = s.bind();
+            pose[s.find("jaw")].rot *= glam::Quat::from_rotation_x(-jaw.to_radians());
+            let posed = |name: &str| {
+                let part = m.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(name)).unwrap_or_else(|| panic!("{}: no {name}", m.name));
+                let mut mesh = part.mesh.clone();
+                s.deform(&mut mesh, part.bone, &pose);
+                // Only what can be hit
+                let near = |t: &&[u32; 3]| t.iter().any(|&i| (mesh.pos[i as usize] - middle - glam::vec3(0.0, -0.08, 0.0)).length() < 0.085);
+                mesh.idx = mesh.idx.as_chunks::<3>().0.iter().filter(near).flatten().copied().collect();
+                mesh
+            };
+            let skin = posed("skin_head_");
+            for name in ["mouth", "human_teeth", "human_tongue"] {
+                let inside = posed(name);
+                let (mut out, mut least) = (0, f32::MAX);
+                for (i, j) in (-12..=12).flat_map(|i| (0..35).map(move |j| (i, j))) {
+                    let from = middle + glam::vec3(i as f32 * 0.0025, -0.05 - j as f32 * 0.0025, -0.12);
+                    let first = |mesh: &crate::mb::MeshData| crate::body::hit(mesh, from, glam::Vec3::Z);
+                    // Through the open mouth a ray meets skin only far behind
+                    if let (Some(face), Some(dark)) = (first(&skin), first(&inside)) && face.z < dark.z + 0.02 {
+                        out += usize::from(dark.z < face.z);
+                        least = least.min(dark.z - face.z);
+                    }
+                }
+                println!("{}: jaw {jaw}, {name}: {out} rays, nearest {:.2} mm", m.name, least * 1000.0);
+                assert!(out == 0, "{}: jaw {jaw}, {name} in front of the skin at {out} places, by up to {} m", m.name, -least);
+            }
+        }
+    }
+    assert!(faces > 0, "no player's face looked at");
+}
+
 /// Lids that the game has shut hide the eye: seen from the front no eyeball shows between or through them at
 /// the blink's angle, and the small light on the eye is behind the lid on all of its way down.
 #[test]

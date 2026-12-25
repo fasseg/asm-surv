@@ -1066,6 +1066,115 @@ impl Human {
         (m, lining)
     }
 
+    /// The dark behind the lips of a mouth with teeth: a bag around both rows of teeth, well inside the face.
+    /// MakeHuman's own lining lies 0 to 6 mm under the skin. With it there were black strokes on chins, without it
+    /// none; probably the coarser levels cross there, which is not proven. This one has too few triangles to get
+    /// coarser levels (`MIN_TRIANGLES` in the cooker's mesh.rs).
+    ///
+    /// Also returns the vertices of the skin that it stands for: fewer than the lining has, as the lips have to
+    /// reach in behind the bag's rim, or one looks past it out of the head from the side.
+    pub fn mouth_bag(&self) -> (MeshData, BTreeSet<usize>) {
+        const HALF: usize = 6;
+        // How far it keeps from the face, found in pictures: with 6 mm black still showed on some
+        const FAR: f32 = 0.011;
+        let base = base();
+        let (_, lining) = self.mouth(false);
+        let rings = &head().rings;
+        let inside: BTreeSet<usize> = lining.iter().copied().filter(|&v| rings[v] <= 8.0).collect();
+        // Where the skin of the lips ends: the sides that only one face of the lining has
+        let mut sides: BTreeMap<(usize, usize), u32> = BTreeMap::new();
+        for (_, f) in base.obj.faces.iter().filter(|(g, f)| g == "body" && f.iter().all(|c| inside.contains(&c.0))) {
+            for k in 0..f.len() {
+                let (a, b) = (f[k].0, f[(k + 1) % f.len()].0);
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        let mut beside: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (a, b) in sides.iter().filter(|s| *s.1 == 1).map(|s| *s.0) {
+            beside.entry(a).or_default().push(b);
+            beside.entry(b).or_default().push(a);
+        }
+        let by_x = |a: &&usize, b: &&usize| self.pos[**a].x.total_cmp(&self.pos[**b].x);
+        let (first, last) = (*beside.keys().min_by(by_x).expect("a mouth"), *beside.keys().max_by(by_x).expect("a mouth"));
+        // From one corner to the other, by the upper lip and by the lower one
+        let mut ways: Vec<Vec<usize>> = beside[&first].iter().map(|&second| {
+            let mut way = vec![first, second];
+            while way[way.len() - 1] != last {
+                let (before, at) = (way[way.len() - 2], way[way.len() - 1]);
+                way.push(*beside[&at].iter().find(|v| **v != before).expect("the rim of the mouth is closed"));
+            }
+            way
+        }).collect();
+        let high = |way: &Vec<usize>| way.iter().map(|&v| self.pos[v].y).sum::<f32>() / way.len() as f32;
+        ways.sort_by(|a, b| high(b).total_cmp(&high(a)));
+        assert!(ways.len() == 2, "a mouth has two lips");
+        let along = |way: &[usize], t: f32| {
+            let length: f32 = way.windows(2).map(|w| self.pos[w[0]].distance(self.pos[w[1]])).sum();
+            let mut left = length * t;
+            for w in way.windows(2) {
+                let d = self.pos[w[0]].distance(self.pos[w[1]]);
+                if left <= d {
+                    return self.pos[w[0]].lerp(self.pos[w[1]], left / d.max(1e-6));
+                }
+                left -= d;
+            }
+            self.pos[last]
+        };
+        let skin = self.head().0;
+        // Behind the face by at least that much, seen from the front
+        let behind = |p: Vec3, by: f32| {
+            let face = crate::body::hit(&skin, p.with_z(p.z - 0.1), Vec3::Z).map_or(p.z, |q| q.z);
+            p.with_z(p.z.max(face + by))
+        };
+        let (lo, hi) = lining.iter().map(|&v| self.pos[v]).fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        let middle = (self.pos[first] + self.pos[last]) * 0.5;
+        let mut rings: [Vec<Vec3>; 3] = Default::default();
+        for k in 0..2 * HALF {
+            let t = (k % HALF) as f32 / HALF as f32;
+            // Over the upper lip and back under the lower one
+            let (way, t, up) = if k < HALF { (&ways[0], t, 1.0) } else { (&ways[1], 1.0 - t, -1.0) };
+            let out = vec3(-(t * std::f32::consts::PI).cos(), up * (t * std::f32::consts::PI).sin(), 0.0);
+            // It begins behind the lips, wider than where their skin ends. Close to it at the corners, where one
+            // looks past the rim from the side
+            rings[0].push(behind(along(way, t) + out * vec3(0.004, 0.003, 0.0) + Vec3::Z * 0.001, 0.002 + (FAR - 0.002) * out.y * out.y));
+            let reach = vec3(out.x * (hi.x - lo.x) * 0.5, out.y * if up > 0.0 { hi.y - middle.y } else { middle.y - lo.y }, 0.0);
+            // As wide as the cheeks let it
+            let wide = |z: f32| {
+                let axis = middle.with_z(z);
+                let most = crate::body::hit(&skin, axis, reach.normalize()).map_or(f32::INFINITY, |q| q.distance(axis) - FAR);
+                axis + reach.normalize() * (reach.length() * 1.12).min(most)
+            };
+            rings[1].push(behind(wide(middle.z + 0.01 + 0.009 * out.x * out.x), FAR));
+            rings[2].push(behind(wide(middle.z + (hi.z - middle.z) * 0.8), FAR));
+        }
+        let mut m = MeshData::default();
+        let near = |p: Vec3| *lining.iter().min_by(|a, b| self.pos[**a].distance_squared(p).total_cmp(&self.pos[**b].distance_squared(p))).expect("a mouth");
+        let centre = middle.with_z(middle.z + (hi.z - middle.z) * 0.4);
+        for p in rings.iter().flatten() {
+            // It has no picture; spread out all the same, so that tangents can be made
+            m.push(*p, (centre - *p).normalize_or(Vec3::NEG_Z), (p.truncate() - middle.truncate()) * (4.0 + 40.0 * (p.z - lo.z)));
+            m.skin.push(skin_from(&self.cloth[near(*p)]));
+        }
+        let n = 2 * HALF as u32;
+        for ring in 0..2 {
+            for k in 0..n {
+                let (a, b) = (ring * n + k, ring * n + (k + 1) % n);
+                m.idx.extend([a, b, a + n, b, b + n, a + n]);
+            }
+        }
+        for k in 1..n - 1 {
+            m.idx.extend([2 * n, 2 * n + k, 2 * n + k + 1]);
+        }
+        // Seen from inside
+        for t in m.idx.as_chunks_mut::<3>().0 {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            if (b - a).cross(c - a).dot(centre - a) < 0.0 {
+                t.swap(1, 2);
+            }
+        }
+        (m, inside)
+    }
+
     /// Cloth around a part of the body: smoothed, moved outwards by `offset` and with a turned-in rim.
     pub fn shell(&self, group: &str, keep: Keep<'_>, offset: &dyn Fn(Vec3) -> f32, smooth: usize) -> MeshData {
         let base = base();
