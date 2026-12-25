@@ -464,3 +464,35 @@ Steel does not bend, so nothing of it is laid on our body point by point as clot
 
 What such a figure has to look like: every plate named with its place and clearly apart from the next; steel grey
 and matte, leather dark brown, the shirt nearly white, trousers khaki, boots black; no plates on the thighs.
+
+### Hood and sandals
+
+`clothes/wear_hood[_w].glb` and `clothes/wear_sandals[_w].glb`, figures of him and her who wear nothing else of note
+(`wear/hood.rs`, `wear/sandals.rs`). Each file stands for itself; without it that piece is hand-built.
+
+The hood (at most 3,000 triangles, one draw, one-sided):
+
+- **By colour**: cloth, shirt and skin of the figure are told apart triangle by triangle, small holes in the cloth are
+  closed. The figure's face (nose, chin) says where its head is; the head part of the hood is moved to ours and made
+  8 (her) or 11 % (his) larger, then pushed off all four heads of that sex, 13 mm.
+- **Opening**: warped to an ellipse from the brows to 2 cm below the chin. A strip of lining goes from its rim to the
+  face. The game wears `hair_*_cap` under it; between that and the hood is a coif of plain cloth, open in front.
+- **Cape**: 26 mm (his) or 34 mm (hers, her coat is thicker) off the made shirt, with its underside where one sees it
+  and a yoke of plain cloth on the shirt below it.
+- **Weights by height**, not by the figure's: head above the chin, neck between, trunk and arms at the cape. Behind,
+  the way from cape to head is 8 cm longer.
+- **`wear_hood-fur`** is the same shape in the tool's `fur_dark`, wrapped around the head (`hood::fur`), unless it has a
+  file of its own.
+
+The sandals (at most 2,000 triangles for the pair, one draw):
+
+- **Bare feet are ours**, in the tone of the skin: `Outfit::ends` in `models/chars.rs` keeps them, without their soles,
+  with the shins in the player's skin part. They always stand in the footwear: raised by 1 cm (`raised`) and 4 mm
+  inside the made boots (`barefoot`). That is 876 triangles of a man and 804 of a woman more; she has 95 left of 24,000.
+- **Sole and straps** are what is not skin below the ankle. Scraps go, torn edges are smoothed (`tidy`), the sole is
+  scaled to our foot with a rim of 1 cm, straps lie 3 to 8 mm off the foot. A level insole closes the place where the
+  figure's foot stood.
+
+What such figures have to look like: cloth of another colour than shirt and skin (the light trim of his hood is taken
+for shirt in places); the hood on the head, its face free, no knot under the chin; bare feet, straps that are no
+nearer to the colour of skin than leather is, nothing wound up the shin.
