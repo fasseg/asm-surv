@@ -170,7 +170,9 @@ pub fn build(b: &mut B, name: &str) -> bool {
         }
         "locker" => locker(b),
         "conveyor" => conveyor(b),
+        "sorter" if made("sorter") => sorter_made(b),
         "sorter" => sorter(b),
+        "switch_box" if made("switch_box") => switch_box_made(b),
         "switch_box" => switch_box(b),
         "bed_roll" if made("bed_roll") => {
             b.scan_fit("bed_roll", &[], 7000, ry(90.0), vec3(0.0, 0.12, 0.0), vec3(0.36, 0.12, 0.93));
@@ -178,6 +180,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "bed_roll" => bed_roll(b),
         "bed" => bed(b),
         "farm_plot" => farm_plot(b),
+        "alarm" if made("alarm") => alarm_made(b),
         "alarm" => alarm(b),
         "shield_generator" => shield_generator(b),
         "climate_core" => climate_core(b),
@@ -2008,6 +2011,24 @@ fn turret(b: &mut B, laser: bool) {
     hazard_strip(b, t(0.0, 0.58, 0.1715), 0.05, 0.02);
 }
 
+/// Box, horn and lamp socket are made; beacon, its guard and the motion sensor are added. Front at -z.
+fn alarm_made(b: &mut B) {
+    b.at(ry(180.0), |b| {
+        b.scan_fit("alarm", &[], 4500, ry(0.0), vec3(0.0, 0.1625, 0.0175), vec3(0.13, 0.1625, 0.1275));
+        b.mat("glow_red").at(t(0.0, 0.32, -0.005), |b| {
+            b.lathe(&[(0.055, 0.0), (0.055, 0.07), (0.04, 0.105), (0.0, 0.12)], 18, TAU);
+        });
+        b.mat("steel_dark");
+        for i in 0..4 {
+            let a = i as f32 / 4.0 * TAU + 0.4;
+            let d = vec3(a.cos(), 0.0, a.sin()) * 0.064;
+            b.tube(&spline(&[vec3(0.0, 0.32, -0.005) + d, vec3(0.0, 0.41, -0.005) + d, vec3(0.0, 0.455, -0.005)], 3), 0.003, 4);
+        }
+        b.mat("plastic_white").sphere(vec3(0.0, 0.045, 0.073), vec3(0.03, 0.026, 0.024), 12);
+        sign(b, t(0.075, 0.05, 0.0745), 0.035, 0.0175, "danger");
+    });
+}
+
 fn alarm(b: &mut B) {
     // Siren box with a beacon, front at -z
     b.at(ry(180.0), |b| {
@@ -2030,6 +2051,18 @@ fn alarm(b: &mut B) {
         for (x, y) in [(-0.115f32, 0.015f32), (0.115, 0.285), (-0.115, 0.285)] {
             b.mat("steel_dark").bolt(vec3(x, y, 0.05), Vec3::Z, 0.006);
         }
+    });
+}
+
+/// Box and lever are made; lamps and sign are added. Front at -z.
+fn switch_box_made(b: &mut B) {
+    b.at(ry(180.0), |b| {
+        b.scan_fit("switch_box", &[], 4500, ry(0.0), vec3(0.0, 0.2, 0.02), vec3(0.14, 0.2, 0.1));
+        for (x, m) in [(0.085f32, "glow_green"), (-0.085, "plastic_red")] {
+            b.mat("steel_dark").cyl(vec3(x, 0.305, 0.1), vec3(x, 0.305, 0.112), 0.016, 0.014, 14);
+            b.mat(m).sphere(vec3(x, 0.305, 0.112), Vec3::splat(0.0105), 10);
+        }
+        sign(b, t(0.0, 0.06, 0.1095), 0.06, 0.03, "danger");
     });
 }
 
@@ -2192,6 +2225,36 @@ fn conveyor(b: &mut B) {
     }
     b.mat("paint_grey").bx([-0.2, 0.28, 0.75], [0.12, 0.5, 1.05], 0.015);
     b.mat("steel_dark").cyl(vec3(0.12, 0.39, 0.9), vec3(0.36, 0.39, 0.9), 0.03, 0.03, 10);
+}
+
+/// Base, posts and head are made; the belt on its bed, paddle, scanner, curtains, screen and lamps are added.
+fn sorter_made(b: &mut B) {
+    b.scan_fit("sorter", &[], 8500, ry(180.0), vec3(0.0, 0.495, 0.0), vec3(0.5, 0.495, 0.5));
+    b.mat("steel_dark").bx([-0.34, 0.255, -0.485], [0.34, 0.42, 0.485], 0.006);
+    for s in [-1.0f32, 1.0] {
+        b.mat("paint_grey").bx([s * 0.355 - 0.012, 0.25, -0.49], [s * 0.355 + 0.012, 0.47, 0.49], 0.004);
+    }
+    b.mat("rubber").bx([-0.33, 0.42, -0.5], [0.33, 0.45, 0.5], 0.004);
+    b.mat("steel");
+    for z in [-0.47f32, 0.47] {
+        b.cyl(vec3(-0.35, 0.43, z), vec3(0.35, 0.43, z), 0.03, 0.03, 12);
+    }
+    b.at(t(0.1, 0.55, 0.05) * ry(38.0), |b| {
+        b.mat("paint_red").bx([-0.02, -0.08, -0.3], [0.02, 0.08, 0.3], 0.008);
+        b.mat("steel").cyl(vec3(0.0, -0.09, 0.3), vec3(0.0, 0.25, 0.3), 0.022, 0.022, 10);
+    });
+    b.mat("composite_dark").bx([-0.36, 0.71, 0.2], [0.36, 0.8, 0.3], 0.01);
+    b.mat("glow_red").bx([-0.32, 0.706, 0.24], [0.32, 0.71, 0.26], 0.0);
+    for i in 0..9 {
+        let x = -0.36 + 0.081 * i as f32;
+        b.mat("rubber").bx([x, 0.47, -0.478], [x + 0.075, 0.8, -0.471], 0.0).bx([x, 0.64, 0.471], [x + 0.075, 0.8, 0.478], 0.0);
+    }
+    monitor(b, t(-0.25, 0.89, 0.506), 0.1, 0.055, 7, "plastic_black");
+    buttons(b, t(0.2, 0.895, 0.499), 6, 2, 0.05);
+    for (x, m) in [(0.3f32, "glow_green"), (0.36, "glow_red")] {
+        b.mat(m).cyl(vec3(x, 0.965, -0.4), vec3(x, 1.0, -0.4), 0.014, 0.012, 10);
+    }
+    hazard_strip(b, t(0.0, 0.335, 0.4865), 0.33, 0.04);
 }
 
 fn sorter(b: &mut B) {
