@@ -394,6 +394,8 @@ fn library() -> Vec<Mat> {
         },
         plain("crystal", [0.62, 0.62, 0.66], 0.0, 0.08),
         plain("crystal_pink", [0.55, 0.33, 0.42], 0.0, 0.12),
+        // Plates of his made exosuit, see `wear::exo::coloured`
+        plain("composite_exo", [0.403, 0.411, 0.417], 0.03, 0.44),
         plain("ore_coal", [0.012, 0.012, 0.013], 0.0, 0.3),
         plain("ore_iron", [0.36, 0.13, 0.055], 0.35, 0.55),
         plain("ore_copper", [0.08, 0.32, 0.24], 0.1, 0.55),

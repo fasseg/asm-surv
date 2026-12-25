@@ -131,8 +131,16 @@ pub fn build_all(names: &[&str]) -> Set {
             if let Some(&(_, spend)) = WEATHERED.iter().find(|w| Some(w.0) == builder) {
                 crate::bake::weather(&mut model, spend);
             }
+            // Her exosuit has plates of another colour than his, and what goes with it a picture of its own
+            let own = wear::exo::coloured(&mut model, hers) && hers;
+            if own {
+                model.name.push_str("_w");
+            }
             if let Some(o) = painted(built) {
                 worn::bake(&mut model, o);
+            }
+            if own {
+                model.name.truncate(name.len());
             }
             if hers {
                 wear::for_her(&mut model);

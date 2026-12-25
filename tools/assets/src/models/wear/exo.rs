@@ -15,7 +15,7 @@ use crate::body::{Figure, Patch, Seam, Sheets, Standing, islands, one_side, oute
 use crate::human::Human;
 use crate::made::has;
 use crate::mats::Mat;
-use crate::mb::{B, MeshData, used};
+use crate::mb::{B, MeshData, Model, used};
 
 /// The suit, by the name of its model; her figure has `_w` after it.
 pub const SUIT: &str = "wear_exosuit";
@@ -59,6 +59,27 @@ const UNITS: [[Vec3; 2]; 2] = [[vec3(-0.054, 1.4, -0.129), vec3(0.0, 1.38, 0.17)
 /// Both figures or none: his and hers have to match.
 pub fn can() -> bool {
     has(SUIT) && has("wear_exosuit_w")
+}
+
+/// What the plates of the hand-built pieces of the set are made of beside the made suit.
+pub const PLATE: &str = "composite_exo";
+/// The plates of both suits as a player sees them, measured (`the_exo_pieces_have_the_colours_of_the_exosuit`):
+/// colour, roughness and metal.
+const PLATES: [([f32; 3], f32, f32); 2] = [([0.403, 0.411, 0.417], 0.44, 0.03), ([0.312, 0.319, 0.32], 0.6, 0.32)];
+/// What dirt and wear leave of a piece's colour, add to its roughness and leave of its metal (`worn::bake`), measured
+/// there, too. Mud makes boots yellower.
+const WORN: [(&str, [f32; 3], f32, f32); 3] = [("wear_leg_armor-exo", [0.967; 3], 0.0, 1.0), ("wear_boots_sealed-exo", [0.665, 0.647, 0.626], 0.12, 0.86), ("wear_gauntlets-power", [0.95; 3], 0.0, 1.0)];
+
+/// Gives the plates of a hand-built piece of the set the colour of his suit or hers. False for all else.
+pub fn coloured(model: &mut Model, hers: bool) -> bool {
+    let Some((_, left, more, metal)) =WORN.iter().find(|w| can() && w.0 == model.name) else { return false };
+    let (colour, rough, metallic) = PLATES[usize::from(hers)];
+    for p in model.parts.iter_mut().filter(|p| Mat::get(p.mat).name == PLATE) {
+        let name = format!("{PLATE}_{}{}", model.name, if hers { "_w" } else { "" });
+        let tint = std::array::from_fn(|k| colour[k] / left[k]);
+        p.mat = Mat::register(Mat { name, tint, rough: rough - more, metallic: metallic / metal, ..Mat::get(p.mat).clone() });
+    }
+    true
 }
 
 /// The plates: light, and not dyed.

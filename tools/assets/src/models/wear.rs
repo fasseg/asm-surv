@@ -277,6 +277,10 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
 
 fn hand_style(name: &str) -> &'static [(&'static str, &'static str)] {
     match name {
+        // Beside the made exosuit these are in its colours (`exo::coloured`)
+        "wear_leg_armor-exo" if exo::can() => &[("rust_light", exo::PLATE), ("sheet", exo::PLATE), ("iron_raw", "titanium"), ("leather_dark", "rubber")],
+        "wear_gauntlets-power" if exo::can() => &[("rust_light", exo::PLATE), ("sheet", exo::PLATE), ("iron_raw", "glow_cyan"), ("leather_dark", "rubber")],
+        "wear_boots_sealed-exo" if exo::can() => &[("rubber", exo::PLATE), ("plastic_yellow", "rubber")],
         "wear_vest-fiber" => &[("canvas_olive", "burlap"), ("canvas_grey", "rope"), ("canvas_tan", "linen"), ("plastic_black", "")],
         "wear_vest-hide" => &[("canvas_olive", "leather_tan"), ("canvas_grey", "leather_dark"), ("canvas_tan", "fur_brown"), ("plastic_black", "")],
         "wear_vest-nano" => &[("canvas_olive", "neoprene"), ("canvas_grey", "composite_dark"), ("canvas_tan", "glow_cyan"), ("plastic_black", "composite")],

@@ -1440,6 +1440,84 @@ fn the_exosuit_is_what_it_says() {
     assert!(wrong.is_empty() && bare == 0, "{wrong:?}, {bare} triangles of the shins seen");
 }
 
+/// Leg armour, boots and gauntlets of the exo set are hand-built. Beside the made exosuit their plates have the colour
+/// of its plates, its roughness and its metal, and what glows on them is its cyan. Without it they stay as they were.
+#[test]
+fn the_exo_pieces_have_the_colours_of_the_exosuit() {
+    use glam::{Vec2, Vec3};
+    ready();
+    const PIECES: [&str; 3] = ["wear_leg_armor", "wear_boots_sealed", "wear_gauntlets"];
+    const LOOKS: [&str; 3] = ["wear_leg_armor-exo", "wear_boots_sealed-exo", "wear_gauntlets-power"];
+    let made = models::wear::exo::can();
+    let names: Vec<String> = LOOKS.iter().flat_map(|n| [n.to_string(), format!("{n}_w")]).chain(["wear_exosuit", "wear_exosuit_w"].map(String::from)).collect();
+    let few = models::build_all(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    // Colour, roughness and metal by area: linear, as the game multiplies them
+    let mean = |mat: &Mat, m: &crate::mb::MeshData, which: &dyn Fn(&[u32; 3], &dyn Fn(Vec2) -> Vec3) -> bool| -> (Vec3, f32, f32) {
+        let load = |key: &Option<String>| crate::tex::load(key.as_deref().expect("it has pictures")).expect("the picture is there");
+        let (base, arm) = (load(&mat.base), load(&mat.mr));
+        let texel = |of: &cooker::scene::Image, uv: Vec2| {
+            let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+            let i = (at(uv.y, of.height) * of.width as usize + at(uv.x, of.width)) * 4;
+            Vec3::from([0, 1, 2].map(|k| f32::from(of.pixels[i + k]) / 255.0))
+        };
+        let (mut colour, mut other, mut all) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+        for t in m.idx.as_chunks::<3>().0.iter().filter(|t| which(t, &|uv| texel(&base, uv))) {
+            let ([a, b, c], uv) = (t.map(|i| m.pos[i as usize]), t.map(|i| m.uv[i as usize]));
+            let (area, mid) = ((b - a).cross(c - a).length(), (uv[0] + uv[1] + uv[2]) / 3.0);
+            for at in [mid, mid.lerp(uv[0], 0.6), mid.lerp(uv[1], 0.6), mid.lerp(uv[2], 0.6)] {
+                colour += Vec3::from(texel(&base, at).to_array().map(crate::tex::srgb_to_linear)) * area;
+                other += texel(&arm, at) * area;
+                all += area;
+            }
+        }
+        assert!(all > 0.0, "{}: no plates", mat.name);
+        (colour / all * Vec3::from(mat.tint), other.y / all * mat.rough, other.z / all * mat.metallic)
+    };
+    let suits: Vec<(Vec3, f32, f32)> = ["wear_exosuit", "wear_exosuit_w"].iter().filter(|_| made).map(|name| {
+        let p = model(name).parts.iter().find(|p| Mat::get(p.mat).name.starts_with("scan_")).expect("the suit");
+        // Its plates above the boots, by their colour as in `the_exosuit_is_what_it_says`
+        let of = mean(Mat::get(p.mat), &p.mesh, &|t, picture| t.iter().all(|i| p.mesh.pos[*i as usize].y > 0.2 && picture(p.mesh.uv[*i as usize]).min_element() > 115.0 / 255.0));
+        println!("{name}: plates {:.3}, rough {:.2}, metal {:.2}", of.0, of.1, of.2);
+        of
+    }).collect();
+    for (base, look) in PIECES.into_iter().zip(LOOKS) {
+        let (his, hers) = (model(look), model(&format!("{look}_w")));
+        // What of the bare shape is plate, by the places of its triangles. Hers has the same triangles elsewhere
+        let mut b = crate::mb::B::new(base);
+        assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base));
+        let style = models::wear::style(look);
+        let bits = |p: Vec3| p.to_array().map(f32::to_bits);
+        let plates: std::collections::HashSet<[[u32; 3]; 3]> = b.finish(base).parts.iter().filter(|p| {
+            let to = style.iter().find(|s| s.0 == Mat::get(p.mat).name).map(|s| s.1);
+            to.is_some_and(|to| to.starts_with("composite") || (to == "titanium" && base == "wear_gauntlets"))
+        }).flat_map(|p| p.mesh.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| bits(p.mesh.pos[i as usize]))).collect::<Vec<_>>()).collect();
+        for (sex, m) in [his, hers].into_iter().enumerate() {
+            let own = if made && sex == 1 { format!("worn:{look}_w:") } else { format!("worn:{look}:") };
+            let (mut colour, mut rough, mut metal, mut count) = (Vec3::ZERO, 0.0, 0.0, 0.0);
+            assert_eq!(m.parts.len(), his.parts.len(), "{}: its draws", m.name);
+            for (p, q) in m.parts.iter().zip(&his.parts).filter(|p| Mat::get(p.0.mat).base.as_deref().is_some_and(|key| key.starts_with("worn:"))) {
+                assert!(Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&own)), "{}: another's picture", m.name);
+                assert_eq!(p.mesh.idx, q.mesh.idx, "{}: other triangles than his", m.name);
+                let which = |t: &[u32; 3]| plates.contains(&t.map(|i| bits(q.mesh.pos[i as usize])));
+                let area: f32 = p.mesh.idx.as_chunks::<3>().0.iter().filter(|t| which(t)).map(|t| { let [a, b, c] = t.map(|i| p.mesh.pos[i as usize]); (b - a).cross(c - a).length() }).sum();
+                if area > 0.0 {
+                    let of = mean(Mat::get(p.mat), &p.mesh, &|t, _| which(t));
+                    (colour, rough, metal, count) = (colour + of.0 * area, rough + of.1 * area, metal + of.2 * area, count + area);
+                }
+            }
+            let (colour, rough, metal) = (colour / count, rough / count, metal / count);
+            println!("{}: plates {colour:.3}, rough {rough:.2}, metal {metal:.2}", m.name);
+            assert!(m.parts.iter().map(|p| Mat::get(p.mat)).all(|m| m.emissive == [0.0; 3] || m.name == "glow_cyan"), "{}: another light than the suit's", m.name);
+            if let Some(suit) = suits.get(sex) {
+                let off = ((colour - suit.0) / suit.0).abs().max_element();
+                assert!(off < 0.07, "{}: {:.0} % off the colour of the suit's plates", m.name, off * 100.0);
+                assert!((rough - suit.1).abs() < 0.05 && (metal - suit.2).abs() < 0.05, "{}: another gloss than the suit's plates", m.name);
+            }
+        }
+    }
+}
+
 /// Whether a surface of `m` with its face to somebody out there in that direction lies between him and the place.
 fn hidden(m: &crate::mb::MeshData, from: glam::Vec3, dir: glam::Vec3) -> bool {
     m.idx.as_chunks::<3>().0.iter().any(|t| {
