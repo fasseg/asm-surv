@@ -68,6 +68,68 @@ struct Piece {
     eyes: Vec3,
     /// The inner corner of an eye from there, x away from the middle
     canthus: Vec3,
+    /// The rims of the lids of each eye in MakeHuman's layout, piece by piece
+    rims: [Vec<[Vec2; 2]>; 2],
+}
+
+/// Skin in place of what the pack's pictures have around an eye. They are painted from people with open eyes: on
+/// the part of an upper lid that is folded away while the eye is open lie a piece of the iris, the dark line of the
+/// lashes and a red shade, which a blink brings out as two dark patches.
+struct Lids {
+    rim: Vec<[Vec2; 2]>,
+    /// Of the painted eye
+    middle: Vec2,
+    /// Width of the rim in the picture, the measure of all else
+    wide: f32,
+    /// Places around the eye and the skin there
+    around: Vec<(Vec2, Vec3)>,
+}
+
+impl Lids {
+    /// `outwards` is the sign of the way from the nose to the ear, down the picture or up.
+    fn new(rim: &[[Vec2; 2]], src: &Picture, outwards: f32) -> Self {
+        let ends = || rim.iter().flatten().copied();
+        let (lo, hi) = ends().fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        let wide = (hi - lo).max_element();
+        // Faces lie on their side in the pictures, the forehead to the left. The painted eyes reach far out beyond
+        // the corners of the lids
+        let middle = (lo + hi) * 0.5 + vec2(0.0, 0.38 * wide * outwards);
+        let mut out = Self { rim: rim.to_vec(), middle, wide, around: Vec::new() };
+        let mean = |p: Vec2| (0..25).map(|i| src.color(p + (vec2((i % 5) as f32, (i / 5) as f32) - 2.0) * 0.05 * wide)).sum::<Vec3>() / 25.0;
+        let place = |k: usize| {
+            let turn = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 24.0);
+            middle + turn * out.reach(turn.x) * 1.35
+        };
+        let around = (0..24).map(|k| (place(k), mean(place(k)))).collect();
+        out.around = around;
+        out
+    }
+
+    /// Half the size of a painted eye, more of it above the rim than below.
+    fn reach(&self, down: f32) -> Vec2 {
+        vec2(if down < 0.0 { 1.05 } else { 0.6 }, 1.5) * self.wide
+    }
+
+    /// How far out of a painted eye a place of the picture is, 1 at its border.
+    fn out(&self, uv: Vec2) -> f32 {
+        ((uv - self.middle) / self.reach(uv.x - self.middle.x)).length()
+    }
+
+    /// How far from the rim it is, in widths of the eye, and how far above it.
+    fn off(&self, uv: Vec2) -> (f32, f32) {
+        let nearest = |[a, b]: &[Vec2; 2]| *a + (*b - *a) * ((uv - *a).dot(*b - *a) / a.distance_squared(*b).max(1e-12)).clamp(0.0, 1.0);
+        let q = self.rim.iter().map(nearest).min_by(|a, b| a.distance_squared(uv).total_cmp(&b.distance_squared(uv))).unwrap_or(Vec2::INFINITY);
+        (q.distance(uv) / self.wide, (q.x - uv.x) / self.wide)
+    }
+
+    /// The skin around the eye drawn over it.
+    fn skin(&self, uv: Vec2) -> Vec3 {
+        let (sum, all) = self.around.iter().fold((Vec3::ZERO, 0.0), |(sum, all), (p, c)| {
+            let w = 1.0 / (p.distance_squared(uv) / (self.wide * self.wide) + 0.01);
+            (sum + *c * w, all + w)
+        });
+        sum / all
+    }
 }
 
 /// His and hers: the texture is the same for all faces of a sex, as their uvs are.
@@ -87,9 +149,15 @@ fn piece(woman: bool) -> &'static Piece {
         // Where the inside of the lids meets the face, nearest to the nose
         let bits = |p: Vec3| p.to_array().map(f32::to_bits);
         let inside: BTreeSet<[u32; 3]> = (0..mesh.pos.len()).filter(|&i| marks[i].z < 0.0).map(|i| bits(mesh.pos[i])).collect();
-        let rim = (0..mesh.pos.len()).filter(|&i| marks[i].z >= 0.0 && inside.contains(&bits(mesh.pos[i]))).map(|i| mesh.pos[i] - eyes);
+        let at_rim = |i: usize| marks[i].z >= 0.0 && inside.contains(&bits(mesh.pos[i]));
+        let rim = (0..mesh.pos.len()).filter(|&i| at_rim(i)).map(|i| mesh.pos[i] - eyes);
         let canthus = rim.map(|q| vec3(q.x.abs(), q.y, q.z)).min_by(|a, b| a.x.total_cmp(&b.x)).expect("lids");
-        Piece { mesh, marks, eyes, canthus }
+        let sides = || mesh.idx.as_chunks::<3>().0.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).map(|(a, b)| (a as usize, b as usize));
+        let rims = [false, true].map(|right| {
+            let of = |i: usize| (mesh.pos[i].x > 0.0) == right && at_rim(i);
+            sides().filter(|&(a, b)| of(a) && of(b)).map(|(a, b)| [marks[a].truncate(), marks[b].truncate()]).collect()
+        });
+        Piece { mesh, marks, eyes, canthus, rims }
     })
 }
 
@@ -241,6 +309,7 @@ struct Look {
     canthus: Vec3,
     /// Colour of a cheek, as the skin is where nothing is special
     plain: Vec3,
+    lids: [Lids; 2],
     /// The body's skin, which the neck ends in
     body: String,
 }
@@ -252,7 +321,9 @@ impl Look {
         let cheek = piece.eyes + vec3(0.05, -0.045, -0.005);
         let at = (0..piece.mesh.pos.len()).min_by(|&a, &b| piece.mesh.pos[a].distance(cheek).total_cmp(&piece.mesh.pos[b].distance(cheek))).expect("a head");
         let plain = src.color(piece.marks[at].truncate()) * tint;
-        Self { woman, tint, stubble, src, eyes: piece.eyes, canthus: piece.canthus, plain, body: format!("skin_{}_{tone}", who(woman)) }
+        let height = |k: usize| piece.rims[k].iter().map(|r| r[0].y).sum::<f32>() / piece.rims[k].len().max(1) as f32;
+        let lids = [0, 1].map(|k| Lids::new(&piece.rims[k], &src, (height(k) - height(1 - k)).signum()));
+        Self { woman, tint, stubble, src, lids, eyes: piece.eyes, canthus: piece.canthus, plain, body: format!("skin_{}_{tone}", who(woman)) }
     }
 
     fn skin(&self, at: &Point) -> Texel {
@@ -264,7 +335,21 @@ impl Look {
         // Above the chin
         let face = smooth(-0.17, -0.12, q.y) * smooth(0.22, 0.18, q.length());
 
-        let mut c = self.src.color(theirs) * self.tint;
+        let mut c = self.src.color(theirs);
+        // The upper lid down to its lashes, less of the lower one, which does not move
+        let mut upper = 0.0;
+        if mark >= 0.0 && m.x < 0.06 && q.y.abs() < 0.04 {
+            let lids = &self.lids[usize::from(p.x > 0.0)];
+            let ((off, above), out) = (lids.off(theirs), lids.out(theirs));
+            let up = smooth(-0.06, 0.06, above);
+            c = c.lerp(lids.skin(theirs), smooth(1.3, 0.85, out));
+            // Thin skin: a little warmer, and darker where the lashes grow
+            upper = up * smooth(1.15, 0.6, out);
+            c *= Vec3::ONE.lerp(vec3(0.97, 0.9, 0.88), upper);
+            let line = if self.woman { vec3(0.34, 0.24, 0.22) } else { vec3(0.55, 0.43, 0.4) };
+            c *= Vec3::ONE.lerp(line, smooth(0.14, 0.02, off) * (0.35 + 0.65 * up));
+        }
+        c *= self.tint;
         // The pictures have red lips, wider than the lips are: around them their colour goes, their shading stays
         let lip = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 0.1, LIPS.1 - 0.3, mark) };
         let around = if mark < 0.0 { 0.0 } else { smooth(LIPS.1 + 7.0, LIPS.1 + 2.0, mark) * (1.0 - lip) };
@@ -278,7 +363,7 @@ impl Look {
         let red = near(vec3(0.0, -0.036, -0.045), 0.026, 0.008) * 0.8 + near(vec3(0.048, -0.032, -0.012), 0.034, 0.01) * 0.55 + near(vec3(0.088, -0.012, 0.06), 0.03, 0.012) * 0.7;
         c *= Vec3::ONE.lerp(vec3(1.12, 0.76, 0.7), red * face * (0.25 + 0.35 * fair));
         let tired = near(vec3(0.033, -0.012, -0.012), 0.03, 0.012);
-        c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * face * 0.5);
+        c *= Vec3::ONE.lerp(vec3(0.8, 0.7, 0.7), tired * face * 0.5 * (1.0 - upper));
 
         // Fine folds: furrows between cells a millimetre wide, deeper ones between larger cells. Pores are
         // pits in the middle of the fine cells, open on the nose, beside it and on the forehead
@@ -325,14 +410,15 @@ impl Look {
         c *= 1.0 - 0.14 * lip * lines;
         rough += (0.36 - 0.08 * depth + 0.12 * lines - rough) * lip;
         rough += (0.8 - rough) * meet.max(inside);
-        // The rim of a lid is wet and pink
+        // The rim of a lid is wet and pink, in the shade of the lashes: lighter, it was a pale line on shut lids
         if mark < 0.0 {
-            c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6);
+            c = c.lerp(luma(c) * vec3(1.5, 0.62, 0.6), 0.6) * 0.65;
             (rough, height) = (0.25, 0.0);
         }
-        // The inner corner of an eye is red and wet, whatever the skin
-        let corner = smooth(0.0045, 0.0018, m.distance(self.canthus));
-        c = c.lerp(vec3(0.5, 0.17, 0.15), 0.75 * corner);
+        // The inner corner of an eye is red and wet, whatever the skin, but no brighter than that: on shut lids it
+        // is a spot beside the nose
+        let corner = smooth(0.0036, 0.0014, m.distance(self.canthus));
+        c = c.lerp(vec3(0.5, 0.17, 0.15) * (0.3 + 0.7 * fair), 0.7 * corner);
         rough += (0.25 - rough) * corner;
         height *= 1.0 - corner;
 
