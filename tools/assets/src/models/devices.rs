@@ -44,6 +44,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "loom" => loom(b),
         "crusher" if made("crusher") => crusher_made(b),
         "crusher" => crusher(b),
+        "arc_furnace" if made("arc_furnace") => arc_furnace_made(b),
         "arc_furnace" => arc_furnace(b),
         "machine_shop" if made("machine_shop") => {
             b.scan_fit("machine_shop", &[], 9000, ry(0.0), vec3(-0.01, 0.62, 0.0), vec3(1.19, 0.62, 0.44));
@@ -74,6 +75,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "fabricator" => fabricator(b),
         "assembler" => assembler(b),
         "research_table" => research_table(b),
+        "research_terminal" if made("research_terminal") => research_terminal_made(b),
         "research_terminal" => research_terminal(b),
         "desk" => {
             b.scan_fit("metal_office_desk", &[], 2600, ry(0.0), vec3(0.0, 0.4, 0.0), vec3(0.8, 0.4, 0.4));
@@ -939,6 +941,40 @@ impl Ring for B {
     }
 }
 
+/// Drum, brick rim and stand are made; melt, lid, electrodes and what feeds them stand around it as before.
+fn arc_furnace_made(b: &mut B) {
+    b.mat("steel_dark").bx([-0.95, 0.0, -0.95], [0.95, 0.12, 0.95], 0.02);
+    b.scan_fit("arc_furnace", &[], 4100, ry(0.0), vec3(0.0, 0.765, 0.0), vec3(0.715, 0.65, 0.65));
+    b.mat("glow_orange").lathe(&[(0.46, 1.36), (0.0, 1.36)], 20, TAU);
+    b.mat("paint_grey").lathe(&[(0.0, 1.5), (0.6, 1.5), (0.62, 1.52), (0.62, 1.58), (0.42, 1.7), (0.0, 1.72)], 28, TAU);
+    for i in 0..3 {
+        let a = i as f32 / 3.0 * TAU + 0.5;
+        let p = vec3(a.cos() * 0.22, 0.0, a.sin() * 0.22);
+        b.mat("ore_coal").cyl(p + Vec3::Y * 1.42, p + Vec3::Y * 2.2, 0.06, 0.06, 12);
+        b.mat("glow_blue").cyl(p + Vec3::Y * 1.37, p + Vec3::Y * 1.43, 0.03, 0.061, 8);
+        b.mat("copper").cyl(p + Vec3::Y * 1.95, p + Vec3::Y * 2.07, 0.09, 0.09, 12);
+        b.mat("steel_dark").cyl(p + Vec3::Y * 2.01, vec3(p.x * 0.3, 2.01, -0.75), 0.028, 0.035, 6);
+        hoses(b, "rubber", &[&[vec3(p.x * 0.3, 2.01, -0.75), vec3(p.x * 0.5, 1.75, -0.9), vec3(p.x, 1.1, -0.92), vec3(p.x, 0.6, -0.85)]], 0.024);
+    }
+    b.mat("paint_orange").bx([-0.12, 0.12, -0.95], [0.12, 2.15, -0.72], 0.02).bx([-0.3, 1.9, -0.86], [0.3, 2.1, -0.7], 0.02);
+    // Spout, transformer, control desk
+    b.mat("rust").at(t(0.0, 1.3, 0.58) * rx(20.0), |b| {
+        b.bx([-0.1, -0.03, 0.0], [0.1, 0.0, 0.3], 0.006).bx([-0.12, -0.03, 0.0], [-0.1, 0.08, 0.3], 0.004).bx([0.1, -0.03, 0.0], [0.12, 0.08, 0.3], 0.004);
+    });
+    cabinet(b, "paint_grey", [-0.55, 0.12, -0.93], [-0.16, 1.0, -0.6]);
+    vent(b, t(-0.555, 0.55, -0.76) * ry(-90.0), 0.12, 0.25);
+    b.at(t(0.62, 0.12, 0.76), |b| {
+        b.mat("paint_grey").bx([-0.2, 0.0, -0.12], [0.2, 0.72, 0.12], 0.012);
+        b.at(t(0.0, 0.8, 0.02) * rx(-50.0), |b| {
+            b.bx([-0.21, -0.14, -0.05], [0.21, 0.14, 0.0], 0.01);
+            buttons(b, t(0.09, 0.0, 0.0), 3, 3, 0.055);
+            gauge(b, t(-0.12, 0.04, 0.0), 0.05);
+        });
+    });
+    hazard_strip(b, t(0.0, 0.06, 0.955), 0.9, 0.045);
+    sign(b, t(0.145, 0.77, 0.522) * ry(15.0), 0.11, 0.055, "danger");
+}
+
 fn arc_furnace(b: &mut B) {
     b.mat("steel_dark").bx([-0.95, 0.0, -0.95], [0.95, 0.12, 0.95], 0.02);
     for s in [-1.0f32, 1.0] {
@@ -1290,6 +1326,19 @@ fn assembler(b: &mut B) {
         b.mat(m).cyl(vec3(x, 2.39, 1.13), vec3(x, 2.46, 1.13), 0.027, 0.027, 12);
     }
     hazard_strip(b, t(0.0, 0.07, 1.182), 1.3, 0.05);
+}
+
+fn research_terminal_made(b: &mut B) {
+    b.scan_fit("research_terminal", &[], 7500, ry(0.0), vec3(0.0, 0.88, 0.0), vec3(0.62, 0.88, 0.36));
+    // Pages just before the glass, which leans back; the wings turn inwards
+    for (x, z, w, h, turn, page) in [(0.0f32, -0.007f32, 0.325f32, 0.27f32, 0.0f32, 0usize), (-0.4975, 0.029, 0.085, 0.265, -0.483, 1), (0.49, 0.025, 0.085, 0.265, 0.48, 7)] {
+        b.mat("screen").decal(vec3(x, 1.41, z), vec3(w, 0.0, turn * w), vec3(0.0, h, -0.14 * h), screen(page));
+    }
+    b.mat("composite_dark").bx([-0.28, 1.742, -0.1], [0.28, 1.76, -0.02], 0.004);
+    b.mat("glow_white").bx([-0.26, 1.736, -0.045], [0.26, 1.742, -0.025], 0.0);
+    b.mat("glow_cyan").bx([-0.15, 0.075, 0.032], [0.15, 0.09, 0.038], 0.0);
+    b.mat("glow_green").cyl(vec3(0.13, 0.7, 0.032), vec3(0.13, 0.7, 0.04), 0.01, 0.01, 10);
+    sign(b, t(0.0, 0.5, 0.0365), 0.12, 0.03, "atlas");
 }
 
 fn research_terminal(b: &mut B) {
