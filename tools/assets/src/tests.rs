@@ -137,8 +137,9 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let model = if base.starts_with("wpn_") {
-            // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set
+        let model = if base.starts_with("wpn_") || base == "wear_coat" {
+            // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
+            // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`)
             let mut b = crate::mb::B::new(base);
             assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
             b.finish(base)
@@ -743,5 +744,42 @@ fn shut_lids_hide_the_eyes() {
         // For the record only: the game turns the lids of all faces by the same angle, and wide eyes need more
         // than that and than the lids were lowered for (`LID_REST` in chars.rs)
         println!("{}: {seen} of 1450 rays see an eye between or through shut lids, {corners} of 1200 in the corners", m.name);
+    }
+}
+
+/// The coat (assets/MADE.md), for him and for her. Where its file is there it is made: one-sided cloth in one
+/// draw, on the skirt's bones, no heavier than the hand-built coat; `-rain` and `-parka` are then that coat in
+/// dyed cloth, and `-fur` stays the hand-built coat with its baked picture. Without the file all four are that.
+#[test]
+fn the_coat_and_its_looks_are_what_they_say() {
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    let pictures = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
+    for (file, sex, who, jeans) in [("wear_coat", "", "char_man_3_0", "wear_jeans"), ("wear_coat_w", "_w", "char_woman_0_0", "wear_jeans_w")] {
+        let made = crate::made::has(file);
+        let plain = pictures(&format!("wear_coat{sex}"));
+        for (look, dyed) in [("", true), ("-fur", false), ("-rain", true), ("-parka", true)] {
+            let m = model(&format!("wear_coat{look}{sex}"));
+            let own = pictures(&m.name);
+            if !(made && dyed) {
+                // Hand-built: baked into a picture of its own, with its hems and its dirt
+                assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_coat{look}:"))), "{}: {own:?}", m.name);
+                assert!(own.iter().all(|key| !key.starts_with("made:")), "{}: {own:?}", m.name);
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{}: one draw", m.name);
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(own[0].starts_with(&format!("made:{file}:diff")), "{}: {own:?}", m.name);
+            // Drawn from both sides it lies in its own shadow in patches
+            assert!(!mat.double, "{}: cloth of two sides", m.name);
+            assert!(m.triangles() <= 5900, "{}: {} triangles", m.name, m.triangles());
+            assert_eq!(look.is_empty(), own == plain, "{}: {own:?}, the plain coat {plain:?}", m.name);
+            assert_eq!(look.is_empty(), mat.tint == [1.0; 3], "{}: {:?}", m.name, mat.tint);
+            let s = &set().skeletons[m.skeleton.expect("a coat has bones")];
+            let on_skirt = |v: &cooker::scene::Skin| v.bones.iter().zip(v.weights).filter(|b| s.bones[usize::from(*b.0)].name.starts_with("skirt_")).map(|b| u32::from(b.1)).sum::<u32>() > 127;
+            let hangs = mesh.skin.iter().filter(|v| on_skirt(v)).count();
+            assert!(hangs * 5 > mesh.pos.len(), "{}: {hangs} of {} points hang on the skirt's bones", m.name, mesh.pos.len());
+        }
+        let (body, legs, coat) = (model(who).triangles(), model(jeans).triangles(), model(&format!("wear_coat{sex}")).triangles());
+        println!("{who}: {body} triangles, {jeans} {legs}, wear_coat{sex} {coat} (made: {made}), together {}", body + legs + coat);
     }
 }

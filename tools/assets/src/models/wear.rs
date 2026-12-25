@@ -155,7 +155,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         // Packs hang on the chest bone, their middle this far above its joint and their inner side on his back
         "wear_backpack_large" => made_pack(b, h, name, 6000, vec3(0.44, 0.66, 0.33), -0.02, 0.055, "leather"),
         "wear_backpack_small-hide" => made_pack(b, h, name, 4500, vec3(0.36, 0.45, 0.19), 0.02, 0.01, "leather_dark"),
-        "wear_coat" => made_coat(b, h, name),
+        "wear_coat" => made_coat(b, h, name, None),
         _ => return false,
     }
     true
@@ -223,6 +223,8 @@ pub fn style(name: &str) -> &'static [(&'static str, &'static str)] {
             "wear_helmet_combat" => &[("made_wear_helmet_combat", "")],
             "wear_gasmask" => &[("made_wear_gasmask", "")],
             "wear_goggles" => &[("made_wear_goggles", "")],
+            // The folded coat takes these, and the hand-built coat that a look of the made one may be (`DYED`)
+            "wear_coat" => hand_style(name),
             _ => hand_style(name),
         },
         _ => hand_style(name),
@@ -272,7 +274,42 @@ fn hand_style(name: &str) -> &'static [(&'static str, &'static str)] {
     }
 }
 
+/// What the looks of the made coat are (assets/MADE.md). One named here is the made coat with its cloth dyed: the
+/// picture in grey times this colour, and how rough it is and how deep its relief, as shares of the coat's own.
+/// Any other look (`wear_coat-fur`) is the hand-built coat in that look's materials.
+const DYED: [(&str, [f32; 3], f32, f32); 2] = [("rain", [2.3, 1.55, 0.14], 0.5, 0.5), ("parka", [1.25, 0.17, 0.13], 1.0, 1.0)];
+
+/// Which of `DYED` a coat of this name is.
+fn dyed(name: &str) -> Option<usize> {
+    let look = name.strip_prefix("wear_coat-")?;
+    DYED.iter().position(|d| d.0 == look)
+}
+
+/// The material of the made coat `id`, as it is or in a look of `DYED`, from the material `of` its file. It is
+/// named like a scan: those keep their picture where worn things are baked (`worn::bake`), and the coat's
+/// hand-built looks are baked.
+fn coat_cloth(id: &str, of: crate::mats::MatId, look: Option<usize>) -> crate::mats::MatId {
+    let made = Mat::get(of);
+    let plain = |key: &String| key.split('#').next().unwrap_or(key).to_string();
+    let Some((look, tint, rough, relief)) = look.map(|l| DYED[l]) else {
+        return Mat::register(Mat { name: format!("scan_{id}"), ..made.clone() });
+    };
+    Mat::register(Mat {
+        name: format!("scan_{id}-{look}"),
+        base: made.base.as_ref().map(|key| format!("{}#d100", plain(key))),
+        tint,
+        rough: made.rough * rough,
+        normal_scale: made.normal_scale * relief,
+        ..made.clone()
+    })
+}
+
 pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
+    // The made coat was built: a look of its own cloth only changes the material
+    if let Some(look) = dyed(&model.name).filter(|_| has("wear_coat")) {
+        model.parts.iter_mut().for_each(|p| p.mat = coat_cloth("wear_coat", p.mat, Some(look)));
+        return;
+    }
     // Looks of their own in the made set, or hand-built ones of a piece that is made
     let mut style = style;
     if let Some((base, _)) = model.name.split_once('-').filter(|(base, _)| has(&model.name) || has(base)) {
@@ -298,8 +335,9 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
 }
 
 pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
-    // Made packs have textures of their own; the small one is only worn in its looks
-    if (name == "wear_backpack_large" && has(name)) || (name == "wear_coat" && has(name)) || (name == "wear_backpack_small" && ["hide", "basket"].iter().any(|look| has(&format!("{name}-{look}")))) {
+    // Made packs have textures of their own; the small one is only worn in its looks. Not so the coat: a look of
+    // it may be the hand-built coat, and the made one keeps its picture by its material's name (`coat_cloth`)
+    if (name == "wear_backpack_large" && has(name)) || (name == "wear_backpack_small" && ["hide", "basket"].iter().any(|look| has(&format!("{name}-{look}")))) {
         return None;
     }
     let h = &CAST.survivor;
@@ -1174,10 +1212,11 @@ fn coat_index() -> usize {
 pub fn for_her(model: &mut Model) {
     let (him, her) = (&CAST.survivor, CAST.woman());
     let _on = Wearing::new(&model.name);
-    // A coat made for her is not his, moved over
-    if model.name == "wear_coat" && has("wear_coat_w") {
+    // A coat made for her is not his, moved over, and its looks of dyed cloth are hers dyed
+    let look = dyed(&model.name);
+    if (model.name == "wear_coat" || look.is_some()) && has("wear_coat_w") {
         let mut b = B::new("wear_coat");
-        made_coat(&mut b, her, "wear_coat_w");
+        made_coat(&mut b, her, "wear_coat_w", look);
         model.parts = b.finish("wear_coat_w").parts;
         model.name.push_str("_w");
         model.skeleton = Some(coat_index() + 1);
@@ -1380,8 +1419,8 @@ const MADE_COAT: usize = 5900;
 
 /// The coat off the made figure `id`, which wears it over the clothes of his or her made body (`body::worn`): the
 /// sleeves and the trunk but the figure's own neck and roll-neck, and the skirt down to the knees. Below the hips
-/// it hangs on the skirt's bones as the hand-built coat does, open in front.
-fn made_coat(b: &mut B, h: &Human, id: &str) {
+/// it hangs on the skirt's bones as the hand-built coat does, open in front. In its own cloth or a `look` of `DYED`.
+fn made_coat(b: &mut B, h: &Human, id: &str, look: Option<usize>) {
     let (knee, chest) = (joint(h, "lower_leg_r").y, joint(h, "chest").y);
     let neck = crate::body::Seam::neck(h);
     let hips = joint(h, "upper_leg_r").y;
@@ -1402,7 +1441,7 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
     };
     // The made body under it, and room for the skirt's lining
     let under = if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" };
-    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 7 / 10, knee, Some(under), &keep);
+    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 3 / 4, knee, Some(under), &keep);
     // The sleeves end lower than the hips begin, and are no skirt
     let regions = crate::body::regions(&h.skeleton);
     let arms = |s: &cooker::scene::Skin| s.bones.iter().zip(s.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum::<u32>();
@@ -1421,12 +1460,22 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
     widened(h, &mut m, 0.01, joint(h, "upper_arm_r").y - 0.08, &trunk);
     // Its triangles are a few centimetres long and the sleeves under it round: the middle of one lies lower
     lifted(h, &mut m, 0.012, 0.08);
-    // What that folded over is a hole from outside: the cloth has one side
+    // What that folded over is a hole from outside: the cloth has one side. So is what lay folded over before,
+    // under the arms, where the sleeves are laid along our arms and the trunk is not (`body::bind`): one sees the
+    // shirt through it, lit or in the coat's shadow. Not the rims that `body::worn` turned in at cuffs and hem:
+    // their new corners have the direction of the seam for a normal, which says no side
     let after = over(&m);
-    for ((t, was), is) in m.idx.as_chunks_mut::<3>().0.iter_mut().zip(before).zip(after) {
-        if is && !was {
+    let seams = [Vec3::NEG_Y, crate::body::Seam::wrist(h, true).dir, crate::body::Seam::wrist(h, false).dir];
+    let cloth: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| !t.iter().any(|&i| seams.iter().any(|s| s.distance(m.nrm[i as usize]) < 1e-4))).collect();
+    let mut turned = 0;
+    for (((t, was), is), cloth) in m.idx.as_chunks_mut::<3>().0.iter_mut().zip(before).zip(after).zip(cloth) {
+        if is && (!was || cloth) {
             t.swap(1, 2);
+            turned += 1;
         }
+    }
+    if std::env::var_os("ASSETS_COUNT").is_some() {
+        eprintln!("{id}: {turned} triangles turned to the outside, {} left that show their back", over(&m).iter().filter(|o| **o).count());
     }
     let whole = m.pos.len();
     let side = open_front(h, &mut m);
@@ -1446,6 +1495,7 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
     let top = |t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize].y).fold(f32::MIN, f32::max);
     skirt.sort_by(|a, b| top(a).total_cmp(&top(b)));
     skirt.truncate(MADE_COAT.saturating_sub(m.idx.len() / 3));
+    let lining = skirt.len();
     let mut inner: HashMap<u32, u32> = HashMap::new();
     for t in skirt {
         let [a, b, c] = t.map(|i| {
@@ -1457,7 +1507,10 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
         });
         m.idx.extend([a, c, b]);
     }
-    b.mat_id(mat).add_raw(m);
+    if std::env::var_os("ASSETS_COUNT").is_some() {
+        eprintln!("{id}: {} triangles, {lining} of them the skirt's lining", m.idx.len() / 3);
+    }
+    b.mat_id(coat_cloth(id, mat, look)).add_raw(m);
     b.skeleton = Some(coat_index());
 }
 
