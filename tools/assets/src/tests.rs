@@ -1245,6 +1245,127 @@ fn the_straps_of_the_hazmat_suit_lie_on_it() {
     }
 }
 
+/// The exosuit (assets/MADE.md), for him and for her: with both figures in the made set it is cut out of them, one
+/// draw of the figure and one of its lights, one-sided and within its triangles. Plates are hard: they hang on one
+/// bone. It lies no deeper on the back than the hand-built one, which packs cover. Without the files, or with one of
+/// them alone, both are hand-built.
+#[test]
+fn the_exosuit_is_what_it_says() {
+    use glam::Vec3;
+    use models::wear::exo::{MADE_SUIT, SUIT, can};
+    ready();
+    let few = models::build_all(&["wear_exosuit", "wear_exosuit_w", "char_man_0_0", "char_woman_0_0"]);
+    let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    let (mut bare, mut wrong) = (0, Vec::new());
+    for (file, h) in [("wear_exosuit",&chars::CAST.survivor), ("wear_exosuit_w", chars::CAST.woman())] {
+        let m = model(file);
+        let bases: Vec<String> = m.parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect();
+        println!("{file}: {} triangles, {} points in {} draws (made: {})", m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), m.parts.len(), can());
+        if !can() {
+            assert!(bases.iter().all(|key| !key.starts_with("made:")), "{file} is hand-built");
+            continue;
+        }
+        assert_eq!(m.parts.len(), 2, "{file}: {bases:?}");
+        assert!(m.triangles() <= MADE_SUIT, "{file}: {} triangles", m.triangles());
+        let suit = m.parts.iter().find(|p| Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&format!("made:{file}:diff")))).expect("one draw off the figure");
+        assert!(!Mat::get(suit.mat).double, "{file}: drawn from both sides");
+        assert!(m.parts.iter().any(|p| Mat::get(p.mat).name == "glow_cyan" && p.mesh.skin.iter().all(|s| s.weights[0] == 255)), "{file}: its lights are fixed to one bone each");
+        let mesh = &suit.mesh;
+        let low = mesh.pos.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+        assert!(low.abs() < 0.015, "{file}: the soles are {low} m above the ground");
+        // By their colour. The boots bend, so what is above the ankles
+        let picture = crate::made::image(&format!("{file}:diff")).expect("a picture");
+        let light = |uv: glam::Vec2| {
+            let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+            let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+            picture.pixels[i..i + 3].iter().all(|v| *v > 115)
+        };
+        // On one bone; divided between two, each corner on one of them; or bent
+        let (mut hard, mut hinged, mut bent) = (0.0f32, 0.0f32, 0.0f32);
+        let mut joints: std::collections::BTreeMap<String, f32> = std::collections::BTreeMap::new();
+        for t in mesh.idx.as_chunks::<3>().0 {
+            let ([a, b, c], uv) = (t.map(|i| mesh.pos[i as usize]), t.map(|i| mesh.uv[i as usize]));
+            if a.y.min(b.y).min(c.y) < 0.2 || !uv.iter().chain([&((uv[0] + uv[1] + uv[2]) / 3.0)]).all(|uv| light(*uv)) {
+                continue;
+            }
+            let area = (b - a).cross(c - a).length();
+            let bone = |i: u32| { let s = mesh.skin[i as usize]; (0..4).find(|k| s.weights[*k] > 250).map(|k| s.bones[k]) };
+            *match t.map(bone) {
+                [Some(a), Some(b), Some(c)] if a == b && b == c => &mut hard,
+                [Some(a), Some(b), Some(c)] => {
+                    let of = |b: u8| few.skeletons[m.skeleton.expect("bones")].bones[usize::from(b)].name.as_str();
+                    let mut both = [of(a), of(b), of(c)];
+                    if area > 0.002 && std::env::var_os("ASSETS_COUNT").is_some() {
+                        println!("  {file}: {:.0} cm2 {both:?} at {a:.2} {b:.2} {c:.2}", area * 5e3, a = mesh.pos[t[0] as usize], b = mesh.pos[t[1] as usize], c = mesh.pos[t[2] as usize]);
+                    }
+                    both.sort_unstable();
+                    *joints.entry(format!("{} {}", both[0], both[2])).or_default() += area;
+                    &mut hinged
+                }
+                _ => &mut bent,
+            } += area;
+        }
+        let all = hard + hinged + bent;
+        println!("{file}: {:.1} % of what is light hangs on one bone, {:.1} % hinges between two, {:.1} % bends", hard / all * 100.0, hinged / all * 100.0, bent / all * 100.0);
+        joints.iter().filter(|j| *j.1 > all * 0.005).for_each(|(name, area)| println!("  {file}: {:.1} % between {name}", area / all * 100.0));
+        if hard <= (hard + bent) * 0.9 || hinged >= all * 0.12 {
+            wrong.push(format!("{file}: its plates bend"));
+        }
+        // Our own shins are drawn under it: nobody sees them, standing or walking
+        let body = model(if file.ends_with("_w") { "char_woman_0_0" } else { "char_man_0_0" });
+        if let Some(skin) = body.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(if file.ends_with("_w") { "skin_woman_" } else { "skin_man_" })) {
+            let s = &few.skeletons[body.skeleton.expect("a player has bones")];
+            let walk = s.clips.iter().find(|c| c.name == "walk").expect("every body walks");
+            for (name, pose) in [("rest", s.bind()), ("walk", walk.frames[walk.frames.len() / 4].clone())] {
+                let mut leg = skin.mesh.clone();
+                leg.idx = leg.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| (0.1..0.5).contains(&leg.pos[i as usize].y))).flatten().copied().collect();
+                let mut over = mesh.clone();
+                over.idx = over.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().any(|&i| over.pos[i as usize].y < 0.6)).flatten().copied().collect();
+                s.deform(&mut leg, skin.bone, &pose);
+                s.deform(&mut over, suit.bone, &pose);
+                let seen: Vec<Vec3> = leg.idx.as_chunks::<3>().0.iter().filter_map(|t| {
+                    let ([a, b, c], stood) = (t.map(|i| leg.pos[i as usize]), t.iter().map(|i| skin.mesh.pos[*i as usize]).sum::<Vec3>() / 3.0);
+                    let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+                    // Its middle and near its corners
+                    let mid = (a + b + c) / 3.0;
+                    let bare = [mid, mid.lerp(a, 0.8), mid.lerp(b, 0.8), mid.lerp(c, 0.8)].into_iter().find(|p| !hidden(&over, *p, n))?;
+                    if std::env::var_os("ASSETS_COUNT").is_some() {
+                        let deep = crate::body::hit(&over, bare, -n).map_or(-1.0, |q| q.distance(bare));
+                        println!("  {file} shin in {name}: {bare:.3} is {:.1} mm out, looks {n:.1}, corners {a:.2} {b:.2} {c:.2}", deep * 1e3);
+                    }
+                    Some(stood)
+                }).collect();
+                println!("{file}: {} of {} triangles of the shins seen, {name}", seen.len(), leg.idx.len() / 3);
+                bare += seen.len();
+            }
+        }
+        // How far it stands out behind, at the height of the chest
+        let mut b = crate::mb::B::new(SUIT);
+        assert!(models::wear::hand_built(&mut b, h, SUIT));
+        let old = b.finish(SUIT);
+        let chest = models::wear::joint(h, "chest").y;
+        let back = |m: &crate::mb::Model| m.parts.iter().flat_map(|p| &p.mesh.pos).filter(|p: &&Vec3| p.x.abs() < 0.16 && (p.y - chest - 0.08).abs() < 0.14).map(|p| p.z).fold(f32::MIN, f32::max);
+        let (new, old) = (back(m), back(&old));
+        println!("{file}: {:.0} mm behind the chest joint, the hand-built one {:.0}", new * 1e3, old * 1e3);
+        if new > old + 0.001 {
+            wrong.push(format!("{file}: its back unit stands out of packs"));
+        }
+    }
+    assert!(wrong.is_empty() && bare == 0, "{wrong:?}, {bare} triangles of the shins seen");
+}
+
+/// Whether a surface of `m` with its face to somebody out there in that direction lies between him and the place.
+fn hidden(m: &crate::mb::MeshData, from: glam::Vec3, dir: glam::Vec3) -> bool {
+    m.idx.as_chunks::<3>().0.iter().any(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        let (e, f, s) = (b - a, c - a, from - a);
+        let (p, q) = (dir.cross(f), s.cross(e));
+        let det = e.dot(p);
+        let (u, v, far) = (s.dot(p) / det, dir.dot(q) / det, f.dot(q) / det);
+        det < -1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 1e-4
+    })
+}
+
 /// The armour (assets/MADE.md), for him and for her. With its figure in the made set it is plates of that figure:
 /// one draw, one-sided, within its triangles, and hard: every point off the trunk hangs on one bone alone, and
 /// what is on the trunk on two that follow each other. Its looks, and all of it without the files, are hand-built.
@@ -1296,15 +1417,6 @@ fn bare_feet_stay_in_footwear() {
     const SHOES: [&str; 7] = ["wear_boots", "wear_boots-wool", "wear_boots-combat", "wear_boots_sealed", "wear_boots_sealed-exo", "wear_hazmat", "wear_exosuit"];
     let names: Vec<String> = ["", "_w"].iter().flat_map(|end| SHOES.iter().map(move |n| format!("{n}{end}"))).chain(["char_man_0_0", "char_woman_0_0"].map(String::from)).collect();
     let few = models::build_all(&names.iter().map(String::as_str).collect::<Vec<_>>());
-    // Whether somebody out there in that direction sees the place: no surface between has its face to him
-    let hidden = |m: &crate::mb::MeshData, from: Vec3, dir: Vec3| m.idx.as_chunks::<3>().0.iter().any(|t| {
-        let [a, b, c] = t.map(|i| m.pos[i as usize]);
-        let (e, f, s) = (b - a, c - a, from - a);
-        let (p, q) = (dir.cross(f), s.cross(e));
-        let det = e.dot(p);
-        let (u, v, far) = (s.dot(p) / det, dir.dot(q) / det, f.dot(q) / det);
-        det < -1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && far > 1e-4
-    });
     let mut bare = Vec::new();
     for woman in [false, true] {
         if chars::made_player(woman).is_none() {
@@ -1360,8 +1472,9 @@ fn bare_feet_stay_in_footwear() {
                         // From in front of it, not from above: that is the shaft, and the leg in it
                         // From one or two sides: that is through a crack
                         let seen = around.iter().map(|d| &d[usize::from(bind[t[0] as usize].x > 0.0)]).filter(|d| d.dot(n) > 0.25).filter(|d| !hidden(&shoe, at, **d)).count() > 2;
-                        if seen && pose_name == "rest" && std::env::var_os("ASSETS_COUNT").is_some() {
-                            println!("  {name}: {at:.3} looks {n:.2}");
+                        if seen && std::env::var_os("ASSETS_COUNT").is_some() {
+                            let stood = t.iter().map(|i| bind[*i as usize]).sum::<Vec3>() / 3.0;
+                            println!("  {name} in {pose_name}: {stood:.3} at rest, looks {n:.2}");
                         }
                         seen.then_some(at)
                     }).count();

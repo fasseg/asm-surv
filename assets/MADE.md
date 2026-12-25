@@ -573,3 +573,37 @@ One figure for him and one for her wears both (`models/wear/hazmat.rs`). Each pi
   go around our own bare foot as the leather pairs do (`around_foot`).
 - Not clean yet: his glove comes through the inner side of his cuff in a small spot, and straps of packs, made for the
   body and not for this suit, sink into its loose cloth at the shoulders and the hips.
+
+### Hard parts on a suit, cut out of a made figure: the exosuit
+
+`wear_exosuit` and `wear_exosuit_w` (`models/wear/exo.rs`), brought in with `ingest-body` at 2048 px. Only both files
+together make the made suit, or his and hers would not match; else both are the hand-built one. The looks `-exo` and
+`-power` of other pieces have nothing to do with these files.
+
+- **One skin, stiff in places.** The figure is of one piece, plates, struts and black suit, so nothing is cut apart.
+  It is bound like a body (`Figure::standing`), then every place that is a hard part gets one bone and goes where that
+  bone brings it (`Figure::stiffened`). The black cloth up to 3.5 cm around a part goes with it, less and less. So a
+  plate keeps its shape in every pose, and the cloth between two plates stretches.
+- **What is hard** (`hard`): what is light, and on arms and legs what stands more than 22 mm off our skin. **Its bone**
+  is told by where it stood, arms spread: forearm, upper arm, thigh, shin with the knee cap, hips, and chest for all
+  above the lowest rib. A strut across a joint is divided at the joint and hinges there. A plate is of one piece, and
+  so is a joint within 4 cm of its light.
+- **Lights** are discs of the tool's `glow_cyan`, as on the made sealed helmet: a second draw. Where they are is
+  measured on the two figures (`JOINTS`, `UNITS`); another figure has to be measured again. Screens and other blue
+  places become plain plate or cloth.
+- **Colour**: a tint for each brings both plates to one light grey (`TINT`).
+- **The picture of a thinned out triangle** that ran into another island is taken anew from the triangle of the figure
+  that lay there (`redrawn`), then drawn together (`Sheets`). What is still a speck gets a plain square of plate or cloth.
+- **An arm part is near the arm**: what stands out at the waist is as far from the middle as the shoulder. Told by that
+  alone it went with the upper arm and was drawn right through the body.
+- **Feet**: around our bare foot as all boots go. The soles are first divided where our toes bend (`split`): long
+  triangles stay straight there and let the toes out.
+- **Shins**: ours are drawn under the suit, as they are one part with hands and neck. The legs are widened until the
+  plates are outside of them (`around_shin`), and the same triangles, down to the instep, lie 3 mm over them once more
+  in black.
+- **Gloves** are those of the hazmat suit in the figure's black cloth; the plates on the hands of the figures are lost.
+- Two draws, at most 11,000 triangles.
+- **Still open**, seen close up only: some plates are crumpled where they were thinned out, a black wedge in her left
+  thigh plate, notches in the front of her collar, thin orange lines between the bars on her calves. In a crouch his
+  knee cap stands off, and at her raised knee a black and cyan piece is drawn out to a wedge. The two figures differ in
+  boots, calves and in where the lights are.

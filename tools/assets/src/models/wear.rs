@@ -20,6 +20,7 @@ use crate::texgen::label;
 mod armor;
 mod boots;
 mod coat;
+pub mod exo;
 pub mod hazmat;
 mod hood;
 mod legs;
@@ -197,6 +198,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_sandals" => sandals::made_sandals(b, h, name),
         hazmat::SUIT => drop(hazmat::made_suit(b, h, name, false)),
         hazmat::RUBBER_BOOTS => hazmat::made_boots(b, h, name),
+        exo::SUIT if exo::can() => exo::made_suit(b, h, name),
         _ => return false,
     }
     true
@@ -420,6 +422,7 @@ pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
         "wear_hazmat" if has(hazmat::SUIT) => (512, Vec::new(), false),
         "wear_hazmat" => (2048, vec![y("hips") + 0.08], true),
         "wear_trousers" => (1024, vec![y("foot_r") + 0.05, y("hips") + 0.03], true),
+        "wear_exosuit" if exo::can() => return None,
         "wear_plate_armor" | "wear_exosuit" => (2048, Vec::new(), false),
         "wear_backpack_small" | "wear_backpack_large" | "wear_boots" | "wear_boots_sealed" | "wear_hood" => (1024, Vec::new(), false),
         _ => return None,
@@ -1378,6 +1381,13 @@ pub fn for_her(model: &mut Model) {
         if let Some(o) = super::painted(hazmat::SUIT) {
             crate::worn::bake(model, o);
         }
+        return;
+    }
+    if model.name == exo::SUIT && exo::can() {
+        let mut b = B::new(exo::SUIT);
+        exo::made_suit(&mut b, her, &own);
+        *model = b.finish(&own);
+        model.skeleton = Some(WOMAN);
         return;
     }
     if armor::can(&model.name) && has(&own) {

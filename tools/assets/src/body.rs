@@ -1994,3 +1994,94 @@ pub fn outermost(m: &MeshData, from: Vec3, dir: Vec3) -> Option<(Vec3, cooker::s
     Some((p, hung(&[(m.skin[t[0] as usize], part(b, c)), (m.skin[t[1] as usize], part(c, a)), (m.skin[t[2] as usize], part(a, b))])))
 }
 
+/// A made figure with hard parts on its suit as it stood, arms spread: place by place, whatever seams its picture
+/// has there. `Figure::stiffened` lays it on our body again once the parts have their bones.
+pub struct Standing {
+    /// The place of each point of the figure's skin
+    pub of: Vec<usize>,
+    /// Where each place stood, and the places around it
+    pub at: Vec<Vec3>,
+    pub around: Vec<Vec<usize>>,
+    /// The figure's joints by the names of our bones
+    pub joints: HashMap<String, Vec3>,
+    /// Which way each point of the skin looked
+    nrm: Vec<Vec3>,
+    to: Vec<Affine3A>,
+}
+
+impl<'a> Figure<'a> {
+    /// `Figure::all`, worn over the made body `under`, and how it stood.
+    pub fn standing(id: &'a str, h: &'a Human, under: &str) -> (Self, Standing) {
+        let (mat, mesh, _) = bind(id, h, Moves { fingers: false, jaw: false }, Fit { under: Some(under), whole: false, skirt: false });
+        let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
+        // The joints as `bind` has them
+        let (_, mut made) = Made::load(id, &h.skeleton);
+        let (_, own) = Made::load(under, &h.skeleton);
+        let seen = ["neck", "head", "upper_arm_l", "upper_arm_r"];
+        let shift = seen.iter().map(|n| made.joints[*n].z - own.joints[*n].z).sum::<f32>() / seen.len() as f32;
+        for (name, at) in own.joints {
+            let stem = name.trim_end_matches("_l").trim_end_matches("_r");
+            if ["hips", "spine", "spine_b", "chest", "upper_leg", "lower_leg", "foot", "toe"].contains(&stem) {
+                made.joints.insert(name, at + Vec3::Z * shift);
+            }
+        }
+        let to = transforms(h, &made);
+        let (of, count) = welded(&made.mesh);
+        let mut at = vec![Vec3::ZERO; count];
+        of.iter().zip(&made.mesh.pos).for_each(|(k, p)| at[*k] = *p);
+        let mut around: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for t in made.mesh.idx.as_chunks::<3>().0 {
+            let k = t.map(|i| of[i as usize]);
+            (0..3).for_each(|c| around[k[c]].extend([k[(c + 1) % 3], k[(c + 2) % 3]].iter().filter(|n| **n != k[c])));
+        }
+        around.iter_mut().for_each(|a| {
+            a.sort_unstable();
+            a.dedup();
+        });
+        let figure = Self { id, h, mat, mesh, picture, regions: regions(&h.skeleton) };
+        (figure, Standing { of, at, around, joints: made.joints, nrm: made.mesh.nrm, to })
+    }
+
+    /// Leaves out the triangles that `gone` names by their number.
+    pub fn without(&mut self, gone: &dyn Fn(usize) -> bool) {
+        self.mesh.idx = self.mesh.idx.as_chunks::<3>().0.iter().enumerate().filter(|t| !gone(t.0)).flat_map(|t| *t.1).collect();
+    }
+
+    /// Hard parts keep their shape: a place with a bone in `bones` goes where that one bone brings it, and hangs on
+    /// it alone. The cloth up to `soft` metres away goes with it, less and less, or it is torn off the part's foot.
+    pub fn stiffened(&mut self, stand: &Standing, bones: &[Option<usize>], soft: f32) {
+        let count = stand.at.len();
+        let mut weights = vec![vec![0.0f32; stand.to.len()]; count];
+        for (skin, k) in self.mesh.skin.iter().zip(&stand.of) {
+            weights[*k].fill(0.0);
+            skin.bones.iter().zip(skin.weights).for_each(|(&b, w)| weights[*k][usize::from(b)] += f32::from(w) / 255.0);
+        }
+        // How far along the skin the nearest hard place is, and its bone
+        let mut near: Vec<(f32, usize)> = bones.iter().map(|b| b.map_or((f32::MAX, 0), |b| (0.0, b))).collect();
+        loop {
+            let next: Vec<(f32, usize)> = (0..count).map(|k| {
+                let by = stand.around[k].iter().filter(|n| near[**n].0 < soft).map(|n| (near[*n].0 + stand.at[*n].distance(stand.at[k]), near[*n].1));
+                by.chain([near[k]]).min_by(|a, b| a.0.total_cmp(&b.0)).expect("itself")
+            }).collect();
+            if next == near {
+                break;
+            }
+            near = next;
+        }
+        for (w, (far, bone)) in weights.iter_mut().zip(&near).filter(|n| n.1.0 < soft) {
+            let share = (1.0 - far / soft).powi(2);
+            w.iter_mut().for_each(|w| *w *= 1.0 - share);
+            w[*bone] += share;
+        }
+        let skins: Vec<cooker::scene::Skin> = weights.iter().map(|w| skin_from(&w.iter().copied().enumerate().collect::<Vec<_>>())).collect();
+        for (v, &k) in stand.of.iter().enumerate().filter(|v| near[*v.1].0 < soft) {
+            let mut w = vec![0.0; stand.to.len()];
+            skins[k].bones.iter().zip(skins[k].weights).for_each(|(&b, v)| w[usize::from(b)] += f32::from(v) / 255.0);
+            let m = mixed(&stand.to, &w);
+            self.mesh.pos[v] = m.transform_point3(stand.at[k]);
+            self.mesh.nrm[v] = (m.matrix3.inverse().transpose() * stand.nrm[v]).normalize_or(stand.nrm[v]);
+            self.mesh.skin[v] = skins[k];
+        }
+    }
+}
+

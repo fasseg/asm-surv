@@ -34,7 +34,7 @@ const DYED: [(f32, [f32; 3]); 2] = [(2.0, [1.28, 1.0, 0.45]), (1.6, [0.95, 0.87,
 /// The cooling suit is the same in pale cotton: the picture in grey times this.
 const COOLING: [[f32; 3]; 2] = [[2.7, 2.85, 3.0], [1.9, 2.0, 2.1]];
 
-fn under(h: &Human) -> &'static str {
+pub(super) fn under(h: &Human) -> &'static str {
     if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" }
 }
 
@@ -564,7 +564,7 @@ enum Zone {
 
 /// A square of the figure's picture `tile` wide in which all is what `may` says, the most even one of about the
 /// colour `like`: its middle, and where a metre across the figure and a metre down it lead from there.
-fn spot(figure: &Figure, may: &Islands, tile: f32, like: Vec3) -> [Vec2; 3] {
+pub(super) fn spot(figure: &Figure, may: &Islands, tile: f32, like: Vec3) -> [Vec2; 3] {
     const N: usize = 11;
     let m = figure.skin();
     let mut best: Option<(f32, [Vec2; 3])> = None;
@@ -599,7 +599,7 @@ fn spot(figure: &Figure, may: &Islands, tile: f32, like: Vec3) -> [Vec2; 3] {
 }
 
 /// Gives the triangles that `which` names the plain square of that number in `spots`, each its middle.
-fn painted(m: &mut MeshData, which: &[Option<usize>], spots: &[[Vec2; 3]; 3]) {
+pub(super) fn painted(m: &mut MeshData, which: &[Option<usize>], spots: &[[Vec2; 3]; 3]) {
     let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
     for (k, (t, which)) in tris.iter().zip(which).enumerate() {
         let Some(which) = which else { continue };
@@ -626,7 +626,7 @@ fn laid(p: [Vec3; 3], spot: &[Vec2; 3], tile: f32) -> [Vec2; 3] {
 }
 
 /// Gloves on our own hands, in the rubber of the figure's boots: from inside the cuffs on.
-fn gloves(h: &Human, rubber: &[Vec2; 3]) -> MeshData {
+pub(super) fn gloves(h: &Human, rubber: &[Vec2; 3]) -> MeshData {
     let hands = hand_bones();
     let bones: Vec<&str> = hands.iter().map(String::as_str).chain(["lower_arm_l", "lower_arm_r", "twist_l", "twist_r"]).collect();
     let (wrist, reach) = (Seam::wrist(h, false), 0.025);
@@ -647,7 +647,7 @@ fn gloves(h: &Human, rubber: &[Vec2; 3]) -> MeshData {
     m
 }
 
-fn joined(m: &mut MeshData, other: MeshData) {
+pub(super) fn joined(m: &mut MeshData, other: MeshData) {
     let first = m.pos.len() as u32;
     m.pos.extend(other.pos);
     m.nrm.extend(other.nrm);
