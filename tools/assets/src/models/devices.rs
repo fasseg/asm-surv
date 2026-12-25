@@ -45,6 +45,20 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "crusher" if made("crusher") => crusher_made(b),
         "crusher" => crusher(b),
         "arc_furnace" => arc_furnace(b),
+        "machine_shop" if made("machine_shop") => {
+            b.scan_fit("machine_shop", &[], 9000, ry(0.0), vec3(-0.01, 0.62, 0.0), vec3(1.19, 0.62, 0.44));
+            b.scan_in("drill_press_01", &[], 4500, ry(0.0), vec3(0.82, 1.2, -0.06), vec3(0.32, 0.42, 0.36));
+            sign(b, t(-0.795, 0.93, 0.2565) * rx(-15.0), 0.08, 0.04, "danger");
+            b.mat("glow_green").cube(vec3(-0.84, 1.1, 0.211), vec3(0.012, 0.012, 0.006), 0.002);
+            b.mat("glow_red").cube(vec3(-0.79, 1.1, 0.211), vec3(0.012, 0.012, 0.006), 0.002);
+            // Lamp on a rail behind the lathe
+            b.mat("paint_grey").bx([-1.15, 1.24, -0.4], [1.1, 1.32, -0.34], 0.006);
+            b.bx([-1.12, 0.78, -0.4], [-1.06, 1.3, -0.35], 0.004).bx([1.02, 0.78, -0.4], [1.08, 1.3, -0.35], 0.004);
+            b.at(t(-0.3, 1.3, -0.3) * rx(20.0), |b| {
+                b.mat("steel_dark").bx([-0.35, 0.0, -0.05], [0.35, 0.05, 0.05], 0.01);
+                b.mat("glow_white").bx([-0.33, -0.006, -0.03], [0.33, 0.0, 0.03], 0.0);
+            });
+        }
         "machine_shop" => machine_shop(b),
         "chem_lab" if made("chem_lab") => {
             b.scan_fit("chem_lab", &[], 6500, ry(0.0), vec3(0.0, 0.8, 0.0), vec3(1.0, 0.8, 0.48));
@@ -189,6 +203,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 b.scan_in("can_rusted", &[], 160, ry(a), vec3(x, 1.25, z), vec3(0.045, 0.058, 0.045));
             }
             b.scan_in("medical_box", &[], 700, ry(5.0), vec3(0.1, 1.27, 0.0), vec3(0.2, 0.08, 0.17));
+        }
+        "tent" if made("tent") => {
+            b.scan_fit("tent", &[], 12000, ry(0.0), vec3(0.0, 0.88, 0.0), vec3(1.5, 0.9, 1.6));
+            // A bed on the floor
+            b.at(t(-0.5, 0.045, 0.02), |b| {
+                b.mat("wool_grey").bx([-0.36, 0.0, -0.8], [0.36, 0.05, 0.95], 0.02);
+                b.mat("canvas_tan").cyl(vec3(-0.22, 0.1, -0.65), vec3(0.22, 0.1, -0.65), 0.065, 0.065, 16);
+            });
         }
         "tent" => tent(b),
         "barrel_oil" => {
