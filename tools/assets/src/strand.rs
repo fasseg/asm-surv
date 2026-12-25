@@ -178,10 +178,22 @@ fn short(u: f32, v: f32) -> (f32, f32) {
     let bend = v * v * (0.012 * wave(16, 0.0, 191) + 0.004 * wave(90, v * 1.5, 195));
     let u = u + bend;
     let at = |per: i32, z: f32, seed: u32| noise(vec3(u * per as f32, z, 0.5), per, seed);
-    let long = (0.62 + 0.38 * at(26, 0.0, 192) + 0.3 * at(110, 0.0, 197)).clamp(0.12, 1.0);
-    let hair = 0.5 + 0.5 * (0.75 * at(330, v * 2.0, 193) + 0.45 * at(170, v * 1.5, 196));
-    let gone = (v / long).powf(1.4);
-    (hair * 2.0 - 1.0, (0.5 + 3.5 * (hair - 0.12 - 0.85 * gone)).clamp(0.0, 1.0))
+    let hair = 0.75 * at(330, v * 2.0, 193) + 0.45 * at(170, v * 1.5, 196);
+    // Wisps that run out to points, 0.6 to 2 mm apart on a head: one to three points of a screen from 1 to 3 m,
+    // where they make a frayed edge. Wider ones are the teeth of a comb there, and single hairs average to nothing.
+    // How far inside the nearest one, in texels
+    let inside = [(60, 0.5, 0.72, 192), (110, 0.46, 0.85, 197), (190, 0.42, 0.92, 198)].map(|(per, lo, hi, seed): (i32, f32, f32, u32)| {
+        let x = u * per as f32;
+        let one = |cell: f32| {
+            let any = |k: f32| 0.5 + 0.5 * noise(vec3(cell.rem_euclid(per as f32), k, 0.0), 0, seed);
+            let (middle, long) = (cell + 0.2 + 0.6 * any(1.0), lo + (hi - lo) * any(2.0).powi(2));
+            (0.75 * (1.0 - v / long) - (x - middle).abs() * (v / 0.3).min(1.0)) * N as f32 / per as f32
+        };
+        one(x.floor() - 1.0).max(one(x.floor())).max(one(x.floor() + 1.0))
+    });
+    // It slopes gently, so that the smaller mips keep the points. The cutoff is 0.35
+    let edge = inside.into_iter().fold(f32::NEG_INFINITY, f32::max).max((0.42 - v) * 40.0);
+    (hair, (0.35 + 0.16 * edge).clamp(0.0, 1.0))
 }
 
 pub fn image(key: &str) -> Result<Image> {

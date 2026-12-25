@@ -15,8 +15,8 @@ use crate::strand::{Field, uneven};
 /// Share of the picture that the hair keeps, the strands come below it. See `strand`.
 pub const KEPT: f32 = 0.875;
 /// How far the strands reach under the hair and out of it, metres.
-const UNDER: f32 = 0.014;
-const OUT: f32 = 0.0075;
+const UNDER: f32 = 0.022;
+const OUT: f32 = 0.0095;
 /// Width of the strands' picture on the head.
 const TILE: f32 = 0.12;
 
@@ -116,7 +116,7 @@ fn depths(h: &Human, skin: &MeshData, hair: &MeshData, reach: f32) -> Vec<Option
             let own = (*c)?;
             let q = skin.pos[i] - e;
             let line = if q.z > 0.1 { -0.075 } else { 0.056 - 0.05 * smooth(-0.005, 0.05, q.z) + 0.02 * smooth(0.05, 0.07, q.x.abs()) * smooth(0.03, 0.0, q.z) };
-            let grows = q.y - line + UNDER * 0.4;
+            let grows = q.y - line + 0.0056;
             let ear = ears.iter().map(|a| ((skin.pos[i] - *a) * vec3(1.0, 0.8, 1.0)).length() - 0.03).fold(f32::INFINITY, f32::min);
             Some((if own { edge(i, true) } else { -edge(i, false) }).min(grows).min(ear))
         })
@@ -128,7 +128,7 @@ pub fn sink(h: &Human, skin: &mut MeshData, hair: &[MeshData]) {
     let all: Vec<_> = hair.iter().map(|m| depths(h, skin, m, 0.09)).collect();
     for (i, (p, n)) in skin.pos.iter_mut().zip(&skin.nrm).enumerate() {
         let depth = all.iter().map(|d| d[i].unwrap_or(-1.0)).fold(f32::INFINITY, f32::min);
-        *p -= n.normalize_or_zero() * 0.012 * smooth(UNDER * 0.8, 0.027, depth);
+        *p -= n.normalize_or_zero() * 0.012 * smooth(0.0112, 0.027, depth);
     }
 }
 
@@ -184,7 +184,8 @@ pub fn strands(heads: &[Human], hair: &mut MeshData, short: bool) -> MeshData {
             let i = i as usize;
             if place[i] == u32::MAX {
                 let n = skin.nrm[i].normalize_or(Vec3::Y);
-                let v = ((UNDER - depth[i]) / (UNDER + OUT)).clamp(0.0, 1.0);
+                // Six tenths of the picture lie under the hair, where it is closed
+                let v = if depth[i] > 0.0 { 0.6 * (1.0 - depth[i] / UNDER) } else { 0.6 - 0.4 * depth[i] / OUT }.clamp(0.0, 1.0);
                 let uv = vec2(round(skin.pos[i]) * 0.088 / TILE, KEPT + (0.04 + 0.92 * v) * (1.0 - KEPT));
                 place[i] = out.push(skin.pos[i] + n * (0.0011 + lift(i, n)), n, uv);
                 out.skin.push(skin.skin[i]);
@@ -351,9 +352,12 @@ pub fn tufts(h: &Human, m: &MeshData, field: &Field, item: &str) -> MeshData {
             // Bent around the head, which is about this wide
             let q = p - n * 0.0012 + along * (len * f) + n * (off * f * f + 0.0016 * f - (len * f).powi(2) / 0.22);
             let up = (n + along * (len * f / 0.11)).normalize();
+            // A lock is thinner at a hem, where it lies on the skin, and runs out to a point with the picture cut to
+            // it. Of the picture it has the part where the hairs come apart: with its closed part it is a block
+            let wide = wide * if curls { 1.0 - 0.35 * f } else { (1.0 - 0.75 * f * f) * if hem { 0.7 } else { 1.0 } };
             for s in [-1.0f32, 1.0] {
-                let uv = if curls { vec2(u + s * 0.07, (0.83 - (0.83 - CURLS) * f) * KEPT) } else { vec2(u + s * wide / TILE, KEPT + (0.05 + 0.92 * f) * (1.0 - KEPT)) };
-                out.push(lifted(q + side * (s * wide * (1.0 - 0.35 * f)), e, lowest, 0.006), (up + side * (s * if curls { 0.0 } else { 0.3 })).normalize(), uv);
+                let uv = if curls { vec2(u + s * 0.07, (0.83 - (0.83 - CURLS) * f) * KEPT) } else { vec2(u + s * wide / TILE, KEPT + (0.4 + 0.57 * f) * (1.0 - KEPT)) };
+                out.push(lifted(q + side * (s * wide), e, lowest, 0.006), (up + side * (s * if curls { 0.0 } else { 0.3 })).normalize(), uv);
                 out.skin.push(m.skin[i[0]]);
             }
         }
