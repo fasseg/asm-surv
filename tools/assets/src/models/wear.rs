@@ -299,7 +299,7 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
 
 pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
     // Made packs have textures of their own; the small one is only worn in its looks
-    if (name == "wear_backpack_large" && has(name)) || (name == "wear_backpack_small" && ["hide", "basket"].iter().any(|look| has(&format!("{name}-{look}")))) {
+    if (name == "wear_backpack_large" && has(name)) || (name == "wear_coat" && has(name)) || (name == "wear_backpack_small" && ["hide", "basket"].iter().any(|look| has(&format!("{name}-{look}")))) {
         return None;
     }
     let h = &CAST.survivor;
@@ -1400,16 +1400,34 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
         2 | 3 => true,
         _ => false,
     };
-    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT, knee, true, &keep);
+    // The made body under it, and room for the skirt's lining
+    let under = if std::ptr::eq(h, CAST.woman()) { "char_woman" } else { "char_man" };
+    let (mat, mut m) = crate::body::worn(id, h, MADE_COAT * 7 / 10, knee, Some(under), &keep);
     // The sleeves end lower than the hips begin, and are no skirt
     let regions = crate::body::regions(&h.skeleton);
     let arms = |s: &cooker::scene::Skin| s.bones.iter().zip(s.weights).filter(|b| regions[usize::from(*b.0)] == 0).map(|b| u32::from(b.1)).sum::<u32>();
     let arm = |s: &cooker::scene::Skin| arms(s) > 127;
+    // Which triangles show their back to where the normals of their corners point
+    let over = |m: &MeshData| -> Vec<bool> {
+        let back = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            (b - a).cross(c - a).dot(t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>()) < 0.0
+        };
+        m.idx.as_chunks::<3>().0.iter().map(back).collect()
+    };
+    let before = over(&m);
     // Skirt and trunk go around our trousers and shirt as a whole
     let trunk: Vec<f32> = m.skin.iter().map(|s| 1.0 - (arms(s) as f32 / 255.0).min(1.0)).collect();
     widened(h, &mut m, 0.01, joint(h, "upper_arm_r").y - 0.08, &trunk);
     // Its triangles are a few centimetres long and the sleeves under it round: the middle of one lies lower
     lifted(h, &mut m, 0.012, 0.08);
+    // What that folded over is a hole from outside: the cloth has one side
+    let after = over(&m);
+    for ((t, was), is) in m.idx.as_chunks_mut::<3>().0.iter_mut().zip(before).zip(after) {
+        if is && !was {
+            t.swap(1, 2);
+        }
+    }
     let whole = m.pos.len();
     let side = open_front(h, &mut m);
     for v in whole..m.pos.len() {
@@ -1419,9 +1437,27 @@ fn made_coat(b: &mut B, h: &Human, id: &str) {
     let body = m.skin.clone();
     hung(h, &mut m, &side);
     m.skin.iter_mut().zip(&body).filter(|s| arm(s.1)).for_each(|(s, body)| *s = *body);
-    // Seen from inside too: the skirt has no lining of its own
-    let cloth = Mat::get(mat);
-    b.mat_id(Mat::register(Mat { name: format!("{}_cloth", cloth.name), double: true, ..cloth.clone() })).add_raw(m);
+    // The skirt is seen from inside too and gets a lining, from the hem up as far as the triangles go. Not the
+    // same triangles drawn from both sides: such cloth casts its shadow from a coarser level than the one that
+    // is drawn (cull.comp takes the level for a shadow by the size of its texels), with both sides in it, and
+    // lies in its own shadow in patches. Cloth of one side does not.
+    let mut skirt: Vec<[u32; 3]> =
+        m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| m.pos[i as usize].y < hips + 0.05 && !arm(&body[i as usize]))).copied().collect();
+    let top = |t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize].y).fold(f32::MIN, f32::max);
+    skirt.sort_by(|a, b| top(a).total_cmp(&top(b)));
+    skirt.truncate(MADE_COAT.saturating_sub(m.idx.len() / 3));
+    let mut inner: HashMap<u32, u32> = HashMap::new();
+    for t in skirt {
+        let [a, b, c] = t.map(|i| {
+            *inner.entry(i).or_insert_with(|| {
+                let (p, n, uv, skin) = (m.pos[i as usize], m.nrm[i as usize], m.uv[i as usize], m.skin[i as usize]);
+                m.skin.push(skin);
+                m.push(p - n * 0.004, -n, uv)
+            })
+        });
+        m.idx.extend([a, c, b]);
+    }
+    b.mat_id(mat).add_raw(m);
     b.skeleton = Some(coat_index());
 }
 

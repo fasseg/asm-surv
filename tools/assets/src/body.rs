@@ -262,20 +262,35 @@ fn welded(m: &MeshData) -> (Vec<usize>, usize) {
 
 /// The made body `id` in the rest pose of `h`, with weights for its skeleton, and its material.
 pub fn bound(id: &str, h: &Human, moves: Moves) -> (MatId, MeshData) {
-    let (mat, mesh, _) = bind(id, h, moves, false);
+    let (mat, mesh, _) = bind(id, h, moves, None);
     (mat, mesh)
 }
 
 /// How far above and below the hip joints a skirt goes over from the trunk's bones to hanging.
 const HANG: f32 = 0.07;
 
-/// The same. With `hangs`, what is below the hips is a skirt and keeps its shape: it is not laid around our legs,
-/// which would tear it between them, but goes with the hips as a whole, the ground staying the ground. Last, where
-/// every vertex was as the figure was made: there its arms are spread and nothing lies on anything.
-fn bind(id: &str, h: &Human, moves: Moves, hangs: bool) -> (MatId, MeshData, Vec<Vec3>) {
+/// The same. With `hangs`, the figure wears a coat over the made body of that name, and the coat keeps its shape:
+/// below the hips it is a skirt and is not laid around our legs, which would tear it between them, but goes with
+/// the hips as a whole, the ground staying the ground; and from the hips to the neck it goes as a whole too, only
+/// the sleeves are laid along our arms. Last, where every vertex was as the figure was made: there its arms are
+/// spread and nothing lies on anything.
+fn bind(id: &str, h: &Human, moves: Moves, hangs: Option<&str>) -> (MatId, MeshData, Vec<Vec3>) {
     let s = &h.skeleton;
     let bones = s.bones.len();
-    let (mat, made) = Made::load(id, s);
+    let (mat, mut made) = Made::load(id, s);
+    // Through a coat the joints of trunk and legs are guessed, hers a hand too low. The figure is the body it is
+    // worn on, and that one's are known; it stands a little further back or forth, as neck and arms tell
+    if let Some(body) = hangs {
+        let (_, own) = Made::load(body, s);
+        let seen = ["neck", "head", "upper_arm_l", "upper_arm_r"];
+        let shift = seen.iter().map(|n| made.joints[*n].z - own.joints[*n].z).sum::<f32>() / seen.len() as f32;
+        for (name, at) in own.joints {
+            let stem = name.trim_end_matches("_l").trim_end_matches("_r");
+            if ["hips", "spine", "spine_b", "chest", "upper_leg", "lower_leg", "foot", "toe"].contains(&stem) {
+                made.joints.insert(name, at + Vec3::Z * shift);
+            }
+        }
+    }
     let to_bind = transforms(h, &made);
     let back: Vec<Affine3A> = to_bind.iter().map(Affine3A::inverse).collect();
     let skin: Vec<Sample> = h.samples();
@@ -363,18 +378,40 @@ fn bind(id: &str, h: &Human, moves: Moves, hangs: bool) -> (MatId, MeshData, Vec
         skin.bones.iter().zip(skin.weights).for_each(|(&b, v)| w[usize::from(b)] += f32::from(v) / 255.0);
     }
     let mut at = place(&weights);
-    if hangs {
+    // How much of a vertex is laid along our bones
+    let mut bent = vec![1.0f32; count];
+    if hangs.is_some() {
         let legs = |of: &dyn Fn(&str) -> Vec3| (of("upper_leg_l") + of("upper_leg_r")) * 0.5;
         let bind = s.world(&s.bind());
-        let (from, to) = (legs(&|n| made.joints[n]), legs(&|n| bind[s.find(n)].translation.into()));
+        let ours = |n: &str| Vec3::from(bind[s.find(n)].translation);
+        let (from, to) = (legs(&|n| made.joints[n]), legs(&ours));
         let ground = made.mesh.pos.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
         let tall = to.y / (from.y - ground).max(0.1);
         let hips = s.find("hips");
-        for ((at, w), (p, n)) in at.iter_mut().zip(&mut weights).zip(&points) {
+        // Bone by bone the trunk is turned and squeezed a little differently from one bone to the next. A body
+        // follows that, it lies on the bones; cloth a hand away from them comes out in steps, row by row
+        let (neck, to_neck) = (made.joints["neck"], ours("neck"));
+        let span = (neck.y - from.y).max(0.1);
+        let wide = ours("upper_arm_r").x / made.joints["upper_arm_r"].x.max(0.05);
+        let whole = |p: Vec3| {
+            if p.y <= from.y {
+                return to + (p - from) * Vec3::new(1.0, tall, 1.0);
+            }
+            let t = ((p.y - from.y) / span).min(1.2);
+            let lean = (to.z - from.z) + ((to_neck.z - neck.z) - (to.z - from.z)) * t;
+            Vec3::new(to.x + (p.x - from.x) * (1.0 + (wide - 1.0) * t.min(1.0)), to.y + (p.y - from.y) * (to_neck.y - to.y) / span, p.z + lean)
+        };
+        let region = regions(s);
+        for (((at, w), (p, _)), bent) in at.iter_mut().zip(&mut weights).zip(&points).zip(&mut bent) {
+            let arms: Vec<f32> = w.iter().zip(&region).map(|(w, r)| if *r == 0 { *w } else { 0.0 }).collect();
+            let total: f32 = arms.iter().sum();
+            let share = (total / w.iter().sum::<f32>().max(1e-6)).clamp(0.0, 1.0);
+            *bent = share * share * (3.0 - 2.0 * share);
+            let by_arm = if total > 0.0 { mixed(&to_bind, &arms.iter().map(|a| a / total).collect::<Vec<_>>()).transform_point3(*p) } else { whole(*p) };
+            at.0 = whole(*p).lerp(by_arm, *bent);
             let free = ((from.y + HANG - p.y) / (2.0 * HANG)).clamp(0.0, 1.0);
             let free = free * free * (3.0 - 2.0 * free);
             if free > 0.0 {
-                *at = (at.0.lerp(to + (*p - from) * Vec3::new(1.0, tall, 1.0), free), at.1.lerp(*n, free).normalize_or(*n));
                 w.iter_mut().for_each(|w| *w *= 1.0 - free);
                 w[hips] += free;
             }
@@ -386,7 +423,7 @@ fn bind(id: &str, h: &Human, moves: Moves, hangs: bool) -> (MatId, MeshData, Vec
     for (v, &k) in of.iter().enumerate() {
         let m = mixed(&to_bind, &weights[k]);
         mesh.pos[v] = at[k].0;
-        mesh.nrm[v] = normal(&m, mesh.nrm[v]);
+        mesh.nrm[v] = mesh.nrm[v].lerp(normal(&m, mesh.nrm[v]), bent[k]).normalize_or(mesh.nrm[v]);
     }
     mesh.skin = of.iter().map(|&k| skin_from(&weights[k].iter().copied().enumerate().collect::<Vec<_>>())).collect();
     (mat, mesh, stood)
@@ -918,12 +955,13 @@ pub fn regions(s: &Skeleton) -> Vec<usize> {
 ///
 /// Before anything else the figure loses what one cannot see of it from outside (`outside`): the legs in a skirt
 /// and its underside, the dark inner sides of collar and flaps, what lies in a fold. With `hangs` the piece has a
-/// skirt (`bind`), and what is below the hips counts as seen only from beside and above.
-pub fn worn(id: &str, h: &Human, triangles: usize, low: f32, hangs: bool, keep: &dyn Fn(usize, Vec3, Vec3) -> bool) -> (MatId, MeshData) {
+/// skirt (`bind`), worn over the made body of that name, and what is below the hips counts as seen only from
+/// beside and above.
+pub fn worn(id: &str, h: &Human, triangles: usize, low: f32, hangs: Option<&str>, keep: &dyn Fn(usize, Vec3, Vec3) -> bool) -> (MatId, MeshData) {
     let (mat, mut mesh, stood) = bind(id, h, Moves { fingers: false, jaw: false }, hangs);
     let skirt = joint(h, "upper_leg_r").y + HANG;
     // At full detail: thinned out, an inner side comes through the outer one in slivers
-    let level: Vec<bool> = mesh.idx.as_chunks::<3>().0.iter().map(|t| hangs && t.iter().map(|&i| mesh.pos[i as usize].y).sum::<f32>() / 3.0 < skirt).collect();
+    let level: Vec<bool> = mesh.idx.as_chunks::<3>().0.iter().map(|t| hangs.is_some() && t.iter().map(|&i| mesh.pos[i as usize].y).sum::<f32>() / 3.0 < skirt).collect();
     let seen = outside(&MeshData { pos: stood, idx: mesh.idx.clone(), ..MeshData::default() }, &level);
     mesh.idx = mesh.idx.as_chunks::<3>().0.iter().zip(&seen).filter(|t| *t.1).flat_map(|t| *t.0).collect();
     let mesh = crate::mb::used(&mesh);
@@ -1155,25 +1193,27 @@ fn outside(m: &MeshData, level: &[bool]) -> Vec<bool> {
         })
         .collect();
     let count: Vec<u32> = (0..tris.len()).map(|t| seen.iter().filter(|s| s[t]).count() as u32).collect();
-    let lining: Vec<bool> = (0..tris.len())
+    // The other side of the same sheet, if that is seen: the first thing behind a triangle, looking the other way
+    let sheet: Vec<Option<usize>> = (0..tris.len())
         .into_par_iter()
         .map(|t| {
             let [a, b, c] = tris[t].map(|i| m.pos[i as usize]);
-            // The other side of the same sheet: the first thing behind it, looking the other way
             let other = met(m, (a + b + c) / 3.0 - out[t] * 0.0005, -out[t]);
-            // Far less: the two sides of a pleat are both the outside, though one is seen from fewer places
-            other.is_some_and(|(far, other, back)| back && far < SHEET && count[other] >= LEAST && count[t] * 4 <= count[other])
+            other.filter(|&(far, other, back)| back && far < SHEET && count[other] >= LEAST).map(|o| o.1)
         })
         .collect();
+    // Far less: the two sides of a pleat are both the outside, though one is seen from fewer places
+    let lining: Vec<bool> = (0..tris.len()).map(|t| sheet[t].is_some_and(|other| count[t] * 4 <= count[other])).collect();
     let mut keep: Vec<bool> = (0..tris.len()).map(|t| count[t] >= LEAST && !lining[t]).collect();
     // The bottom of a crease is seen from nowhere and still is the outside: what lies among seen ones is as they
-    // are, and one alone among unseen ones too
+    // are, and one alone among unseen ones too. Not the lesser side of a sheet: a lining would grow back in from
+    // every rim
     let beside = beside(m);
     for _ in 0..4 {
         keep = (0..tris.len())
             .map(|i| match beside[i].iter().filter(|&&j| keep[j]).count() {
                 0 if beside[i].len() == 3 => false,
-                n if n >= 2 => true,
+                n if n >= 2 && !sheet[i].is_some_and(|other| count[i] < count[other]) => true,
                 _ => keep[i],
             })
             .collect();
