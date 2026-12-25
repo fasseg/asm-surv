@@ -25,6 +25,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "item_bone" => bones(b),
         "item_charcoal" if made(name) => put(b, name, 2500, ry(0.0), [-0.085, 0.0, -0.085], [0.085, 0.09, 0.085]),
         "item_charcoal" => charcoal(b),
+        "item_quartz" if made(name) => put(b, name, 2500, ry(0.0), [-0.08, 0.0, -0.07], [0.08, 0.14, 0.07]),
         "item_quartz" => {
             b.mat("rock_pale").vary();
             crag(b, vec3(0.0, 0.018, 0.0), vec3(0.062, 0.024, 0.045), 0.3);
@@ -35,13 +36,14 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 crystal(b, vec3(x, 0.022, z), n, l, r);
             }
         }
-        "item_ice" if made(name) => put(b, name, 1500, ry(0.0), [-0.075, 0.0, -0.065], [0.075, 0.075, 0.065]),
+        "item_ice" if made(name) => put(b, name, 2200, ry(0.0), [-0.075, 0.0, -0.065], [0.075, 0.08, 0.065]),
         "item_ice" => {
             b.mat("ice");
             for (p, h, turn) in [(vec3(-0.024, 0.036, 0.0), vec3(0.05, 0.036, 0.04), 20.0f32), (vec3(0.044, 0.024, 0.02), vec3(0.03, 0.024, 0.028), 70.0), (vec3(0.022, 0.02, -0.042), vec3(0.027, 0.02, 0.022), 130.0)] {
                 b.vary().at(t(p.x, p.y, p.z) * ry(turn), |b| crag(b, Vec3::ZERO, h, 0.18));
             }
         }
+        "item_kelp" if made(name) => put(b, name, 2500, ry(0.0), [-0.16, 0.0, -0.08], [0.16, 0.1, 0.08]),
         "item_kelp" => kelp(b),
         "item_aloe" if made(name) => put(b, name, 1800, ry(0.0), [-0.11, 0.0, -0.11], [0.11, 0.08, 0.11]),
         "item_aloe" => {
