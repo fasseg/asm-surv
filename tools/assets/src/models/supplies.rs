@@ -55,6 +55,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 lump(b, "fat", p, r, 0.16, 60.0);
             }
         }
+        "egg_fried" if made(name) => put(b, name, 2200, ry(0.0), [-0.06, 0.0, -0.06], [0.06, 0.018, 0.06]),
         "egg_fried" => {
             let rings: Vec<Vec<Vec3>> = [(0.004f32, 0.0085f32), (0.3, 0.008), (0.72, 0.006), (0.95, 0.0035), (1.0, 0.001)]
                 .into_iter()
@@ -103,6 +104,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             around(b, 0.0444, 0.035, 0.06, 190.0, "hazard");
             around(b, 0.0444, 0.062, 0.09, 110.0, "paper");
         }
+        "iodine" if made(name) => put(b, name, 2200, ry(-15.0), [-0.045, 0.0, -0.03], [0.045, 0.094, 0.03]),
         "iodine" => {
             for (x, z, s) in [(-0.012f32, 0.0f32, 1.0f32), (0.032, 0.016, 0.8)] {
                 b.at(t(x, 0.0, z) * glam::Affine3A::from_scale(Vec3::splat(s)), |b| {
@@ -112,6 +114,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "charcoal_pills" if made(name) => put(b, name, 2500, ry(150.0), [-0.045, 0.0, -0.045], [0.045, 0.05, 0.045]),
         "charcoal_pills" => {
             // A tin with its lid beside it
             b.mat("steel").lathe(&[(0.0, 0.0), (0.036, 0.0), (0.038, 0.002), (0.038, 0.02), (0.0365, 0.02), (0.0365, 0.004), (0.0, 0.004)], 32, TAU);

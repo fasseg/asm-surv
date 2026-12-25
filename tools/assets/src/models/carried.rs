@@ -35,6 +35,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 crystal(b, vec3(x, 0.022, z), n, l, r);
             }
         }
+        "item_ice" if made(name) => put(b, name, 1500, ry(0.0), [-0.075, 0.0, -0.065], [0.075, 0.075, 0.065]),
         "item_ice" => {
             b.mat("ice");
             for (p, h, turn) in [(vec3(-0.024, 0.036, 0.0), vec3(0.05, 0.036, 0.04), 20.0f32), (vec3(0.044, 0.024, 0.02), vec3(0.03, 0.024, 0.028), 70.0), (vec3(0.022, 0.02, -0.042), vec3(0.027, 0.02, 0.022), 130.0)] {
@@ -58,6 +59,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "item_sling_stone" if made(name) => put(b, name, 1500, ry(0.0), [-0.05, 0.0, -0.05], [0.05, 0.065, 0.05]),
         "item_sling_stone" => {
             for (i, (x, y, z, r)) in [(-0.024f32, 0.019f32, 0.004f32, 0.023f32), (0.024, 0.017, 0.014, 0.0205), (0.004, 0.017, -0.032, 0.02), (0.002, 0.048, -0.003, 0.02)].into_iter().enumerate() {
                 lump(b, ["rock_dark", "rock_pale", "rock_brown", "rock"][i], vec3(x, y, z), r, 0.09, 70.0);

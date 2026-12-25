@@ -217,6 +217,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 if p.y < -0.018 || p.x > 0.14 { 0.0003 } else { 0.0028 }
             });
         }).drop(),
+        "pipe" if made(name) => heap(b, name, 90.0, vec3(0.12, 0.06, 0.13)),
         "pipe" => {
             for (i, (x, y, l)) in [(-0.028f32, 0.0195f32, 0.17f32), (0.016, 0.0195, 0.15), (-0.006, 0.0535, 0.16)].into_iter().enumerate() {
                 b.mat(["steel", "rust", "steel_dark"][i]).vary().pipe(vec3(x, y, l), vec3(x + 0.004, y, -l), 0.0192, 0.0032, 24);
