@@ -136,11 +136,6 @@ fn eyes(iris: bool) -> Image {
         let near = balls.pos.iter().zip(&balls.uv).filter(|v| v.1.distance(c) < IRIS * 1.5);
         near.map(|(p, uv)| (*uv - c) * (p.y - man.eye(p.x > 0.0).y)).sum::<Vec2>().normalize_or_zero()
     });
-    // And which way is the same side of the head for both
-    let sides = centres.map(|c| {
-        let near = balls.pos.iter().zip(&balls.uv).filter(|v| v.1.distance(c) < IRIS * 1.5);
-        near.map(|(p, uv)| (*uv - c) * (p.x - man.eye(p.x > 0.0).x)).sum::<Vec2>().normalize_or_zero()
-    });
     // As the game has them: a bright grey iris for any tint, a dull white
     let mut image = load(if iris { "#d100#i1.0" } else { "#i0.2#d80" });
     for (i, p) in image.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -150,14 +145,15 @@ fn eyes(iris: bool) -> Image {
         let c = vec3(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])).map(|v| srgb_to_linear(v / 255.0));
         // The ring: a soft dark way out, then a thin sharp line that ends where the white begins
         let ring = (0.3 * smooth(0.55, 0.88, r) + 0.7 * smooth(0.86, 0.96, r)) * smooth(1.08, 1.0, r);
-        // A small light on the wet shell, up and to one side, the same for both eyes. It is painted: it is
-        // there in shade, too, and turns with the eye
-        let glint = smooth(0.13, 0.07, uv.distance(centres[eye] + (ups[eye] * 0.34 + sides[eye] * 0.36) * IRIS) / IRIS);
         // The upper lid's shadow lies on the eye in a band below its rim. It turns with the eye
         let lid = 1.0 - 0.5 * smooth(0.1, 0.75, (uv - centres[eye]).dot(ups[eye]) / IRIS);
         let c = if iris {
             // Lighter around the pupil, then the fibres, then the ring
-            (c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.9 * ring) * lid).lerp(Vec3::ONE, glint)
+            c * (1.0 + 0.2 * smooth(0.62, 0.36, r) * smooth(0.27, 0.36, r)) * (1.0 - 0.9 * ring) * lid
+        } else if r < 0.6 {
+            // No white is drawn where the pupil is: the small light on the wet shell takes its colour from here,
+            // which the game's tint of the iris does not reach (`glints` in chars.rs)
+            Vec3::ONE
         } else {
             let far = smooth(1.5, 3.1, r);
             c * (1.0 - 0.85 * ring) * lid * Vec3::ONE.lerp(vec3(0.74, 0.56, 0.52), far * 0.6)
@@ -296,6 +292,9 @@ impl Look {
         // Where they meet no light gets in: dark and dull, or the inside of the lower lip shines as a pale line
         let meet = lip * smooth(LIPS.0 + 1.6, LIPS.0 - 0.3, mark);
         c *= 1.0 - 0.45 * meet;
+        // Closed lips lie in each other by a millimetre, and here and there the one comes out in front of the
+        // other: from a little before the line on they are as dark as the gap between them, or that is a pale dash
+        c *= 1.0 - 0.62 * lip * smooth(LIPS.0 + 2.3, LIPS.0 + 0.4, mark);
         let split = smooth(0.35, 0.0, noise(vec3(p.x * 1300.0, p.y * 150.0, p.z * 260.0), 0, 65).abs());
         let fine = smooth(0.3, 0.0, noise(vec3(p.x * 2900.0, p.y * 260.0, p.z * 500.0), 0, 86).abs());
         let lines = (0.7 * split + 0.5 * fine) * smooth(LIPS.1, LIPS.1 - 1.2, mark);

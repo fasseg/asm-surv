@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::{LazyLock, OnceLock};
 
-use glam::{Vec3, vec3};
+use glam::{Vec2, Vec3, vec2, vec3};
 
 use crate::strand;
 use crate::biped::Style;
@@ -599,7 +599,7 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
     let eye = |m: Mat, name: &str| Mat::register(Mat { paint: shade, base: Some(format!("body:head_{name}:base")), ..m });
     // The clear shell over the iris is wet: a small sharp light
     let (iris, white) = (eye(Mat { rough: 0.7, ..iris }, "iris"), eye(white, "white"));
-    let m = eye_balls(o.human);
+    let (m, shell) = eye_parts(o.human);
     let shaded = |mut m: MeshData| {
         // Darkest in a band under the upper lid
         let under = |p: &Vec3| (((p.y - o.human.eye(p.x > 0.0).y) / 0.006 + 0.2) / 1.2).clamp(0.0, 1.0);
@@ -612,7 +612,8 @@ fn player(o: &mut Outfit<'_>, b: &mut B, woman: bool, face: usize, tone: usize) 
         p.z < c.z && p.truncate().distance(c.truncate()) < 0.0083
     };
     b.mat_id(iris).add_raw(shaded(simplify(&only(&m, |t| t.iter().all(|&i| coloured(i))), 160)));
-    b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600)));
+    b.mat_id(white).add_raw(shaded(simplify(&only(&m, |t| !t.iter().all(|&i| coloured(i))), 600 - 2 * GLINT)));
+    b.add_raw(glints(o.human, &m, &shell));
     dress::face_hair(o.human, b, woman, face);
     o.teeth(b);
     if let Some(made) = own {
@@ -642,11 +643,51 @@ fn made_trousers(b: &mut B, woman: bool) {
     b.mat_id(c.mat).add_raw(c.trousers.clone());
 }
 
+/// Triangles of a catchlight, of which each eye has one.
+const GLINT: usize = 6;
+
+/// The light of the sky on the wet shell of each eye, up and to one side: a few triangles of the white's material,
+/// as the game's tint of the iris would make a painted one brown on brown eyes. They lie on the clear shell, turn
+/// with the eye, go under the lids and are lit as the white is: no light at night.
+fn glints(h: &Human, balls: &MeshData, shell: &MeshData) -> MeshData {
+    let mut out = MeshData::default();
+    for right in [false, true] {
+        let c = h.eye(right);
+        // The pupil: there the white's picture is white for it, see `face::eyes`
+        let front = |i: &usize| if balls.pos[*i].z < c.z { balls.pos[*i].truncate().distance(c.truncate()) } else { f32::INFINITY };
+        let pupil = (0..balls.pos.len()).min_by(|a, b| front(a).total_cmp(&front(b))).expect("eyes");
+        let on = |d: Vec2| {
+            let from = (c + d.extend(0.0)).with_z(c.z - 0.05);
+            body::hit(shell, from, Vec3::Z).unwrap_or(from.with_z(balls.pos[pupil].z)) - Vec3::Z * 0.00015
+        };
+        // At the rim of the pupil, low enough for his narrow eyes: higher up his lids hide it
+        let middle = vec2(0.0022, 0.0008);
+        let first = out.pos.len() as u32;
+        for k in 0..=GLINT {
+            let turn = k as f32 / GLINT as f32 * std::f32::consts::TAU;
+            let d = if k == GLINT { middle } else { middle + vec2(turn.cos(), turn.sin()) * 0.00075 };
+            out.push(on(d), (on(d) - c).normalize_or(Vec3::NEG_Z), balls.uv[pupil]);
+            out.skin.push(balls.skin[pupil]);
+        }
+        for k in 0..GLINT as u32 {
+            out.idx.extend([first + GLINT as u32, first + (k + 1) % GLINT as u32, first + k]);
+        }
+    }
+    out.paint = vec![Vec3::ZERO; out.pos.len()];
+    out
+}
+
 /// Eyeballs without the clear shell in front.
 pub fn eye_balls(h: &Human) -> MeshData {
+    eye_parts(h).0
+}
+
+/// Eyeballs, and the clear shell in front of each iris.
+fn eye_parts(h: &Human) -> (MeshData, MeshData) {
     let (mut m, _) = h.wear(&format!("{SYSTEM}/eyes/high-poly/high-poly.mhclo")).unwrap_or_else(|e| panic!("eyes: {e}"));
     // The clear shell in front can't be drawn, its curve lives on in the normals of the iris
     let clear = |i: u32| m.uv[i as usize].x > 0.87 && m.uv[i as usize].y > 0.87;
+    let shell = only(&m, |t| t.iter().all(|&i| clear(i)));
     m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(|&i| clear(i))).flatten().copied().collect();
     let centres = [false, true].map(|right| h.eye(right));
     for (p, n) in m.pos.iter().zip(&mut m.nrm) {
@@ -655,7 +696,7 @@ pub fn eye_balls(h: &Human) -> MeshData {
         let bulge = vec3(flat.x, flat.y, -(1.0 - flat.length_squared()).max(0.05).sqrt());
         *n = n.lerp(bulge, ((0.0068 - d.truncate().length()) / 0.0012).clamp(0.0, 1.0)).normalize_or(*n);
     }
-    m
+    (m, shell)
 }
 
 fn eyes(o: &mut Outfit<'_>, b: &mut B, color: &str, triangles: usize) {

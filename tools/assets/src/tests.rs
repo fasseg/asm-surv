@@ -669,3 +669,22 @@ fn own_arms_are_the_bodys() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Each eye of a player has a small light on it that the game's tint of the iris does not reach: of the
+/// white's part, unshaded, in front of the iris and within it.
+#[test]
+fn eyes_have_a_catchlight() {
+    let player = |m: &&crate::mb::Model| m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");
+    for m in set().models.iter().filter(player) {
+        let part = |name: &str| m.parts.iter().find(|p| Mat::get(p.mat).name == name).unwrap_or_else(|| panic!("{}: no {name}", m.name)).mesh.clone();
+        let (white, iris) = (part("eyes_white"), part("1_iris"));
+        let light: Vec<glam::Vec3> = (0..white.pos.len()).filter(|&i| white.paint.get(i).is_some_and(|p| p.x == 0.0)).map(|i| white.pos[i]).collect();
+        assert_eq!(light.len(), 14, "{}: two lights of six triangles", m.name);
+        for p in &light {
+            let near = iris.pos.iter().filter(|q| q.truncate().distance(p.truncate()) < 0.003);
+            let front = near.map(|q| q.z).fold(f32::INFINITY, f32::min);
+            assert!(p.z < front && front - p.z < 0.006, "{}: a light at {p}, the iris there at {front}", m.name);
+        }
+        println!("{}: {} triangles", m.name, m.triangles());
+    }
+}

@@ -215,12 +215,28 @@ fn in_cell(m: &mut MeshData, cell: usize) {
     m.uv.iter_mut().for_each(|uv| *uv = (at + uv.clamp(Vec2::splat(0.004), Vec2::splat(0.996))) * vec2(0.25, 0.5));
 }
 
-fn short_beard() -> MeshData {
-    let h = &CAST.men[BEARDED];
-    let e = eyes(h);
-    let mut m = cover(h, 0.0022, 1, &|p, _| beard_area(p - e) > 0.03);
-    m.uv = m.pos.iter().map(|p| *p - e).map(|q| vec2(q.x.atan2(0.055 - q.z) / 3.6 + 0.5, (-0.02 - q.y) / 0.15)).collect();
-    m
+/// The beard on the face that wears it, and for each of its points where that is on the common face, from the
+/// middle between the eyes. Where a beard grows is known there (`beard_area`); his face is the same skin with
+/// its points elsewhere, a wider mouth and a longer nose. So it is cut on the common face and he wears it: it
+/// ends at his own lips and under his own nose.
+fn short_beard() -> (MeshData, Vec<Vec3>) {
+    let (common, h) = (&CAST.survivor, &CAST.men[BEARDED]);
+    let e = eyes(common);
+    // The faces of the skin come in the same order for both
+    let kept = std::cell::RefCell::new(Vec::new());
+    // Not smoothed: over the folds beside his mouth and in his chin a smoothed one dips under the skin, which
+    // shows there as dark strokes, the stubble that is painted under it
+    let cut = cover(common, 0.0022, 0, &|p, _| {
+        let grows = beard_area(p - e) > 0.03;
+        kept.borrow_mut().push(grows);
+        grows
+    });
+    let (kept, next) = (kept.into_inner(), std::cell::Cell::new(0));
+    let mut m = cover(h, 0.0022, 0, &|_, _| kept[next.replace(next.get() + 1)]);
+    assert_eq!((m.pos.len(), &m.idx), (cut.pos.len(), &cut.idx), "the same skin");
+    let there: Vec<Vec3> = cut.pos.iter().map(|p| *p - e).collect();
+    m.uv = there.iter().map(|q| vec2(q.x.atan2(0.055 - q.z) / 3.6 + 0.5, (-0.02 - q.y) / 0.15)).collect();
+    (m, there)
 }
 
 /// Eyebrows, lashes and the beard of a player in one part.
@@ -234,7 +250,7 @@ pub fn face_hair(h: &Human, b: &mut B, woman: bool, face: usize) {
         b.add_raw(simplify(&m, 400));
     }
     if !woman && face == BEARDED {
-        let mut m = short_beard();
+        let mut m = short_beard().0;
         in_cell(&mut m, BROWS.len() + 1);
         b.add_raw(m);
     }
@@ -274,10 +290,10 @@ fn face_hair_atlas(map: &str) -> Image {
         }
     }
     // How dense the beard is, from the face it belongs to
-    let (m, e) = (short_beard(), eyes(&CAST.men[BEARDED]));
+    let (m, there) = short_beard();
     let mut dense = vec![0.0f32; (c * c) as usize];
     for t in m.idx.as_chunks::<3>().0 {
-        let (p, q) = (t.map(|i| m.uv[i as usize] * c as f32), t.map(|i| m.pos[i as usize] - e));
+        let (p, q) = (t.map(|i| m.uv[i as usize] * c as f32), t.map(|i| there[i as usize]));
         let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
         let (lo, hi) = (p[0].min(p[1]).min(p[2]).max(Vec2::ZERO), p[0].max(p[1]).max(p[2]).min(Vec2::splat(c as f32 - 1.0)));
         for y in lo.y as u32..=hi.y as u32 {
@@ -295,7 +311,8 @@ fn face_hair_atlas(map: &str) -> Image {
         let bend = 5.0 * noise(vec3(u * 0.02, v * 0.03, 0.0), 0, 172);
         let hair = noise(vec3((u + bend) * 0.3, v * 0.035, 0.0), 0, 173) * 0.6 + noise(vec3((u - bend) * 0.55, v * 0.05, 0.0), 0, 174) * 0.4;
         let d = dense[(y * c + x) as usize];
-        let alpha = 0.45 + (d - 0.42 + 0.5 * hair) * 1.6;
+        // Thin at its border, but none where its cards sink into the skin: their cut with it is ragged
+        let alpha = (0.45 + (d - 0.42 + 0.5 * hair) * 1.6) * smooth(0.1, 0.24, d);
         set(BROWS.len() + 1, x, y, 0.42 + 0.3 * hair, alpha, alpha.clamp(0.0, 1.0) * (0.5 + 0.5 * hair));
     }
     if map == "nor" {
