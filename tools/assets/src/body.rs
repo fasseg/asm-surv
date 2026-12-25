@@ -558,6 +558,19 @@ fn divide(m: &mut MeshData, seam: Seam, which: &dyn Fn(&MeshData, &[u32; 3]) -> 
     m.idx = idx;
 }
 
+/// Gives a piece points all around at the height `high`, where its triangles reach over it: whoever takes what
+/// is below that height has a straight rim, and the piece stays whole.
+pub fn scored(m: &mut MeshData, high: f32) {
+    divide(m, Seam { at: Vec3::Y * high, dir: Vec3::Y }, &|_, _| true, true);
+}
+
+/// Ends a piece straight at the height `high`: nothing of it is left above. Trousers end so at their belt.
+pub fn topped(m: &mut MeshData, high: f32) {
+    divide(m, Seam { at: Vec3::Y * high, dir: Vec3::Y }, &|_, _| true, false);
+    m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().map(|&i| m.pos[i as usize].y).sum::<f32>() / 3.0 < high).flatten().copied().collect();
+    *m = crate::mb::used(m);
+}
+
 /// How deep the closing of a hole lies behind its rim: one looks into a sleeve, not onto a lid.
 const SUNK: f32 = 0.03;
 
@@ -1016,12 +1029,24 @@ pub struct Cut {
 
 impl<'a> Figure<'a> {
     pub fn seen(id: &'a str, h: &'a Human, fit: Fit) -> Self {
+        Self::of(id, h, fit, true)
+    }
+
+    /// The same with all of its skin, also what one does not see from outside: for a piece with nothing under
+    /// it, trousers, where the valley of a fold that is left out is a hole one looks through.
+    pub fn all(id: &'a str, h: &'a Human, fit: Fit) -> Self {
+        Self::of(id, h, fit, false)
+    }
+
+    fn of(id: &'a str, h: &'a Human, fit: Fit, outer: bool) -> Self {
         let (mat, mut mesh, stood) = bind(id, h, Moves { fingers: false, jaw: false }, fit);
-        let skirt = joint(h, "upper_leg_r").y + HANG;
-        // At full detail: thinned out, an inner side comes through the outer one in slivers
-        let level: Vec<bool> = mesh.idx.as_chunks::<3>().0.iter().map(|t| fit.skirt && t.iter().map(|&i| mesh.pos[i as usize].y).sum::<f32>() / 3.0 < skirt).collect();
-        let seen = outside(&MeshData { pos: stood, idx: mesh.idx.clone(), ..MeshData::default() }, &level);
-        mesh.idx = mesh.idx.as_chunks::<3>().0.iter().zip(&seen).filter(|t| *t.1).flat_map(|t| *t.0).collect();
+        if outer {
+            let skirt = joint(h, "upper_leg_r").y + HANG;
+            // At full detail: thinned out, an inner side comes through the outer one in slivers
+            let level: Vec<bool> = mesh.idx.as_chunks::<3>().0.iter().map(|t| fit.skirt && t.iter().map(|&i| mesh.pos[i as usize].y).sum::<f32>() / 3.0 < skirt).collect();
+            let seen = outside(&MeshData { pos: stood, idx: mesh.idx.clone(), ..MeshData::default() }, &level);
+            mesh.idx = mesh.idx.as_chunks::<3>().0.iter().zip(&seen).filter(|t| *t.1).flat_map(|t| *t.0).collect();
+        }
         let mesh = crate::mb::used(&mesh);
         let picture = crate::made::image(&format!("{id}:diff")).unwrap_or_else(|e| panic!("{e}"));
         Self { id, h, mat, mesh, picture, regions: regions(&h.skeleton) }

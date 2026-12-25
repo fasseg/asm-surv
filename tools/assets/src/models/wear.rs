@@ -17,6 +17,7 @@ use crate::rig::{Bone, Clip, Skeleton, skin_from};
 use crate::mb::{B, MeshData, Model, loft_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
+mod legs;
 mod vest;
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -160,6 +161,8 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         "wear_coat" => made_coat(b, h, name, None),
         // Each a garment of its own with its own figure; a look without one is the hand-built vest (`restyle`)
         _ if vest::MADE.contains(&name) => vest::made_vest(b, h, name),
+        // So are the trousers
+        _ if legs::MADE.contains(&name) => legs::made_trousers(b, h, name),
         _ => return false,
     }
     true
@@ -1233,6 +1236,15 @@ pub fn for_her(model: &mut Model) {
     if vest::MADE.contains(&model.name.as_str()) && has(&own) {
         let mut b = B::new("wear_vest");
         vest::made_vest(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    // And trousers
+    if legs::MADE.contains(&model.name.as_str()) && has(&own) {
+        let mut b = B::new("wear_trousers");
+        legs::made_trousers(&mut b, her, &own);
         model.parts = b.finish(&own).parts;
         model.name = own;
         model.skeleton = Some(WOMAN);

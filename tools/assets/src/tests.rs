@@ -137,7 +137,7 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let model = if base.starts_with("wpn_") || base == "wear_coat" || base == "wear_vest" {
+        let model = if base.starts_with("wpn_") || base == "wear_coat" || base == "wear_vest" || base == "wear_trousers" {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
             // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
             // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
@@ -889,6 +889,46 @@ fn the_vests_are_what_they_say() {
             let shoulder = s.world(&s.bind())[s.find("upper_arm_r")].translation.x;
             let wide = mesh.pos.iter().map(|p| p.x.abs()).fold(0.0, f32::max);
             assert!(wide < shoulder + 0.1, "{file}: it has sleeves, {wide} m from the middle, the shoulder joint {shoulder}");
+        }
+    }
+}
+
+/// The trousers (assets/MADE.md), for him and for her. Each look whose figure is in the made set is cut out of
+/// it: one-sided cloth in one draw with the figure's picture, at most 4,000 triangles, from above the hips down
+/// onto the boots' shafts, thighs on the thighs' bones and shins on the shins'. Without its file a look is the
+/// hand-built pair in that look's materials with its baked picture.
+#[test]
+fn the_trousers_are_what_they_say() {
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    for look in ["", "-fiber", "-hide"] {
+        for sex in ["", "_w"] {
+            let file = format!("wear_trousers{look}{sex}");
+            let (m, made) = (model(&file), crate::made::has(&file));
+            let own: Vec<String> = m.parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect();
+            let points: usize = m.parts.iter().filter(|p| p.bone.is_none()).map(|p| p.mesh.pos.len()).sum();
+            println!("{file}: {} triangles, {points} points on the skin, {} draws (made: {made})", m.triangles(), m.parts.len());
+            if !made {
+                assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_trousers{look}:"))), "{file}: {own:?}");
+                assert!(own.iter().all(|key| !key.starts_with("made:")), "{file}: {own:?}");
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{file}: one draw");
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(own[0].starts_with(&format!("made:{file}:diff")), "{file}: {own:?}");
+            assert!(!mat.double, "{file}: cloth of two sides");
+            assert!(m.triangles() <= 4000, "{file}: {} triangles", m.triangles());
+            let s = &set().skeletons[m.skeleton.expect("trousers have bones")];
+            let at = |bone: &str| s.world(&s.bind())[s.find(bone)].translation.y;
+            let (hips, knee, ankle) = (at("upper_leg_r"), at("lower_leg_r"), at("foot_r"));
+            let (low, high) = mesh.pos.iter().fold((f32::INFINITY, 0.0), |(l, h): (f32, f32), p| (l.min(p.y), h.max(p.y)));
+            assert!(low > ankle && low < ankle + 0.12 && high > hips + 0.05, "{file}: from {high} m down to {low}, hips at {hips}, ankles at {ankle}");
+            // The legs bend where the body's do
+            let on = |v: &cooker::scene::Skin, stem: &str| v.bones.iter().zip(v.weights).filter(|b| s.bones[usize::from(*b.0)].name.starts_with(stem)).map(|b| u32::from(b.1)).sum::<u32>() > 127;
+            for (stem, from, to) in [("upper_leg_", knee + 0.1, hips - 0.1), ("lower_leg_", low + 0.05, knee - 0.1)] {
+                let there: Vec<&cooker::scene::Skin> = mesh.pos.iter().zip(&mesh.skin).filter(|v| v.0.y > from && v.0.y < to).map(|v| v.1).collect();
+                let held = there.iter().filter(|v| on(v, stem)).count();
+                assert!(held * 10 > there.len() * 9, "{file}: {held} of {} points between {from} and {to} m are on {stem}", there.len());
+            }
         }
     }
 }

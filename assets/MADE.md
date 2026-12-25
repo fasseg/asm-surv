@@ -311,3 +311,44 @@ clearly other than the trousers too (charcoal on dark khaki works by hue only); 
 overlap, lacing leaves gaps), clear edges at neck and armholes, a straight level hem; no trim in the colour of
 the shirt (white fur beside a pale sleeve cannot be told from it); hair cropped, nothing hanging down the back;
 pouches flat on the vest, none at the sides under the arms.
+
+### Worn pieces cut out of a made figure: the trousers
+
+The three trousers are garments of their own as the vests are, each with a figure for him and one for her in
+`made/clothes/`: `wear_trousers.glb` and `wear_trousers_w.glb` (insulated, quilted slate blue),
+`wear_trousers-fiber.glb` and `wear_trousers-fiber_w.glb` (woven plant fibre), `wear_trousers-hide.glb` and
+`wear_trousers-hide_w.glb` (buckskin with patches). `made_trousers` in `models/wear/legs.rs` cuts them out; its
+list `MADE` names the looks that can be made. A look without a file is the hand-built pair in that look's
+materials; with `ASSETS_NO_MADE=1` all of them are.
+
+The game does not draw the made body's own trousers under worn ones, so nothing lies under this piece: it has to
+be whole, and it takes the place of those trousers. What differs from the vests:
+
+- **All of the figure's skin** (`body::Figure::all`), not only what one sees from outside: the valley of a fold
+  that is left out is a hole one looks through. Bound bone by bone with the joints of the made body under it
+  (`Fit` with `under` alone): the legs bend at hip and knee with our skin's weights.
+- **Where it ends is measured.** Sleeves are the shirt, thighs the cloth, the shafts above the ankles the boots.
+  The legs end where, ring by ring down from the thighs, a ring is nearer the boots' colour than the cloth's,
+  2.5 cm above that and higher if the leg still puffs out over the boot there. The belt's top is found down the
+  front of the shirt (a roll or a fold of cloth above the belt at the back is not asked), the piece is cut
+  straight there (`body::topped`), and what is shirt by its colour in the belt's height goes.
+- **The belt closes around the made shirt.** That shirt ends where the made belt was, and a strip hangs under
+  its hem. Neither that hem nor the figure's belt is level: direction by direction around the hips the cloth
+  above the crotch is stretched until the belt's top lies 2 cm above the hem (`belted`). Lower, one sees the
+  strip or through the gap.
+- **The legs go on down** to 8 cm above the ankle joints, onto the shafts of the made boots (`longer`): the
+  cloth above the end once more, turned over at the end so that the picture has no seam there, along the bones
+  of the leg, as wide as the made body's own leg is there against where the cloth came from, on the bones that
+  the made body's legs and boots hang on. Patches on the knees appear a second time on the shins.
+- **Laid on the made body** (`pressed`, then `lifted`): at most 7 mm off its own clothes above the knees (a made
+  coat's skirt and a made vest's hem lie 1 cm off them), 2 cm on the shins, 1.2 cm over the lowest 12 cm above
+  the ankles, which go into worn boots (their shafts keep 2 cm), and at least 3 mm everywhere.
+- **No lining**: the upper rim lies around the shirt, the lower on the boots. At most 4,000 triangles, about
+  three in ten of them below the figure's own legs.
+- **Dyed** where the cloth came out wrong (`DYED` in `legs.rs`): the colour the thighs are to have is said, and
+  the tint follows from what they have. Both fibre figures are dyed to one straw.
+
+What a figure for trousers has to look like, beyond the above: the shirt tucked in, plain and clearly other
+than cloth and belt, and not hanging over the belt (it stays as a light fleck beside the buckle); a belt as the
+upper edge; legs clearly apart; boots of another colour than the cloth, as low as they can be, because what is
+below their tops is laid there a second time; no patches right above the boots.

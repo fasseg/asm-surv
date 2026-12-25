@@ -23,6 +23,17 @@ const THICK: f32 = 0.006;
 /// His hide vest is nearly black, hers the dark reddish brown that both were to have.
 const DYED: [(&str, [f32; 3]); 1] = [("wear_vest-hide", [2.4, 1.0, 0.6])];
 
+/// A colour as cloths are told apart by. Dirt and shade change how light a cloth is more than its hue: grey and
+/// charcoal differ in the first, grey and straw, charcoal and dark khaki in the second.
+pub(super) fn feel(c: Vec3) -> Vec3 {
+    Vec3::new((c.x + c.y + c.z) / 3.0, (c.x - c.y) * 3.0, (c.y - c.z) * 3.0)
+}
+
+/// Whether the colour `c` is more like `a` than like `b`.
+pub(super) fn nearer(c: Vec3, a: Vec3, b: Vec3) -> bool {
+    feel(c).distance_squared(feel(a)) < feel(c).distance_squared(feel(b))
+}
+
 /// The vest off the made figure `id`, which wears it over the clothes of his or her made body: what of the trunk
 /// has the vest's colour, from a straight hem up to the neck, without the figure's own shirt in armholes and
 /// neck. It goes on the trunk's bones as a whole and is widened over the made shirt.
@@ -45,10 +56,6 @@ pub fn made_vest(b: &mut B, h: &Human, id: &str) {
     let shirt = mean("sleeves", &|p| p.region == 0 && (0.15..0.7).contains(&forearm(p.at)));
     let legs = mean("thighs", &|p| p.region == 2 && p.at.y > knee + 0.08 && p.at.y < hips - 0.12);
     let cloth = mean("belly", &|p| p.region == 1 && p.at.x.abs() < 0.1 && p.at.y > waist && p.at.y < chest + 0.05);
-    // Dirt and shade change how light a cloth is more than its hue: grey and charcoal differ in the first, grey
-    // and straw, charcoal and dark khaki in the second
-    let feel = |c: Vec3| Vec3::new((c.x + c.y + c.z) / 3.0, (c.x - c.y) * 3.0, (c.y - c.z) * 3.0);
-    let nearer = |c: Vec3, a: Vec3, b: Vec3| feel(c).distance_squared(feel(a)) < feel(c).distance_squared(feel(b));
     // The hem: ring by ring down from the chest, as long as a ring as a whole has the vest's colour. One triangle
     // tells little, a stain on the vest is as dark as the trousers
     let ring = |y: f32| {
