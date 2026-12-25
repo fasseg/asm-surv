@@ -1106,7 +1106,7 @@ fn bunker(b: &mut B) {
     b.mat("concrete_moss").bx([-5.1, 3.0, -5.1], [5.1, 3.12, 5.1], 0.02);
     sides(b, w, d, |b, i, len| {
         let holes = if i == 0 { vec![gap(0.8)] } else { vec![] };
-        Wall { len, h, holes: &holes, core: "concrete_moss", inn: "concrete", loss: [0.0, 0.12], step: 0.5, seed: 60 + i as u32, ..Wall::default() }.build(b);
+        Wall { len, h, holes: &holes, core: "concrete_moss", inn: "concrete", loss: [0.0, 0.12], step: 0.5, torn: 0.15, seed: 60 + i as u32, ..Wall::default() }.build(b);
         // Formwork joints and tie holes
         for y in [0.72f32, 1.44, 2.16] {
             for s in [-1.0f32, 1.0] {
@@ -1199,7 +1199,7 @@ fn station(b: &mut B) {
         for x in [-6.0f32, -2.0, 2.0, 6.0] {
             holes.push(Hole { x, w: 0.6, y0: 3.4, y1: 5.8 });
         }
-        Wall { len, h, holes: &holes, out: "wall_white", core: "concrete_old", inn: "wall_grey", loss: [0.02, 0.04], step: 0.6, seed: 90 + i as u32, ..Wall::default() }.build(b);
+        Wall { len, h, holes: &holes, out: "wall_white", core: "concrete_old", inn: "wall_grey", loss: [0.02, 0.04], step: 0.6, torn: 0.18, seed: 90 + i as u32, ..Wall::default() }.build(b);
         for x in [-6.0f32, -2.0, 2.0, 6.0] {
             b.mat("glass").bx([x - 0.3, 3.4, -0.02], [x + 0.3, 5.8, 0.02], 0.0);
             b.mat("composite_dark").bx([x - 0.36, 3.34, -0.12], [x - 0.3, 5.86, 0.13], 0.01).bx([x + 0.3, 3.34, -0.12], [x + 0.36, 5.86, 0.13], 0.01);

@@ -48,9 +48,84 @@ pub struct Crust<'a> {
     pub both: bool,
     /// Front faces that lie under another layer are left out where this is positive.
     pub hidden: Option<Field<'a>>,
+    /// Metres between the points of a torn break inside a cell; 0 cuts every cell straight through.
+    pub torn: f32,
+}
+
+/// Where the field changes its sign between a point inside and one outside of it.
+fn crossing(f: Field, mut solid: Vec2, mut gone: Vec2) -> Vec2 {
+    for _ in 0..10 {
+        let m = (solid + gone) * 0.5;
+        *(if f(m) > 0.0 { &mut solid } else { &mut gone }) = m;
+    }
+    (solid + gone) * 0.5
+}
+
+fn turn(a: Vec2, b: Vec2, c: Vec2) -> f32 {
+    (b - a).perp_dot(c - a)
+}
+
+/// No edge of the outline touches another one.
+fn simple(p: &[Vec2]) -> bool {
+    let n = p.len();
+    (0..n).all(|i| {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        (i + 2..n).filter(|&j| (j + 1) % n != i).all(|j| {
+            let (c, d) = (p[j], p[(j + 1) % n]);
+            turn(a, b, c) * turn(a, b, d) > 0.0 || turn(c, d, a) * turn(c, d, b) > 0.0
+        })
+    })
+}
+
+/// Triangles of a simple outline that runs counterclockwise.
+fn ears(p: &[Vec2]) -> Vec<[usize; 3]> {
+    let mut left: Vec<usize> = (0..p.len()).collect();
+    let mut out = Vec::with_capacity(p.len() - 2);
+    while left.len() > 3 {
+        let n = left.len();
+        let ear = |k: usize| [left[(k + n - 1) % n], left[k], left[(k + 1) % n]];
+        let free = |&k: &usize| {
+            let e = ear(k);
+            let [a, b, c] = e.map(|i| p[i]);
+            turn(a, b, c) > 1e-7 && left.iter().filter(|i| !e.contains(i)).all(|&i| turn(a, b, p[i]) < 0.0 || turn(b, c, p[i]) < 0.0 || turn(c, a, p[i]) < 0.0)
+        };
+        // The shortest cut first: fewer slivers
+        let cut = |k: usize| p[ear(k)[0]].distance_squared(p[ear(k)[2]]);
+        let k = (0..n).filter(free).min_by(|&a, &b| cut(a).total_cmp(&cut(b))).unwrap_or(0);
+        out.push(ear(k));
+        left.remove(k);
+    }
+    out.push([left[0], left[1], left[2]]);
+    out
 }
 
 impl Crust<'_> {
+    /// Points of the break between `p` and `q` in the cell from `lo` to `hi`: each goes to where the field changes its
+    /// sign, at most `reach` of the way between its neighbours to the side.
+    fn tear(&self, p: Vec2, q: Vec2, lo: Vec2, hi: Vec2, reach: f32, out: &mut Vec<Vec2>) {
+        let l = p.distance(q);
+        if l < self.torn * 1.4 {
+            return;
+        }
+        const STEPS: i32 = 6;
+        let (m, n) = ((p + q) * 0.5, (q - p).perp() / l);
+        let at = |k: i32| m + n * l * reach * k as f32 / STEPS as f32;
+        let inside = (self.solid)(m) > 0.0;
+        let found = (1..=STEPS).flat_map(|k| [k, -k]).find(|&k| ((self.solid)(at(k)) > 0.0) != inside);
+        let x = found.map_or(m, |k| {
+            let (near, far) = (at(k - k.signum()), at(k));
+            if inside { crossing(self.solid, near, far) } else { crossing(self.solid, far, near) }
+        });
+        let edge = (hi - lo) * 0.03;
+        let x = x.clamp(lo + edge, hi - edge);
+        if x.distance(p).min(x.distance(q)) < 0.01 {
+            return;
+        }
+        self.tear(p, x, lo, hi, reach, out);
+        out.push(x);
+        self.tear(x, q, lo, hi, reach, out);
+    }
+
     /// Adds the layer in the current material. Returns middles and outward directions of the breaks.
     pub fn build(&self, b: &mut B) -> Vec<(Vec2, Vec2)> {
         let xs = grid(self.lo.x, self.hi.x, self.step, self.holes.iter().flat_map(|o| [o.x - o.w * 0.5, o.x + o.w * 0.5]));
@@ -90,13 +165,41 @@ impl Crust<'_> {
                         poly.push((p, k as u8, false));
                     }
                     if (v[k] > 0.0) != (v[n] > 0.0) {
-                        let s = (v[k] / (v[k] - v[n])).clamp(0.02, 0.98);
-                        poly.push((p.lerp(q, s), if v[k] > 0.0 { 4 } else { k as u8 }, true));
+                        let s = if self.torn == 0.0 {
+                            v[k] / (v[k] - v[n])
+                        } else {
+                            let x = if v[k] > 0.0 { crossing(self.solid, p, q) } else { crossing(self.solid, q, p) };
+                            x.distance(p) / q.distance(p)
+                        };
+                        poly.push((p.lerp(q, s.clamp(0.02, 0.98)), if v[k] > 0.0 { 4 } else { k as u8 }, true));
                     }
                 }
                 if poly.len() < 3 {
                     continue;
                 }
+                let mut faces: Option<Vec<[usize; 3]>> = None;
+                if self.torn > 0.0 && poly.iter().any(|c| c.1 == 4) {
+                    let (lo, hi) = (vec2(xs[i], ys[j]), vec2(xs[i + 1], ys[j + 1]));
+                    // Deep bays first, flatter ones where they would run into each other
+                    for reach in [0.5, 0.25, 0.1] {
+                        let mut torn = Vec::with_capacity(24);
+                        for k in 0..poly.len() {
+                            torn.push(poly[k]);
+                            if poly[k].1 == 4 {
+                                let mut points = Vec::new();
+                                self.tear(poly[k].0, poly[(k + 1) % poly.len()].0, lo, hi, reach, &mut points);
+                                torn.extend(points.into_iter().map(|x| (x, 4, true)));
+                            }
+                        }
+                        let outline: Vec<Vec2> = torn.iter().map(|c| c.0).collect();
+                        if simple(&outline) {
+                            faces = Some(ears(&outline));
+                            poly = torn;
+                            break;
+                        }
+                    }
+                }
+                let faces = faces.unwrap_or_else(|| (1..poly.len() - 1).map(|k| [0, k, k + 1]).collect());
                 let mut vertex = |p: Vec2, back: bool, worn: bool, m: &mut MeshData| {
                     let key = ((p.x * 2000.0).round() as i32, (p.y * 2000.0).round() as i32, u8::from(back) + 2 * u8::from(worn));
                     *seen.entry(key).or_insert_with(|| {
@@ -111,8 +214,8 @@ impl Crust<'_> {
                         continue;
                     }
                     let ids: Vec<u32> = poly.iter().map(|&(p, _, worn)| vertex(p, back, worn, &mut m)).collect();
-                    for k in 1..ids.len() - 1 {
-                        let tri = [ids[0], ids[k], ids[k + 1]];
+                    for f in &faces {
+                        let tri = f.map(|k| ids[k]);
                         m.idx.extend(if back == (facing > 0.0) { [tri[0], tri[2], tri[1]] } else { tri });
                     }
                 }
@@ -170,6 +273,8 @@ pub struct Wall<'a> {
     /// Share of plaster that is gone, about 0 to 1.
     pub loss: [f32; 2],
     pub step: f32,
+    /// Metres between the points of the plaster's outline.
+    pub torn: f32,
     pub seed: u32,
     pub solid: Field<'a>,
 }
@@ -178,7 +283,7 @@ pub const WHOLE: Field<'static> = &|_| 1.0;
 
 impl Default for Wall<'_> {
     fn default() -> Self {
-        Self { len: 1.0, h: 1.0, thick: 0.2, holes: &[], out: "", core: "brick_old", inn: "", loss: [0.25; 2], step: 0.3, seed: 1, solid: WHOLE }
+        Self { len: 1.0, h: 1.0, thick: 0.2, holes: &[], out: "", core: "brick_old", inn: "", loss: [0.25; 2], step: 0.3, torn: 0.11, seed: 1, solid: WHOLE }
     }
 }
 
@@ -195,14 +300,16 @@ impl Wall<'_> {
             });
             let near = sills.fold(foot, f32::max);
             let f = 0.75 - self.loss[side] * 1.35 - near * (0.3 + self.loss[side]).min(1.0) + patch(p, 1.7, self.seed + side as u32 * 31);
-            (f * 0.6).min((self.solid)(p) - 0.07 - 0.05 * patch(p, 0.3, self.seed))
+            // Bays and tongues of the break line
+            let bays = 0.17 * patch(p, 0.55, self.seed + 5 + side as u32 * 31) + 0.08 * patch(p, 0.2, self.seed + 9);
+            (f * 0.6 + bays).min((self.solid)(p) - 0.07 - 0.05 * patch(p, 0.3, self.seed))
         };
         let (coat_out, coat_in) = (|p: Vec2| coat(p, 0), |p: Vec2| coat(p, 1));
         let half = self.thick * 0.5;
         let front = if self.out.is_empty() { half } else { half - COAT };
         let back = if self.inn.is_empty() { -half } else { -half + COAT };
         let covered = |p: Vec2| coat_out(p) - 0.02;
-        let layer = |back: f32, front: f32, solid| Crust { lo, hi, holes: self.holes, step: self.step, back, front, solid, both: false, hidden: None };
+        let layer = |back: f32, front: f32, solid| Crust { lo, hi, holes: self.holes, step: self.step, back, front, solid, both: false, hidden: None, torn: 0.0 };
         b.mat(self.core);
         let breaks = Crust {
             both: self.inn.is_empty(),
@@ -212,7 +319,7 @@ impl Wall<'_> {
         .build(b);
         if !self.out.is_empty() {
             b.mat(self.out);
-            layer(front, half, &coat_out).build(b);
+            Crust { torn: self.torn, ..layer(front, half, &coat_out) }.build(b);
         }
         if !self.inn.is_empty() {
             let hidden = |p: Vec2| coat_in(p) - 0.02;
@@ -220,7 +327,7 @@ impl Wall<'_> {
             // Only the inner face, its rim belongs to the core above
             Crust { hidden: Some(&hidden), ..layer(back + 0.001, back, self.solid) }.build(b);
             b.mat(self.inn);
-            layer(back, -half, &coat_in).build(b);
+            Crust { torn: self.torn, ..layer(back, -half, &coat_in) }.build(b);
         }
         breaks
     }

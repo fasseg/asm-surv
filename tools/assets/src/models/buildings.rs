@@ -9,20 +9,46 @@ use super::ruins::{At, beam_i, cage_lamp, debris_at, debris_glass, door_frame, f
 use super::shell::{Crust, Field, Fill, Hole, WHOLE, Wall, line, patch, rods, window};
 use super::structures::hazard_strip;
 use super::town::or;
-use crate::mb::{B, rx, ry, rz, t};
+use crate::mb::{B, MeshData, cube_mesh, rx, ry, rz, t};
 use crate::texgen::label;
 
 /// Level layer from `lo` to `hi` (x, z) with its visible side at `y`, facing up or down.
 pub fn layer(b: &mut B, mat: &str, y: f32, up: bool, lo: Vec2, hi: Vec2, thick: f32, step: f32, solid: Field) -> Vec<(Vec2, Vec2)> {
+    layer_torn(b, mat, y, up, lo, hi, thick, step, solid, 0.0)
+}
+
+/// The same with a torn edge, see `Crust::torn`.
+#[allow(clippy::too_many_arguments)]
+fn layer_torn(b: &mut B, mat: &str, y: f32, up: bool, lo: Vec2, hi: Vec2, thick: f32, step: f32, solid: Field, torn: f32) -> Vec<(Vec2, Vec2)> {
     let (s, turn) = if up { (-1.0, -90.0) } else { (1.0, 90.0) };
     let (a, c) = (lo.y * s, hi.y * s);
     b.mat(mat);
     let mut breaks = Vec::new();
     b.at(t(0.0, y, 0.0) * rx(turn), |b| {
-        let crust = Crust { lo: vec2(lo.x, a.min(c)), hi: vec2(hi.x, a.max(c)), holes: &[], step, back: -thick, front: 0.0, solid, both: false, hidden: None };
+        let crust = Crust { lo: vec2(lo.x, a.min(c)), hi: vec2(hi.x, a.max(c)), holes: &[], step, back: -thick, front: 0.0, solid, both: false, hidden: None, torn };
         breaks = crust.build(b);
     });
     breaks
+}
+
+/// Box without a back, and with its left and right end only where `ends` says so.
+fn open_box(lo: Vec3, hi: Vec3, ends: [bool; 2]) -> MeshData {
+    let mut m = MeshData::default();
+    let whole = cube_mesh((lo + hi) * 0.5, (hi - lo) * 0.5, 0.0, None);
+    for t in whole.idx.as_chunks::<6>().0 {
+        let n = whole.nrm[t[0] as usize];
+        if n.z < -0.5 || (n.x < -0.5 && !ends[0]) || (n.x > 0.5 && !ends[1]) {
+            continue;
+        }
+        // Four vertices a side
+        let (from, to) = (t[0] as usize, m.pos.len() as u32);
+        for i in from..from + 4 {
+            m.push(whole.pos[i], n, whole.uv[i]);
+        }
+        m.idx.extend(t.map(|i| i - t[0] + to));
+    }
+    m.paint.resize(m.pos.len(), Vec3::ZERO);
+    m
 }
 
 /// Foundation, floor with dirt in the corners, and a ceiling whose plaster has come down in places.
@@ -37,8 +63,8 @@ pub fn shell_floors(b: &mut B, w: f32, d: f32, h: f32, floor: &str, ceiling: &st
     layer(b, "soil", 0.007, true, vec2(-hw, -hd), vec2(hw, hd), 0.007, 0.3, &dirt);
     if !ceiling.is_empty() {
         b.mat("concrete_dark").bx([-hw, h - 0.09, -hd], [hw, h, hd], 0.0);
-        let left = |p: Vec2| 0.45 + patch(p, 1.9, seed + 7);
-        layer(b, ceiling, h - 0.12, false, vec2(-hw + 0.1, -hd + 0.1), vec2(hw - 0.1, hd - 0.1), 0.03, 0.5, &left);
+        let left = |p: Vec2| 0.45 + patch(p, 1.9, seed + 7) + 0.22 * patch(p, 0.55, seed + 8);
+        layer_torn(b, ceiling, h - 0.12, false, vec2(-hw + 0.1, -hd + 0.1), vec2(hw - 0.1, hd - 0.1), 0.03, 0.5, &left, 0.14);
     }
 }
 
@@ -206,7 +232,7 @@ pub fn house(b: &mut B) {
             };
             b.at(rx(-90.0), |b| {
                 b.mat("roof_tiles");
-                Crust { lo: vec2(-4.35, -run), hi: vec2(4.35, 0.03), holes: &[], step: 0.28, back: 0.018, front: 0.075, solid: &hole, both: false, hidden: None }.build(b);
+                Crust { lo: vec2(-4.35, -run), hi: vec2(4.35, 0.03), holes: &[], step: 0.28, back: 0.018, front: 0.075, solid: &hole, both: false, hidden: None, torn: 0.0 }.build(b);
             });
             // Loose tiles around it
             for _ in 0..16 {
@@ -458,6 +484,7 @@ pub fn factory(b: &mut B) {
             inn: "paint_peel",
             loss: [0.0, 0.42],
             step: 0.72,
+            torn: 0.18,
             seed: 50 + i as u32,
             solid: if i % 2 == 1 { &gable } else { WHOLE },
             ..Wall::default()
@@ -614,7 +641,7 @@ pub fn hospital(b: &mut B) {
                 holes.push(Hole { x, w: 1.8, y0: 0.95, y1: 2.55 });
             }
         }
-        Wall { len, h: 3.6, holes: &holes, out: "plaster", core: "brick", inn: "paint_peel", loss: [0.2, 0.22], step: 0.36, seed: 80 + i as u32, ..Wall::default() }.build(b);
+        Wall { len, h: 3.6, holes: &holes, out: "plaster", core: "brick", inn: "paint_peel", loss: [0.2, 0.22], step: 0.36, torn: 0.12, seed: 80 + i as u32, ..Wall::default() }.build(b);
         for (k, o) in holes.iter().enumerate().skip(usize::from(i == 0)) {
             window(b, *o, 0.2, "paint_white", [Fill::Glass, Fill::Boards, Fill::Glass, Fill::Glass, Fill::Open][(k + 2 * i) % 5]);
             // Projecting surround
@@ -729,7 +756,7 @@ pub fn apartments(b: &mut B) {
         let field = |p: Vec2| solid(vec3(p.x, y - 0.4, -p.y)) + if f == floors { -0.45 } else { 0.3 };
         b.at(t(0.0, y, 0.0) * rx(-90.0), |b| {
             b.mat("concrete_old");
-            let breaks = Crust { lo: vec2(-hx + 0.05, -hz + 0.05), hi: vec2(hx - 0.05, hz - 0.05), holes, step: 1.0, back: -0.2, front: 0.0, solid: &field, both: true, hidden: None }.build(b);
+            let breaks = Crust { lo: vec2(-hx + 0.05, -hz + 0.05), hi: vec2(hx - 0.05, hz - 0.05), holes, step: 1.0, back: -0.2, front: 0.0, solid: &field, both: true, hidden: None, torn: 0.0 }.build(b);
             let inner: Vec<_> = breaks.into_iter().filter(|(p, _)| p.x.abs() < hx - 0.3 && p.y.abs() < hz - 0.3).collect();
             rods(b, &inner, -0.1, 0.75, -Vec3::Z);
         });
@@ -803,7 +830,7 @@ pub fn apartments(b: &mut B) {
             }
         }
         let field = |p: Vec2| solid(turn.transform_point3(p.extend(0.0)));
-        let breaks = Wall { len, h: top, thick: 0.3, holes: &holes, out: if long { "plaster_moss" } else { "plaster" }, core: "brick_old", inn: "", loss: [0.28, 0.0], step: 0.66, seed: 11 + i as u32, solid: &field }.build(b);
+        let breaks = Wall { len, h: top, thick: 0.3, holes: &holes, out: if long { "plaster_moss" } else { "plaster" }, core: "brick_old", inn: "", loss: [0.28, 0.0], step: 0.66, torn: 0.3, seed: 11 + i as u32, solid: &field }.build(b);
         rods(b, &breaks, 0.0, 0.25, -Vec3::Y);
         for (o, &(f, balcony, door)) in holes.iter().zip(&kinds) {
             let (c, y) = (vec2(o.x, (o.y0 + o.y1) * 0.5), f as f32 * fh);
@@ -830,11 +857,14 @@ pub fn apartments(b: &mut B) {
         for f in 1..=floors {
             let y = f as f32 * fh - 0.1;
             let m = 14;
-            for k in 0..m {
-                let (x0, x1) = (-len * 0.5 - 0.02 + (len + 0.04) * k as f32 / m as f32, -len * 0.5 - 0.02 + (len + 0.04) * (k + 1) as f32 / m as f32);
-                if field(vec2(x0, y + 0.15)).min(field(vec2(x1, y + 0.15))) > 0.1 && b.rng.f() > 0.05 {
-                    b.mat("concrete_old").bx([x0, y - 0.07, 0.1], [x1, y + 0.09, if f == floors { 0.3 } else { 0.21 }], 0.0);
-                }
+            let at = |k: usize| -len * 0.5 - 0.02 + (len + 0.04) * k as f32 / m as f32;
+            let there: Vec<bool> = (0..m).map(|k| field(vec2(at(k), y + 0.15)).min(field(vec2(at(k + 1), y + 0.15))) > 0.1 && b.rng.f() > 0.05).collect();
+            b.mat("concrete_old");
+            for k in (0..m).filter(|&k| there[k]) {
+                let (lo, hi) = (vec3(at(k), y - 0.07, 0.1), vec3(at(k + 1), y + 0.09, if f == floors { 0.3 } else { 0.21 }));
+                // Nobody sees the back in the wall and the ends between two pieces
+                let ends = [k == 0 || !there[k - 1], k + 1 == m || !there[k + 1]];
+                b.add(open_box(lo, hi, ends));
             }
         }
         // Parapet, in pieces
@@ -869,7 +899,7 @@ pub fn apartments(b: &mut B) {
         sides(b, 4.4, 3.6, |b, i, len| {
             let holes = [Hole { x: 0.0, w: 1.0, y0: 0.0, y1: 1.9 }];
             let field = |p: Vec2| 2.0 - p.y + 0.55 + 0.5 * patch(p, 1.4, 70 + i as u32);
-            Wall { len, h: 2.2, thick: 0.22, holes: if i == 1 { &holes } else { &[] }, out: "plaster_moss", core: "brick_old", inn: "", loss: [0.35, 0.0], step: 0.5, seed: 60 + i as u32, solid: &field }.build(b);
+            Wall { len, h: 2.2, thick: 0.22, holes: if i == 1 { &holes } else { &[] }, out: "plaster_moss", core: "brick_old", inn: "", loss: [0.35, 0.0], step: 0.5, torn: 0.27, seed: 60 + i as u32, solid: &field }.build(b);
         });
         b.mat("concrete_old").bx([-2.45, 2.1, -2.05], [2.45, 2.27, 2.05], 0.03);
     });
