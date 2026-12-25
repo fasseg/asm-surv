@@ -1051,6 +1051,7 @@ fn the_boots_are_what_they_say() {
 #[test]
 fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
     use crate::body::Seam;
+    ready();
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
     let materials = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
     let points = |m: &crate::mb::Model| m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>();
@@ -1093,8 +1094,9 @@ fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
                 assert_eq!(m.parts.len(), draws, "{name}: {:?}", materials(name));
                 let gear = m.parts.iter().find(|p| Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&format!("worn:{name}:")))).unwrap_or_else(|| panic!("{name} carries nothing"));
                 assert!(gear.mesh.skin.len() == gear.mesh.pos.len() && gear.mesh.idx.len() > 3000, "{name}: {} triangles of gear", gear.mesh.idx.len() / 3);
-                // It lies on the cloth or stands on its back: nothing of it is under the cloth by more than a strap is thick
-                let sunk = gear.mesh.pos.iter().filter(|p| {
+                // It lies on the cloth: nothing of it is under the cloth by more than a strap is thick. But the bottle
+                // may sink into it, to stay inside of packs
+                let sunk = gear.mesh.pos.iter().filter(|p| p.z < 0.0 || p.x.abs() > 0.066).filter(|p| {
                     let from = p.with_z(0.0);
                     let dir = if p.z < 0.0 { -glam::Vec3::Z } else { glam::Vec3::Z };
                     crate::body::outermost(mesh, from, dir).is_some_and(|c| (c.0 - **p).dot(dir) > 0.008)
@@ -1113,6 +1115,65 @@ fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
                 let under = [&c.shirt, &c.trousers, &c.boots].map(|m| m.idx.len() / 3);
                 println!("{file}: in place of shirt, trousers and boots of {under:?} triangles");
                 assert!(m.triangles() < old.triangles() + under.iter().sum::<usize>(), "{file}: heavier than what it replaces");
+            }
+        }
+    }
+}
+
+/// The straps, the cross band and the zip of the made hazmat suit lie on its cloth: at rest their middle is not more
+/// than 15 mm over it anywhere and 6 mm in the median, and nothing of them more than 8 mm under it. Says the same
+/// numbers for what the body does. Builds these few models itself: so it can run alone in a minute.
+#[test]
+fn the_straps_of_the_hazmat_suit_lie_on_it() {
+    use models::wear::hazmat::{Band, SUIT, made_suit};
+    ready();
+    let few = models::build_all(&["wear_hazmat", "wear_hazmat_w", "char_man_0_0", "char_woman_0_0"]);
+    let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    for (file, body, h) in [("wear_hazmat", "char_man_0_0", &chars::CAST.survivor), ("wear_hazmat_w", "char_woman_0_0", chars::CAST.woman())] {
+        if !crate::made::has(file) {
+            continue;
+        }
+        let s = &few.skeletons[model(body).skeleton.expect("a player has bones")];
+        let cloth = &model(file).parts.iter().find(|p| Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with("made:"))).expect("cloth").mesh;
+        let (mut b, mut old) = (crate::mb::B::new(SUIT), crate::mb::B::new(SUIT));
+        let bands = made_suit(&mut b, h, file, false);
+        for band in &bands {
+            let inside: f32 = band.mesh.idx.as_chunks::<3>().0.iter().map(|t| { let [a, b, c] = t.map(|i| band.mesh.pos[i as usize]); a.dot(b.cross(c)) }).sum();
+            assert!(inside > 0.0, "{file}: the faces of the {} look inwards", band.name);
+        }
+        // The bottle is no nearer to him who stands behind than the hand-built one, which packs cover
+        assert!(models::wear::hand_built(&mut old, h, SUIT));
+        let [new, old] = [b, old].map(|b| {
+            let all: Vec<glam::Vec3> = b.finish(SUIT).parts.iter().filter(|p| ["paint_yellow", "steel_dark"].contains(&Mat::get(p.mat).name.as_str())).flat_map(|p| p.mesh.pos.clone()).filter(|p| p.z > 0.0).collect();
+            all.iter().fold((glam::Vec3::MAX, glam::Vec3::MIN), |e, p| (e.0.min(*p), e.1.max(*p)))
+        });
+        println!("{file}: its bottle is in {:.3} to {:.3}, the hand-built one in {:.3} to {:.3}", new.0, new.1, old.0, old.1);
+        assert!(new.1.cmple(old.1 + 0.001).all() && new.0.truncate().cmpge(old.0.truncate() - 0.001).all(), "{file}: its bottle stands out of packs");
+        let mut poses = vec![("rest".to_string(), s.bind())];
+        for (name, frames) in [("walk", 4), ("run", 4), ("crouch", 1), ("crouch_walk", 2)] {
+            let c = s.clips.iter().find(|c| c.name == name).expect("every body has it");
+            poses.extend((0..frames).map(|k| (format!("{name} {k}"), c.frames[c.frames.len() * k / frames].clone())));
+        }
+        let mut spread = s.bind();
+        for (bone, roll) in [("upper_arm_l", -80.0), ("upper_arm_r", 80.0)] {
+            spread[s.find(bone)].rot *= crate::biped::euler(0.0, 0.0, roll);
+        }
+        poses.push(("arms spread".to_string(), spread));
+        for (pose_name, pose) in &poses {
+            let mut cloth = cloth.clone();
+            s.deform(&mut cloth, None, pose);
+            for band in &bands {
+                let mut under = band.under.clone();
+                s.deform(&mut under, None, pose);
+                let over: Vec<f32> = Band::over(&cloth, &under.pos).iter().map(|o| o * 1000.0).collect();
+                let mut middle: Vec<f32> = over.iter().skip(1).step_by(3).copied().collect();
+                middle.sort_by(f32::total_cmp);
+                let (median, most) = (middle[middle.len() / 2], middle[middle.len() - 1]);
+                let sunk = -over.iter().copied().fold(0.0, f32::min);
+                println!("{file}, {pose_name}, {}: median {median:.1} mm over the cloth, at most {most:.1}, sunk at most {sunk:.1}", band.name);
+                if pose_name == "rest" {
+                    assert!(median <= 6.0 && most <= 15.0 && sunk <= 8.0, "{file}: the {} is not on the cloth", band.name);
+                }
             }
         }
     }

@@ -20,7 +20,7 @@ use crate::texgen::label;
 mod armor;
 mod boots;
 mod coat;
-mod hazmat;
+pub mod hazmat;
 mod hood;
 mod legs;
 mod sandals;
@@ -194,7 +194,7 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         _ if armor::can(name) => armor::made_armor(b, h, name),
         "wear_hood" => hood::made_hood(b, h, name),
         "wear_sandals" => sandals::made_sandals(b, h, name),
-        hazmat::SUIT => hazmat::made_suit(b, h, name, false),
+        hazmat::SUIT => drop(hazmat::made_suit(b, h, name, false)),
         hazmat::RUBBER_BOOTS => hazmat::made_boots(b, h, name),
         _ => return false,
     }

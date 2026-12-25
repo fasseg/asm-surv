@@ -369,7 +369,7 @@ const OFF: f32 = 0.005;
 /// The bare foot of the player stands in every worn boot (`chars::barefoot`), and a figure has feet of its own: the
 /// boot becomes as long and, slice by slice, as wide as ours wants, goes off it where it is still too near, and
 /// bends with it.
-fn around_foot(m: &mut MeshData, foot: &MeshData, id: &str) {
+pub(super) fn around_foot(m: &mut MeshData, foot: &MeshData, id: &str) {
     const SLICES: usize = 14;
     let (mut longer, mut wider, mut aside) = (0.0f32, 0.0f32, 0.0f32);
     for side in [-1.0f32, 1.0] {

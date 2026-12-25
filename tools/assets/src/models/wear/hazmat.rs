@@ -55,7 +55,7 @@ fn share(figure: &Figure, m: &MeshData, t: &[u32; 3], is: &dyn Fn(Vec3) -> bool)
 }
 
 /// The suit off the made figure `id`, dyed, or in the cloth of the cooling suit.
-pub fn made_suit(b: &mut B, h: &Human, id: &str, cooling: bool) {
+pub fn made_suit(b: &mut B, h: &Human, id: &str, cooling: bool) -> Vec<Band> {
     // All of its skin: nothing is worn under it, and a fold's valley left out is a hole
     let figure = Figure::all(id, h, Fit { under: Some(under(h)), whole: false, skirt: false });
     let skin = figure.skin();
@@ -190,7 +190,7 @@ pub fn made_suit(b: &mut B, h: &Human, id: &str, cooling: bool) {
         m.pos.iter_mut().zip(up.pos).filter(|p| p.1.y < knee + 0.08).for_each(|(p, up)| *p = up);
     }
     let own = m.idx.len() / 3;
-    equipment(b, h, &m, high, cooling);
+    let bands = equipment(b, h, &m, high, cooling);
     joined(&mut m, gloves(h, &spots[2]));
     if std::env::var_os("ASSETS_COUNT").is_some() {
         marks.retain(|k| k.0 > 1e-4);
@@ -200,6 +200,7 @@ pub fn made_suit(b: &mut B, h: &Human, id: &str, cooling: bool) {
         marks.iter().take(14).for_each(|(area, at)| eprintln!("{id}: not cloth: {:.0} cm2 at {at:.2}", area * 1e4));
     }
     b.mat_id(rubberised(id, figure.mat, cooling)).add_raw(m);
+    bands
 }
 
 /// Fills the crease that a figure has down its seat: its two walls lie on each other there, hang on different
@@ -234,7 +235,8 @@ fn without_crease(h: &Human, m: &mut MeshData, low: f32) -> Vec<bool> {
         let p = p.with_x(p.x.abs());
         let (a, b) = (joint(h, "upper_arm_r"), joint(h, "hand_r"));
         let along = (p - a).dot(b - a) / a.distance_squared(b);
-        (0.0..0.85).contains(&along) && a.lerp(b, along).distance(p) < 0.14
+        // Not the cuff, which lies close to the glove
+        (0.0..0.7).contains(&along) && a.lerp(b, along).distance(p) < 0.14
     });
     for (p, moved) in m.pos.iter_mut().zip(&mut moved) {
         if p.z < hips.z + 0.02 || p.y < from || p.y > low - 0.004 || p.x.abs() > SIDE as f32 * STEP {
@@ -272,8 +274,8 @@ fn without_crease(h: &Human, m: &mut MeshData, low: f32) -> Vec<bool> {
     m.idx.as_chunks::<3>().0.iter().map(|t| t.iter().any(|i| moved[*i as usize])).collect()
 }
 
-/// Draws cloth tight that lies in a crease where `which` says so: every point with other cloth less than 2 cm
-/// before it, and those next to one, go to the middle of their neighbours, again and again. Which points moved.
+/// Draws cloth tight that lies in a crease where `which` says so: every point with other cloth less than 3 cm
+/// before it, and those up to two edges from one, go to the middle of their neighbours, again and again. Which points moved.
 fn tightened(m: &mut MeshData, which: &dyn Fn(Vec3) -> bool) -> Vec<bool> {
     let mut ids: HashMap<[u32; 3], usize> = HashMap::new();
     let of: Vec<usize> = m.pos.iter().map(|p| { let next = ids.len(); *ids.entry(p.to_array().map(f32::to_bits)).or_insert(next) }).collect();
@@ -288,9 +290,11 @@ fn tightened(m: &mut MeshData, which: &dyn Fn(Vec3) -> bool) -> Vec<bool> {
     around.iter_mut().for_each(|a| { a.sort_unstable(); a.dedup(); });
     let mut pinched: Vec<bool> = at.iter().zip(&up).map(|(p, n)| {
         let n = n.normalize_or_zero();
-        which(*p) && n != Vec3::ZERO && crate::body::hit(m, *p + n * 0.001, n).is_some_and(|q| q.distance(*p) < 0.02)
+        which(*p) && n != Vec3::ZERO && crate::body::hit(m, *p + n * 0.001, n).is_some_and(|q| q.distance(*p) < 0.03)
     }).collect();
-    pinched = (0..at.len()).map(|k| pinched[k] || (which(at[k]) && around[k].iter().any(|n| pinched[*n]))).collect();
+    for _ in 0..2 {
+        pinched = (0..at.len()).map(|k| pinched[k] || (which(at[k]) && around[k].iter().any(|n| pinched[*n]))).collect();
+    }
     let was = at.clone();
     for _ in 0..25 {
         at = (0..at.len()).map(|k| if pinched[k] { around[k].iter().map(|n| at[*n]).sum::<Vec3>() / around[k].len() as f32 } else { at[k] }).collect();
@@ -302,8 +306,8 @@ fn tightened(m: &mut MeshData, which: &dyn Fn(Vec3) -> bool) -> Vec<bool> {
 /// What the hand-built suit carries, on the cloth `m` of the made one: zip, shoulder straps with an air bottle on
 /// them, its hose and the label. All but the bottle lies on the cloth and has the weights of the cloth below it, so
 /// that it goes where that goes. `belt` is where the belt ends. The cooling suit's bottle is blue, and it has no
-/// label.
-fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) {
+/// label. Gives back the bands that lie on the cloth.
+fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) -> Vec<Band> {
     let (chest, neck, mid) = (joint(h, "chest").y, joint(h, "neck").y, joint(h, "chest").z);
     let (c, wide) = (chest + 0.06, joint(h, "upper_arm_r").x * 0.63);
     // The cloth out from a place, as high as the highest of it over `half` to both sides
@@ -312,43 +316,115 @@ fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) {
         let far = hits.iter().flatten().map(|p| (p.0 - from).dot(dir)).fold(0.0, f32::max);
         (far, hits.into_iter().flatten().next().map(|p| p.1).unwrap_or_default())
     };
-    // A band over places from which it is so far to the cloth, without its small dips
-    // It leans as the cloth does from one of its edges to the other, and goes over folds between its places, too
-    let band = |b: &mut B, mat: &str, ways: &[(Vec3, Vec3)], side: Vec3, width: f32, thick: f32| {
-        let last = ways.len() - 1;
-        let way = |i: f32| {
-            let (a, b) = (ways[i as usize], ways[(i as usize + 1).min(last)]);
-            (a.0.lerp(b.0, i.fract()), a.1.lerp(b.1, i.fract()).normalize())
-        };
-        let across = |i: f32| {
-            let (from, dir) = way(i.clamp(0.0, last as f32));
-            [-1.0f32, -0.5, 0.0, 0.5, 1.0].map(|k| outside(m, from + side * width * 0.5 * k, dir).map(|p| (k, (p.0 - from).dot(dir))))
-        };
-        let lean: Vec<f32> = (0..=last).map(|i| {
-            let there = across(i as f32);
-            there[0].zip(there[4]).map_or(0.0, |(a, b)| (b.1 - a.1) * 0.5).clamp(-width * 0.4, width * 0.4)
-        }).collect();
-        let lean: Vec<f32> = (0..=last).map(|i| (lean[i.saturating_sub(1)] + lean[i] * 2.0 + lean[(i + 1).min(last)]) * 0.25).collect();
-        let mut far: Vec<f32> = (0..=last).map(|i| {
-            [-0.6, -0.3, 0.0, 0.3, 0.6].iter().flat_map(|d| across(i as f32 + d)).flatten().map(|(k, far)| far - k * lean[i]).fold(0.0, f32::max)
-        }).collect();
-        for _ in 0..2 {
-            far = (0..=last).map(|i| {
-                let beside = (far[i.saturating_sub(1)] + far[(i + 1).min(last)]) * 0.5;
-                far[i].max(beside.min(far[i] + 0.004))
-            }).collect();
+    // A band on the cloth that lies in these directions. Its way is that of the cloth under its middle, evened over a
+    // few centimetres; from there each edge and the middle go to the cloth below them, and up where a fold between
+    // them would come through
+    let band = |b: &mut B, name: &'static str, mat: &str, ways: &[(Vec3, Vec3)], width: f32, thick: f32| -> Band {
+        const STEP: f32 = 0.03;
+        /// Looks at the cloth so many times for each step.
+        const FINE: usize = 5;
+        let mut way: Vec<(Vec3, Vec3)> = ways.iter().filter_map(|w| outside(m, w.0, w.1).map(|p| (p.0, w.1))).collect();
+        let end = way.len() - 1;
+        for _ in 0..4 {
+            way = (0..=end).map(|i| if i == 0 || i == end { way[i] } else { ((way[i - 1].0 + way[i].0 * 2.0 + way[i + 1].0) * 0.25, way[i].1) }).collect();
         }
-        if std::env::var_os("ASSETS_COUNT").is_some() {
-            let mut high: Vec<f32> = (0..=last).filter_map(|i| across(i as f32)[2].map(|p| (far[i] + 0.002 - p.1) * 1000.0)).collect();
-            high.sort_by(f32::total_cmp);
-            eprintln!("wear_hazmat, {mat} at x {:.2}: its middle lies {:.0} mm over the cloth, at most {:.0}, at least {:.0}", ways[0].0.x, high[high.len() / 2], high[high.len() - 1], high[0]);
+        let mut run = vec![0.0f32];
+        way.windows(2).for_each(|w| run.push(run[run.len() - 1] + w[0].0.distance(w[1].0)));
+        let at = |s: f32| {
+            let s = s.clamp(0.0, run[end]);
+            let i = run.partition_point(|r| *r <= s).clamp(1, end);
+            let f = (s - run[i - 1]) / (run[i] - run[i - 1]).max(1e-6);
+            (way[i - 1].0.lerp(way[i].0, f), way[i - 1].1.lerp(way[i].1, f))
+        };
+        let n = (run[end] / STEP).ceil() as usize;
+        // A place in the middle, out from the cloth and to the edge there
+        let frame = |j: usize| {
+            let s = run[end] * j as f32 / (n * FINE) as f32;
+            let along = (at(s + 0.01).0 - at(s - 0.01).0).normalize();
+            let out = at(s).1.reject_from(along).normalize();
+            (at(s).0, out, along.cross(out) * width * 0.5)
+        };
+        // How high the cloth is over that, at five places from edge to edge
+        let cloth: Vec<[Option<(f32, Skin, Vec3)>; 5]> = (0..=n * FINE).map(|j| {
+            let (p, out, side) = frame(j);
+            std::array::from_fn(|k| {
+                let q = p + side * (k as f32 * 0.5 - 1.0);
+                outside(m, q - out * 0.04, out).map(|hit| ((hit.0 - q).dot(out), hit.1, hit.0)).filter(|hit| hit.0 < 0.05)
+            })
+        }).collect();
+        let steps: Vec<(Vec3, Vec3, Vec3)> = (0..=n).map(|i| frame(i * FINE)).collect();
+        let mut high: Vec<[f32; 3]> = (0..=n).map(|i| std::array::from_fn(|c| {
+            let near: Vec<f32> = ((i * FINE).saturating_sub(2)..=(i * FINE + 2).min(n * FINE)).flat_map(|j| cloth[j][(2 * c).saturating_sub(1)..=(2 * c + 1).min(4)].iter().flatten().map(|h| h.0)).collect();
+            near.iter().sum::<f32>() / near.len().max(1) as f32
+        })).collect();
+        for _ in 0..8 {
+            for (i, high) in high.iter_mut().enumerate() {
+                if let Some((h, ..)) = cloth[i * FINE][2] {
+                    high[1] = high[1].clamp(h - 0.004, h + 0.01);
+                }
+            }
+            for (j, row) in cloth.iter().enumerate() {
+                let (i, f) = ((j / FINE).min(n - 1), j as f32 / FINE as f32);
+                let f = f - i as f32;
+                for (k, place) in row.iter().enumerate().filter_map(|(k, h)| h.map(|h| (k, h.2))) {
+                    let (c, g) = ((k / 2).min(1), k as f32 / 2.0 - (k / 2).min(1) as f32);
+                    let of = [(i, c, (1.0 - f) * (1.0 - g)), (i, c + 1, (1.0 - f) * g), (i + 1, c, f * (1.0 - g)), (i + 1, c + 1, f * g)];
+                    // Against the straight piece between two steps, which cuts a bend short
+                    let lies: Vec3 = of.iter().map(|(i, c, w)| (steps[*i].0 + steps[*i].2 * (*c as f32 - 1.0) + steps[*i].1 * high[*i][*c]) * *w).sum();
+                    let lack = (place - lies).dot(steps[i].1.lerp(steps[i + 1].1, f).normalize()) - thick * 0.1;
+                    let square: f32 = of.iter().map(|o| o.2 * o.2).sum();
+                    of.iter().filter(|_| lack > 0.0).for_each(|(i, c, w)| high[*i][*c] += lack * w / square);
+                }
+            }
         }
-        let skins: Vec<Skin> = ways.iter().map(|w| on(w.0, w.1, side, width * 0.5).1).collect();
-        let path: Vec<Vec3> = ways.iter().zip(&far).map(|(w, far)| w.0 + w.1 * (far + 0.002)).collect();
-        let nearest = |p: Vec3| (0..path.len()).min_by(|&a, &b| path[a].distance_squared(p).total_cmp(&path[b].distance_squared(p))).expect("a path");
-        let mut mesh = super::ribbon(&path, |p| { let i = nearest(p); p - (ways[i].1 - side * (lean[i] / (width * 0.5))) }, width, thick);
-        mesh.skin = mesh.pos.iter().map(|p| skins[nearest(*p)]).collect();
-        b.mat(mat).add(mesh);
+        // A steep fold at one edge can tip a band over. Then it lies less tipped, or without what lifted it: the first
+        // way that is well within what the test allows, or else the best
+        let laid = |high: &[[f32; 3]]| -> Vec<Vec3> {
+            high.iter().zip(&steps).flat_map(|(high, (p, out, side))| [0usize, 1, 2].map(|c| *p + *side * (c as f32 - 1.0) + *out * (high[c] + 0.0005))).collect()
+        };
+        let worst = |high: &[[f32; 3]]| -> f32 {
+            let over = Band::over(m, &laid(high));
+            let mut middle: Vec<f32> = over.iter().skip(1).step_by(3).copied().collect();
+            middle.sort_by(f32::total_cmp);
+            let sunk = -over.iter().copied().fold(0.0, f32::min);
+            (middle[middle.len() / 2] / 0.006).max(middle[middle.len() - 1] / 0.015).max(sunk / 0.008)
+        };
+        let mean: Vec<[f32; 3]> = (0..=n).map(|i| std::array::from_fn(|c| {
+            let near: Vec<f32> = ((i * FINE).saturating_sub(2)..=(i * FINE + 2).min(n * FINE)).flat_map(|j| cloth[j][(2 * c).saturating_sub(1)..=(2 * c + 1).min(4)].iter().flatten().map(|h| h.0)).collect();
+            near.iter().sum::<f32>() / near.len().max(1) as f32
+        })).collect();
+        let tipped = |of: &[[f32; 3]], most: f32| -> Vec<[f32; 3]> {
+            of.iter().enumerate().map(|(i, h)| {
+                let mid = cloth[i * FINE][2].map_or(h[1], |c| h[1].clamp(c.0 - 0.004, c.0 + 0.01));
+                [h[0].clamp(mid - most, mid + most), mid, h[2].clamp(mid - most, mid + most)]
+            }).collect()
+        };
+        let mut tries: Vec<Vec<[f32; 3]>> = vec![high.clone()];
+        for most in [0.02, 0.012, 0.006] {
+            tries.extend([tipped(&high, most), tipped(&mean, most)]);
+        }
+        tries.push(mean);
+        let bad: Vec<f32> = tries.iter().map(|high| worst(high)).collect();
+        let best = bad.iter().position(|b| *b < 0.85).or_else(|| (0..bad.len()).min_by(|&a, &b| bad[a].total_cmp(&bad[b]))).expect("a way to lie");
+        let high = tries.swap_remove(best);
+        let mut under = MeshData::default();
+        let rings: Vec<Vec<Vec3>> = high.iter().enumerate().map(|(i, high)| {
+            let (p, out, side) = frame(i * FINE);
+            let [l, mid, r] = [0, 1, 2].map(|c| {
+                let q = p + side * (c as f32 - 1.0) + out * (high[c] + 0.0005);
+                under.push(q, out, Vec2::ZERO);
+                under.skin.push(cloth[i * FINE][2 * c].or(cloth[i * FINE][2]).map(|h| h.1).unwrap_or_default());
+                q
+            });
+            let up = out * thick;
+            // This way round its faces look outwards
+            vec![l, l + up, mid + up, r + up, r]
+        }).collect();
+        let mut mesh = crate::mb::loft_mesh(&rings, true, true, 40.0);
+        let nearest = |p: Vec3| (0..under.pos.len()).min_by(|&a, &b| under.pos[a].distance_squared(p).total_cmp(&under.pos[b].distance_squared(p))).expect("a band");
+        mesh.skin = mesh.pos.iter().map(|p| under.skin[nearest(*p)]).collect();
+        b.mat(mat).add(mesh.clone());
+        Band { name, under, mesh }
     };
     // Parts built as they stand, each point with its weights
     let hung = |b: &mut B, built: B, skin: &dyn Fn(Vec3) -> Skin| {
@@ -360,30 +436,34 @@ fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) {
     };
 
     let rows = |from: f32, to: f32, x: &dyn Fn(f32) -> f32, dir: Vec3| -> Vec<(Vec3, Vec3)> {
-        let n = ((to - from).abs() / 0.035).ceil().max(1.0);
+        let n = ((to - from).abs() / 0.012).ceil().max(1.0);
         (0..=n as usize).map(|i| { let s = i as f32 / n; (vec3(x(s), from + (to - from) * s, mid), dir) }).collect()
     };
-    band(b, "plastic_black", &rows(belt + 0.012, neck - 0.045, &|_| 0.0, -Vec3::Z), Vec3::X, 0.024, 0.003);
+    let mut bands = vec![band(b, "zip", "plastic_black", &rows(belt + 0.012, neck - 0.045, &|_| 0.0, -Vec3::Z), 0.024, 0.003)];
     for side in [-1.0f32, 1.0] {
         let mut ways = rows(belt + 0.012, c, &|_| side * 0.095, -Vec3::Z);
-        ways.extend((1..15).map(|i| {
-            let a = (i as f32 * 12.0).to_radians();
+        ways.extend((1..45).map(|i| {
+            let a = (i as f32 * 4.0).to_radians();
             (vec3(side * (0.095 + (wide - 0.095) * a.sin()), c, mid), vec3(0.0, a.sin(), -a.cos()))
         }));
         // On to the bottle's lower ring
-        ways.extend(rows(c, (chest - 0.06).max(belt + 0.012),&|s| side * (0.095 - 0.05 * s), Vec3::Z));
-        band(b, "rubber", &ways, Vec3::X, 0.036, 0.005);
+        ways.extend(rows(c, (chest - 0.06).max(belt + 0.012), &|s| side * (0.095 - 0.05 * s), Vec3::Z));
+        bands.push(band(b, if side < 0.0 { "left strap" } else { "right strap" }, "rubber", &ways, 0.036, 0.005));
     }
-    let across: Vec<(Vec3, Vec3)> = (0..=8).map(|i| (vec3((i as f32 / 4.0 - 1.0) * 0.1, chest + 0.11, mid), Vec3::Z)).collect();
-    band(b, "rubber", &across, Vec3::Y, 0.032, 0.005);
+    // Thinner than the straps, under which its ends go
+    let across: Vec<(Vec3, Vec3)> = (0..=16).map(|i| (vec3((i as f32 / 8.0 - 1.0) * 0.1, chest + 0.11, mid), Vec3::Z)).collect();
+    bands.push(band(b, "cross band", "rubber", &across, 0.032, 0.0035));
 
-    // The bottle stands on the bands, as a whole on the bones of the back behind it
+    // The bottle is where the hand-built suit has it, off the body and not off the loose cloth, and on the one bone
+    // that packs hang on: so it stays inside of them
     const ROUND: f32 = 0.058;
     let at = chest + 0.04;
-    let back = (0..=14).flat_map(|i| [-0.045f32, -0.02, 0.0, 0.02, 0.045].map(|x| (x, at - 0.165 + i as f32 * 0.025))).filter_map(|(x, y)| {
-        outside(m, vec3(x, y, mid), Vec3::Z).map(|p| p.0.z + (ROUND * ROUND - x * x).sqrt())
-    }).fold(mid, f32::max) + 0.008;
-    let hold = on(vec3(0.0, chest + 0.06, mid), Vec3::Z, Vec3::X, 0.03).1;
+    // On her as deep in a pack as on him, for her packs are his, moved; and deeper by what the hide pack is flatter
+    // at the height of her bottle
+    let him = &CAST.survivor;
+    let deeper = if std::ptr::eq(h, him) { 0.0 } else { 0.025 };
+    let back = super::torso_z(him, 0.0, joint(him, "chest").y + 0.08, 1.0) + 0.073 - deeper + super::pack_place(h).z - super::pack_place(him).z;
+    let hold = Skin { bones: [h.skeleton.find("chest") as u8, 0, 0, 0], weights: [255, 0, 0, 0] };
     let mut bottle = B::new("part");
     bottle.mat(if cooling { "plastic_blue" } else { "paint_yellow" }).at(t(0.0, at, back), |b| {
         b.lathe(&[(0.0, -0.17), (0.04, -0.165), (ROUND, -0.14), (ROUND, 0.12), (0.04, 0.155), (0.015, 0.165), (0.015, 0.185), (0.0, 0.186)], 18, TAU);
@@ -416,7 +496,7 @@ fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) {
     });
 
     if cooling {
-        return;
+        return bands;
     }
     // The label lies on the cloth between zip and strap
     const N: usize = 6;
@@ -438,6 +518,33 @@ fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) {
         mesh.idx.as_chunks_mut::<3>().0.iter_mut().for_each(|t| t.swap(1, 2));
     }
     b.mat("label").add_raw(mesh);
+    bands
+}
+
+/// A band of the suit, for the tests: its underside from place to place, there one edge, the middle and the other
+/// edge, and all of it.
+#[allow(dead_code)]
+pub struct Band {
+    pub name: &'static str,
+    pub under: MeshData,
+    pub mesh: MeshData,
+}
+
+#[allow(dead_code)]
+impl Band {
+    /// How far the points of an underside are over the cloth, straight out from the band, both as they are posed.
+    /// Less than nothing is under the cloth.
+    pub fn over(cloth: &MeshData, under: &[Vec3]) -> Vec<f32> {
+        const OUT: f32 = 0.04;
+        let last = under.len() / 3 - 1;
+        (0..under.len()).map(|k| {
+            let i = k / 3;
+            let along = under[3 * (i + 1).min(last) + 1] - under[3 * i.saturating_sub(1) + 1];
+            let out = (under[3 * i + 2] - under[3 * i]).cross(along).normalize_or_zero();
+            let from = under[k] + out * OUT;
+            crate::body::hit(cloth, from, -out).map_or(f32::MAX, |p| p.distance(from) - OUT)
+        }).collect()
+    }
 }
 
 /// Where the smear on her figure is: so far below the belt, behind this depth. And how yellow, as a share of the
@@ -657,6 +764,7 @@ pub fn made_boots(b: &mut B, h: &Human, id: &str) {
             *p += out * (least - far).max(0.0) * up * up * (3.0 - 2.0 * up);
         }
         shaded(&mut m, &|p| p.y > 0.09);
+        super::boots::around_foot(&mut m, &crate::models::chars::bare_foot(h, woman), id);
     }
     let turned = crate::body::one_side(&mut m);
     let outside = m.idx.len() / 3;
