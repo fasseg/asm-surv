@@ -1,6 +1,7 @@
 //! Builds the game pak from procedural models and CC0 sources, see assets/FORMAT.md.
 
 mod bake;
+mod beast;
 mod biped;
 mod blob;
 mod body;
@@ -49,6 +50,8 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets stats
        assets ingest <from.glb> <group> <id> [side 1024] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
        assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]
+       assets ingest-animal <from.glb with skeleton and movements> <id> [side 2048] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
+       assets animals
        assets ingest-surface <from.glb> <end of the material's name> <name> [side 2048] [note] [turn] [rough=P] [heal=TO,FROM,WIDTH] [gain=R,G,B] [gamma=G] [quality=1..100]
        assets base <wood|scrap|concrete|composite> <out.pak> [--yaw=DEGREES] [--tilt=DEGREES] [--inside] [--room=floor|roof] [--row=PIECE] [--stairs] [--zoom=1.42]";
 
@@ -130,6 +133,17 @@ fn run() -> Result<()> {
         ["ingest-body", from, group, id, rest @ ..] if rest.len() <= 2 => {
             let side = rest.first().map_or(Ok(2048), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
             made::ingest_body(Path::new(from), group, id, side, rest.get(1).copied().unwrap_or(""))
+        }
+        // An animal with its skeleton and movements becomes assets/download/made/animals/<id>.glb
+        ["ingest-animal", from, id, rest @ ..] => {
+            let side = rest.first().map_or(Ok(2048), |s| s.parse()).map_err(|_| Error::new(USAGE))?;
+            made::ingest_animal(Path::new(from), id, side, rest.get(1).copied().unwrap_or(""), rest.get(2..).unwrap_or_default())
+        }
+        // Clips of the made animals: length, measured stride, how they stand on the ground
+        ["animals"] => {
+            scan::init()?;
+            print!("{}", beast::describe());
+            Ok(())
         }
         // A material of localpipe becomes assets/download/made/surfaces/<name>.{diff,nor,arm}.jpg
         ["ingest-surface", from, material, name, rest @ ..] => {

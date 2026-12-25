@@ -8,6 +8,7 @@ use glam::{Vec2, Vec3, vec2, vec3};
 use rayon::prelude::*;
 
 use super::drones;
+use crate::beast;
 use crate::biped::euler;
 use crate::fur::{self, Tuft, clumps, strands};
 use crate::mats::{Mat, MatId};
@@ -521,18 +522,18 @@ const NAMES: [&str; 5] = ["char_wolf", "char_boar", "char_deer", "char_bear", "c
 pub const COUNT: usize = NAMES.len() + DRONES.len();
 const DRONES: [&str; 2] = ["drone_scout", "drone_assault"];
 
-static BEASTS: LazyLock<Vec<Beast>> = LazyLock::new(|| {
-    let make: [fn() -> Beast; 5] = [wolf, boar, deer, bear, crawler];
-    let shut = |mut b: Beast| {
-        // The jaws are sculpted a little open.
-        let jaw = b.rig.skeleton.find("jaw");
-        for key in b.rig.skeleton.clips.iter_mut().flat_map(|c| &mut c.frames) {
-            key[jaw].rot *= euler([4.6, 3.6, 4.8, 5.6, 0.0][b.kind], 0.0, 0.0);
-        }
-        b
-    };
-    make.par_iter().map(|f| shut(f())).collect()
-});
+/// Each is only sculpted when it is asked for: a made animal (`beast.rs`) takes its place.
+static BEASTS: [LazyLock<Beast>; 5] =
+    [LazyLock::new(|| shut(wolf())), LazyLock::new(|| shut(boar())), LazyLock::new(|| shut(deer())), LazyLock::new(|| shut(bear())), LazyLock::new(|| shut(crawler()))];
+
+fn shut(mut b: Beast) -> Beast {
+    // The jaws are sculpted a little open.
+    let jaw = b.rig.skeleton.find("jaw");
+    for key in b.rig.skeleton.clips.iter_mut().flat_map(|c| &mut c.frames) {
+        key[jaw].rot *= euler([4.6, 3.6, 4.8, 5.6, 0.0][b.kind], 0.0, 0.0);
+    }
+    b
+}
 
 /// Surface with uvs, hair direction and tufts, made once.
 struct Skin {
@@ -906,8 +907,14 @@ pub fn painted(name: &str, base: String, mr: Option<String>, nor: Option<String>
     Mat::register(Mat { name: name.into(), base: Some(base), mr, normal: nor, metallic: 0.0, rough, cutoff, ..Mat::default() })
 }
 
+/// Behind one lock, taken outside of rayon's threads: one of those must never wait for a beast that another makes.
+static BONES: LazyLock<Vec<Skeleton>> = LazyLock::new(|| {
+    let made = NAMES.map(beast::get);
+    made.par_iter().zip(&BEASTS).map(|(m, b)| m.map_or_else(|| b.rig.skeleton.clone(), |m| m.skeleton.clone())).collect()
+});
+
 pub fn skeletons() -> Vec<Skeleton> {
-    let mut all: Vec<Skeleton> = BEASTS.iter().map(|b| b.rig.skeleton.clone()).collect();
+    let mut all = BONES.clone();
     all.extend(DRONES.map(drones::drone_rig));
     all
 }
@@ -921,6 +928,12 @@ pub fn build(b: &mut B, name: &str) -> bool {
     }
     let Some(i) = NAMES.iter().position(|n| *n == name) else { return false };
     b.skeleton = Some(first + i);
+    // Eyes, teeth, claws and hair are in its own mesh and picture
+    if let Some(made) = beast::get(name) {
+        b.bone(None).mat(&format!("made_{name}"));
+        b.add_raw(made.mesh.clone());
+        return true;
+    }
     let (beast, skin) = (&BEASTS[i], skin(i));
     let key = |map: &str| format!("body:{name}:{map}");
     b.mat_id(painted(&format!("coat_{name}"), key("base"), Some(key("mr")), Some(key("nor")), 1.0, 0.0));

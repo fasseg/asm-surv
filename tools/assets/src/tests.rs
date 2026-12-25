@@ -421,6 +421,91 @@ fn steps_match_the_speeds_of_the_game() {
     }
 }
 
+/// Four-legged animals of the made set, where they are there.
+#[test]
+fn made_animals_are_what_they_say() {
+    use crate::beast::{KINDS, Paws, Size, back, get, paw_speed};
+    use crate::rig::{FPS, Key};
+    use glam::{Quat, Vec3};
+    // Not a set of its own: rayon can hang if two build the same sculpted animal at once
+    let all = set();
+    let creatures = std::fs::read_to_string(crate::tex::root().join("common/data/creatures.def")).expect("it is part of the source");
+    let said = |of: &str, what: &str| -> f32 {
+        let own = creatures.split(&format!("creature {of} {{")).nth(1).and_then(|t| t.split('}').next()).expect("the creature is there");
+        own.lines().find_map(|l| l.trim().strip_prefix(what)?.strip_prefix(' ')?.parse().ok()).expect("a number")
+    };
+    for kind in &KINDS {
+        assert_eq!((kind.walk, kind.run), (said(kind.skeleton, "speed"), said(kind.skeleton, "run_speed")), "{}: creatures.def has other speeds", kind.id);
+        let Some(a) = get(kind.id) else { continue };
+        let m = all.models.iter().find(|m| m.name == kind.id).expect("listed");
+        let s = &all.skeletons[m.skeleton.expect("animals have bones")];
+        assert_eq!((m.parts.len(), &*s.name), (1, kind.skeleton), "{}: more than its own mesh, or on other bones", m.name);
+        assert!(m.triangles() <= kind.triangles, "{}: {} triangles", m.name, m.triangles());
+        let clip = |n: &str| s.clips.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("{} has no {n}", m.name));
+        assert!(s.bones[0].name == "root" && s.bones.len() <= 128, "{}: bones", m.name);
+        let [hips, spine, chest, neck, head] = ["hips", "spine", "chest", "neck", "head"].map(|b| s.find(b));
+        assert!(hips < spine && spine < chest && chest < neck && neck < head, "{}: order of its bones", m.name);
+
+        let mesh = &m.parts[0].mesh;
+        let bind = s.bind();
+        let rest = s.world(&bind);
+        let z = |b: usize| rest[b].translation.z;
+        assert!(z(head) < z(neck) && z(neck) < z(chest) && z(chest) < z(hips) && z(head) < -0.2, "{}: its nose is not towards -z", m.name);
+        let (lo, hi) = mesh.bounds();
+        let (is, wants) = match kind.size {
+            Size::Top(h) => (hi.y, h),
+            Size::Back(h) => (back(mesh, Vec3::Z * kind.middle), h),
+        };
+        assert!((is / wants - 1.0).abs() < 0.1 && lo.y.abs() < 0.03, "{}: {is:.2} m high instead of {wants}", m.name);
+        // A turn of the neck to the left turns the head there and does not tilt it
+        let mut pose = bind.clone();
+        pose[neck].rot *= Quat::from_rotation_y(0.5);
+        let turned = s.world(&pose)[head];
+        assert!(turned.translation.x - rest[head].translation.x < -0.03 && (turned.translation.y - rest[head].translation.y).abs() < 0.005, "{}: its neck turns about another axis", m.name);
+        assert!(turned.transform_vector3(Vec3::Y).distance(Vec3::Y) < 0.01, "{}: its head tilts", m.name);
+
+        let lowest = |pose: &[Key], of: &dyn Fn(usize) -> bool| {
+            let mut posed = mesh.clone();
+            s.deform(&mut posed, None, pose);
+            posed.pos.iter().zip(&mesh.skin).filter(|(_, k)| of(usize::from(k.bones[0]))).map(|(p, _)| p.y).fold(f32::INFINITY, f32::min)
+        };
+        for name in ["idle", "walk", "threat", "hit"] {
+            for (f, pose) in clip(name).frames.iter().enumerate() {
+                let y = lowest(pose, &|_| true);
+                assert!(y.abs() < 0.03, "{} {name} frame {f}: {y:.3} m off the ground", m.name);
+            }
+        }
+        let run = clip("run").frames.iter().map(|p| lowest(p, &|_| true)).fold(f32::INFINITY, f32::min);
+        assert!(run.abs() < 0.03, "{}: runs {run:.3} m off the ground", m.name);
+        let dead = clip("die").frames.last().expect("frames");
+        for part in [&[hips, spine, chest][..], &[neck, head]] {
+            let y = lowest(dead, &|b| part.contains(&b));
+            assert!(y.abs() < 0.03, "{}: lies {y:.3} m off the ground with {}", m.name, s.bones[part[0]].name);
+        }
+        assert!(lowest(dead, &|_| true) > -0.03, "{}: sinks into the ground", m.name);
+
+        // As the game shows them: between the frames, too
+        let paws = Paws::new(s, mesh);
+        for (name, speed) in [("walk", kind.walk), ("run", kind.run)] {
+            const FINE: usize = 8;
+            let c = clip(name);
+            let n = c.frames.len();
+            let steps: Vec<_> = (0..n * FINE)
+                .map(|i| {
+                    let (p, q, f) = (&c.frames[i / FINE], &c.frames[(i / FINE + 1) % n], (i % FINE) as f32 / FINE as f32);
+                    let pose: Vec<Key> = p.iter().zip(q).map(|(p, q)| Key { pos: p.pos.lerp(q.pos, f), rot: p.rot.slerp(q.rot, f) }).collect();
+                    paws.at(s, &pose)
+                })
+                .collect();
+            let made = paw_speed(&steps, 1.0 / (FPS * FINE as f32));
+            println!("{} {name}: {:.2} s, planted paws go back at {made:.2} m/s, the game moves it at {speed}", m.name, c.duration());
+            assert!((made / speed - 1.0).abs() < 0.15, "{} {name}: planted paws go back at {made:.2} m/s, the game moves it at {speed}", m.name);
+            assert!(c.duration() > 0.19, "{} {name}: {:.2} s is too quick", m.name, c.duration());
+        }
+        assert!(!a.notes.is_empty() && s.clips.len() == 7 && clip("attack").duration() < 1.3, "{}: clips", m.name);
+    }
+}
+
 /// Bodies of the made set (assets/MADE.md), where it is there: bound to all of their skeleton's rest pose.
 #[test]
 fn made_bodies_are_bound() {
@@ -433,7 +518,8 @@ fn made_bodies_are_bound() {
     for m in &all.models {
         // A player's made body is several parts under the names the game knows, its trousers a model of their own
         let made: Vec<_> = m.parts.iter().filter(|p| Mat::get(p.mat).base.as_deref().is_some_and(|b| b.starts_with("made:char_"))).collect();
-        if made.is_empty() {
+        // Animals are bound by localpipe, see above
+        if made.is_empty() || crate::beast::get(&m.name).is_some() {
             continue;
         }
         let player = m.name.starts_with("char_man_") || m.name.starts_with("char_woman_");

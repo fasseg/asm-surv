@@ -95,6 +95,43 @@ triangles, no more draws.
 - To try a surface without touching the shared folder, run the tool in a directory of links that has its own
   `assets/download/made/surfaces`.
 
+## Made animals
+
+`made/animals/char_wolf.glb`, `char_boar.glb`, `char_deer.glb` and `char_bear.glb` are whole animals of localpipe:
+one mesh, its skeleton of 29 joints with weights, and its movements (`tools/assets/src/beast.rs`). Unlike a made body
+such an animal brings its own bones and clips. Each file stands for itself: without it the animal is sculpted and moved
+by `models/animals.rs` and `quad.rs` as before, and so are all with `ASSETS_NO_MADE=1`. The crawler has six legs and is
+always the sculpted one.
+
+1. `kind: animal` in localpipe, standing still, all four legs visible and apart. Export it as one GLB for Blender with
+   the movements `idle walk gallop walk_like_horse gallop_like_horse bite headbutt hit_left head_low die`, about 12,000
+   triangles (bear 14,000), level of detail 0 only.
+2. `assets ingest-animal <export.glb> <id> [side 2048] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]`. It keeps
+   the mesh as `ingest` does, the weights in bytes, the joints as they are and every movement at 30 frames a second.
+   The mesh has to stand in the skeleton's rest pose. The file is 4 to 7.5 MB with 15 movements, most of it pictures.
+3. `assets animals` prints for each clip its movement, its length, its stride and what was changed.
+
+What `beast.rs` makes of it:
+
+- **Place and size**: nose towards -z by the line from hips to shoulders, the middle between them where the sculpted
+  one has it, as high as that one (the deer by its back, for its antlers). `KINDS` has these numbers, the speeds of
+  `creatures.def` and which movement becomes which clip; the first one that the file has is taken, with a note if it is
+  not the first choice.
+- **Bones** have our names (`hips spine chest withers neck head front_upper_l ...`) and rest unturned, so a turn of the
+  neck is a turn about the axes of the model as in our own rigs. `root` is up at the hips. There is no jaw and there are no ears.
+- **Steps**: a planted paw of the file goes back too slowly for the game. Its speed is measured in the middle of its
+  stay on the ground, and the cycle is played as much faster as `speed` and `run_speed` need. Where that gave more than
+  5 cycles a second, only the part of the gallop with a paw on the ground is played so fast, and the leap between is
+  drawn out to 45 % of the cycle. Walk and run begin with the left hind paw, the game blends them.
+- **Attack**: the head is at its goal after 0.3 s, when the game lands the blow, and the clip is over after 1 s. Wolf
+  and boar jump up around their hind paws besides: the game shows a low animal with its jaws at the player's face.
+- **Threat** is the middle of `head_low`, without the way down and up.
+- **Head**: localpipe can put the head joint beside the skull (deer: half a metre, bear: 21 cm). More than 15 cm off, it
+  is moved to where the skin of head and neck meet. `skull` in `KINDS` draws the line between the two by hand where the
+  weights do not follow the skull (deer), and `straight` turns back a head that was made turned aside (deer, bear).
+- **Dead**: the movement `die` lies up to 17 cm in the ground. The trunk is laid on it, then neck, tail and legs are
+  turned up until nothing is under it.
+
 ## Made bodies
 
 People can be made, too: a whole figure as one mesh, on one of our skeletons, so that every clip of that

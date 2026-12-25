@@ -190,22 +190,28 @@ impl Source {
         self.clips.iter().find(|c| c.name == name)
     }
 
+    /// Every node relative to its parent at a time of a clip, or in the rest pose.
+    pub fn locals(&self, clip: Option<&SourceClip>, t: f32) -> Vec<Trs> {
+        let mut out: Vec<Trs> = self.nodes.iter().map(|n| n.rest).collect();
+        for (&i, track) in clip.iter().flat_map(|c| &c.tracks) {
+            let k = &mut out[i];
+            if let Some(c) = &track.pos {
+                k.pos = c.at(t, |a, b, f| a.lerp(b, f));
+            }
+            if let Some(c) = &track.rot {
+                k.rot = c.at(t, |a, b, f| a.slerp(b, f));
+            }
+            if let Some(c) = &track.scale {
+                k.scale = c.at(t, |a, b, f| a.lerp(b, f));
+            }
+        }
+        out
+    }
+
     /// Model space transforms at a time of a clip, or of the rest pose.
     pub fn pose(&self, clip: Option<&SourceClip>, t: f32) -> Vec<Affine3A> {
         let mut out: Vec<Affine3A> = Vec::with_capacity(self.nodes.len());
-        for (i, n) in self.nodes.iter().enumerate() {
-            let mut k = n.rest;
-            if let Some(track) = clip.and_then(|c| c.tracks.get(&i)) {
-                if let Some(c) = &track.pos {
-                    k.pos = c.at(t, |a, b, f| a.lerp(b, f));
-                }
-                if let Some(c) = &track.rot {
-                    k.rot = c.at(t, |a, b, f| a.slerp(b, f));
-                }
-                if let Some(c) = &track.scale {
-                    k.scale = c.at(t, |a, b, f| a.lerp(b, f));
-                }
-            }
+        for (n, k) in self.nodes.iter().zip(self.locals(clip, t)) {
             let local = k.matrix();
             out.push(n.parent.map_or(local, |p| out[p] * local));
         }

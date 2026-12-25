@@ -103,7 +103,7 @@ fist, -z forward. The fist's axis leans 32 degrees forward, like a pistol grip.
 | `coat`, `coat_woman` | `wear_coat`, `wear_coat_w` | those of `biped`, then skirt_fl skirt_fr skirt_bl skirt_br, each followed by its lower part `_low` | idle |
 | `arms` | all `arms_*` | root, upper_arm lower_arm twist hand grip, thumb1..3 index1..3 middle1..3 ring1..3 little1..3, each with `_l` or `_r` | grip_*, idle, aim |
 | `held` | weapons with moving parts | root mag slide string_u string_l limb_u limb_l arrow drum cam_u cam_l cable_a cable_b pouch | none |
-| `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27 | idle walk run attack hit die |
+| `wolf`, `boar`, `deer`, `bear`, `crawler` | `char_*` of that name | 26 or 27; 29 where the animal is made (MADE.md), without jaw and ears | idle walk run attack hit die threat |
 | `drone_scout`, `drone_assault` | the drones | root body gun rotor_0..3 blur_0..3 | idle walk run attack hit die |
 
 - Biped bones, in this order: hips spine spine_b chest neck head, on the head jaw eye_l eye_r lid_l lid_r
