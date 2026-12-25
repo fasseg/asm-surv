@@ -185,7 +185,7 @@ impl Boards {
 struct Wood {
     wall: Boards,
     planks: Boards,
-    /// Plain boards of the ceiling, not cut out.
+    /// Plain boards below the roof, not cut out: lighter than the walls and without dirt, it is dark enough up there.
     ceiling: MatId,
     roof: MatId,
     beam: MatId,
@@ -201,7 +201,7 @@ impl Wood {
         has.then(|| Self {
             wall: Boards::new("kit_wood_wall", "wood", &[[0.62, 0.56, 0.49], [0.4, 0.35, 0.3], [0.6, 0.46, 0.36]]),
             planks: Boards::new("kit_wood_planks", "wood", &[[0.62, 0.54, 0.46], [0.42, 0.36, 0.3]]),
-            ceiling: surface::tinted("kit_wood_wall_1", "kit_wood_wall", MODULE, "wood", [0.4, 0.35, 0.3]),
+            ceiling: surface::bare("kit_wood_ceiling", "kit_wood_wall", MODULE, [0.95, 0.84, 0.71]),
             roof: surface::tinted("kit_wood_roof_0", "kit_wood_roof", MODULE, "wood", [0.8, 0.74, 0.67]),
             beam: surface::mat("kit_wood_beam", 1.0, "wood"),
             dark: surface::tinted("kit_wood_beam_dark", "kit_wood_beam", 1.0, "wood_dark", [0.6, 0.55, 0.5]),
@@ -334,7 +334,8 @@ impl Wood {
             }
         }
         let c = [vec3(-1.5, under, 1.5), vec3(1.5, under, 1.5), vec3(1.5, under, -1.5), vec3(-1.5, under, -1.5)];
-        b.mat_id(self.ceiling);
+        // Dark between the planks. They reach below it: they are the ceiling of the storey below, not this
+        b.mat_id(self.wall.shades[1]);
         quad(b, c, |p| vec2(p.x, p.z) / MODULE);
         quad(b, [c[3], c[2], c[1], c[0]], |p| vec2(p.x + 0.8, p.z + 1.3) / MODULE);
         for s in [-1.0f32, 1.0] {
@@ -355,7 +356,7 @@ impl Wood {
         for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             self.beam(b, [sx * 1.42 - 0.08, -1.5, sz * 1.42 - 0.08], [sx * 1.42 + 0.08, -0.22, sz * 1.42 + 0.08]);
         }
-        b.mat_id(self.stone.unwrap_or(self.ceiling));
+        b.mat_id(self.stone.unwrap_or(self.wall.shades[1]));
         for side in 0..4 {
             b.at(crate::mb::ry(90.0 * side as f32), |b| {
                 let z = 1.46;
@@ -503,13 +504,16 @@ impl Wood {
 
 /// A small house, a raised deck with stairs and a run of fence, put together as the game snaps them, in front of
 /// the engine demo's camera at (0, 3, 14). Options: `--yaw=`, `--tilt=` in degrees, `--inside` leaves the front open.
+/// `--room=floor` and `--room=roof` close the house under that ceiling and look at it from inside, as a player does:
+/// with `--lights 0 --fx 3 --sun 319 35` the demo lights it by nothing but daylight through the openings.
 pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
-    let (mut yaw, mut tilt, mut inside) = (-32.0f32, 14.0f32, false);
+    let (mut yaw, mut tilt, mut inside, mut room) = (-32.0f32, 14.0f32, false, None);
     for o in options {
         let number = |v: &str| v.parse::<f32>().map_err(|_| Error::new(format!("bad option '{o}'")));
         match o.split_once('=') {
             Some(("--yaw", v)) => yaw = number(v)?,
             Some(("--tilt", v)) => tilt = number(v)?,
+            Some(("--room", v @ ("floor" | "roof"))) => room = Some(v),
             None if *o == "--inside" => inside = true,
             _ => return Err(Error::new(format!("bad option '{o}'"))),
         }
@@ -530,7 +534,7 @@ pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
     let cells = [vec3(-4.5, 0.0, -1.5), vec3(-1.5, 0.0, -1.5), vec3(-4.5, 0.0, 1.5), vec3(-1.5, 0.0, 1.5)];
     for c in cells {
         put.push(("foundation", c, 0.0));
-        put.push(("roof", c + Vec3::Y * 3.0, if c.z > 0.0 { 0.0 } else { 2.0 }));
+        put.push((room.unwrap_or("roof"), c + Vec3::Y * 3.0, if c.z > 0.0 { 0.0 } else { 2.0 }));
     }
     let front = if inside { vec![] } else { vec![("doorway", vec3(-4.5, 0.0, 3.0), 0.0), ("door", vec3(-5.1, 0.0, 3.0), 0.3), ("window", vec3(-1.5, 0.0, 3.0), 0.0)] };
     put.extend(front);
@@ -546,13 +550,17 @@ pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
     put.extend([("stairs", vec3(1.5, 0.0, 1.5), 0.0), ("half_wall", vec3(3.0, 3.0, -1.5), 1.0), ("half_wall", vec3(1.5, 3.0, -3.0), 2.0)]);
     put.extend([("fence", vec3(4.5, 0.0, 3.0), 0.0), ("fence", vec3(6.0, 0.0, 1.5), 1.0), ("fence", vec3(6.0, 0.0, -1.5), 1.0)]);
     let view = Quat::from_rotation_x(tilt.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
-    let (centre, scale) = (vec3(0.6, 1.9, 0.0), 1.42);
+    // What the view turns about, where that is in the scene, and the scale. In a room it is the player's eye.
+    let (centre, to, scale) = match room {
+        Some(_) => (vec3(-0.6, 1.7, 2.4), vec3(0.0, 3.0, 14.0), 1.0),
+        None => (vec3(0.6, 1.9, 0.0), vec3(0.0, 3.0, 0.0), 1.42),
+    };
     let places: Vec<(usize, Placement)> = put
         .iter()
         .map(|&(shape, at, turns)| {
             let model = SHAPES.iter().position(|s| *s == shape).expect("a shape of the list");
             let rotation = view * Quat::from_rotation_y(turns * std::f32::consts::FRAC_PI_2);
-            let translation = view * ((at - centre) * scale) + vec3(0.0, 3.0, 0.0);
+            let translation = view * ((at - centre) * scale) + to;
             (model, Placement { translation: translation.to_array(), rotation: rotation.normalize().to_array(), scale })
         })
         .collect();

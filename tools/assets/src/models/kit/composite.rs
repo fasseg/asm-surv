@@ -19,7 +19,10 @@ pub struct Composite {
     panel: MatId,
     /// The same picture, darker: linings, and panels from another batch.
     dim: MatId,
+    /// The same, lighter and without dirt: a ceiling gets only the light that comes in through the openings.
     ceiling: MatId,
+    /// Underside and back of the stairs, which stand in the sun: as light as the panels, without dirt.
+    under: MatId,
     floor: MatId,
     alloy: MatId,
 }
@@ -30,7 +33,8 @@ impl Composite {
         has.then(|| Self {
             panel: surface::mat("kit_composite_panel", MODULE, "composite"),
             dim: surface::tinted("kit_composite_dim", "kit_composite_panel", MODULE, "composite", [0.62, 0.66, 0.67]),
-            ceiling: surface::bare("kit_composite_ceiling", "kit_composite_panel", MODULE, [0.95; 3]),
+            ceiling: surface::bare("kit_composite_ceiling", "kit_composite_panel", MODULE, [2.1, 2.13, 2.1]),
+            under: surface::bare("kit_composite_under", "kit_composite_panel", MODULE, [0.95; 3]),
             floor: surface::mat("kit_composite_floor", MODULE, "composite"),
             alloy: surface::mat("kit_composite_alloy", 1.0, "steel"),
         })
@@ -445,7 +449,7 @@ impl Composite {
 
     fn stairs(&self, b: &mut B) {
         let x = 1.36f32;
-        flight(b, x, self.panel, self.ceiling);
+        flight(b, x, self.panel, self.under);
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
             let (y, z) = (0.3 * (i + 1) as f32, 1.5 - 0.3 * i as f32);
