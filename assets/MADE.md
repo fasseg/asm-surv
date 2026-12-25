@@ -562,7 +562,11 @@ The hood (at most 3,000 triangles, one draw, one-sided):
 - **Opening**: warped to an ellipse from the brows to 2 cm below the chin. A strip of lining goes from its rim to the
   face. The game wears `hair_*_cap` under it; between that and the hood is a coif of plain cloth, open in front.
 - **Cape**: 26 mm (his) or 34 mm (hers, her coat is thicker) off the made shirt, with its underside where one sees it
-  and a yoke of plain cloth on the shirt below it.
+  and a yoke of plain cloth on the shirt below it. Then it goes over every made coat of that sex (`over_coats`: up from
+  the shirt on the shoulders, away from the neck at a collar), 7 mm, and moves as the fur coat does under it
+  (`as_the_coat`). There is one hood for all of them, so on the bare shirt it stands off by that much. A hood takes the
+  coats' building time, too. The test counts what of each coat comes through.
+- **Stains**: flat pale or black paint on the cape gets the picture of cloth beside it (`unstretched`), but not near the hem.
 - **Weights by height**, not by the figure's: head above the chin, neck between, trunk and arms at the cape. Behind,
   the way from cape to head is 8 cm longer.
 - **`wear_hood-fur`** is the same shape in the tool's `fur_dark`, wrapped around the head (`hood::fur`), unless it has a

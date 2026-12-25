@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
+use std::sync::{Arc, Mutex};
 
 use glam::{Vec2, Vec3, vec2, vec3};
 
@@ -128,7 +129,39 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
     let thin = simplify_by(&m, OUTSIDE, &|p| if p.y > c.y - 0.05 { 2.0 } else { 0.8 });
     let mut m = { let full = std::mem::replace(&mut m, thin); figure.recoloured(&mut m, &full, &|c| of(c) != Of::Hood || c.element_sum() < 0.3); m };
     super::sandals::tidy(&mut m);
-    unstretched(&mut m, &|at| of(patches.iter().min_by(|a, b| a.at.distance_squared(at).total_cmp(&b.at.distance_squared(at))).expect("a figure").colour) == Of::Hood);
+    // What was too small or too torn to be told cloth is a hole: closed, but for the opening for the face. First each
+    // that is few steps around, for it may touch the hem at a corner and then counts as a part of that
+    let mut small_ones = 0;
+    loop {
+        let (of, _) = places(&m);
+        let corners = |t: &[u32; 3]| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (of[t[a] as usize], of[t[b] as usize], t[a]));
+        let all: HashSet<(usize, usize)> = m.idx.as_chunks::<3>().0.iter().flat_map(corners).map(|e| (e.0, e.1)).collect();
+        let rim: Vec<(usize, usize, u32)> = m.idx.as_chunks::<3>().0.iter().flat_map(corners).filter(|e| e.0 != e.1 && !all.contains(&(e.1, e.0))).collect();
+        let mut from: HashMap<usize, Vec<(usize, u32)>> = HashMap::new();
+        rim.iter().for_each(|e| from.entry(e.0).or_default().push((e.1, e.2)));
+        // The shortest way along rims from the end of an edge back to its start
+        let ring = rim.iter().find_map(|&(start, next, corner)| {
+            let mut ways = vec![(next, vec![corner])];
+            for _ in 0..7 {
+                ways = ways.into_iter().flat_map(|(at, way)| from.get(&at).into_iter().flatten().map(move |&(to, corner)| (to, [&way[..], &[corner]].concat()))).collect();
+                if let Some((_, way)) = ways.iter().find(|w| w.0 == start) {
+                    let at: Vec<Vec3> = way.iter().map(|&i| m.pos[i as usize]).collect();
+                    let around: f32 = (0..at.len()).map(|i| at[i].distance(at[(i + 1) % at.len()])).sum();
+                    return (around < 0.15 && at.iter().all(|p| p.y < c.y - 0.13)).then(|| way.clone());
+                }
+            }
+            None
+        });
+        let Some(ring) = ring.filter(|_| small_ones < 40) else { break };
+        for k in 2..ring.len() {
+            m.idx.extend([ring[0], ring[k], ring[k - 1]]);
+        }
+        small_ones += 1;
+    }
+    let mut holes = super::coat::closed(&mut m, &|p| p.z < c.z - 0.06 && p.y > c.y - 0.2, &|uv| (figure.colour(uv).element_sum() - 1.0).abs()).len();
+    holes += small_ones;
+    let nearest = |at: Vec3| patches.iter().min_by(|a, b| a.at.distance_squared(at).total_cmp(&b.at.distance_squared(at))).expect("a figure").colour;
+    unstretched(&mut m, &|at| of(nearest(at)) == Of::Hood, &|uv| figure.colour(uv).element_sum(), c);
     // Cloth for what is added: a wide piece of it for the inside, and one that lies in the shade for what is under it
     let cloth = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|&i| { let p = m.pos[i as usize]; p.z > c.z + 0.05 && (p.y - c.y).abs() < 0.07 }));
     let area = |t: &[u32; 3]| { let [a, b, c] = t.map(|i| m.uv[i as usize]); (b - a).perp_dot(c - a).abs() };
@@ -234,12 +267,15 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
         }).collect()
     };
     eased(&mut m, laid);
+    let coats = coats(h);
+    let deepest = over_coats(&mut m, &coats, under, c);
     // What shows its back after that is turned, as at the coat and the vests
     let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
         let [a, b, c] = t.map(|i| m.pos[i as usize]);
         (b - a).cross(c - a).dot(t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>()) < 0.0
     }).collect();
     m.idx.as_chunks_mut::<3>().0.iter_mut().zip(back).filter(|t| t.1).for_each(|(t, _)| t.swap(1, 2));
+    let turned = facing_alike(&mut m);
     let rim = opening(&m);
     // The hood's own inside behind the rim, where some of it is left
     m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| {
@@ -255,6 +291,7 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
     let (mut around, left) = (yoke(&m, h, under, &shade), MADE_HOOD - m.idx.len() / 3);
     let left = left - around.idx.len() / 3;
     lined(&mut m, left, c.y - 0.2);
+    as_the_coat(&mut m, &coats, c);
     bind(h, &mut m, c);
     // The yoke goes as the cape above it
     let cape: Vec<usize> = (0..m.pos.len()).filter(|&i| m.pos[i].y < c.y - 0.16).collect();
@@ -263,10 +300,148 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
     if count {
         eprintln!("{id}: {} triangles, {outside} outside of {all}, {} vertices", m.idx.len() / 3, m.pos.len());
         eprintln!("{id}: nose {their_nose:.3?} chin {their_chin:.3} to {nose:.3?} {chin:.3}, size {size:.2}, off the heads by up to {:.0} mm", most * 1000.0);
-        eprintln!("{id}: opening {:?}", rim.iter().map(|r| (r.0 * 1000.0) as i32).collect::<Vec<_>>());
+        eprintln!("{id}: {} holes closed, {turned} triangles turned over, off {} coats by up to {:.0} mm", holes, coats.len(), deepest * 1000.0);
+        eprintln!("{id}: opening {:?}",rim.iter().map(|r| (r.0 * 1000.0) as i32).collect::<Vec<_>>());
     }
     assert!(m.idx.len() / 3 <= MADE_HOOD, "{id}: {} triangles", m.idx.len() / 3);
     b.mat_id(coat_cloth(id, figure.mat, None)).add_raw(m);
+}
+
+/// What coats of the made set he or she may wear under the hood: shoulders and collar of each.
+fn coats(h: &Human) -> Arc<Vec<MeshData>> {
+    static KNOWN: [Mutex<Option<Arc<Vec<MeshData>>>>; 2] = [const { Mutex::new(None) }; 2];
+    // Never locked while they are built: that waits for other threads, and in the meantime builds other models here,
+    // which may be a hood, too
+    let known = || KNOWN[std::ptr::eq(h, CAST.woman()) as usize].lock().expect("nobody panicked");
+    if let Some(coats) = known().clone() {
+        return coats;
+    }
+    let sex = if std::ptr::eq(h, CAST.woman()) { "_w" } else { "" };
+    let low = super::joint(h, "head").y - 0.45;
+    let _on = Wearing::new("wear_coat");
+    let coats: Vec<MeshData> = super::coat::MADE.iter().chain(&["wear_coat"]).filter(|name| crate::made::has(&format!("{name}{sex}"))).map(|name| {
+        let (id, mut b) = (format!("{name}{sex}"), B::new("wear_coat"));
+        if *name == "wear_coat" { super::made_coat(&mut b, h, &id, None) } else { super::coat::made_own(&mut b, h, &id) }
+        let mut m = MeshData::default();
+        b.finish(&id).parts.iter().for_each(|p| m.append(&p.mesh));
+        m.idx = m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().any(|&i| m.pos[i as usize].y > low)).flatten().copied().collect();
+        crate::mb::used(&m)
+    }).collect();
+    let coats = Arc::new(coats);
+    *known() = Some(coats.clone());
+    coats
+}
+
+/// How far along the line from there in that direction a triangle lies, given as a corner and two edges, or behind it.
+fn meets([a, e, f, _]: &[Vec3; 4], from: Vec3, dir: Vec3) -> Option<f32> {
+    let (s, across) = (from - *a, dir.cross(*f));
+    let det = e.dot(across);
+    let (u, r) = (s.dot(across) / det, s.cross(*e));
+    let (v, far) = (dir.dot(r) / det, f.dot(r) / det);
+    (det.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(far)
+}
+
+/// Turns triangles over that lie the other way round than most beside them: of one side, each would be a hole.
+fn facing_alike(m: &mut MeshData) -> usize {
+    let (of, _) = places(m);
+    let mut turned = 0;
+    let corners = |t: &[u32; 3]| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (of[t[a] as usize], of[t[b] as usize]));
+    let mut edges: HashMap<(usize, usize), i32> = HashMap::new();
+    m.idx.as_chunks::<3>().0.iter().flat_map(corners).for_each(|e| *edges.entry(e).or_default() += 1);
+    // One after the other: each turn makes more of them agree, so it ends
+    loop {
+        let before = turned;
+        for t in m.idx.as_chunks_mut::<3>().0 {
+            let all = corners(t);
+            let (against, with) = all.iter().fold((0, 0), |n, e| (n.0 + edges[e] - 1, n.1 + edges.get(&(e.1, e.0)).copied().unwrap_or(0)));
+            if against > with {
+                t.swap(1, 2);
+                all.iter().for_each(|e| { *edges.entry(*e).or_default() -= 1; });
+                corners(t).iter().for_each(|e| *edges.entry(*e).or_default() += 1);
+                turned += 1;
+            }
+        }
+        if turned == before {
+            return turned;
+        }
+    }
+}
+
+/// Lifts the cape off every one of the `coats`, straight up from the shirt `under` them, and not only its corners: its
+/// triangles are larger than the folds of a coat. By how much at most.
+fn over_coats(m: &mut MeshData, coats: &[MeshData], under: &Under, c: Vec3) -> f32 {
+    use rayon::prelude::*;
+    /// How far above the coat, and how far above the shirt a coat may be
+    const GAP: f32 = 0.007;
+    const HIGHEST: f32 = 0.12;
+    let cloth: Vec<[Vec3; 4]> = coats.iter().flat_map(|m| m.idx.as_chunks::<3>().0.iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        [a, b - a, c - a, (b - a).cross(c - a).normalize_or_zero()]
+    })).collect();
+    if cloth.is_empty() {
+        return 0.0;
+    }
+    let shirt: Vec<(Vec3, Vec3)> = under.pos.iter().copied().zip(under.nrm.iter().copied()).filter(|p| p.0.y > c.y - 0.5).collect();
+    // Around the neck a collar stands upright: there it is off its axis, and not off the shirt
+    let collar = |p: Vec3| -> Vec3 {
+        let free = smooth(c.y - 0.03, c.y - 0.07, p.y) * smooth(c.y - 0.24, c.y - 0.2, p.y);
+        let from = vec3(c.x, p.y, c.z);
+        let (d, beside) = ((p - from).normalize_or_zero(), p.distance(from));
+        if free <= 0.0 || beside < 0.03 {
+            return Vec3::ZERO;
+        }
+        let top = cloth.iter().filter(|t| t[3].dot(d) > 0.5).filter_map(|t| meets(t, from, d)).filter(|far| (0.0..beside + 0.05).contains(far)).fold(0.0, f32::max);
+        if top > 0.0 { d * (top + GAP - beside).max(0.0) * free } else { Vec3::ZERO }
+    };
+    let need = |p: Vec3| -> Vec3 {
+        let free = 1.0 - smooth(c.y - 0.17, c.y - 0.11, p.y);
+        if free <= 0.0 {
+            return Vec3::ZERO;
+        }
+        let q = shirt.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).expect("a shirt").0;
+        let n = shirt.iter().filter(|s| s.0.distance_squared(q) < 0.03 * 0.03).map(|s| s.1).sum::<Vec3>().normalize_or(Vec3::Y);
+        // The outermost cloth on the line through this place that shows its face
+        let from = p - n * (p - q).dot(n);
+        let top = cloth.iter().filter(|t| t[3].dot(n) > 0.0).filter_map(|t| meets(t, from, n)).filter(|far| *far < HIGHEST).fold(f32::NEG_INFINITY, f32::max);
+        n * (top + GAP - (p - q).dot(n)).max(0.0) * free
+    };
+    let mut deepest = 0.0f32;
+    for _ in 0..3 {
+        let tris = m.idx.as_chunks::<3>().0;
+        let ups: Vec<([u32; 3], Vec3)> = tris.par_iter().map(|t| {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            let places = (0..=4).flat_map(|i| (0..=4 - i).map(move |j| (i as f32 / 4.0, j as f32 / 4.0)));
+            (*t, places.map(|(u, v)| a + (b - a) * u + (c - a) * v).flat_map(|p| [need(p), collar(p)]).fold(Vec3::ZERO, |a, b| if b.length_squared() > a.length_squared() { b } else { a }))
+        }).collect();
+        let mut all = vec![Vec3::ZERO; m.pos.len()];
+        for (i, by) in ups.iter().flat_map(|(t, by)| t.map(|i| (i as usize, *by))) {
+            if by.length_squared() > all[i].length_squared() {
+                all[i] = by;
+            }
+        }
+        deepest = deepest.max(all.iter().map(|n| n.length()).fold(0.0, f32::max));
+        eased(m, all);
+    }
+    deepest
+}
+
+/// The cape moves as the first of the `coats` does under it, the thickest: each place as the mean of what is around it
+/// there. Where arm and trunk share the cloth in another way it would come through as soon as the arms hang down.
+fn as_the_coat(m: &mut MeshData, coats: &[MeshData], c: Vec3) {
+    let Some(coat) = coats.first() else { return };
+    for (p, skin) in m.pos.iter().zip(&mut m.skin).filter(|v| v.0.y < c.y - 0.1) {
+        let near = coat.pos.iter().map(|q| q.distance_squared(*p)).fold(f32::INFINITY, f32::min).sqrt() + 0.02;
+        let mut all: HashMap<usize, f32> = HashMap::new();
+        for (q, s) in coat.pos.iter().zip(&coat.skin) {
+            let share = 1.0 - q.distance(*p) / near;
+            if share > 0.0 {
+                s.bones.iter().zip(s.weights).for_each(|(b, w)| *all.entry(usize::from(*b)).or_default() += f32::from(w) * share);
+            }
+        }
+        let mut all: Vec<(usize, f32)> = all.into_iter().collect();
+        all.sort_unstable_by_key(|b| b.0);
+        *skin = skin_from(&all);
+    }
 }
 
 /// Places by number, whatever seams the picture has, and which lie beside which.
@@ -418,6 +593,8 @@ fn coif(m: &mut MeshData, heads: &[Vec3], under: &Under, plain: &[Vec2], c: Vec3
             let uv = plain[0].lerp(plain[1], (col % 6) as f32 / 6.0).lerp(plain[2], f * 0.9);
             // And under the hood's own cloth
             let cloth = if y < c.y - 0.05 { hit(m, vec3(0.0, y, c.z), vec3(d.x, 0.0, d.y)).map_or(1.0, |q| vec2(q.x, q.z - c.z).length()) } else { 1.0 };
+            // Close under it where that was widened for a collar: one looks in between hood and cape behind
+            let r = if y < c.y - 0.05 && d.y > 0.0 && cloth < 0.16 { r.max(cloth - 0.016) } else { r };
             let r = r.min((cloth - 0.008).max(0.03));
             m.push(vec3(d.x * r, y, c.z + d.y * r), vec3(d.x, 0.6 - f, d.y).normalize(), uv);
             m.skin.push(m.skin[0]);
@@ -463,8 +640,11 @@ fn yoke(cape: &MeshData, h: &Human, under: &Under, plain: &[Vec2]) -> MeshData {
 }
 
 /// Thinned, a triangle may reach over places that lie far apart in the picture, and shows all that is between them. It
-/// gets the piece of picture of the nearest one that does not and is `cloth`.
-fn unstretched(m: &mut MeshData, cloth: &dyn Fn(Vec3) -> bool) {
+/// gets the piece of picture of one beside it that does not and is `cloth`. So does one that got a far too small piece
+/// (`Figure::recoloured` gives it that of a triangle of the figure) and shows it drawn out to pale or dark streaks. Of
+/// those beside it the one of middling light, not the nearest: that may be a trim. And so does what has a stain by the
+/// `light` of the picture; `c` is the head's joint.
+fn unstretched(m: &mut MeshData, cloth: &dyn Fn(Vec3) -> bool, light: &dyn Fn(Vec2) -> f32, c: Vec3) {
     let tris = m.idx.as_chunks::<3>().0.to_vec();
     let at = |m: &MeshData, t: &[u32; 3]| t.iter().map(|&i| m.pos[i as usize]).sum::<Vec3>() / 3.0;
     let rate: Vec<f32> = tris.iter().map(|t| (0..3).map(|k| {
@@ -473,12 +653,46 @@ fn unstretched(m: &mut MeshData, cloth: &dyn Fn(Vec3) -> bool) {
     }).fold(0.0, f32::max)).collect();
     let mut sorted = rate.clone();
     sorted.sort_by(f32::total_cmp);
-    let most = sorted[sorted.len() / 2] * 2.5;
-    let good: Vec<(Vec3, [Vec2; 3])> = tris.iter().zip(&rate).filter(|(_, r)| **r < most && **r > most * 0.2).map(|(t, _)| (at(m, t), t.map(|i| m.uv[i as usize]))).filter(|g| cloth(g.0)).collect();
-    let mut n = 0;
-    for (k, t) in tris.iter().enumerate().filter(|(k, _)| rate[*k] >= most) {
+    let usual = sorted[sorted.len() / 2];
+    let most = usual * 2.5;
+    // By its area: drawn out one way only, one edge may be as it should
+    let small: Vec<bool> = tris.iter().map(|t| {
+        let ([a, b, c], [p, q, r]) = (t.map(|i| m.uv[i as usize]), t.map(|i| m.pos[i as usize]));
+        ((b - a).perp_dot(c - a).abs() / (q - p).cross(r - p).length().max(1e-7)).sqrt() < usual * 0.35
+    }).collect();
+    // Painted on the cape: a dark blot looks like a hole, and what is under a trim is flat and pale. A trim is pale, too,
+    // but knobbly, and most of it is along the hem
+    let shown: Vec<Vec<f32>> = tris.iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.uv[i as usize]);
+        (0..=8).flat_map(|i| (0..=8 - i).map(move |j| (i as f32 / 8.0, j as f32 / 8.0))).map(|(u, v)| light(a + (b - a) * u + (c - a) * v)).collect()
+    }).collect();
+    let mean = |of: &[f32]| of.iter().sum::<f32>() / of.len().max(1) as f32;
+    let mut lights: Vec<f32> = shown.iter().map(|s| mean(s)).collect();
+    lights.sort_by(f32::total_cmp);
+    let own = lights[lights.len() / 2];
+    let (of, _) = places(m);
+    let edges = |t: &[u32; 3]| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (of[t[a] as usize], of[t[b] as usize]));
+    let all: HashSet<(usize, usize)> = tris.iter().flat_map(edges).collect();
+    let hem: Vec<Vec3> = tris.iter().flat_map(|t| edges(t).into_iter().zip(*t)).filter(|((a, b), _)| !all.contains(&(*b, *a))).map(|(_, i)| m.pos[i as usize]).filter(|p| p.y < c.y - 0.24).collect();
+    let stained: Vec<bool> = tris.iter().zip(&shown).map(|(t, shown)| {
         let here = at(m, t);
-        let Some((_, uv)) = good.iter().min_by(|a, b| a.0.distance_squared(here).total_cmp(&b.0.distance_squared(here))) else { return };
+        let pale: Vec<f32> = shown.iter().copied().filter(|l| *l > own * 1.35).collect();
+        let usual = mean(&pale);
+        // Its light part alone is evener than all of a trim's
+        let even = if pale.len() * 10 > shown.len() * 9 { 0.08f32 } else { 0.05 };
+        let flat = pale.iter().map(|l| (l - usual).powi(2)).sum::<f32>() < even.powi(2) * pale.len() as f32;
+        let dark = shown.iter().filter(|l| **l < own * 0.4).count();
+        here.y < c.y - 0.13 && ((dark * 5 > shown.len() && pale.is_empty()) || (pale.len() * 8 > shown.len() && flat)) && hem.iter().all(|p| p.distance(here) > 0.035)
+    }).collect();
+    let good: Vec<(Vec3, [Vec2; 3], f32)> = (0..tris.len()).filter(|&k| rate[k] < most && !small[k] && !stained[k] && mean(&shown[k]) < own * 1.25).map(|k| (at(m, &tris[k]), tris[k].map(|i| m.uv[i as usize]), mean(&shown[k]))).filter(|g| cloth(g.0)).collect();
+    let mut n = 0;
+    for (k, t) in tris.iter().enumerate().filter(|(k, _)| rate[*k] >= most || small[*k] || stained[*k]) {
+        let here = at(m, t);
+        let mut near: Vec<&(Vec3, [Vec2; 3], f32)> = good.iter().collect();
+        near.sort_by(|a, b| a.0.distance_squared(here).total_cmp(&b.0.distance_squared(here)));
+        near.truncate(9);
+        near.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let Some((_, uv, _)) =near.get(near.len() / 2) else { return };
         for j in 0..3 {
             let i = t[j] as usize;
             let (p, normal, skin) = (m.pos[i], m.nrm[i], m.skin[i]);

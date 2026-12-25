@@ -1126,6 +1126,22 @@ fn hood_and_sandals_are_what_they_say() {
                 let right = v.bones.iter().zip(v.weights).filter(|b| on.iter().any(|n| s.bones[usize::from(*b.0)].name.starts_with(n))).map(|b| u32::from(b.1)).sum::<u32>();
                 assert!(right > 200, "{}: it hangs on other bones, too", m.name);
             }
+            // The cape lies on every made coat he or she may wear under it: what of a coat's shoulders and collar is
+            // over the cape instead shows as a patch in it. A few folds and the points of a torn collar may
+            for coat in ["wear_coat-fur", "wear_coat-parka", "wear_coat"].iter().filter(|c| piece == "wear_hood" && crate::made::has(&format!("{c}{sex}"))) {
+                let (under, head) = (&model(&format!("{coat}{sex}")).parts[0].mesh, s.world(&s.bind())[s.find("head")].translation.y);
+                let (mut all, mut over) = (0, 0);
+                for t in under.idx.as_chunks::<3>().0 {
+                    let [a, b, c] = t.map(|i| under.pos[i as usize]);
+                    let (p, n) = ((a + b + c) / 3.0, (b - a).cross(c - a).normalize_or_zero());
+                    if p.y > head - 0.35 && n.y > 0.2 && hidden(mesh, p - n * 0.06, n) {
+                        all += 1;
+                        over += usize::from(!hidden(mesh, p, n));
+                    }
+                }
+                println!("{}: {over} of {all} places of {coat}{sex} come through it", m.name);
+                assert!(all > 50 && over * 20 < all, "{}: {over} of {all} places of {coat}{sex} come through it", m.name);
+            }
             if piece == "wear_sandals" {
                 let low = mesh.pos.iter().map(|p| p.y).fold(f32::MAX, f32::min);
                 assert!(low.abs() < 0.01, "{}: the soles are {low} m above the ground", m.name);

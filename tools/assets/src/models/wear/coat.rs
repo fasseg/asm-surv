@@ -639,7 +639,7 @@ fn unravelled(m: &mut MeshData, thin: f32, times: usize, straight: &dyn Fn(Vec3)
 /// are spread: with a fan in the plain colour of one place of the rim. Where they were and how long their rims.
 ///
 /// That place is the one `strange` says least of: a hole beside the belt is filled with cloth, not with belt.
-fn closed(m: &mut MeshData, straight: &dyn Fn(Vec3) -> bool, strange: &dyn Fn(Vec2) -> f32) -> Vec<(Vec3, f32)> {
+pub(super) fn closed(m: &mut MeshData, straight: &dyn Fn(Vec3) -> bool, strange: &dyn Fn(Vec2) -> f32) -> Vec<(Vec3, f32)> {
     const LONGEST: f32 = 0.7;
     let (of, _) = places(m);
     let mut next: HashMap<usize, Vec<usize>> = HashMap::new();
