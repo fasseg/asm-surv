@@ -457,26 +457,27 @@ fn equipment(b: &mut B, h: &Human, m: &MeshData, belt: f32, cooling: bool) -> Ve
     // The bottle is where the hand-built suit has it, off the body and not off the loose cloth, and on the one bone
     // that packs hang on: so it stays inside of them
     const ROUND: f32 = 0.058;
+    /// Shorter than the hand-built one by this: its valve stood above the small packs.
+    const LESS: f32 = 0.1;
     let at = chest + 0.04;
-    // On her as deep in a pack as on him, for her packs are his, moved; and deeper by what the hide pack is flatter
-    // at the height of her bottle
+    // On her as deep in a pack as on him, for her packs are his, moved; and no further out than her hand-built one
     let him = &CAST.survivor;
-    let deeper = if std::ptr::eq(h, him) { 0.0 } else { 0.025 };
+    let deeper = if std::ptr::eq(h, him) { 0.0 } else { 0.005 };
     let back = super::torso_z(him, 0.0, joint(him, "chest").y + 0.08, 1.0) + 0.073 - deeper + super::pack_place(h).z - super::pack_place(him).z;
     let hold = Skin { bones: [h.skeleton.find("chest") as u8, 0, 0, 0], weights: [255, 0, 0, 0] };
     let mut bottle = B::new("part");
     bottle.mat(if cooling { "plastic_blue" } else { "paint_yellow" }).at(t(0.0, at, back), |b| {
-        b.lathe(&[(0.0, -0.17), (0.04, -0.165), (ROUND, -0.14), (ROUND, 0.12), (0.04, 0.155), (0.015, 0.165), (0.015, 0.185), (0.0, 0.186)], 18, TAU);
-        b.mat("steel_dark").cube(vec3(0.0, 0.2, 0.0), vec3(0.026, 0.012, 0.012), 0.003);
-        for y in [-0.09f32, 0.07] {
+        b.lathe(&[(0.0, -0.17), (0.04, -0.165), (ROUND, -0.14), (ROUND, 0.12 - LESS), (0.04, 0.155 - LESS), (0.015, 0.165 - LESS), (0.015, 0.185 - LESS), (0.0, 0.186 - LESS)], 18, TAU);
+        b.mat("steel_dark").cube(vec3(0.0, 0.2 - LESS, 0.0), vec3(0.026, 0.012, 0.012), 0.003);
+        for y in [-0.09f32, 0.07 - LESS] {
             b.torus(vec3(0.0, y, 0.0), Vec3::Y, ROUND + 0.0005, 0.005, 16, 5);
         }
     });
     hung(b, bottle, &|_| hold);
 
     // The hose goes from the valve over the strap of one shoulder to a coupling on the chest
-    let start = vec3(-0.026, at + 0.2, back);
-    let turn = vec3(-0.07, at + 0.225, (back - 0.02).max(mid + on(vec3(-0.07, at + 0.225, mid), Vec3::Z, Vec3::X, 0.01).0 + 0.02));
+    let start = vec3(-0.026, at + 0.2 - LESS, back);
+    let turn = vec3(-0.07, at + 0.225 - LESS, (back - 0.02).max(mid + on(vec3(-0.07, at + 0.225 - LESS, mid), Vec3::Z, Vec3::X, 0.01).0 + 0.02));
     let mut way: Vec<(Vec3, Skin)> = vec![(start, hold), (turn, hold)];
     way.extend([(128.0f32, 0.098f32), (96.0, wide), (66.0, 0.095), (42.0, 0.062)].map(|(a, x)| {
         let (from, dir) = (vec3(-x, c, mid), vec3(0.0, a.to_radians().sin(), -a.to_radians().cos()));

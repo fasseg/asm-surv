@@ -1279,7 +1279,7 @@ fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
 fn the_straps_of_the_hazmat_suit_lie_on_it() {
     use models::wear::hazmat::{Band, SUIT, made_suit};
     ready();
-    let few = models::build_all(&["wear_hazmat", "wear_hazmat_w", "char_man_0_0", "char_woman_0_0"]);
+    let few = models::build_all(&["wear_hazmat", "wear_hazmat_w", "char_man_0_0", "char_woman_0_0", "wear_backpack_small-hide", "wear_backpack_small-basket", "wear_backpack_small-hide_w", "wear_backpack_small-basket_w"]);
     let model = |name: &str| few.models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
     for (file, body, h) in [("wear_hazmat", "char_man_0_0", &chars::CAST.survivor), ("wear_hazmat_w", "char_woman_0_0", chars::CAST.woman())] {
         if !crate::made::has(file) {
@@ -1301,6 +1301,27 @@ fn the_straps_of_the_hazmat_suit_lie_on_it() {
         });
         println!("{file}: its bottle is in {:.3} to {:.3}, the hand-built one in {:.3} to {:.3}", new.0, new.1, old.0, old.1);
         assert!(new.1.cmple(old.1 + 0.001).all() && new.0.truncate().cmpge(old.0.truncate() - 0.001).all(), "{file}: its bottle stands out of packs");
+        // Nor does one who stands behind see any of it above, beside or through the small packs
+        let mut b = crate::mb::B::new(SUIT);
+        made_suit(&mut b, h, file, false);
+        let bottle: Vec<glam::Vec3> = b.finish(SUIT).parts.iter().filter(|p| ["paint_yellow", "steel_dark"].contains(&Mat::get(p.mat).name.as_str())).flat_map(|p| p.mesh.pos.clone()).filter(|p| p.z > 0.0 && p.x.abs() < 0.065).collect();
+        // Its valve, where the hose begins, is out of the cloth
+        let valve: Vec<glam::Vec3> = bottle.iter().copied().filter(|p| p.y > new.1.y - 0.02).collect();
+        let middle = valve.iter().sum::<glam::Vec3>() / valve.len() as f32;
+        let behind = crate::body::outermost(cloth, middle.with_z(0.0), glam::Vec3::Z).map_or(0.0, |c| c.0.z);
+        println!("{file}: the middle of the valve is {:.0} mm out of the cloth", (middle.z - behind) * 1e3);
+        assert!(middle.z > behind, "{file}: the valve is sunk into the cloth");
+        for look in ["hide", "basket"] {
+            let name = format!("wear_backpack_small-{look}{}", if file.ends_with("_w") { "_w" } else { "" });
+            let mut pack = crate::mb::MeshData::default();
+            model(&name).parts.iter().for_each(|p| pack.append(&p.mesh));
+            let seen = [0.0f32, 15.0].map(|up| {
+                let (sin, cos) = up.to_radians().sin_cos();
+                bottle.iter().filter(|p| crate::body::hit(&pack, **p, glam::Vec3::new(0.0, sin, cos)).is_none()).count()
+            });
+            println!("{file}, {name}: from behind {} of {} places of the bottle are seen, {} from 15 degrees above", seen[0], bottle.len(), seen[1]);
+            assert!(seen[0] == 0 || !crate::made::has(&format!("wear_backpack_small-{look}")), "{file}: its bottle shows behind {name}");
+        }
         let mut poses = vec![("rest".to_string(), s.bind())];
         for (name, frames) in [("walk", 4), ("run", 4), ("crouch", 1), ("crouch_walk", 2)] {
             let c = s.clips.iter().find(|c| c.name == name).expect("every body has it");

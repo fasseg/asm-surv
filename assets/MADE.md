@@ -609,7 +609,9 @@ One figure for him and one for her wears both (`models/wear/hazmat.rs`). Each pi
   the cloth goes. A test measures how far it is off the cloth, at rest and as the body moves. The cooling suit has a
   blue bottle and no label. They have a picture of 512 texels.
 - **The bottle stays inside of packs**, which nothing hides it under: it is as far off the body (not off the loose
-  cloth) as the hand-built one, on her 25 mm less, and hangs on the chest bone alone, as packs do.
+  cloth) as the hand-built one, and hangs on the chest bone alone, as packs do. It is 10 cm
+  shorter at its top, or its valve stands above the small packs. A test looks at them from behind.
+- Still open: her straps sink up to 15 mm into the cloth in the crouch walk.
 - With them the suit has three draws, the cooling suit two, and at most 10,500 triangles.
 - **The shafts of her boots** are filled to one even tube: pushed out point by point they got dents. At last both pairs
   go around our own bare foot as the leather pairs do (`around_foot`).
@@ -645,8 +647,13 @@ together make the made suit, or his and hers would not match; else both are the 
   in black.
 - **Gloves** are those of the hazmat suit in the figure's black cloth; the plates on the hands of the figures are lost.
 - Two draws, at most 11,000 triangles.
+- **Knees**: his caps go half with the thigh and half with the shin. What is around a knee's light hangs on one bone,
+  and a light of the picture that still lies between two bones gets plain plate or cloth (`made_suit`): it was drawn long.
+- **The hand-built pieces of the set** (`wear_leg_armor-exo`, `wear_boots_sealed-exo`, `wear_gauntlets-power`) take the
+  measured colour, roughness and metal of the suit's plates (`coloured`), his and hers, so hers have a picture of their
+  own. Without the made suit they are as before. `arms_gauntlets-power` in first person keeps its old colours.
 - **Still open**, seen close up only: some plates are crumpled where they were thinned out, notches in the
-  front of her collar, thin orange lines between the bars on her calves. In a crouch his knee cap stands off, and the
-  light at her raised knee is drawn long. The two figures differ in boots, calves and in where the lights are.
+  front of her collar, one or two short orange lines on her calves. The two figures differ in boots, calves and in
+  where the lights are.
 - **Tied by one triangle** (`fixed`): thinned out, a place of the cloth high over a joint may share a light triangle with
   the plate below it. It keeps its own bone and the triangle becomes cloth, or it comes through the plate in front.
