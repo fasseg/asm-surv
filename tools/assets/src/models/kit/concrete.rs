@@ -1,5 +1,6 @@
 //! The shelter of the third tier: a cast frame with walls poured lift by lift into it, from whatever cement was left.
-//! Edges are chipped, and where a corner has broken off its gravel and reinforcement show.
+//! Here and there a flake has come off an edge and the gravel shows. All copies of a piece have the same ones, so they
+//! are small, few and near corners and feet: a row of walls must not show a rhythm.
 
 use super::*;
 use crate::texgen::label;
@@ -27,7 +28,8 @@ pub struct Concrete {
     ceiling: MatId,
 }
 
-/// A corner broken off an edge. `edge` points from the middle of the bar to it, `at` is the place along the bar.
+/// A flake broken off an edge. `edge` points from the middle of the bar to it, `at` is the place along the bar (its
+/// middle: at an end only half of it is there, a corner is gone), `deep` how far it reaches over the wider side.
 struct Chip {
     edge: [f32; 3],
     at: f32,
@@ -87,8 +89,10 @@ impl Concrete {
         const CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
         let len = h[long] * 2.0;
         let mut stops = vec![0.0, len];
-        // Outline of a break: places along it from -0.5 to 0.5, and how deep it is there. Every other one is mirrored.
-        const BREAK: [(f32, f32); 6] = [(-0.5, 0.0), (-0.41, 0.62), (-0.16, 1.0), (0.05, 0.55), (0.3, 0.74), (0.5, 0.0)];
+        // Outline of a break: places along it from -0.5 to 0.5, and how far it reaches there over the two sides of the
+        // edge, over one more than over the other. Every other one is mirrored, with the sides changed.
+        const BREAK: [(f32, [f32; 2]); 7] =
+            [(-0.5, [0.0, 0.0]), (-0.42, [0.5, 0.22]), (-0.2, [0.72, 0.5]), (-0.04, [1.0, 0.42]), (0.17, [0.6, 0.6]), (0.33, [0.4, 0.24]), (0.5, [0.0, 0.0])];
         let turned = |k: &Chip| if (k.at * 100.0) as i32 % 2 == 0 { 1.0f32 } else { -1.0 };
         for k in chips {
             stops.extend(BREAK.map(|(f, _)| (k.at + f * turned(k) * k.len).clamp(0.0, len)));
@@ -97,19 +101,25 @@ impl Concrete {
         stops.dedup_by(|a, b| (*a - *b).abs() < 0.004);
         let on = |corner: usize, k: &Chip| k.edge[e1] * CORNERS[corner].0 > 0.0 && k.edge[e2] * CORNERS[corner].1 > 0.0;
         let whole = |corner: usize| !chips.iter().any(|k| on(corner, k));
-        let cut = |corner: usize, s: f32| {
-            let gone = chips.iter().filter(|k| on(corner, k)).map(|k| {
+        // How much is gone of the sides across `e1` and `e2`
+        let cut = |corner: usize, s: f32| -> [f32; 2] {
+            let mut gone = [EDGE; 2];
+            for k in chips.iter().filter(|k| on(corner, k)) {
                 let d = (s - k.at) / k.len * turned(k);
-                let part = BREAK.windows(2).find(|w| (w[0].0..=w[1].0).contains(&d));
-                k.deep * part.map_or(0.0, |w| w[0].1 + (w[1].1 - w[0].1) * (d - w[0].0) / (w[1].0 - w[0].0))
-            });
-            gone.fold(EDGE, f32::max).min(room)
+                let Some(w) = BREAK.windows(2).find(|w| (w[0].0..=w[1].0).contains(&d)) else { continue };
+                let part = (d - w[0].0) / (w[1].0 - w[0].0);
+                for (i, g) in gone.iter_mut().enumerate() {
+                    let side = if turned(k) > 0.0 { i } else { 1 - i };
+                    *g = g.max(k.deep * (w[0].1[side] + (w[1].1[side] - w[0].1[side]) * part));
+                }
+            }
+            gone.map(|g| g.min(room))
         };
         let ring = |s: f32| -> [Vec3; 8] {
             let mut r = [Vec3::ZERO; 8];
             for (i, &(s1, s2)) in CORNERS.iter().enumerate() {
                 let gone = cut(i, s);
-                let (on1, on2) = ((h[e1], h[e2] - gone), (h[e1] - gone, h[e2]));
+                let (on1, on2) = ((h[e1], h[e2] - gone[0]), (h[e1] - gone[1], h[e2]));
                 // The edge runs from the side it comes from to the next one
                 let (first, last) = if i % 2 == 0 { (on1, on2) } else { (on2, on1) };
                 for (k, (x, y)) in [first, last].into_iter().enumerate() {
@@ -142,10 +152,11 @@ impl Concrete {
                     quad(b, p, |q| vec2(u0 + (q[long] - lo[long]) / tile + j as f32 * 0.17, from + (q[side] - lo[side]) / tile));
                 } else {
                     b.mat_id(self.frame);
-                    let open = cut(j / 2, stops[i]).max(cut(j / 2, stops[i + 1])) > 0.02;
-                    let band = if open { GRAVEL } else { [PLAIN[0], PLAIN[0] + 0.01] };
-                    let first = [w[0][j], w[1][j]];
-                    quad(b, p, |q| vec2(u0 + q[long] - lo[long], if first.contains(&q) { band[0] } else { band[1] }));
+                    // Gravel in its true size, as wide as the break
+                    let open = !plain && [stops[i], stops[i + 1]].iter().any(|&s| cut(j / 2, s).iter().any(|&g| g > EDGE));
+                    let from = if open { GRAVEL[0] } else { PLAIN[0] };
+                    let wide = |q: Vec3| if q == p[1] { p[1].distance(p[0]) } else if q == p[2] { p[2].distance(p[3]) } else { 0.0 };
+                    quad(b, p, |q| vec2(u0 + q[long] - lo[long], from + wide(q).min(GRAVEL[1] - GRAVEL[0])));
                 }
             }
         }
@@ -157,11 +168,6 @@ impl Concrete {
                 quad(b, q.map(|i| r[i]), uv);
             }
         }
-    }
-
-    /// Reinforcement bar.
-    fn iron(&self, b: &mut B, points: &[Vec3]) {
-        b.mat_id(self.rebar).tube(points, 0.008, 4);
     }
 
     /// Poured wall over a rectangle, seen from +z, one lift above the other. `u`: shift of the picture, in repeats.
@@ -208,24 +214,20 @@ impl Concrete {
         }
     }
 
-    /// Half a post at each end, `h` high. The chips are at the edges towards the wall.
+    /// Half a post at each end, `h` high. The chips are low at the edges towards the wall, one on each side of it.
     fn posts(&self, b: &mut B, h: f32) {
         for s in [-1.0f32, 1.0] {
-            let foot = if s > 0.0 { 0.28f32 } else { 0.9 };
-            let low = chip([-s, 0.0, s], foot.min(h * 0.6), 0.34, 0.05);
-            let high = chip([-s, 0.0, -s], h * 0.62, 0.22, 0.04);
-            self.bar(b, [s * 1.47 - 0.03, 0.0, -HALF], [s * 1.47 + 0.03, h, HALF], &[low, high]);
+            let low = if s > 0.0 { chip([-s, 0.0, 1.0], 0.21, 0.15, 0.02) } else { chip([-s, 0.0, -1.0], 0.36, 0.1, 0.016) };
+            self.bar(b, [s * 1.47 - 0.03, 0.0, -HALF], [s * 1.47 + 0.03, h, HALF], &[low]);
         }
     }
 
     fn wall(&self, b: &mut B) {
         self.skin(b, -1.5, 1.5, 0.0, 2.9);
         self.posts(b, 2.9);
-        // Ring beam, with a piece broken off its lower edge, and the footing
-        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, 1.0], 2.2, 0.62, 0.085), chip([0.0, -1.0, -1.0], 0.5, 0.4, 0.06)]);
-        self.iron(b, &[vec3(0.35, 2.735, 0.06), vec3(0.62, 2.722, 0.068), vec3(0.84, 2.728, 0.066), vec3(1.15, 2.735, 0.06)]);
-        self.iron(b, &[vec3(0.7, 2.79, 0.075), vec3(0.7, 2.74, 0.078), vec3(0.7, 2.715, 0.05)]);
-        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 0.8, 0.5, 0.05), chip([0.0, 1.0, -1.0], 2.1, 0.4, 0.045)]);
+        // Ring beam and footing
+        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, 1.0], 2.71, 0.13, 0.022)]);
+        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 0.17, 0.19, 0.024), chip([0.0, 1.0, -1.0], 2.62, 0.14, 0.02)]);
         let holes = [(-1.05, 0.72), (-0.35, 0.72), (0.35, 0.72), (1.05, 0.72), (-1.05, 2.17), (-0.35, 2.17), (0.35, 2.17), (1.05, 2.17)];
         self.ties(b, &holes, FACE);
         b.at(ry(180.0), |b| self.ties(b, &holes, FACE));
@@ -234,13 +236,12 @@ impl Concrete {
     fn half_wall(&self, b: &mut B) {
         self.skin(b, -1.5, 1.5, 0.0, 1.0);
         self.posts(b, 0.99);
-        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 0.8, 0.5, 0.05)]);
+        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 2.68, 0.16, 0.02)]);
         let holes = [(-1.05, 0.72), (-0.35, 0.72), (0.35, 0.72), (1.05, 0.72)];
         self.ties(b, &holes, FACE);
         b.at(ry(180.0), |b| self.ties(b, &holes, FACE));
-        // Coping, shot at or run into
-        self.bar(b, [-1.5, 0.98, -0.115], [1.5, 1.105, 0.115], &[chip([0.0, 1.0, 1.0], 0.95, 0.5, 0.075), chip([0.0, 1.0, -1.0], 2.2, 0.36, 0.06), chip([0.0, -1.0, 1.0], 2.3, 0.3, 0.04)]);
-        self.iron(b, &[vec3(-0.85, 1.07, 0.08), vec3(-0.65, 1.08, 0.088), vec3(-0.5, 1.076, 0.086), vec3(-0.25, 1.07, 0.08)]);
+        // Coping, a corner of it knocked off
+        self.bar(b, [-1.5, 0.98, -0.115], [1.5, 1.105, 0.115], &[chip([0.0, 1.0, 1.0], 0.02, 0.17, 0.028), chip([0.0, 1.0, -1.0], 2.55, 0.13, 0.02)]);
     }
 
     fn doorway(&self, b: &mut B) {
@@ -248,15 +249,14 @@ impl Concrete {
         self.skin(b, 0.6, 1.5, 0.0, 2.9);
         self.skin(b, -0.6, 0.6, 2.3, 2.9);
         self.posts(b, 2.9);
-        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, 1.0], 2.4, 0.5, 0.07)]);
-        self.iron(b, &[vec3(0.7, 2.735, 0.06), vec3(0.9, 2.722, 0.068), vec3(1.0, 2.728, 0.066), vec3(1.25, 2.735, 0.06)]);
+        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, -1.0], 0.24, 0.14, 0.022)]);
         for s in [-1.0f32, 1.0] {
-            // Jambs stand a little proud of the frame
-            let knocks = [chip([s, 0.0, s], 0.5 + 0.35 * s, 0.4, 0.05), chip([s, 0.0, -s], 1.5, 0.3, 0.045)];
+            // Jambs stand a little proud of the frame. Things carried through have hit them low down
+            let knocks = if s > 0.0 { [chip([-s, 0.0, 1.0], 0.33, 0.16, 0.024), chip([s, 0.0, -1.0], 0.05, 0.2, 0.026)] } else { [chip([s, 0.0, 1.0], 0.08, 0.18, 0.026), chip([-s, 0.0, -1.0], 0.71, 0.11, 0.018)] };
             self.bar(b, [s * 0.66 - 0.06, 0.0, -0.108], [s * 0.66 + 0.06, 2.3, 0.108], &knocks);
-            self.bar(b, [s * 1.08 - 0.36, 0.0, -HALF], [s * 1.08 + 0.36, 0.13, HALF], &[chip([0.0, 1.0, s], 0.3, 0.3, 0.045)]);
+            self.bar(b, [s * 1.08 - 0.36, 0.0, -HALF], [s * 1.08 + 0.36, 0.13, HALF], &[]);
         }
-        self.bar(b, [-0.8, 2.3, -0.108], [0.8, 2.48, 0.108], &[chip([0.0, 1.0, 1.0], 0.3, 0.36, 0.05), chip([0.0, 1.0, -1.0], 1.2, 0.3, 0.05)]);
+        self.bar(b, [-0.8, 2.3, -0.108], [0.8, 2.48, 0.108], &[chip([0.0, -1.0, 1.0], 1.58, 0.14, 0.026), chip([0.0, 1.0, -1.0], 0.13, 0.12, 0.02)]);
         let holes = [(-1.08, 0.72), (1.08, 0.72), (-1.08, 2.17), (1.08, 2.17)];
         self.ties(b, &holes, FACE);
         b.at(ry(180.0), |b| self.ties(b, &holes, FACE));
@@ -268,14 +268,14 @@ impl Concrete {
         self.skin(b, -1.5, -0.7, 1.0, 2.2);
         self.skin(b, 0.7, 1.5, 1.0, 2.2);
         self.posts(b, 2.9);
-        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, 1.0], 0.55, 0.5, 0.07), chip([0.0, -1.0, -1.0], 0.9, 0.4, 0.06)]);
-        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 2.2, 0.5, 0.05)]);
+        self.bar(b, [-1.44, 2.7, -HALF], [1.44, 2.9, HALF], &[chip([0.0, -1.0, -1.0], 2.66, 0.12, 0.02)]);
+        self.bar(b, [-1.44, 0.0, -HALF], [1.44, 0.13, HALF], &[chip([0.0, 1.0, 1.0], 2.45, 0.17, 0.022)]);
         for s in [-1.0f32, 1.0] {
             self.bar(b, [s * 0.75 - 0.05, 1.0, -0.106], [s * 0.75 + 0.05, 2.2, 0.106], &[]);
         }
-        self.bar(b, [-0.8, 2.2, -0.106], [0.8, 2.34, 0.106], &[chip([0.0, 1.0, -1.0], 1.2, 0.3, 0.05)]);
+        self.bar(b, [-0.8, 2.2, -0.106], [0.8, 2.34, 0.106], &[chip([0.0, 1.0, -1.0], 1.49, 0.12, 0.02)]);
         // The sill sheds water outside and is a shelf inside
-        self.bar(b, [-0.86, 0.9, -0.135], [0.86, 1.0, 0.135], &[chip([0.0, 1.0, 1.0], 1.35, 0.3, 0.05), chip([0.0, 1.0, -1.0], 0.4, 0.26, 0.04)]);
+        self.bar(b, [-0.86, 0.9, -0.135], [0.86, 1.0, 0.135], &[chip([0.0, 1.0, 1.0], 1.7, 0.16, 0.028), chip([0.0, 1.0, -1.0], 0.34, 0.12, 0.018)]);
         // Reinforcement cast into the opening
         b.mat_id(self.rebar);
         for x in [-0.42f32, -0.14, 0.14, 0.42] {
@@ -345,20 +345,19 @@ impl Concrete {
     fn foundation(&self, b: &mut B) {
         self.slab(b);
         for (i, (sx, sz)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)].into_iter().enumerate() {
-            let knocks = [chip([-sx, 0.0, sz], 0.8 + 0.1 * i as f32, 0.4, 0.075), chip([sx, 0.0, -sz], 0.5 + 0.12 * i as f32, 0.34, 0.07)];
-            self.bar(b, [sx * 1.39 - 0.11, -1.5, sz * 1.39 - 0.11], [sx * 1.39 + 0.11, -0.2, sz * 1.39 + 0.11], &knocks);
+            let knocks = [chip([-sx, 0.0, sz], 0.42 + 0.17 * i as f32, 0.14 + 0.02 * i as f32, 0.026)];
+            self.bar(b, [sx * 1.39 - 0.11, -1.5, sz * 1.39 - 0.11], [sx * 1.39 + 0.11, -0.2, sz * 1.39 + 0.11], if i == 1 { &[] } else { &knocks });
         }
         for side in 0..4 {
             b.at(ry(90.0 * side as f32), |b| {
                 self.lifts(b, [-1.3, 1.3], [-1.5, -0.2], 1.42, 0.392 + 0.23 * side as f32);
-                // Buttress, one of them broken down to its iron
-                let gone = side % 2 == 0;
-                let knock = chip([if gone { 1.0 } else { -1.0 }, 0.0, 1.0], if gone { 0.98 } else { 0.5 }, 0.5, 0.09);
-                self.bar(b, [-0.12, -1.5, 1.3], [0.12, -0.2, 1.49], &[knock]);
-                if gone {
-                    self.iron(b, &[vec3(0.085, -0.95, 1.455), vec3(0.092, -0.65, 1.462), vec3(0.088, -0.5, 1.46), vec3(0.085, -0.22, 1.455)]);
-                    self.iron(b, &[vec3(0.02, -0.52, 1.475), vec3(0.075, -0.525, 1.462), vec3(0.105, -0.53, 1.4)]);
-                }
+                // Buttress
+                let knocks = match side {
+                    0 => vec![chip([1.0, 0.0, 1.0], 1.13, 0.15, 0.028)],
+                    2 => vec![chip([-1.0, 0.0, 1.0], 0.74, 0.19, 0.03)],
+                    _ => vec![],
+                };
+                self.bar(b, [-0.12, -1.5, 1.3], [0.12, -0.2, 1.49], &knocks);
                 self.ties(b, &[(-0.95, -0.72), (-0.45, -0.72), (0.45, -0.72), (0.95, -0.72)], 1.42);
             });
         }
@@ -428,13 +427,13 @@ impl Concrete {
             }
             // Ribs below it
             for (x, half) in [(-1.41f32, 0.09f32), (0.0, 0.07), (1.41, 0.09)] {
-                let knock = chip([if x > 0.0 { -1.0 } else { 1.0 }, -1.0, 0.0], 2.3 + x, 0.6, 0.06);
-                self.bar(b, [x - half, -0.17, -l + 0.1], [x + half, under + 0.004, l - 0.1], &[knock]);
+                let knock = [chip([1.0, -1.0, 0.0], 2.9 + x, 0.15, 0.024)];
+                self.bar(b, [x - half, -0.17, -l + 0.1], [x + half, under + 0.004, l - 0.1], if x > 0.0 { &[] } else { &knock });
             }
             self.bar(b, [-1.32, -0.12, -0.07], [1.32, under + 0.004, 0.07], &[]);
         });
         // Beam along the low edge, closes the gap above the wall
-        self.bar(b, [-1.5, -0.14, 1.37], [1.5, 0.08, 1.47], &[chip([0.0, -1.0, 1.0], 2.1, 0.5, 0.05)]);
+        self.bar(b, [-1.5, -0.14, 1.37], [1.5, 0.08, 1.47], &[chip([0.0, -1.0, 1.0], 2.74, 0.16, 0.024)]);
     }
 
     fn stairs(&self, b: &mut B) {
@@ -449,40 +448,34 @@ impl Concrete {
             quad(b, [vec3(-x, y - 0.3, z - 0.006), vec3(x, y - 0.3, z - 0.006), vec3(x, y - 0.05, z - 0.006), vec3(-x, y - 0.05, z - 0.006)], |p| vec2(p.x / MODULE + shift, JOINT + JOINTS * 3.0 + 0.01 + (y - p.y) / MODULE));
             b.mat_id(self.floor);
             quad(b, [vec3(-x, y - 0.004, z - 0.05), vec3(x, y - 0.004, z - 0.05), vec3(x, y - 0.004, z - 0.3), vec3(-x, y - 0.004, z - 0.3)], |p| vec2(p.x / MODULE + shift, p.z / MODULE + shift));
-            // Nosing, broken where people step
-            let knocks = [chip([0.0, 1.0, 1.0], b.rng.range(0.7, 2.1), b.rng.range(0.3, 0.8), b.rng.range(0.025, 0.05))];
-            self.bar(b, [-half, y - 0.06, z - 0.07], [half, y, z], if i % 3 == 2 { &[] } else { &knocks });
+            // Nosing, some of them chipped
+            let knocks = [chip([0.0, 1.0, 1.0], b.rng.range(0.1, 2.7), b.rng.range(0.09, 0.22), b.rng.range(0.016, 0.026))];
+            self.bar(b, [-half, y - 0.06, z - 0.07], [half, y, z], if [0, 1, 4, 6, 9].contains(&i) { &knocks } else { &[] });
         }
     }
 
     fn pillar(&self, b: &mut B) {
         self.bar(b, [-0.15, 0.0, -0.15], [0.15, 0.2, 0.15], &[]);
         self.bar(b, [-0.15, 2.74, -0.15], [0.15, 2.9, 0.15], &[]);
-        let knocks = [chip([1.0, 0.0, 1.0], 1.25, 0.8, 0.12), chip([-1.0, 0.0, -1.0], 0.6, 0.6, 0.1)];
+        // Feet and carts have been at it, nothing above the knee
+        let knocks = [chip([1.0, 0.0, 1.0], 0.16, 0.22, 0.028), chip([-1.0, 0.0, -1.0], 0.41, 0.14, 0.02)];
         self.bar(b, [-0.13, 0.19, -0.13], [0.13, 2.75, 0.13], &knocks);
-        for (s, y0, y1) in [(1.0f32, 1.0f32, 1.85f32), (-1.0, 0.5, 1.1)] {
-            let m = (y0 + y1) * 0.5;
-            self.iron(b, &[vec3(s * 0.085, y0, s * 0.085), vec3(s * 0.093, m, s * 0.09), vec3(s * 0.085, y1, s * 0.085)]);
-            let y = m + 0.09 * s;
-            self.iron(b, &[vec3(s * 0.02, y, s * 0.1), vec3(s * 0.092, y, s * 0.098), vec3(s * 0.098, y, s * 0.02)]);
-        }
     }
 
     fn fence(&self, b: &mut B) {
         for s in [-1.0f32, 1.0] {
-            let knocks = [chip([-s, 0.0, 1.0], 0.8 + 0.4 * s, 0.4, 0.05), chip([-s, 0.0, -1.0], 1.45, 0.3, 0.05)];
+            let knocks = if s > 0.0 { [chip([-s, 0.0, 1.0], 0.27, 0.16, 0.022)] } else { [chip([-s, 0.0, -1.0], 1.57, 0.16, 0.024)] };
             self.bar(b, [s * 1.42 - 0.08, 0.0, -0.06], [s * 1.42 + 0.08, 1.6, 0.06], &knocks);
         }
-        // Slabs let into the posts one above the other, the top one broken
+        // Slabs let into the posts one above the other, the top one chipped
         for i in 0..4 {
             let y = 0.012 + 0.385 * i as f32;
             let knocks = match i {
-                3 => vec![chip([0.0, 1.0, 1.0], 1.9, 0.6, 0.036), chip([0.0, 1.0, -1.0], 1.75, 0.5, 0.036)],
+                3 => vec![chip([0.0, 1.0, 1.0], 2.47, 0.17, 0.022), chip([0.0, 1.0, -1.0], 0.38, 0.13, 0.018)],
                 _ => vec![],
             };
             let lean = b.rng.range(-0.004, 0.004);
             self.cast(b, self.wall, [-1.36, y, -0.04 + lean], [1.36, y + 0.377, 0.04 + lean], &knocks);
         }
-        self.iron(b, &[vec3(0.15, 1.52, 0.0), vec3(0.35, 1.555, 0.005), vec3(0.55, 1.548, 0.008), vec3(0.78, 1.51, 0.0)]);
     }
 }
