@@ -722,14 +722,15 @@ fn shut_lids_hide_the_eyes() {
         let first = |mesh: &crate::mb::MeshData, from: glam::Vec3| crate::body::hit(mesh, from, glam::Vec3::Z).map(|p| p.z);
         let (white, iris) = (posed("eyes_white", 0.0), posed("1_iris", 0.0));
         let lights: Vec<glam::Vec3> = (0..white.pos.len()).filter(|&i| white.paint.get(i).is_some_and(|p| p.x == 0.0)).map(|i| white.pos[i]).collect();
-        for degrees in [8.0, 14.0, 20.0, chars::BLINK] {
+        let shut = chars::BLINK[usize::from(m.name.starts_with("char_woman_"))];
+        for degrees in [8.0, 14.0, 20.0, 28.0, shut] {
             let skin = posed("skin_head_", degrees);
             for p in &lights {
                 let lid = first(&skin, p.with_z(p.z - 0.05));
                 assert!(lid.is_none_or(|z| z < p.z || z > p.z + 0.003), "{}: lids at {degrees}, a light at {p}, the lid at {lid:?}", m.name);
             }
         }
-        let skin = posed("skin_head_", chars::BLINK);
+        let skin = posed("skin_head_", shut);
         let (mut seen, mut corners) = (0, 0);
         for lid in ["lid_l", "lid_r"] {
             let c = glam::Vec3::from(s.world(&s.bind())[s.find(lid)].translation);

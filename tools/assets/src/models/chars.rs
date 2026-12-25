@@ -646,8 +646,13 @@ fn made_trousers(b: &mut B, woman: bool) {
     b.mat_id(c.mat).add_raw(c.trousers.clone());
 }
 
-/// How far the game turns the upper lids to shut them, in a blink and on the dead (`face` in person.c), in degrees.
-pub const BLINK: f32 = 28.0;
+/// How far the game turns the upper lids to shut them, in a blink and on the dead (`face` in person.c), in degrees:
+/// his, and hers, whose eyes are wider.
+pub const BLINK: [f32; 2] = [28.0, 35.0];
+
+pub fn blink(h: &Human) -> f32 {
+    BLINK[usize::from(h.skeleton.name == "biped_woman")]
+}
 
 /// The most that upper lids rest lower than MakeHuman has them, in degrees: a millimetre at the rim. What a face
 /// needs beyond that is left open as a slit when the game shuts its lids.
@@ -697,7 +702,8 @@ pub fn lid_rest(h: &Human) -> f32 {
     let eyes: Vec<Vec<(Vec3, f32)>> = lids(h).iter().map(|&(_, c)| ball(c)).collect();
     let seen = |more: f32| {
         let mut shut = skin.clone();
-        lower_lids(h, &mut shut, BLINK + more);
+        // Hers at his angle, too, though the game turns them farther: so her lids rest where they were judged
+        lower_lids(h, &mut shut, BLINK[0] + more);
         let of = |(&(_, c), eye): (&(u8, Vec3), &Vec<(Vec3, f32)>)| {
             let lid = around(&shut, c);
             eye.iter().filter(|(from, ball)| body::hit(&lid, *from, Vec3::Z).is_none_or(|p| *ball < p.z - 0.00005)).count()
@@ -723,7 +729,7 @@ fn glints(h: &Human, balls: &MeshData, shell: &MeshData) -> MeshData {
     let mut out = MeshData::default();
     // The lids on their way down, every two degrees: the shell stands out of the eyeball, and on some faces the
     // light on it came through the lid that slides over it
-    let (skin, most) = (h.head().0, BLINK + lid_rest(h) + 2.0);
+    let (skin, most) = (h.head().0, blink(h) + lid_rest(h) + 2.0);
     let ways: Vec<MeshData> = (1..=(most / 2.0) as usize).map(|k| {
         let mut m = skin.clone();
         lower_lids(h, &mut m, k as f32 * 2.0);
