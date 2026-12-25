@@ -874,7 +874,9 @@ fn the_coat_and_its_looks_are_what_they_say() {
             let s = &set().skeletons[m.skeleton.expect("a coat has bones")];
             let on_skirt = |v: &cooker::scene::Skin| v.bones.iter().zip(v.weights).filter(|b| s.bones[usize::from(*b.0)].name.starts_with("skirt_")).map(|b| u32::from(b.1)).sum::<u32>() > 127;
             let hangs = mesh.skin.iter().filter(|v| on_skirt(v)).count();
-            assert!(hangs * 5 > mesh.pos.len(), "{}: {hangs} of {} points hang on the skirt's bones", m.name, mesh.pos.len());
+            // A coat of its own figure is shorter and has a built collar and cuffs, whose points do not hang there
+            let share = if itself { 8 } else { 5 };
+            assert!(hangs * share > mesh.pos.len(), "{}: {hangs} of {} points hang on the skirt's bones", m.name, mesh.pos.len());
         }
         let (body, legs, coat) = (model(who).triangles(), model(jeans).triangles(), model(&format!("wear_coat{sex}")).triangles());
         println!("{who}: {body} triangles, {jeans} {legs}, wear_coat{sex} {coat} (made: {made}), together {}", body + legs + coat);
