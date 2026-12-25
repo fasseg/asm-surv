@@ -129,6 +129,16 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "battery_large" if made("battery_large") => battery_large_made(b),
         "battery_large" => battery_large(b),
         "lamp_oil" => lamp_oil(b),
+        "lamp_wall" if made("lamp_wall") => {
+            b.at(t(0.0, 0.1, 0.0) * ry(180.0), |b| {
+                b.scan_fit("lamp_wall", &[], 2700, rz(90.0), vec3(0.0, 0.0, -0.021), vec3(0.15, 0.1, 0.079));
+                // The lit glass lies over the made one, behind the bars
+                b.mat("glow_white").loft(&[(-0.012f32, 1.0f32), (-0.002, 0.99), (0.01, 0.93), (0.019, 0.8), (0.025, 0.6), (0.029, 0.3)].map(|(z, k)| (0..20).map(|i| {
+                    let a = i as f32 / 20.0 * TAU;
+                    vec3(0.011 + a.cos() * 0.0945 * k, a.sin() * 0.073 * k, z)
+                }).collect::<Vec<_>>()), true, true, 60.0);
+            });
+        }
         "lamp_wall" => lamp_wall(b),
         "flood_light" => flood_light(b),
         "heater" if made("heater") => heater_made(b),
