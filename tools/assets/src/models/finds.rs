@@ -154,6 +154,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
                 });
             }
         }
+        "bearing" if made(name) => heap(b, name, 0.0, vec3(0.05, 0.022, 0.05)),
         "bearing" => {
             for (p, s, tilt) in [(vec3(-0.012, 0.011, 0.0), 1.0f32, 0.0f32), (vec3(0.042, 0.03, 0.012), 0.72, 68.0)] {
                 b.at(t(p.x, p.y, p.z) * rz(tilt) * glam::Affine3A::from_scale(Vec3::splat(s)), |b| {
