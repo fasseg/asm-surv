@@ -117,6 +117,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             b.scan_in("portable_generator", &[], 5200, ry(0.0), vec3(0.0, 0.56, 0.0), vec3(0.68, 0.5, 0.45));
             b.mat("planks").bx([-0.66, 0.0, -0.42], [0.66, 0.06, -0.14], 0.01).bx([-0.66, 0.0, 0.14], [0.66, 0.06, 0.42], 0.01);
         }
+        "reactor" if made("reactor") => reactor_made(b),
         "reactor" => reactor(b),
         "battery" if made("battery") => battery_made(b),
         "battery" => battery(b),
@@ -147,6 +148,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
         "air_filter" => air_filter(b),
         "turret_gun" if made("turret_gun") => turret_gun_made(b),
         "turret_gun" => turret(b, false),
+        "turret_laser" if made("turret_laser") => turret_laser_made(b),
         "turret_laser" => turret(b, true),
         "chest_wood" if made("chest_wood") => {
             b.scan_fit("chest_wood", &[], 5000, ry(0.0), vec3(0.0, 0.34, 0.0), vec3(0.5, 0.34, 0.31));
@@ -1516,6 +1518,25 @@ fn wind_turbine(b: &mut B) {
     hoses(b, "rubber", &[&[vec3(0.06, 1.0, 0.1), vec3(0.14, 0.6, 0.14), vec3(0.13, 0.2, 0.2), vec3(0.3, 0.13, 0.3)]], 0.01);
 }
 
+/// Vessel, coils, solenoid and pipes are made; the foot plate, both glowing rings, the control post and the warning sign are added.
+fn reactor_made(b: &mut B) {
+    b.mat("composite_dark").lathe(&[(1.18, 0.0), (1.18, 0.05), (1.15, 0.08), (0.0, 0.08)], 40, TAU).bx([-0.3, 0.0, 0.9], [0.3, 0.07, 1.22], 0.01);
+    b.scan_fit("reactor", &[], 12500, Affine3A::IDENTITY, vec3(0.0, 1.345, 0.0), vec3(1.08, 1.275, 1.08));
+    // Along the seam of the vessel, behind the coils, and on the cap
+    b.mat("glow_purple").torus(vec3(0.0, 0.775, 0.0), Vec3::Y, 0.945, 0.016, 48, 6);
+    b.mat("glow_blue").lathe(&[(0.41, 2.55), (0.41, 2.6)], 32, TAU);
+    b.mat("composite_white").lathe(&[(0.41, 2.6), (0.36, 2.625), (0.2, 2.64), (0.0, 2.645)], 32, TAU);
+    b.at(t(0.0, 0.07, 1.1), |b| {
+        b.mat("composite_white").bx([-0.26, 0.0, -0.07], [0.26, 0.74, 0.09], 0.025);
+        monitor(b, t(0.0, 0.54, 0.105), 0.16, 0.1, 1, "composite_dark");
+        buttons(b, t(0.0, 0.3, 0.09), 7, 2, 0.05);
+    });
+    b.at(t(0.506, 0.19, 1.016) * ry(26.5), |b| {
+        b.mat("steel_dark").cube(vec3(0.0, 0.0, -0.006), vec3(0.1, 0.11, 0.005), 0.002);
+        sign(b, Affine3A::IDENTITY, 0.095, 0.095, "radiation");
+    });
+}
+
 fn reactor(b: &mut B) {
     b.mat("composite_dark").lathe(&[(1.18, 0.0), (1.18, 0.12), (1.08, 0.18), (0.0, 0.18)], 40, TAU);
     // Torus vessel with coils and a glowing gap
@@ -1958,6 +1979,19 @@ fn turret_gun_made(b: &mut B) {
     b.mat("glow_green").sphere(vec3(0.045, 1.14, 0.029), Vec3::splat(0.008), 8);
     b.mat("steel_dark").cyl(vec3(0.02, 1.16, 0.15), vec3(0.02, 1.35, 0.17), 0.003, 0.002, 5);
     hazard_strip(b, t(0.1, 0.88, 0.4205), 0.045, 0.018);
+}
+
+/// Stand and laser head are made; muzzle, side strips, the eye with its lamp, the antenna and the hazard strip are added.
+fn turret_laser_made(b: &mut B) {
+    // The head stands a little askew on its stand
+    b.scan_fit("turret_laser", &[], 7900, ry(172.3), vec3(0.0, 0.55, 0.0), vec3(0.39, 0.55, 0.445));
+    b.mat("glow_red").cyl(vec3(0.014, 0.942, -0.38), vec3(0.014, 0.942, -0.406), 0.03, 0.027, 16);
+    b.bx([-0.075, 0.965, 0.03], [-0.0695, 0.98, 0.31], 0.0).bx([0.104, 0.965, 0.03], [0.1095, 0.98, 0.31], 0.0);
+    b.mat("composite_dark").bx([-0.036, 1.05, -0.02], [0.064, 1.16, 0.15], 0.012);
+    b.mat("lens").cyl(vec3(0.002, 1.115, -0.02), vec3(0.002, 1.115, -0.04), 0.027, 0.024, 14);
+    b.mat("glow_blue").sphere(vec3(0.046, 1.135, -0.022), Vec3::splat(0.008), 8);
+    b.mat("composite_dark").cyl(vec3(0.03, 1.16, 0.1), vec3(0.03, 1.35, 0.12), 0.003, 0.002, 5);
+    hazard_strip(b, t(0.014, 0.856, 0.368), 0.045, 0.018);
 }
 
 fn turret(b: &mut B, laser: bool) {
