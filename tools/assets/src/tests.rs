@@ -1331,6 +1331,23 @@ fn the_straps_of_the_hazmat_suit_lie_on_it() {
     }
 }
 
+/// Straps, belts and bands (`ribbon` in wear.rs) show their outer side: inside out one sees their back through them,
+/// lit from the wrong side. A closed shape whose faces look outwards has a volume above nothing.
+#[test]
+fn straps_are_not_inside_out() {
+    ready();
+    for name in ["wear_backpack_small", "wear_backpack_large", "wear_jetpack_frame", "wear_trousers"] {
+        let mut b = crate::mb::B::new(name);
+        assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, name));
+        let strap = if name == "wear_trousers" { "leather_dark" } else if name == "wear_jetpack_frame" { "canvas_grey" } else { "leather" };
+        for p in b.finish(name).parts.iter().filter(|p| p.bone.is_none() && Mat::get(p.mat).name == strap) {
+            let inside: f32 = p.mesh.idx.as_chunks::<3>().0.iter().map(|t| { let [a, b, c] = t.map(|i| p.mesh.pos[i as usize]); a.dot(b.cross(c)) / 6.0 }).sum();
+            println!("{name}: {:.0} cm3 of straps", inside * 1e6);
+            assert!(inside > 0.0, "{name}: its straps are inside out");
+        }
+    }
+}
+
 /// The exosuit (assets/MADE.md), for him and for her: with both figures in the made set it is cut out of them, one
 /// draw of the figure and one of its lights, one-sided and within its triangles. Plates are hard: they hang on one
 /// bone. It lies no deeper on the back than the hand-built one, which packs cover. Without the files, or with one of

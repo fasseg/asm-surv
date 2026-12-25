@@ -828,7 +828,8 @@ fn ribbon(path: &[Vec3], centre: impl Fn(Vec3) -> Vec3, width: f32, thick: f32) 
             let out = (path[i] - centre(path[i])).reject_from(d).normalize_or(Vec3::Y);
             let side = d.cross(out) * width * 0.5;
             let p = path[i];
-            vec![p - side, p + side, p + side + out * thick, p - side + out * thick]
+            // This way round its faces look outwards
+            vec![p - side, p - side + out * thick, p + side + out * thick, p + side]
         })
         .collect();
     loft_mesh(&rings, true, !closed, 40.0)
