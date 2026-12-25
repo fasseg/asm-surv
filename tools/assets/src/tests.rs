@@ -1394,11 +1394,36 @@ fn the_exosuit_is_what_it_says() {
         let all = hard + hinged + bent;
         println!("{file}: {:.1} % of what is light hangs on one bone, {:.1} % hinges between two, {:.1} % bends", hard / all * 100.0, hinged / all * 100.0, bent / all * 100.0);
         joints.iter().filter(|j| *j.1 > all * 0.005).for_each(|(name, area)| println!("  {file}: {:.1} % between {name}", area / all * 100.0));
-        if hard <= (hard + bent) * 0.9 || hinged >= all * 0.12 {
+        if hard <= (hard + bent) * 0.9 || hinged >= all * 0.04 {
             wrong.push(format!("{file}: its plates bend"));
         }
-        // Our own shins are drawn under it: nobody sees them, standing or walking
         let body = model(if file.ends_with("_w") { "char_woman_0_0" } else { "char_man_0_0" });
+        // No light of the picture is drawn out long as a joint bends
+        let blue = |uv: glam::Vec2| {
+            let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+            let i = (at(uv.y, picture.height) * picture.width as usize + at(uv.x, picture.width)) * 4;
+            i32::from(picture.pixels[i + 2]) > i32::from(picture.pixels[i]) + 60
+        };
+        let lights: Vec<[usize; 3]> = mesh.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).filter(|t| {
+            let uv = t.map(|i| mesh.uv[i]);
+            let mid = (uv[0] + uv[1] + uv[2]) / 3.0;
+            [mid, mid.lerp(uv[0], 0.7), mid.lerp(uv[1], 0.7), mid.lerp(uv[2], 0.7)].into_iter().any(blue)
+        }).collect();
+        let s = &few.skeletons[body.skeleton.expect("a player has bones")];
+        for clip in ["crouch", "crouch_walk"] {
+            let c = s.clips.iter().find(|c| c.name == clip).expect("every body has it");
+            for k in 0..4 {
+                let mut bent = mesh.clone();
+                s.deform(&mut bent, suit.bone, &c.frames[c.frames.len() * k / 4]);
+                let long = |m: &crate::mb::MeshData, t: &[usize; 3]| (0..3).map(|k| m.pos[t[k]].distance(m.pos[t[(k + 1) % 3]])).fold(0.0, f32::max);
+                let most = lights.iter().map(|t| long(&bent, t) - long(mesh, t)).fold(0.0, f32::max);
+                println!("{file}, {clip} {k}: the light that is drawn out most of {} is {:.1} mm longer", lights.len(), most * 1e3);
+                if most > 0.012 {
+                    wrong.push(format!("{file}: a light is drawn out by {:.0} mm in {clip}", most * 1e3));
+                }
+            }
+        }
+        // Our own shins are drawn under it: nobody sees them, standing or walking
         if let Some(skin) = body.parts.iter().find(|p| Mat::get(p.mat).name.starts_with(if file.ends_with("_w") { "skin_woman_" } else { "skin_man_" })) {
             let s = &few.skeletons[body.skeleton.expect("a player has bones")];
             let walk = s.clips.iter().find(|c| c.name == "walk").expect("every body walks");

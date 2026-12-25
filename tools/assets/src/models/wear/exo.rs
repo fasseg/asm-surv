@@ -297,7 +297,17 @@ pub fn made_suit(b: &mut B, h: &Human, id: &str) {
     let more = split(&mut m, 0.032, &|p| p.y < 0.045 && p.z < -0.05 && p.z > -0.22);
     super::boots::around_foot(&mut m, &crate::models::chars::bare_foot(h, woman), id);
     let light: Vec<bool> = m.uv.iter().map(|uv| plate(figure.colour(*uv))).collect();
-    let tied = fixed(h, &mut m, &light);
+    let tied = fixed(h, &mut m, &light, &lamps[..joints.len()]);
+    // A light of the picture that still lies between two bones is drawn long as they bend. The disc shines anyway
+    let long: Vec<Option<usize>> = m.idx.as_chunks::<3>().0.iter().map(|t| {
+        let mut on = [0u32; 256];
+        t.iter().map(|i| m.skin[*i as usize]).for_each(|s| (0..4).for_each(|k| on[usize::from(s.bones[k])] += u32::from(s.weights[k])));
+        let apart = on.iter().max().is_some_and(|most| *most < 700) && share(&figure, &m, t, &blue) > 0.03;
+        apart.then(|| if share(&figure, &m, t, &|c| plate(c) && !blue(c)) > 0.5 { 0 } else { 2 })
+    }).collect();
+    let streaks = long.iter().flatten().count();
+    painted(&mut m, &long, &[steel, steel, cloth]);
+    let light: Vec<bool> = m.uv.iter().map(|uv| plate(figure.colour(*uv))).collect();
     let wider = around_shin(h, &mut m, &light, &cloth);
     if !tied.is_empty() {
         // Those triangles are cloth
@@ -313,7 +323,7 @@ pub fn made_suit(b: &mut B, h: &Human, id: &str) {
         let mut of: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
         bones.iter().for_each(|b| *of.entry(b.map_or("cloth", |b| h.skeleton.bones[b].name.as_str())).or_default() += 1);
         eprintln!("{id}: places on {of:?}");
-        eprintln!("{id}: tied to plates they are no part of: {tied:.3?}");
+        eprintln!("{id}: tied to plates they are no part of: {tied:.3?}; {streaks} triangles with a light between two bones made plain");
         eprintln!("{id}: {} triangles, {own} without gloves, {} points, {turned} turned, {drawn} drawn together, {plain} made plain, {more} more in the soles, shins up to {:.0} mm wider, plates {grey:.2}, cloth {black:.2}", m.idx.len() / 3, m.pos.len(), wider * 1e3);
     }
     let mat = Mat::register(Mat { name: format!("scan_{id}"), tint: TINT[usize::from(woman)], ..Mat::get(figure.mat).clone() });
@@ -348,9 +358,11 @@ fn split(m: &mut MeshData, long: f32, there: &dyn Fn(Vec3) -> bool) -> usize {
 
 /// Thinned out, points of plates have shares of what was around them. Each plate above the boots goes back to one bone,
 /// the one most of it hangs on; where it is grown together with the plate of another bone, point by point. Gives back
-/// the places that light triangles tie to a plate they are no part of.
-fn fixed(h: &Human, m: &mut MeshData, light: &[bool]) -> Vec<Vec3> {
-    let mut tied = Vec::new();
+/// the places that light triangles tie to a plate they are no part of. What is around one of the `lamps` is of one
+/// piece, too. His knee caps go half with the thigh and half with the shin, as a knee cap does: on the shin alone they
+/// stand far off a bent knee.
+fn fixed(h: &Human, m: &mut MeshData, light: &[bool], lamps: &[(Vec3, Vec3)]) -> Vec<Vec3> {
+    let (mut tied, mut caps) = (Vec::new(), Vec::new());
     let mut ids: HashMap<[u32; 3], usize> = HashMap::new();
     let of: Vec<usize> = m.pos.iter().map(|p| { let n = ids.len(); *ids.entry(p.to_array().map(f32::to_bits)).or_insert(n) }).collect();
     let mut at = vec![Vec3::ZERO; ids.len()];
@@ -384,6 +396,12 @@ fn fixed(h: &Human, m: &mut MeshData, light: &[bool]) -> Vec<Vec3> {
             next += 1;
         }
         let most = best(&sum);
+        // His caps lie in front of the joint and above it, one of them grown together with a strut beside it
+        let cap = |p: Vec3| {
+            let d = p.with_x(p.x.abs()) - joint(h, "lower_leg_r");
+            std::ptr::eq(h, &CAST.survivor) && d.x.abs() < 0.072 && (-0.012..0.145).contains(&d.y) && d.z < -0.005
+        };
+        caps.extend(part.iter().copied().filter(|k| cap(at[*k])));
         if sum[most] > 0.7 * sum.iter().sum::<f32>() {
             // Not a place of the cloth high over the joint that a long triangle ties to the plate: as the joint bends it
             // would come through the plate in front of it
@@ -394,10 +412,23 @@ fn fixed(h: &Human, m: &mut MeshData, light: &[bool]) -> Vec<Vec3> {
             }
         }
     }
+    // At the knees alone: at the hips it would tie the thigh plate to the trunk
+    let knee = joint(h, "lower_leg_r").y;
+    for (lamp, _) in lamps.iter().filter(|l| (l.0.y - knee).abs() < 0.15) {
+        let near = |p: Vec3| p.distance(*lamp) < 0.03;
+        let mut sum = [0.0f32; 256];
+        m.skin.iter().zip(&of).filter(|p| near(at[*p.1])).for_each(|(s, _)| (0..4).for_each(|w| sum[usize::from(s.bones[w])] += f32::from(s.weights[w])));
+        (0..at.len()).filter(|k| near(at[*k])).for_each(|k| bone[k] = Some(best(&sum)));
+    }
     for (s, k) in m.skin.iter_mut().zip(&of) {
         if let Some(b) = bone[*k] {
             *s = Skin { bones: [b as u8, 0, 0, 0], weights: [255, 0, 0, 0] };
         }
+    }
+    let caps: HashSet<usize> = caps.into_iter().collect();
+    for ((s, _), p) in m.skin.iter_mut().zip(&of).zip(&m.pos).filter(|p| caps.contains(p.0.1)) {
+        let [thigh, shin] = ["upper_leg", "lower_leg"].map(|n| h.skeleton.find(&format!("{n}_{}", if p.x > 0.0 { "r" } else { "l" })) as u8);
+        *s = Skin { bones: [thigh, shin, 0, 0], weights: [128, 127, 0, 0] };
     }
     tied
 }
