@@ -5,7 +5,8 @@
 //! `relief:<hair|leather|eye>:<path under download/>:<nor|mr>`, read from the colours. Ops on colour: `#d50` removes 50 % of the
 //! saturation, `#c50` half of the contrast, `#m.3,.2,.1` scales to this linear mean, `#s1024` limits the size,
 //! `#i2` makes what is colourful twice as bright (an iris, not the white around it), `#h.3,.3,.3` paints hair in this mean colour and keeps its light and dark strands.
-//! `#t64,96,128` cuts out the square of 128 texels at (64, 96) and lays it there and back both ways, so that it repeats.
+//! `#t64,96,128` cuts out the square of 128 texels at (64, 96) and lays it there and back both ways, so that it repeats,
+//! and `#n64,96,128` does so with a normal map.
 //! `strand:<path under download/>:<base|nor|mr>` draws the strands of a picture of hair, see `strand`.
 
 use std::fs;
@@ -324,7 +325,8 @@ fn apply(image: &mut Image, op: &str) -> Option<()> {
             }
         }
         "s" => *image = shrink(image, value.parse().ok()?),
-        "t" => {
+        // A normal map laid there and back leans the other way on the way back
+        "t" | "n" => {
             let cut: Vec<u32> = value.split(',').map(|v| v.parse().ok()).collect::<Option<_>>()?;
             let [x0, y0, side]: [u32; 3] = cut.try_into().ok()?;
             if side == 0 || x0 + side > image.width || y0 + side > image.height {
@@ -332,7 +334,13 @@ fn apply(image: &mut Image, op: &str) -> Option<()> {
             }
             let back = |v: u32| if v < side { v } else { side * 2 - 1 - v };
             let texels = image.pixels.as_chunks::<4>().0;
-            let pixels = (0..side * side * 4).flat_map(|i| texels[((y0 + back(i / (side * 2))) * image.width + x0 + back(i % (side * 2))) as usize]).collect();
+            let mut pixels: Vec<u8> = (0..side * side * 4).flat_map(|i| texels[((y0 + back(i / (side * 2))) * image.width + x0 + back(i % (side * 2))) as usize]).collect();
+            if kind == "n" {
+                for (i, p) in (0..).zip(pixels.as_chunks_mut::<4>().0) {
+                    let turned = [i % (side * 2) >= side, i / (side * 2) >= side];
+                    (0..2).filter(|&k| turned[k]).for_each(|k| p[k] = 255 - p[k]);
+                }
+            }
             *image = Image { width: side * 2, height: side * 2, pixels };
         }
         _ => return None,

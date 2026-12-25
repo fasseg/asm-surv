@@ -153,6 +153,10 @@ fn styles_change_something() {
             let mut b = crate::mb::B::new(base);
             assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, base), "{base} has no old shape");
             b.finish(base)
+        } else if models::arms::own(name).is_some() {
+            // In the cloth of its own figure
+            assert_ne!(models::arms::coat_cloth(name), models::arms::coat_cloth(base), "{name} looks like {base}");
+            continue;
         } else if matches!(base, "arms_sleeve_coat" | "fold_coat") && crate::made::has("wear_coat") {
             // These follow the made coat: a dyed look is built as it is, the fur one is the old shape
             if models::arms::coat_cloth(name).is_some() {
@@ -716,7 +720,61 @@ fn own_arms_are_the_bodys() {
             }
         }
     }
+    // Garments with a figure of their own, the same way, and as wide as on him near the wrist
+    for o in models::arms::OWN.iter().filter(|o| crate::made::has(o.file)) {
+        let (worn, own) = (format!("wear_{}", o.of), format!("arms_sleeve_{}", o.of));
+        let (body, sleeve) = (shown(&worn, &format!("scan_{worn}"), &forearm, &|_, _| true), shown(&own, &format!("bake_{own}"), &forearm, &|_, _| true));
+        let cloth = Mat::get(Mat::by_name(models::arms::coat_cloth(&own).expect("its file is there")));
+        let picture = crate::tex::load(cloth.base.as_deref().expect("it has a picture")).expect("the picture is there");
+        let texels = picture.pixels.as_chunks::<4>().0;
+        let folded = texels.iter().map(|p| glam::Vec3::from([p[0], p[1], p[2]].map(|v| crate::tex::srgb_to_linear(f32::from(v) / 255.0)))).sum::<glam::Vec3>() / texels.len() as f32 * glam::Vec3::from(cloth.tint);
+        println!("{worn}: body {body:.3}, own sleeve {sleeve:.3}, folded {folded:.3}, right tint {:.3} {:.3}", body / sleeve, body / folded);
+        if crate::made::has(&format!("{}_w", o.file)) {
+            println!("{worn}: on her {:.3}", shown(&format!("{worn}_w"), &format!("scan_{}", o.file), &forearm, &|_, _| true));
+        }
+        for (what, c) in [("own sleeve", sleeve), ("folded", folded)] {
+            if !near(c, body) {
+                wrong.push(format!("{worn}, {what}: {c:.3} instead of {body:.3}"));
+            }
+        }
+        let (body, sleeve) = (off_the_skin(&worn), off_the_skin(&own));
+        println!("{worn}: mm off the skin at 0 to 14 cm above the wrist: body {body:.1?}, own sleeve {sleeve:.1?}");
+    }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// How many millimetres what he wears on his forearms stands off the skin: every 2 cm from the wrist on, the middle
+/// one of 24 directions around both arms. Less than nothing where there is none.
+fn off_the_skin(model: &str) -> [f32; 8] {
+    const WAYS: usize = 12;
+    let m = set().models.iter().find(|m| m.name == model).expect("a model");
+    let far = |meshes: &[&crate::mb::MeshData]| {
+        let mut far = [[0.0f32; WAYS * 2]; 8];
+        for mesh in meshes {
+            for t in mesh.idx.as_chunks::<3>().0 {
+                let [a, b, c] = t.map(|i| mesh.pos[i as usize]);
+                for (u, v) in (0..=6).flat_map(|i| (0..=6 - i).map(move |j| (i as f32 / 6.0, j as f32 / 6.0))) {
+                    let p = a + (b - a) * u + (c - a) * v;
+                    let map = models::arms::forearm(p.x > 0.0);
+                    let r = (p - map.0).reject_from(map.1).length();
+                    let (s, angle) = models::arms::sleeve_uv(p);
+                    if (-0.01..0.15).contains(&s) && r < 0.12 {
+                        let way = (angle / std::f32::consts::TAU * WAYS as f32).rem_euclid(WAYS as f32) as usize % WAYS + if p.x > 0.0 { WAYS } else { 0 };
+                        let at = &mut far[((s + 0.01) / 0.02) as usize][way];
+                        *at = at.max(r);
+                    }
+                }
+            }
+        }
+        far
+    };
+    let skin = chars::CAST.survivor.arm_skin(0, &|_| true);
+    let (cloth, skin) = (far(&m.parts.iter().map(|p| &p.mesh).collect::<Vec<_>>()), far(&[&skin]));
+    std::array::from_fn(|k| {
+        let mut off: Vec<f32> = cloth[k].iter().zip(&skin[k]).map(|(c, s)| (c - s) * 1000.0).collect();
+        off.sort_by(f32::total_cmp);
+        off[WAYS]
+    })
 }
 
 /// Each eye of a player has a small light on it that the game's tint of the iris does not reach: of the

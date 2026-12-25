@@ -310,6 +310,32 @@ fn fold(b: &mut B, of: &str) -> bool {
                 b.cube(Vec3::ZERO, vec3(0.03, 0.0025, 0.056), 0.002);
             });
         }
+        "coat-parka" if made("wear_coat-parka") => {
+            // Quilted, with the roll of light fur that its hood is, its thin belt and the strip over its zip
+            let cloth = super::arms::coat_cloth("fold_coat-parka").expect("its file is there");
+            let top = layers(b, cloth, 2, 0.135, 0.1, 0.0145);
+            collar(b, super::arms::light_fur(), top + 0.004, 0.058);
+            b.mat(cloth).vary().cube(vec3(-0.035, top + 0.001, 0.0), vec3(0.09, 0.0035, 0.02), 0.003);
+            for x in [-0.095f32, 0.0, 0.035] {
+                b.mat("steel_dark").cyl(vec3(x, top + 0.003, 0.0), vec3(x, top + 0.006, 0.0), 0.006, 0.0055, 12);
+            }
+            strap(b, "rubber", -0.03, top + 0.0035, 0.1, 0.022);
+            buckle(b, "steel_dark", vec3(-0.03, top + 0.0105, 0.0), 0.012);
+        }
+        "coat-fur" if made("wear_coat-fur") => {
+            let cloth = super::arms::coat_cloth("fold_coat-fur").expect("its file is there");
+            let top = layers(b, cloth, 2, 0.135, 0.1, 0.0145);
+            collar(b, cloth, top, 0.055);
+            strap(b, "leather_dark", -0.03, top, 0.1, 0.034);
+            buckle(b, "steel_dark", vec3(-0.03, top + 0.007, 0.03), 0.015);
+        }
+        "hazmat" | "hazmat-cooling" if made("wear_hazmat") => {
+            let cloth = super::arms::coat_cloth(&format!("fold_{of}")).expect("its file is there");
+            let top = layers(b, cloth, 3, 0.13, 0.1, 0.0095);
+            collar(b, cloth, top, 0.06);
+            b.mat("plastic_black").cube(vec3(-0.035, top + 0.0005, 0.0), vec3(0.09, 0.0022, 0.0075), 0.001);
+            strap(b, "rubber", -0.09, top, 0.1, 0.022);
+        }
         "coat" | "coat-rain" | "coat-parka" if made("wear_coat") => {
             // The made coat in its cloth: its dark belt, and the row of buttons down the front
             let cloth = super::arms::coat_cloth(&format!("fold_{of}")).expect("one of its looks");

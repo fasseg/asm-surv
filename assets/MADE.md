@@ -319,9 +319,20 @@ on her, the rain coat dark patches on him: their files are not in the set. What 
 The sleeves one sees of oneself (`arms_sleeve_coat`) and the folded coat (`fold_coat`) are in its cloth, too:
 `coat_cloth` in `models/arms.rs` takes a patch of 128 texels without seams and creases from his picture
 (`#t96,1152,128`) and lays it there and back. With another `wear_coat.glb` look for a new patch, and set the tints in `COAT` there until `own_arms_are_the_bodys`
-passes. There is one sleeve for him and her, in the colour of his coat; hers is lighter. For the long dust coat, the rain
-coat and the parka this is **not done yet**: with a figure of their own, sleeve and folded coat are still the short-sleeved
+passes. There is one sleeve for him and her, in the colour of his coat; hers is lighter. For the long dust coat and the rain
+coat this is **not done yet**: with a figure of their own, sleeve and folded coat are still the short-sleeved
 coat's cloth, plain or dyed, and the test leaves them out.
+
+Parka, fur coat and hazmat suit (and its cooling look) have rows of their own in `OWN` there, each chosen by its
+file: patch, tint, roughness, metal, and how wide the sleeve is and where it ends, measured on his garment (the test
+prints both). Their relief is the picture's own, cut out with `#n`, which turns the slopes round where the picture
+is laid back. With another file look for a new patch and set the row again until the test passes.
+- **Parka**: 112 texels from seam to seam of its quilting, so that the squares go on evenly. The body's cuff is a band
+  of the red cloth, so the own one is, too; only the folded one has light fur, the roll that its hood is.
+- **Fur coat**: 96 texels without a pale seam between pelts; the hairs are drawn (`own_paint`). It ends above the
+  wrist in a plain edge like the body's.
+- **Hazmat suit**: 160 texels, coloured as `made_suit` colours the picture. The glove in first person is the game's
+  `arms_gloves`, tinted dark by the client, and not the suit's own.
 
 What the figure has to look like, for this piece and the next: the same person as the made body, same height and
 stance, arms straight and well away from the body so that sleeves and trunk do not touch; the piece closed

@@ -758,6 +758,10 @@ pub fn paint(name: &str) -> Option<(Paint, u64)> {
         "arms_first_person" | "arms_bare" => Arc::new(skin_paint),
         "arms_gloves" => Arc::new(|p, n| glove_paint(p, n, false)),
         "arms_gauntlets" => Arc::new(|p, n| glove_paint(p, n, true)),
+        n if n.starts_with("arms_sleeve_") && own(n).is_some() => {
+            let o = own(n).expect("just seen");
+            Arc::new(move |p, _| own_paint(p, o))
+        }
         n if n.starts_with("arms_sleeve_") && coat_cloth(n).is_some() => {
             let oiled = n.ends_with("-rain");
             Arc::new(move |p, _| coat_paint(p, oiled))
@@ -765,7 +769,8 @@ pub fn paint(name: &str) -> Option<(Paint, u64)> {
         n if n.starts_with("arms_sleeve_") => Arc::new(sleeve_paint),
         _ => return None,
     };
-    Some((paint, 4))
+    // Apart from the others', so that they stay as they are when `own_paint` changes
+    Some((paint, if own(name).is_some() { 101 } else { 4 }))
 }
 
 /// Seams between the fingers, padded knuckles and creases.
@@ -801,13 +806,20 @@ fn glove_paint(p: Vec3, n: Vec3, padded: bool) -> Touch {
 }
 
 /// Directions around an arm: distance along it from the wrist to the elbow and angle.
-fn sleeve_uv(p: Vec3) -> (f32, f32) {
+pub fn sleeve_uv(p: Vec3) -> (f32, f32) {
     let m = &HANDS[usize::from(p.x > 0.0)];
     let dir = (m.elbow - m.wrist).normalize();
     let x = m.up.reject_from(dir).normalize();
     let y = dir.cross(x);
     let q = p - m.wrist;
     (q.dot(dir), q.dot(y).atan2(q.dot(x)))
+}
+
+/// The wrist and the direction from there to the elbow.
+#[cfg(test)]
+pub fn forearm(right: bool) -> (Vec3, Vec3) {
+    let m = &HANDS[usize::from(right)];
+    (m.wrist, (m.elbow - m.wrist).normalize())
 }
 
 /// Fine knit, plain and hardly used, with the hem sewn once around.
@@ -844,6 +856,36 @@ fn coat_paint(p: Vec3, smooth_cloth: bool) -> Touch {
     let thread = bump(around - 0.005, 0.000_6) * smooth(-0.2, 0.2, (s * TAU / 0.0036).sin()) + bump(s - COAT_HEM.1 + 0.004, 0.000_6) * smooth(-0.2, 0.2, (a * 0.05 * TAU / 0.0036).sin());
     t.height += thread * 0.000_25;
     let grime = smooth(0.05, 0.55, fbm(p * 24.0, 4, 0, 72)) * 0.18 + smooth(COAT_HEM.1 + 0.02, COAT_HEM.0, s) * 0.15;
+    t.tint *= Vec3::ONE.lerp(vec3(0.5, 0.42, 0.33), grime);
+    t
+}
+
+/// The made garments of `OWN`: what is seen from close up and their pictures are too coarse for.
+fn own_paint(p: Vec3, o: &Own) -> Touch {
+    let (s, a) = sleeve_uv(p);
+    let mut t = Touch { height: fbm(p * 55.0, 4, 0, 71) * 0.000_6, tint: Vec3::ONE, rough: 0.0 };
+    let around = (a + 2.2) * 0.05;
+    if o.of == "coat-fur" {
+        // Hairs that lie towards the hand, in tufts
+        let lie = a + 0.12 * noise(vec3(a.cos() * 3.0, a.sin() * 3.0, s * 40.0), 0, 74);
+        let hair = |fine: f32, long: f32, seed: u32| noise(vec3(lie.cos() * fine, lie.sin() * fine, s * long), 0, seed);
+        let (tuft, hairs) = (hair(14.0, 60.0, 75), hair(60.0, 130.0, 76));
+        t.height += tuft * 0.000_5 + hairs * 0.000_25;
+        t.tint *= 1.0 + 0.12 * tuft + 0.16 * hairs;
+        return t;
+    }
+    if o.of == "coat-parka" {
+        // A fine weave
+        let weave = ((around / 0.0012 * TAU).sin() * (s / 0.0012 * TAU).sin()) * 0.5 + 0.5;
+        t.height += weave * 0.000_03;
+        t.tint *= 0.97 + 0.06 * weave;
+    }
+    // The seam where the cuff begins
+    t.height -= bump(s - o.hem.1, 0.0014) * 0.000_5;
+    t.tint *= 1.0 - 0.3 * bump(s - o.hem.1, 0.0016);
+    let thread = bump(s - o.hem.1 + 0.004, 0.000_6) * smooth(-0.2, 0.2, (around * TAU / 0.0036).sin());
+    t.height += thread * 0.000_25;
+    let grime = smooth(0.05, 0.55, fbm(p * 24.0, 4, 0, 72)) * 0.12 + smooth(o.hem.0 + 0.03, o.hem.0, s) * 0.12;
     t.tint *= Vec3::ONE.lerp(vec3(0.5, 0.42, 0.33), grime);
     t
 }
@@ -950,6 +992,10 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "arms_sleeve_shirt" => sleeves(b, "cotton_plain", 0.0055, 0.0062, 1.0, CUFF, FINE),
+        n if n.starts_with("arms_sleeve_") && own(n).is_some() => {
+            let o = own(n).expect("just seen");
+            belled(b, coat_cloth(n).expect("it has a cloth"), o.gap, o.fold, o.turns, o.hem, FINE);
+        }
         // Wide and without a turned up cuff, as the made coat's are
         "arms_sleeve_coat" | "arms_sleeve_coat-rain" | "arms_sleeve_coat-parka" if crate::made::has("wear_coat") => {
             sleeves(b, coat_cloth(name).expect("one of its looks"), 0.0155, 0.0085, 0.6, COAT_HEM, FINE);
@@ -985,9 +1031,69 @@ fn jersey(woman: bool) -> &'static str {
 const COAT: [(&str, &str, [f32; 3], f32, f32); 3] =
     [("", "coat_cloth", [0.87, 0.865, 0.86], 0.91, 0.5), ("-rain", "coat_cloth_rain", [1.99, 1.34, 0.121], 0.455, 0.25), ("-parka", "coat_cloth_parka", [1.09, 0.148, 0.113], 0.91, 0.5)];
 
-/// The material for sleeves or a folded coat of this name: a patch of the made coat's picture without seams and
-/// creases, as large as on the body. None without that coat, and for the fur one, which is still hand-built.
+/// A made garment with a figure of its own, and how one sees it on oneself.
+pub struct Own {
+    /// After `arms_sleeve_` and `fold_`, and its file
+    pub of: &'static str,
+    pub file: &'static str,
+    mat: &'static str,
+    /// The patch of its picture: corner, side, points to the metre, and what else is done to the colours
+    patch: (u32, u32, u32),
+    dense: f32,
+    ops: &'static str,
+    tint: [f32; 3],
+    rough: f32,
+    metallic: f32,
+    /// The sleeve off the skin above the elbow, where it is close to the eye, and at the hand; how deep its folds are
+    /// and how many, and the hem or cuff
+    gap: (f32, f32),
+    fold: f32,
+    turns: f32,
+    hem: (f32, f32),
+}
+
+/// Sizes are those of his sleeves near the wrist, roughness and metal those of the file; the tints are what
+/// `made_suit` and `coat::Kind` give the picture, corrected until `own_arms_are_the_bodys` passes.
+pub const OWN: [Own; 4] = [
+    // Four squares of its quilting, cut in the middle between its seams
+    Own { of: "coat-parka", file: "wear_coat-parka", mat: "coat_cloth_quilted", patch: (43, 1407, 112), dense: 818.0, ops: "", tint: [1.0; 3], rough: 0.9, metallic: 0.0, gap: (0.022, 0.028), fold: 0.013, turns: 0.6, hem: (0.004, 0.044) },
+    // Plain fur without the pale seams between its pelts. All of its file is metal, which makes it as dark as it is
+    Own { of: "coat-fur", file: "wear_coat-fur", mat: "coat_cloth_fur", patch: (172, 1660, 96), dense: 778.0, ops: "", tint: [1.415, 1.33, 1.255], rough: 1.0, metallic: 1.0, gap: (0.022, 0.046), fold: 0.008, turns: 0.5, hem: (0.045, 0.055) },
+    Own { of: "hazmat", file: "wear_hazmat", mat: "coat_cloth_suit", patch: (1632, 116, 160), dense: 869.0, ops: "#i2", tint: [1.05, 0.805, 0.57], rough: 0.78, metallic: 0.09, gap: (0.0075, 0.0075), fold: 0.007, turns: 0.6, hem: (0.004, 0.02) },
+    // The same suit in grey times a pale blue
+    Own { of: "hazmat-cooling", file: "wear_hazmat", mat: "coat_cloth_cooling", patch: (1632, 116, 160), dense: 869.0, ops: "#d100", tint: [2.2, 2.325, 2.45], rough: 0.78, metallic: 0.09, gap: (0.0075, 0.0075), fold: 0.007, turns: 0.6, hem: (0.004, 0.02) },
+];
+
+/// The one of `OWN` that a sleeve or a folded piece of this name is, if its file is there.
+pub fn own(name: &str) -> Option<&'static Own> {
+    let of = name.strip_prefix("arms_sleeve_").or_else(|| name.strip_prefix("fold_"))?;
+    OWN.iter().find(|o| o.of == of && crate::made::has(o.file))
+}
+
+/// The light fur of the parka's hood, for the collar of the folded one.
+pub fn light_fur() -> &'static str {
+    let key = |map: &str| Some(format!("made:wear_coat-parka:{map}712,292,40"));
+    Mat::register(Mat { name: "coat_cloth_light".into(), base: key("diff#t"), normal: key("nor#n"), rough: 0.9, metallic: 0.0, tile: 80.0 / 818.0, ..Mat::default() });
+    "coat_cloth_light"
+}
+
+/// The material for sleeves or a folded coat of this name: a patch of the made garment's picture as large as on the
+/// body, for the dust coat and its dyed looks one without seams and creases. None without its file.
 pub fn coat_cloth(name: &str) -> Option<&'static str> {
+    if let Some(o) = own(name) {
+        let ((x, y, side), id) = (o.patch, o.file);
+        Mat::register(Mat {
+            name: o.mat.into(),
+            base: Some(format!("made:{id}:diff{}#t{x},{y},{side}", o.ops)),
+            normal: Some(format!("made:{id}:nor#n{x},{y},{side}")),
+            tint: o.tint,
+            rough: o.rough,
+            metallic: o.metallic,
+            tile: (side * 2) as f32 / o.dense,
+            ..Mat::default()
+        });
+        return Some(o.mat);
+    }
     let look = name.strip_prefix("arms_sleeve_coat").or_else(|| name.strip_prefix("fold_coat"))?;
     let &(look, mat, tint, rough, normal_scale) = COAT.iter().find(|c| c.0 == look && crate::made::has("wear_coat"))?;
     Mat::register(Mat {
@@ -1086,7 +1192,12 @@ fn shells(b: &mut B, mat: &str, more: impl Fn(&mut B)) {
 }
 
 /// Cloth from above the elbow to a folded cuff, with creases where it is pushed together.
-fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32), (seg, steps): (usize, usize)) {
+fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32), fine: (usize, usize)) {
+    belled(b, mat, (gap, gap), fold, turns, hem, fine);
+}
+
+/// The same, with `gap` off the skin at its upper end and at the hand.
+fn belled(b: &mut B, mat: &str, gap: (f32, f32), fold: f32, turns: f32, hem: (f32, f32), (seg, steps): (usize, usize)) {
     b.skeleton = Some(ARMS);
     b.mat(mat);
     let h = &CAST.survivor;
@@ -1147,7 +1258,7 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32
                 // Sharp crests, round valleys
                 let crease = (1.0 - noise(q + vec3(0.0, 0.0, skew + a.sin() * 0.7), 0, 83 + u32::from(right)).abs() * 1.9).max(-0.4);
                 let crease = crease * crease.abs();
-                let r = at(i, k) + gap + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * thick;
+                let r = at(i, k) + (gap.0 + (gap.1 - gap.0) * done / total) + fold * (crease * 0.9 + noise(q * 0.5, 0, 85) * 0.8) * bunch * (1.0 - cuff * 0.75) + cuff * thick;
                 path[i] + (x * a.cos() + y * a.sin()) * r
             });
             rings.push(ring.collect());
@@ -1176,6 +1287,11 @@ fn sleeves(b: &mut B, mat: &str, gap: f32, fold: f32, turns: f32, hem: (f32, f32
             // A picture, so as large as it is. The other cloths are stretched to a metre
             let tile = Mat::get(Mat::by_name(mat)).tile;
             cloth.uv.iter_mut().for_each(|uv| *uv /= tile);
+            if OWN.iter().any(|o| o.mat == mat) {
+                // Whole repeats around the arm: one would see where quilting or streaks of fur do not meet
+                let around = cloth.uv.iter().map(|uv| uv.x).fold(0.0, f32::max);
+                cloth.uv.iter_mut().for_each(|uv| uv.x *= around.round().max(1.0) / around);
+            }
         }
         let outward = (cloth.pos[0] - path[0]).dot(cloth.nrm[0]) > 0.0;
         if !outward {
