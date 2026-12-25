@@ -370,7 +370,8 @@ one-sided cloth in one draw, a material named `scan_…`. What differs:
   neck joint (a tail of hair that the 3D model invented hangs there).
 - **Holes are closed** (`Cut::mended`): what `keep` left out inside the cloth, less than a fortieth of the piece
   and with cloth all around, stays. Lacing, toggles and stains in the colour of the shirt are such holes.
-- **Rims**: none is turned in, armholes and neck are not straight cuts. `lined` gives every rim a wall 6 mm deep
+- **Rims**: none is turned in, armholes and neck are not straight cuts. What hangs there one or two triangles wide goes
+  (`without_strands`), but not in the middle, where laces and toggles are as narrow. `lined` gives every rim a wall 6 mm deep
   and behind it a lining of the vest's own triangles turned over, up to four edges from the rim, as many as the
   limit leaves.
 - **At most 4,000 triangles** with walls and lining; 3,000 are asked for the outside, and all six use the 4,000

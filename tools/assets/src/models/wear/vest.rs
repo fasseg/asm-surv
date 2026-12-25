@@ -98,23 +98,38 @@ pub fn made_vest(b: &mut B, h: &Human, id: &str) {
     lifted(h, &mut m, 0.012, 0.08);
     // No more room than that around the shoulders: lifted to 3 cm there, the rims of the armholes came out in
     // strands, and the sleeve of an arm that reaches forward came through the edge as before
-    let mut turned = 0;
-    let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
-        let [a, b, c] = t.map(|i| m.pos[i as usize]);
-        (b - a).cross(c - a).dot(t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>()) < 0.0
-    }).collect();
-    for (t, _) in m.idx.as_chunks_mut::<3>().0.iter_mut().zip(back).filter(|t| t.1) {
-        t.swap(1, 2);
-        turned += 1;
-    }
+    let turned = crate::body::one_side(&mut m);
+    // In front and behind, laces and toggles are as narrow as a strand
+    let strands = without_strands(&mut m, &|p| p.y > shoulder.y - 0.25 && p.x.abs() > 0.05);
     let outside = m.idx.len() / 3;
     lined(&mut m, THICK, MADE_VEST - outside);
     if std::env::var_os("ASSETS_COUNT").is_some() {
         let all = m.idx.len() / 3;
-        eprintln!("{id}: {all} triangles, {} of them rims and lining, {turned} turned to the outside; hem at {low:.3} m, hips at {hips:.3}", all - outside);
+        eprintln!("{id}: {all} triangles, {} of them rims and lining, {turned} turned to the outside, {strands} of strands gone; hem at {low:.3} m, hips at {hips:.3}", all - outside);
         eprintln!("{id}: shirt {shirt:.2}, trousers {legs:.2}, vest {cloth:.2}");
     }
     b.mat_id(vest_cloth(id, figure.mat)).add_raw(m);
+}
+
+/// Takes away what hangs at the rims in strands where `which` says so: cloth without a point inside it, and not
+/// beside a triangle that has one. How many triangles went.
+fn without_strands(m: &mut MeshData, which: &dyn Fn(Vec3) -> bool) -> usize {
+    let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+    let of: Vec<usize> = m.pos.iter().map(|p| {
+        let next = places.len();
+        *places.entry(p.to_array().map(f32::to_bits)).or_insert(next)
+    }).collect();
+    let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+    let edges = |t: &[u32; 3]| [(0, 1), (1, 2), (2, 0)].map(|(a, b)| { let (a, b) = (of[t[a] as usize], of[t[b] as usize]); (a.min(b), a.max(b)) });
+    let mut times: HashMap<(usize, usize), u32> = HashMap::new();
+    tris.iter().flat_map(edges).for_each(|e| *times.entry(e).or_default() += 1);
+    let mut rim = vec![false; places.len()];
+    tris.iter().flat_map(edges).filter(|e| times[e] == 1).for_each(|e| (rim[e.0], rim[e.1]) = (true, true));
+    let firm = |t: &[u32; 3]| t.iter().any(|&v| !rim[of[v as usize]]);
+    let mut held: HashMap<(usize, usize), bool> = HashMap::new();
+    tris.iter().filter(|t| firm(t)).flat_map(edges).for_each(|e| { held.insert(e, true); });
+    m.idx = tris.iter().filter(|t| firm(t) || edges(t).iter().any(|e| held.contains_key(e)) || !which(t.iter().map(|&v| m.pos[v as usize]).sum::<Vec3>() / 3.0)).flatten().copied().collect();
+    tris.len() - m.idx.len() / 3
 }
 
 /// The material of the made vest `id`, from the material `of` its file: named like a scan as the coat's is
