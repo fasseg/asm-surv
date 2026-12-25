@@ -124,7 +124,8 @@ What `beast.rs` makes of it:
   5 cycles a second, only the part of the gallop with a paw on the ground is played so fast, and the leap between is
   drawn out to 45 % of the cycle. Walk and run begin with the left hind paw, the game blends them.
 - **Attack**: the head is at its goal after 0.3 s, when the game lands the blow, and the clip is over after 1 s. Wolf
-  and boar jump up around their hind paws besides: the game shows a low animal with its jaws at the player's face.
+  and boar jump up around their hind paws besides: the game shows a low animal with its jaws at the player's face. The bear
+  rears up on its hind paws the same way (`leap` 1.6 m: 39 degrees) and stays on the ground.
 - **Threat** is the middle of `head_low`, without the way down and up.
 - **Head**: localpipe can put the head joint beside the skull (deer: half a metre, bear: 24 cm). More than 15 cm off, it
   is moved to where the skin of head and neck meet. `skull` in `KINDS` draws the line between the two by hand where the

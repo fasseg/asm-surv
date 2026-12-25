@@ -66,7 +66,7 @@ pub const KINDS: [Kind; 4] = [
         id: "char_deer", skeleton: "deer", size: Size::Back(1.11), middle: 0.03, triangles: 12_000, walk: 1.6, run: 9.0, leap: 0.0, straight: -20.0, skull: Some([vec2(1.367, -0.609), vec2(1.187, -0.81)]),
         takes: [IDLE, Take("walk", &["walk_like_horse", "walk"], ALL), Take("run", &["gallop_like_horse", "gallop"], ALL), BUTT, HIT, DIE, THREAT],
     },
-    Kind { id: "char_bear", skeleton: "bear", size: Size::Top(1.41), middle: 0.05, triangles: 14_000, walk: 1.5, run: 7.0, leap: 0.0, straight: 0.0, skull: None, takes: [IDLE, WALK, RUN, BITE, HIT, DIE, THREAT] },
+    Kind { id: "char_bear", skeleton: "bear", size: Size::Top(1.41), middle: 0.05, triangles: 14_000, walk: 1.5, run: 7.0, leap: 1.6, straight: 0.0, skull: None, takes: [IDLE, WALK, RUN, BITE, HIT, DIE, THREAT] },
 ];
 
 /// The game lands a blow this long after its clip has begun, and gives the clip about a second.
