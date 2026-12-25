@@ -2,11 +2,13 @@
 //! the whole town. The shapes are those of `ruins` and `buildings`; what is exchanged here is only the material of
 //! a part, and its uvs are scaled to the new one. A surface that is missing leaves the old material where it was.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, HashMap};
+
+use glam::{Vec2, Vec3, vec2};
 
 use crate::mats::{Mat, MatId};
-use crate::mb::{B, Part};
+use crate::mb::{B, MeshData, Part};
 use crate::surface;
 
 /// (shade, picture, metres one repeat covers, material whose dirt and worn edges it gets, tint). Shades of one
@@ -26,6 +28,10 @@ const SHADES: &[Shade] = &[
     ("concrete_old_town", "town_concrete", 3.0, "concrete", [0.7, 0.68, 0.63]),
     ("concrete_dark_town", "town_concrete", 3.0, "concrete", [0.5, 0.49, 0.47]),
     ("concrete_moss_town", "town_concrete", 3.0, "concrete", [0.46, 0.48, 0.4]),
+    // Wide level faces of the four above, see `without_line`
+    ("concrete_bare_flat_town", "town_floor", 4.0, "concrete", [1.24, 1.22, 1.17]),
+    ("concrete_old_flat_town", "town_floor", 4.0, "concrete", [0.91, 0.88, 0.82]),
+    ("concrete_dark_flat_town", "town_floor", 4.0, "concrete", [0.65, 0.64, 0.61]),
 ];
 
 /// Models built from the set.
@@ -91,6 +97,150 @@ fn storey(model: &str) -> Option<f32> {
     })
 }
 
+/// `town_concrete` has a hard line at v = 0.07, right below it dark drops. Faces keep to the part from the first to the
+/// last of these; those that are too tall for it keep below the drops too: up to twice as tall they stretch the picture,
+/// above that they run up and down it in turn.
+const CLEAR: [f32; 2] = [0.085, 1.06];
+const CALM: [f32; 2] = [0.17, 1.06];
+
+/// Triangles that hang together, with the range of their uvs and the share of their area that lies level.
+struct Island {
+    tris: Vec<[u32; 3]>,
+    lo: Vec2,
+    hi: Vec2,
+    level: f32,
+    area: f32,
+}
+
+fn islands(m: &MeshData) -> Vec<Island> {
+    fn root(of: &mut [u32], mut i: u32) -> u32 {
+        while of[i as usize] != i {
+            of[i as usize] = of[of[i as usize] as usize];
+            i = of[i as usize];
+        }
+        i
+    }
+    let mut of: Vec<u32> = (0..m.pos.len() as u32).collect();
+    // Vertices in one place with the same uv are one, whatever their normals
+    let mut same: HashMap<[i32; 5], u32> = HashMap::new();
+    for i in 0..m.pos.len() {
+        let (p, uv) = (m.pos[i], m.uv[i]);
+        let first = *same.entry([p.x, p.y, p.z, uv.x, uv.y].map(|v| (v * 2000.0).round() as i32)).or_insert(i as u32);
+        of[i] = first;
+    }
+    for t in m.idx.as_chunks::<3>().0 {
+        let a = root(&mut of, t[0]);
+        for &i in &t[1..] {
+            let b = root(&mut of, i);
+            of[b as usize] = a;
+        }
+    }
+    let mut found: BTreeMap<u32, Island> = BTreeMap::new();
+    for t in m.idx.as_chunks::<3>().0 {
+        let own = found.entry(root(&mut of, t[0])).or_insert(Island { tris: Vec::new(), lo: Vec2::INFINITY, hi: Vec2::NEG_INFINITY, level: 0.0, area: 0.0 });
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        let n = (b - a).cross(c - a);
+        own.tris.push(*t);
+        own.area += n.length();
+        own.level += n.y.abs();
+        for uv in t.map(|i| m.uv[i as usize]) {
+            (own.lo, own.hi) = (own.lo.min(uv), own.hi.max(uv));
+        }
+    }
+    found.into_values().collect()
+}
+
+/// Copies triangles, with new uvs.
+fn copy(from: &MeshData, tris: &[[u32; 3]], to: &mut MeshData, uv: impl Fn(Vec2) -> Vec2) {
+    let mut known: HashMap<u32, u32> = HashMap::new();
+    for &i in tris.as_flattened() {
+        let at = *known.entry(i).or_insert_with(|| {
+            let i = i as usize;
+            to.paint.push(from.paint.get(i).copied().unwrap_or_default());
+            to.push(from.pos[i], from.nrm[i], uv(from.uv[i]))
+        });
+        to.idx.push(at);
+    }
+}
+
+/// The same for a tall face: cut at every height of the calm part, the picture turns back there.
+fn copy_folded(from: &MeshData, own: &Island, to: &mut MeshData) {
+    type Corner = (Vec3, Vec3, Vec2, Vec3);
+    let tall = CALM[1] - CALM[0];
+    let mut known: HashMap<[i32; 7], u32> = HashMap::new();
+    for t in &own.tris {
+        let whole: [Corner; 3] = t.map(|i| {
+            let i = i as usize;
+            (from.pos[i], from.nrm[i], from.uv[i], from.paint.get(i).copied().unwrap_or_default())
+        });
+        let height = |c: &Corner| (c.2.y - own.lo.y) / tall;
+        let (lo, hi) = whole.iter().map(height).fold((f32::INFINITY, f32::NEG_INFINITY), |r, h| (r.0.min(h), r.1.max(h)));
+        for band in (lo + 1e-3).floor() as i32..(hi - 1e-3).ceil().max((lo + 1e-3).floor() + 1.0) as i32 {
+            let mut poly: Vec<Corner> = whole.to_vec();
+            // Below the upper limit and above the lower one
+            for (sign, limit) in [(1.0f32, band as f32), (-1.0, band as f32 + 1.0)] {
+                let inside = |c: &Corner| (height(c) - limit) * sign;
+                let mut out: Vec<Corner> = Vec::with_capacity(5);
+                for k in 0..poly.len() {
+                    let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                    let (x, y) = (inside(&a), inside(&b));
+                    if x >= -1e-4 {
+                        out.push(a);
+                    }
+                    if x.min(y) < -1e-4 && x.max(y) > 1e-4 {
+                        let s = x / (x - y);
+                        out.push((a.0.lerp(b.0, s), a.1.lerp(b.1, s).normalize_or(a.1), a.2.lerp(b.2, s), a.3.lerp(b.3, s)));
+                    }
+                }
+                poly = out;
+            }
+            if poly.len() < 3 {
+                continue;
+            }
+            let ids: Vec<u32> = poly
+                .iter()
+                .map(|c| {
+                    let ((p, n, uv, paint), up) = (*c, height(c) - band as f32);
+                    let key = [p.x, p.y, p.z].map(|v| (v * 2000.0).round() as i32);
+                    let look = [n.x, n.y, n.z].map(|v| (v * 100.0).round() as i32);
+                    *known.entry([key[0], key[1], key[2], look[0], look[1], look[2], band]).or_insert_with(|| {
+                        to.paint.push(paint);
+                        to.push(p, n, vec2(uv.x, CALM[0] + tall * if band % 2 == 0 { up } else { 1.0 - up }))
+                    })
+                })
+                .collect();
+            for k in 1..ids.len() - 1 {
+                to.idx.extend([ids[0], ids[k], ids[k + 1]]);
+            }
+        }
+    }
+}
+
+/// Lays the faces of a part in `town_concrete` so that the line in the picture shows on none. Wide level faces
+/// come back apart: rain does not run down on them, they take the picture of a floor.
+fn without_line(m: &mut MeshData, split: bool) -> MeshData {
+    let (mut kept, mut wide) = (MeshData::default(), MeshData::default());
+    let (room, calm) = (CLEAR[1] - CLEAR[0], CALM[1] - CALM[0]);
+    for own in islands(m) {
+        let size = own.hi - own.lo;
+        if split && own.level > own.area * 0.7 && size.max_element() > room {
+            copy(m, &own.tris, &mut wide, |uv| uv);
+        } else if size.y <= room {
+            // To the nearest place where all of it fits
+            let start = CLEAR[0] + (own.lo.y - CLEAR[0]).rem_euclid(1.0);
+            let shift = start.min(CLEAR[1] - size.y) - own.lo.y;
+            copy(m, &own.tris, &mut kept, |uv| uv + Vec2::Y * shift);
+        } else if size.y <= calm * 1.9 {
+            // A pier: the streaks only get longer
+            copy(m, &own.tris, &mut kept, |uv| vec2(uv.x, CALM[0] + (uv.y - own.lo.y) / size.y * calm));
+        } else {
+            copy_folded(m, &own, &mut kept);
+        }
+    }
+    *m = kept;
+    wide
+}
+
 /// Builds a model with `shapes` and exchanges its materials for those of the set.
 pub fn dress(b: &mut B, name: &str, shapes: fn(&mut B, &str) -> bool) -> bool {
     if !TOWN.contains(&name) {
@@ -104,18 +254,31 @@ pub fn dress(b: &mut B, name: &str, shapes: fn(&mut B, &str) -> bool) -> bool {
     let mut done: BTreeMap<(MatId, Option<u32>), Part> = BTreeMap::new();
     for mut part in own.finish(name).parts {
         let old = Mat::get(part.mat);
+        let mut level = None;
         if let Some(id) = instead(name, &old.name) {
             let new = Mat::get(id);
             let wall = ["plaster_town", "plaster_moss_town", "paint_peel_town", "paint_peel_warm_town"].contains(&new.name.as_str());
             let scale = old.tile / storey(name).filter(|_| wall).unwrap_or(new.tile);
             part.mesh.uv.iter_mut().for_each(|uv| *uv *= scale);
             part.mat = id;
+            if new.base.as_deref() == Some("surf:town_concrete:diff") {
+                // The mossy one goes with the dark one: a draw less
+                let flat = shade(&new.name.replace("_moss", "_dark").replace("_town", "_flat_town"));
+                let mut mesh = without_line(&mut part.mesh, flat.is_some());
+                if let Some(mat) = flat.filter(|_| !mesh.idx.is_empty()) {
+                    let scale = new.tile / Mat::get(mat).tile;
+                    mesh.uv.iter_mut().for_each(|uv| *uv *= scale);
+                    level = Some(Part { mat, mesh, bone: part.bone, levels: Vec::new(), sphere: None });
+                }
+            }
         }
         // Two old materials may have become one: a draw less
-        match done.entry((part.mat, part.bone)) {
-            Entry::Occupied(mut e) => e.get_mut().mesh.append(&part.mesh),
-            Entry::Vacant(e) => {
-                e.insert(part);
+        for part in [part].into_iter().chain(level).filter(|p| !p.mesh.idx.is_empty()) {
+            match done.entry((part.mat, part.bone)) {
+                Entry::Occupied(mut e) => e.get_mut().mesh.append(&part.mesh),
+                Entry::Vacant(e) => {
+                    e.insert(part);
+                }
             }
         }
     }

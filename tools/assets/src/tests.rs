@@ -580,8 +580,13 @@ fn town_keeps_its_shapes() {
     set();
     for name in crate::models::town::TOWN {
         let (new, old) = (crate::models::raw(name), crate::models::town::bare(name));
-        assert_eq!(new.triangles(), old.triangles(), "{name}");
-        assert!(new.parts.len() <= old.parts.len(), "{name} costs more draws");
+        // Tall concrete faces are cut where the picture turns back, wide level ones are parts of their own
+        assert!((old.triangles()..=old.triangles() * 51 / 50).contains(&new.triangles()), "{name}: {} triangles instead of {}", new.triangles(), old.triangles());
+        assert!(new.parts.len() <= old.parts.len() + 3, "{name} costs more draws");
+        // The line in the picture of the concrete lies at 0.07 of its height
+        for p in new.parts.iter().filter(|p| Mat::get(p.mat).base.as_deref() == Some("surf:town_concrete:diff")) {
+            assert!(p.mesh.uv.iter().all(|uv| (0.08..1.065).contains(&uv.y)), "{name}: {} shows the line", Mat::get(p.mat).name);
+        }
         let ((a, b), (c, d)) = (new.bounds(), old.bounds());
         assert!(a.distance(c) < 1e-4 && b.distance(d) < 1e-4, "{name}: {a} .. {b} instead of {c} .. {d}");
     }
