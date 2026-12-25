@@ -99,6 +99,8 @@ pub fn build_all(names: &[&str]) -> Set {
             // In the made coat's cloth each look is built as it is, and the fur one is the old shape in its style
             let (built, style) = match base {
                 "arms_sleeve_coat" | "fold_coat" if crate::made::has("wear_coat") => (*name, if arms::coat_cloth(name).is_some() { &[][..] } else { style }),
+                // With any made boots a look of the folded pair is the worn one of that look (`carried::pair`)
+                "fold_boots" if ["", "-wool", "-combat"].iter().any(|look| crate::made::has(&format!("wear_boots{look}"))) => (*name, &[][..]),
                 _ => (base, style),
             };
             let mut b = B::new(base);

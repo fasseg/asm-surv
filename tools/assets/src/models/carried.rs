@@ -367,7 +367,7 @@ fn fold(b: &mut B, of: &str) -> bool {
             let (y, turn) = if right { (0.075, 17.0) } else { (0.035, -4.0) };
             t(0.0, y, 0.0) * ry(turn) * lay
         }),
-        "boots" | "boots_sealed" | "sandals" => pair(b, of, |right| {
+        "boots" | "boots-wool" | "boots-combat" | "boots_sealed" | "sandals" => pair(b, of, |right| {
             let side = if right { 1.0 } else { -1.0 };
             let ankle = joint(&CAST.survivor, if right { "foot_r" } else { "foot_l" });
             t(side * 0.062, 0.012, 0.0) * ry(side * 4.0) * t(-ankle.x, 0.0, -ankle.z)
@@ -398,10 +398,17 @@ fn basis(along: Vec3, up: Vec3) -> Affine3A {
     Affine3A::from_mat3(Mat3::from_cols(along, up, along.cross(up)).transpose())
 }
 
-/// Both halves of a worn pair, each put to its place.
+/// Both halves of a worn pair, each put to its place. A look (`boots-wool`) is the pair that is worn in it: its own
+/// made one, or the hand-built one in its style.
 fn pair(b: &mut B, of: &str, place: impl Fn(bool) -> Affine3A) {
     let at = [place(false), place(true)];
-    for part in super::raw(&format!("wear_{of}")).parts {
+    let mut worn = super::raw(&format!("wear_{}", of.split('-').next().unwrap_or(of)));
+    if of.contains('-') {
+        worn.name = format!("wear_{of}");
+        let style = super::wear::style(&worn.name);
+        super::wear::restyle(&mut worn, style);
+    }
+    for part in worn.parts {
         b.mat_id(part.mat);
         for (right, m) in at.iter().enumerate() {
             let mut half = part.mesh.clone();

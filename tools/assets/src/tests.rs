@@ -137,7 +137,7 @@ fn styles_change_something() {
         let Some((base, _)) = name.split_once('-') else { continue };
         let style = crate::models::wear::style(&name.replacen("fold_", "wear_", 1));
         assert!(!style.is_empty(), "{name} looks like {base}");
-        let model = if base.starts_with("wpn_") || base == "wear_coat" || base == "wear_vest" || base == "wear_trousers" {
+        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots"].contains(&base) {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
             // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
             // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
@@ -150,6 +150,11 @@ fn styles_change_something() {
                 continue;
             }
             models::raw(name)
+        } else if base == "fold_boots" {
+            // The pair worn in that look, made or hand-built, has other materials than the plain one
+            let of = |name: &str| models::raw(name).parts.iter().map(|p| Mat::get(p.mat).name.clone()).collect::<Vec<_>>();
+            assert_ne!(of(name), of(base), "{name} looks like {base}");
+            continue;
         } else {
             models::raw(base)
         };
@@ -932,6 +937,62 @@ fn the_trousers_are_what_they_say() {
                 let there: Vec<&cooker::scene::Skin> = mesh.pos.iter().zip(&mesh.skin).filter(|v| v.0.y > from && v.0.y < to).map(|v| v.1).collect();
                 let held = there.iter().filter(|v| on(v, stem)).count();
                 assert!(held * 10 > there.len() * 9, "{file}: {held} of {} points between {from} and {to} m are on {stem}", there.len());
+            }
+        }
+    }
+}
+
+/// A pair of boots that has a figure in the made set is cut out of that one: both boots in one one-sided draw, at
+/// most 3,000 triangles, on the bones of foot and shin, with closed soles on the ground and shafts that reach above
+/// the made body's own boots. Any other, and all of them without the files, is the hand-built pair.
+#[test]
+fn the_boots_are_what_they_say() {
+    use glam::Vec3;
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    for look in ["", "-wool", "-combat"] {
+        for sex in ["", "_w"] {
+            let file = format!("wear_boots{look}{sex}");
+            let (m, made) = (model(&file), crate::made::has(&file));
+            let own: Vec<String> = m.parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect();
+            println!("{file}: {} triangles, {} vertices in {} draws (made: {made})", m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), m.parts.len());
+            if !made {
+                assert!(own.iter().any(|key| key.starts_with(&format!("worn:wear_boots{look}:"))), "{file}: {own:?}");
+                assert!(own.iter().all(|key| !key.starts_with("made:")), "{file}: {own:?}");
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{file}: one draw");
+            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
+            assert!(own[0].starts_with(&format!("made:{file}:diff")), "{file}: {own:?}");
+            assert!(!mat.double, "{file}: leather of two sides");
+            assert!(m.triangles() <= 3000, "{file}: {} triangles", m.triangles());
+            let s = &set().skeletons[m.skeleton.expect("boots have bones")];
+            let legs = |v: &cooker::scene::Skin| v.bones.iter().zip(v.weights).filter(|b| ["lower_leg", "foot", "toe"].iter().any(|n| s.bones[usize::from(*b.0)].name.starts_with(n))).map(|b| u32::from(b.1)).sum::<u32>();
+            assert!(mesh.skin.iter().all(|v| legs(v) > 200), "{file}: it hangs on more than feet and shins");
+            let clothes = chars::made_player(!sex.is_empty());
+            for side in [-1.0f32, 1.0] {
+                let on = |p: &&Vec3| p.x * side > 0.0;
+                let high = mesh.pos.iter().filter(on).map(|p| p.y).fold(f32::MIN, f32::max);
+                let low = mesh.pos.iter().filter(on).map(|p| p.y).fold(f32::MAX, f32::min);
+                assert!(low.abs() < 0.015, "{file}: the sole is {low} m above the ground");
+                // The trouser legs of the made body begin inside the shafts, all around: no shin shows
+                if let Some(c) = clothes {
+                    let (sum, n) = c.boots.pos.iter().filter(on).filter(|p| p.y > 0.2).fold((Vec3::ZERO, 0.0), |(s, n), p| (s + *p, n + 1.0));
+                    let middle = (sum / n).with_y(high - 0.002);
+                    for k in 0..16 {
+                        let out = glam::Quat::from_rotation_y(k as f32 / 16.0 * std::f32::consts::TAU) * Vec3::X;
+                        assert!(crate::body::hit(&c.trousers, middle, out).is_some(), "{file}: no trousers inside the rim at {high} m");
+                    }
+                }
+                // Looked at from below there is a sole over the middle of the foot, from heel to toe
+                let foot: Vec<&Vec3> = mesh.pos.iter().filter(on).filter(|p| p.y < 0.03).collect();
+                let (lo, hi) = foot.iter().fold((Vec3::MAX, Vec3::MIN), |b, p| (b.0.min(**p), b.1.max(**p)));
+                for k in 1..10 {
+                    let z = lo.z + (hi.z - lo.z) * k as f32 / 10.0;
+                    let near: Vec<f32> = foot.iter().filter(|p| (p.z - z).abs() < 0.025).map(|p| p.x).collect();
+                    let x = (near.iter().copied().fold(f32::MAX, f32::min) + near.iter().copied().fold(f32::MIN, f32::max)) * 0.5;
+                    let sole = crate::body::hit(mesh, Vec3::new(x + 0.0007, -0.5, z), Vec3::Y);
+                    assert!(sole.is_some_and(|p| p.y < 0.045), "{file}: a hole in the sole at {x:.3}, {z:.3}: {sole:?}");
+                }
             }
         }
     }

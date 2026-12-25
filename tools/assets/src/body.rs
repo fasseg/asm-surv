@@ -1409,3 +1409,101 @@ impl Figure<'_> {
     }
 }
 
+impl Figure<'_> {
+    /// Its triangles at full detail in the order of `patches`.
+    pub fn mesh(&self) -> &MeshData {
+        &self.mesh
+    }
+
+    /// What the figure has on its feet, up to the height that `top` says for the left and the right leg, in at
+    /// most `triangles`: a straight rim, and of what lies below it what `keep` takes. `keep` sees each triangle
+    /// and the whole foot with its shaft, so that it can tell a trouser leg inside a shaft from the shaft. `strange`
+    /// is a colour that nothing on these feet has.
+    pub fn below(&self, top: [f32; 2], triangles: usize, keep: &dyn Fn(&MeshData, &Patch) -> bool, strange: &(dyn Fn(Vec3) -> bool + Sync)) -> MeshData {
+        let high = |p: Vec3| top[usize::from(p.x > 0.0)];
+        let on_foot = |m: &MeshData, over: f32, t: &[u32; 3]| {
+            let p = self.patch(m, t);
+            p.region >= 3 && p.at.y < high(p.at) + over
+        };
+        let only = |m: &MeshData, which: &dyn Fn(&[u32; 3]) -> bool| {
+            let idx = m.idx.as_chunks::<3>().0.iter().filter(|t| which(t)).flatten().copied().collect();
+            crate::mb::used(&MeshData { idx, ..m.clone() })
+        };
+        // A little more than the shaft, thinned out before it is cut, so that the rim stays straight
+        let legs = only(&self.mesh, &|t| on_foot(&self.mesh, 0.04, t));
+        let piece = |target: usize| {
+            let mut m = crate::scan::simplify(&legs, target);
+            for side in [false, true] {
+                let rim = Seam { at: Vec3::Y * top[usize::from(side)], dir: Vec3::Y };
+                divide(&mut m, rim, &|m, t| (m.pos[t[0] as usize].x > 0.0) == side, false);
+            }
+            let m = only(&m, &|t| on_foot(&m, 0.0, t));
+            only(&m, &|t| keep(&m, &self.patch(&m, t)))
+        };
+        let mut target = triangles * 5 / 4;
+        let mut m = piece(target);
+        for _ in 0..5 {
+            let left = m.idx.len() / 3;
+            assert!(left > 0, "{}: nothing on its feet", self.id);
+            if left <= triangles && left >= triangles * 9 / 10 {
+                break;
+            }
+            target = target * triangles / left * 24 / 25;
+            m = piece(target);
+        }
+        // No scraps: what is of one piece with less than a fortieth of it
+        let tris = m.idx.as_chunks::<3>().0;
+        let beside = beside(&m);
+        let mut of = vec![usize::MAX; tris.len()];
+        let mut size: Vec<usize> = Vec::new();
+        for first in 0..tris.len() {
+            let mut next = vec![first];
+            while let Some(i) = next.pop() {
+                if of[i] == usize::MAX {
+                    of[i] = size.len();
+                    next.extend(&beside[i]);
+                }
+            }
+            size.push(of.iter().filter(|o| **o == size.len()).count());
+        }
+        let idx = (0..tris.len()).filter(|&i| size[of[i]] * 40 >= tris.len()).flat_map(|i| tris[i]).collect();
+        let mut m = crate::mb::used(&MeshData { idx, ..m.clone() });
+        self.own_colours(&mut m, &legs, strange);
+        m
+    }
+
+    /// Thinned out, a triangle may have its corners in two patches of the picture and shows what lies between them:
+    /// a brown wedge on a pale shaft. Such a one, and one of a `strange` colour, takes the picture of the triangle
+    /// that is nearest to it in `full`.
+    fn own_colours(&self, m: &mut MeshData, full: &MeshData, strange: &(dyn Fn(Vec3) -> bool + Sync)) {
+        // Looked at all over the triangle: a speck in a corner of it is one, too
+        let odd = |m: &MeshData, t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| m.uv[i as usize]);
+            (0..=6).flat_map(|i| (0..=6 - i).map(move |j| (i as f32 / 6.0, j as f32 / 6.0))).filter(|&(u, v)| {
+                let uv = a + (b - a) * u + (c - a) * v;
+                let at = |v: f32, n: u32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as usize;
+                let i = (at(uv.y, self.picture.height) * self.picture.width as usize + at(uv.x, self.picture.width)) * 4;
+                strange(Vec3::from([0, 1, 2].map(|k| f32::from(self.picture.pixels[i + k]) / 255.0)))
+            }).count() > 0
+        };
+        let theirs: Vec<(Patch, [u32; 3])> = full.idx.as_chunks::<3>().0.iter().filter(|t| !odd(full, t)).map(|t| (self.patch(full, t), *t)).collect();
+        let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+        let other: Vec<Option<[u32; 3]>> = tris.par_iter().map(|t| {
+            let mine = self.patch(m, t);
+            let mut near: Vec<&(Patch, [u32; 3])> = theirs.iter().collect();
+            let far = |p: &Patch| p.at.distance_squared(mine.at);
+            near.sort_by(|a, b| far(&a.0).total_cmp(&far(&b.0)));
+            near.truncate(6);
+            let like = |p: &Patch| p.colour.distance(mine.colour);
+            (odd(m, t) || near.iter().all(|n| like(&n.0) > 0.1)).then(|| near[0].1)
+        }).collect();
+        for (k, t) in other.iter().enumerate().filter_map(|(k, t)| Some((k, (*t)?))) {
+            for c in 0..3 {
+                let i = tris[k][c] as usize;
+                m.idx[3 * k + c] = m.push(m.pos[i], m.nrm[i], full.uv[t[c] as usize]);
+                m.skin.push(m.skin[i]);
+            }
+        }
+    }
+}
+

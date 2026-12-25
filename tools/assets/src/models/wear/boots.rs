@@ -1,0 +1,347 @@
+//! Boots off made figures (assets/MADE.md): both of a pair, cut where the figure's trousers go into them. Where
+//! that is, is measured as the hem of a vest is, by colour.
+
+use std::collections::{BTreeMap, HashMap};
+use std::f32::consts::TAU;
+
+use glam::Vec3;
+
+use super::{BOOTS, CAST, ON, TROUSERS, Under, Wearing, coat_cloth, joint, made_under};
+use crate::body::{Figure, Fit, Patch};
+use crate::human::Human;
+use crate::mats::{Mat, MatId};
+use crate::mb::{B, MeshData};
+
+/// The boots that can be made, by the names of their models; her figures have `_w` after them. A look that is not
+/// named here, or has no figure in the made set, is the hand-built pair in that look's materials.
+pub const MADE: [&str; 3] = ["wear_boots", "wear_boots-wool", "wear_boots-combat"];
+/// How many triangles a pair may have, the lining of its shafts counted.
+pub const MADE_BOOTS: usize = 3000;
+/// How thick a shaft is at its rim, and how far down it is lined.
+const THICK: f32 = 0.004;
+const DEEP: f32 = 0.08;
+/// How far a shaft stays off the legs of the made body: made trousers lie up to 15 mm off them and go inside.
+const ROOM: f32 = 0.02;
+/// Figures whose boots came out in another colour than was asked for: their picture times this colour. His wool was
+/// orange; this brings wool and leather near to hers.
+const DYED: [(&str, [f32; 3]); 1] = [("wear_boots-wool", [1.2, 1.5, 1.6])];
+
+/// The boots off the made figure `id`: all that hangs on feet and shins up to where the trousers begin, on the
+/// bones as a body is. The shafts end above the rim of the made body's own boots, which the game leaves out under
+/// worn ones, and are widened for the trousers that go into them.
+pub fn made_boots(b: &mut B, h: &Human, id: &str) {
+    let woman = std::ptr::eq(h, CAST.woman());
+    let under = if woman { "char_woman" } else { "char_man" };
+    let figure = Figure::seen(id, h, Fit { under: Some(under), whole: false, skirt: false });
+    let patches = figure.patches();
+    let leg = Leg::new(h);
+    let mean = |what: &str, of: &dyn Fn(&Patch) -> bool| -> Vec3 {
+        let (sum, area) = patches.iter().filter(|p| p.region >= 2 && of(p)).fold((Vec3::ZERO, 0.0), |(s, a), p| (s + p.colour * p.area, a + p.area));
+        assert!(area > 0.0, "{id}: the figure has no {what}");
+        sum / area
+    };
+    // As for a vest (`made_vest`): how light, and three times as much which hue
+    let feel = |c: Vec3| Vec3::new((c.x + c.y + c.z) / 3.0, (c.x - c.y) * 3.0, (c.y - c.z) * 3.0);
+    let apart = |a: Vec3, b: Vec3| feel(a).distance(feel(b));
+    let trousers = mean("trouser legs", &|p| (leg.knee.y - 0.1..leg.knee.y + 0.1).contains(&p.at.y));
+    let cuff = mean("shafts", &|p| (0.25..0.285).contains(&p.at.y));
+    // Up from there on each of twelve sides, on what is outside: a trouser leg inside a wide cuff is not. A side
+    // ends where it is more like the trousers. The lowest but one counts: a patch on a knee may be as dark as a boot
+    let around = figure.mesh();
+    let near = around.idx.as_chunks::<3>().0.iter().zip(&patches).filter(|(_, p)| p.region >= 2 && (0.2..leg.knee.y + 0.04).contains(&p.at.y));
+    let legs = MeshData { idx: near.flat_map(|(t, _)| *t).collect(), ..around.clone() };
+    let outer: Vec<&Patch> = patches.iter().filter(|p| p.region >= 2 && (0.24..leg.knee.y).contains(&p.at.y))
+        .filter(|p| crate::body::hit(&legs,p.at + leg.out(p.at) * 0.001, leg.out(p.at)).is_none_or(|q| q.distance(p.at) > 0.06)).collect();
+    let top = [false, true].map(|right| {
+        let mut ends: Vec<f32> = (0..12).map(|side| {
+            let mut y = 0.27;
+            while y < leg.knee.y {
+                let here = outer.iter().filter(|p| (p.at.x > 0.0) == right && (p.at.y - y - 0.005).abs() < 0.008 && (leg.turn(p.at) * 12.0) as usize == side);
+                let (sum, area) = here.fold((Vec3::ZERO, 0.0), |(s, a), p| (s + p.colour * p.area, a + p.area));
+                if area > 0.0 && apart(sum / area, trousers) < apart(sum / area, cuff) {
+                    break;
+                }
+                y += 0.005;
+            }
+            y
+        }).collect();
+        ends.sort_by(f32::total_cmp);
+        if std::env::var_os("ASSETS_COUNT").is_some() {
+            eprintln!("{id}: sides end at {ends:.3?}");
+        }
+        // A little lower, where the cuff is whole all around
+        ends[1] - 0.012
+    });
+    // Of the trousers what is seen from above, inside the cuff: it has their colour and cloth of the cuff outside it
+    let keep = |m: &MeshData, p: &Patch| {
+        let inside = p.at.y > top[usize::from(p.at.x > 0.0)] - 0.06 && apart(p.colour, trousers) < apart(p.colour, cuff);
+        !(inside && crate::body::hit(m, p.at + leg.out(p.at) * 0.001, leg.out(p.at)).is_some())
+    };
+    // His black boots have specks of trousers and skin, which lie beside them in the picture; nothing on them is red.
+    // Of the others some part is: a strap, a sole, a buckle of brass
+    let strange = |c: Vec3| id == "wear_boots-combat" && c.x - c.z > 0.12;
+    let mut m = figure.below(top, MADE_BOOTS * 4 / 5, &keep, &strange);
+    let _on = Wearing(ON.replace(TROUSERS | BOOTS));
+    let body = made_under(h);
+    let mut high = top;
+    if let Some(body) = body {
+        // The made trousers end where the made boots began: no shin may show there
+        let ends = leg.trousers_end(woman);
+        high = [0, 1].map(|s| top[s].max(ends[s] + 0.012));
+        const FROM: f32 = 0.1;
+        m.pos.iter_mut().filter(|p| p.y > FROM).for_each(|p| {
+            let s = usize::from(p.x > 0.0);
+            p.y = FROM + (p.y - FROM) * (high[s] - FROM) / (top[s] - FROM);
+        });
+        leg.widened(&mut m, body);
+        // A fold of the made trousers may still reach further: there the shaft goes over it point by point, straight
+        // out from the leg (`lifted` goes along the cloth, which a fold turns inwards)
+        ON.set(TROUSERS);
+        let cloth: Vec<Vec3> = made_under(h).map(|u| u.pos.iter().filter(|p| p.y < 0.45).copied().collect()).unwrap_or_default();
+        for p in m.pos.iter_mut().filter(|p| p.y > 0.2) {
+            let (out, far) = (leg.out(*p), leg.from_middle(*p).length());
+            let beside = |q: &&Vec3| (q.x > 0.0) == (p.x > 0.0) && (q.y - p.y).abs() < 0.015 && leg.out(**q).dot(out) > 0.97;
+            let reach = cloth.iter().filter(beside).map(|q| leg.from_middle(*q).length()).fold(0.0, f32::max);
+            *p += out * (reach + 0.007 - far).clamp(0.0, 0.04);
+        }
+        if std::env::var_os("ASSETS_COUNT").is_some() {
+            for from in [0.12, 0.16] {
+                let mut gaps = leg.gaps(&m, body, from);
+                gaps.sort_by(f32::total_cmp);
+                let at = |share: usize| gaps[(gaps.len() - 1) * share / 100] * 1000.0;
+                eprintln!("{id}: shafts stand {:.0} to {:.0} mm off the legs from {from} m up, {:.0} in the middle, a tenth under {:.0}", at(0), at(100), at(50), at(10));
+            }
+        }
+    }
+    // What shows its back after that is turned, as at the coat and the vests
+    let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
+        let [a, b, c] = t.map(|i| m.pos[i as usize]);
+        (b - a).cross(c - a).dot(t.iter().map(|&i| m.nrm[i as usize]).sum::<Vec3>()) < 0.0
+    }).collect();
+    m.idx.as_chunks_mut::<3>().0.iter_mut().zip(&back).filter(|t| *t.1).for_each(|(t, _)| t.swap(1, 2));
+    let outside = m.idx.len() / 3;
+    leg.finished(&mut m, high);
+    assert!(m.idx.len() / 3 <= MADE_BOOTS, "{id}: {} triangles", m.idx.len() / 3);
+    if std::env::var_os("ASSETS_COUNT").is_some() {
+        let turned = back.iter().filter(|b| **b).count();
+        eprintln!("{id}: {} triangles, {} of them rims and lining, {turned} turned to the outside, {} vertices", m.idx.len() / 3, m.idx.len() / 3 - outside, m.pos.len());
+        eprintln!("{id}: shafts end at {top:.3?} m on the figure, at {high:.3?} worn; cuff {cuff:.2}, trousers {trousers:.2}");
+    }
+    b.mat_id(leather(id, figure.mat)).add_raw(m);
+}
+
+/// The material of the made boots `id`, from the material `of` its file: named like a scan as the coat's is
+/// (`coat_cloth`), and dyed if it is in `DYED`.
+fn leather(id: &str, of: MatId) -> MatId {
+    let Some((_, tint)) = DYED.iter().find(|d| d.0 == id) else {
+        return coat_cloth(id, of, None);
+    };
+    Mat::register(Mat { name: format!("scan_{id}"), tint: *tint, ..Mat::get(of).clone() })
+}
+
+/// The line through ankle and knee, of the right leg; the left one is its mirror.
+struct Leg {
+    ankle: Vec3,
+    knee: Vec3,
+}
+
+/// Directions around a leg, and how high a row of them is.
+const AROUND: usize = 24;
+const STEP: f32 = 0.02;
+/// Rows from the ground to above any shaft
+const ROWS: usize = 25;
+
+/// The cell of a leg, a row and a direction in a list of all.
+fn cell(side: usize, row: usize, col: usize) -> usize {
+    (side * ROWS + row.min(ROWS - 1)) * AROUND + col % AROUND
+}
+
+impl Leg {
+    fn new(h: &Human) -> Self {
+        Self { ankle: joint(h, "foot_r"), knee: joint(h, "lower_leg_r") }
+    }
+
+    /// From the middle of the leg that a place is on, at its height.
+    fn from_middle(&self, p: Vec3) -> Vec3 {
+        let t = ((p.y - self.ankle.y) / (self.knee.y - self.ankle.y)).clamp(0.0, 1.0);
+        let mid = self.ankle.lerp(self.knee, t);
+        (p - mid.with_x(mid.x * if p.x < 0.0 { -1.0 } else { 1.0 })).with_y(0.0)
+    }
+
+    fn out(&self, p: Vec3) -> Vec3 {
+        self.from_middle(p).normalize_or(Vec3::Z)
+    }
+
+    /// Its direction as a share of the turn.
+    fn turn(&self, p: Vec3) -> f32 {
+        let d = self.from_middle(p);
+        (d.x.atan2(d.z) / TAU).rem_euclid(1.0)
+    }
+
+    /// The highest place of the lower edge of the made body's trousers, left and right.
+    fn trousers_end(&self, woman: bool) -> [f32; 2] {
+        let clothes = crate::models::chars::made_player(woman).expect("asked for before");
+        let mut low = [[f32::INFINITY; AROUND]; 2];
+        for t in clothes.trousers.idx.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| clothes.trousers.pos[i as usize]);
+            for (u, v) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.5, 0.5), (0.5, 0.0), (0.0, 0.5), (0.33, 0.33)] {
+                let p = a + (b - a) * u + (c - a) * v;
+                let at = &mut low[usize::from(p.x > 0.0)][((self.turn(p) * AROUND as f32) as usize).min(AROUND - 1)];
+                *at = at.min(p.y);
+            }
+        }
+        low.map(|l| l.into_iter().filter(|y| y.is_finite()).fold(0.0, f32::max))
+    }
+
+    /// Widens the shafts to `ROOM` off the legs under them: one measure per height and direction, evened, so that
+    /// laces and folds stay as they are. Nothing below the ankle, all of it 4 cm above.
+    fn widened(&self, m: &mut MeshData, under: &Under) {
+        let legs = self.legs(under);
+        let around = |grid: &[f32], i: usize| -> [f32; 9] {
+            let (s, r, c) = (i / AROUND / ROWS, i / AROUND % ROWS, i % AROUND);
+            std::array::from_fn(|k| grid[cell(s, (r + k / 3).saturating_sub(1), c + AROUND + k % 3 - 1)])
+        };
+        // Evened it is too little in some places: what is left there comes with the next round
+        let shaft = self.shaft(m);
+        let mut by = vec![0.0f32; legs.len()];
+        for _ in 0..5 {
+            let mut need: Vec<f32> = (0..by.len()).map(|i| if legs[i] > 0.0 { (legs[i] + ROOM + 0.003 - shaft[i] - by[i]).max(0.0) } else { 0.0 }).collect();
+            for _ in 0..2 {
+                need = (0..need.len()).map(|i| around(&need, i).iter().sum::<f32>() / 9.0).collect();
+            }
+            by.iter_mut().zip(need).for_each(|(by, need)| *by += need);
+        }
+        self.moved_out(m, &by);
+    }
+
+    /// Moves every point out from its leg by what `need` says for its cell, between the middles of the cells.
+    fn moved_out(&self, m: &mut MeshData, need: &[f32]) {
+        for p in &mut m.pos {
+            let (s, r, c) = self.place(*p);
+            let (r, c) = ((r - 0.5).max(0.0), c - 0.5 + AROUND as f32);
+            let (r0, c0, fr, fc) = (r as usize, c as usize, r.fract(), c.fract());
+            let row = |r: usize| need[cell(s, r, c0)] * (1.0 - fc) + need[cell(s, r, c0 + 1)] * fc;
+            // Over the instep it begins higher: that lies level, and pushed forward it would fold over
+            let before = (-self.from_middle(*p).z).max(0.0) * 0.6;
+            let up = ((p.y - self.ankle.y - before) / 0.06).clamp(0.0, 1.0);
+            *p += self.out(*p) * (row(r0) * (1.0 - fr) + row(r0 + 1) * fr) * up * up * (3.0 - 2.0 * up);
+        }
+    }
+
+    /// Left or right leg, row and direction, both as fractions of cells.
+    fn place(&self, p: Vec3) -> (usize, f32, f32) {
+        (usize::from(p.x > 0.0), (p.y / STEP).max(0.0), self.turn(p) * AROUND as f32)
+    }
+
+    /// How far the legs of the made body reach, cell by cell.
+    fn legs(&self, under: &Under) -> Vec<f32> {
+        let mut legs = vec![0.0f32; 2 * ROWS * AROUND];
+        for p in under.pos.iter().filter(|p| p.y > 0.0 && p.y < 0.5 - STEP) {
+            let (s, r, c) = self.place(*p);
+            let at = &mut legs[cell(s, r as usize, c as usize)];
+            *at = at.max(self.from_middle(*p).length());
+        }
+        legs
+    }
+
+    /// How far away the wall of the shafts is, cell by cell: a strap or a lace on it is no room inside.
+    fn shaft(&self, m: &MeshData) -> Vec<f32> {
+        let mut shaft: Vec<Vec<f32>> = vec![Vec::new(); 2 * ROWS * AROUND];
+        for t in m.idx.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| m.pos[i as usize]);
+            for i in 0..=4 {
+                for j in 0..=4 - i {
+                    let p = a + (b - a) * (i as f32 / 4.0) + (c - a) * (j as f32 / 4.0);
+                    let (s, r, c) = self.place(p);
+                    shaft[cell(s, r as usize, c as usize)].push(self.from_middle(p).length());
+                }
+            }
+        }
+        shaft.iter_mut().map(|far| {
+            far.sort_by(f32::total_cmp);
+            far.get(far.len() / 6).copied().unwrap_or(f32::INFINITY)
+        }).collect()
+    }
+
+    /// How far the shafts stand off the legs, cell by cell from the height `from` up to their rims.
+    fn gaps(&self, m: &MeshData, under: &Under, from: f32) -> Vec<f32> {
+        let (legs, shaft) = (self.legs(under), self.shaft(m));
+        let high = |i: usize| (i / AROUND % ROWS) as f32 * STEP >= from;
+        (0..legs.len()).filter(|&i| high(i) && legs[i] > 0.0 && shaft[i].is_finite()).map(|i| shaft[i] - legs[i]).collect()
+    }
+
+    /// Closes the small holes that the figure has, and gives each shaft at its rim, `high` on the left and the
+    /// right, a wall and a lining down into it that ends in a floor: one looks into it from above, past the leg.
+    fn finished(&self, m: &mut MeshData, high: [f32; 2]) {
+        let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+        let of: Vec<usize> = m.pos.iter().map(|p| {
+            let next = places.len();
+            *places.entry(p.to_array().map(f32::to_bits)).or_insert(next)
+        }).collect();
+        let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+        let mut times: HashMap<(usize, usize), u32> = HashMap::new();
+        let pair = |a: u32, b: u32| (of[a as usize].min(of[b as usize]), of[a as usize].max(of[b as usize]));
+        tris.iter().flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]).for_each(|(a, b)| *times.entry(pair(a, b)).or_default() += 1);
+        // Every open edge with the third corner of its triangle
+        let open: Vec<[u32; 3]> = tris.iter().flat_map(|t| [[t[0], t[1], t[2]], [t[1], t[2], t[0]], [t[2], t[0], t[1]]]).filter(|e| times[&pair(e[0], e[1])] == 1).collect();
+        let at_rim = |m: &MeshData, v: u32| { let p = m.pos[v as usize]; (p.y - high[usize::from(p.x > 0.0)]).abs() < 1e-3 };
+        let (rim, holes): (Vec<[u32; 3]>, Vec<[u32; 3]>) = open.into_iter().partition(|e| at_rim(m, e[0]) && at_rim(m, e[1]));
+        // Around each hole, from edge to edge
+        let mut next: BTreeMap<usize, Vec<[u32; 3]>> = BTreeMap::new();
+        holes.iter().for_each(|e| next.entry(of[e[0] as usize]).or_default().push(*e));
+        while let Some(start) = next.iter().find(|n| !n.1.is_empty()).map(|n| *n.0) {
+            let (mut ring, mut at) = (Vec::new(), start);
+            while let Some(e) = next.get_mut(&at).and_then(Vec::pop) {
+                at = of[e[1] as usize];
+                ring.push(e);
+                if at == start {
+                    break;
+                }
+            }
+            let mid = ring.iter().map(|e| m.pos[e[0] as usize]).sum::<Vec3>() / ring.len() as f32;
+            let wide = ring.iter().map(|e| m.pos[e[0] as usize].distance(mid)).fold(0.0, f32::max);
+            if at != start || ring.len() < 3 || ring.len() > 24 || wide > 0.05 {
+                continue;
+            }
+            // Its first corner to all others: no new point needs a place in the picture
+            for e in &ring[1..ring.len() - 1] {
+                m.idx.extend([e[1], e[0], ring[0][0]]);
+            }
+        }
+        let shell = m.clone();
+        let mut inner: HashMap<u32, [u32; 3]> = HashMap::new();
+        let floor: [Vec3; 2] = [0, 1].map(|s| {
+            let of: Vec<Vec3> = rim.iter().map(|e| m.pos[e[0] as usize]).filter(|p| usize::from(p.x > 0.0) == s).collect();
+            (of.iter().sum::<Vec3>() / of.len().max(1) as f32).with_y(high[s] - DEEP)
+        });
+        // Lined with one piece of the cuff's picture, there and back around the leg: beside the rim lie seams of it
+        let near_rim = |t: &&[u32; 3]| t.iter().all(|&v| { let p = m.pos[v as usize]; (0.0..0.05).contains(&(high[usize::from(p.x > 0.0)] - p.y)) });
+        let size = |t: &&[u32; 3]| { let [a, b, c] = t.map(|i| m.uv[i as usize]); (b - a).perp_dot(c - a).abs() };
+        let Some(cloth) = tris.iter().filter(near_rim).max_by(|a, b| size(a).total_cmp(&size(b))).map(|t| t.map(|i| m.uv[i as usize])) else { return };
+        let lining = |leg: &Self, p: Vec3, down: f32| {
+            let along = 1.0 - (leg.turn(p) * 8.0 % 2.0 - 1.0).abs();
+            cloth[0].lerp(cloth[1], 0.1 + 0.8 * along).lerp(cloth[2], 0.05 + 0.75 * down)
+        };
+        for &[a, b, _] in &rim {
+            let [[a0, a1, a2], [b0, b1, b2]] = [a, b].map(|v| {
+                *inner.entry(v).or_insert_with(|| {
+                    let k = v as usize;
+                    let (p, skin) = (m.pos[k], m.skin[k]);
+                    let [uv, uv_down] = [0.0, 1.0].map(|down| lining(self, p, down));
+                    let mid = floor[usize::from(p.x > 0.0)];
+                    let out = (p - mid).with_y(0.0).normalize_or(Vec3::Z);
+                    // Down there as near to the shaft as at the rim, however narrow it is
+                    let low = crate::body::hit(&shell, mid, out).map_or((p - mid).with_y(0.0).length(), |q| (q - mid).length());
+                    let down = mid + out * (low.min((p - mid).with_y(0.0).length()) - THICK);
+                    m.skin.extend([skin; 3]);
+                    [m.push(p, Vec3::Y, uv), m.push(p - out * THICK, (Vec3::Y - out).normalize(), uv), m.push(down, -out, uv_down)]
+                })
+            });
+            m.idx.extend([b0, a0, a1, a1, b1, b0, b1, a1, a2, a2, b2, b1]);
+            let s = usize::from(m.pos[a as usize].x > 0.0);
+            m.skin.push(m.skin[a as usize]);
+            let middle = m.push(floor[s], Vec3::Y, cloth[2].lerp(cloth[0], 0.3));
+            m.idx.extend([b2, a2, middle]);
+        }
+    }
+}
