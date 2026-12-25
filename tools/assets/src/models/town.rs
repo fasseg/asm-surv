@@ -21,7 +21,8 @@ const SHADES: &[Shade] = &[
     ("plaster_moss_town", "town_plaster", 3.0, "plaster", [1.16, 1.03, 0.86]),
     ("paint_peel_town", "town_paint", 3.0, "plaster", [0.72, 0.86, 0.78]),
     ("paint_peel_warm_town", "town_paint", 3.0, "plaster", [1.05, 0.94, 0.72]),
-    ("plaster_ceiling_town", "town_paint", 3.6, "plaster", [0.95, 0.94, 0.9]),
+    // Not the paint of the walls: its water streaks would run across a ceiling
+    ("plaster_ceiling_town", "town_floor", 4.6, "plaster", [1.75, 1.7, 1.58]),
     ("tiles_town", "town_tiles", 2.0, "tiles", [1.0; 3]),
     ("concrete_floor_town", "town_floor", 4.0, "concrete_floor", [1.0; 3]),
     ("concrete_bare_town", "town_concrete", 3.0, "concrete", [0.95, 0.94, 0.9]),
