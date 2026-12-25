@@ -99,14 +99,14 @@ impl Scrap {
     /// Sheets over a rectangle of wall, seen from +z: the upper ones lap over the lower ones, each is what was found.
     fn sheets(&self, b: &mut B, x: [f32; 2], y: [f32; 2], face: f32) {
         let (w, h) = (x[1] - x[0], y[1] - y[0]);
-        // What shows where two sheets gape
-        b.mat_id(self.rust);
-        let z = face - 0.022;
-        quad(b, [vec3(x[0], y[0], z), vec3(x[1], y[0], z), vec3(x[1], y[1], z), vec3(x[0], y[1], z)], |p| vec2(p.x, -p.y) / MODULE);
         let n = (w / 1.05).ceil();
         let step = w / n;
         // Only the outside of a whole wall is worth the triangles of dents
         let dents = if w > 2.0 && h > 1.2 && face > LINING { 3 } else { 1 };
+        // What shows where two sheets gape, behind the deepest dent
+        b.mat_id(self.rust);
+        let z = face - if dents > 1 { 0.034 } else { 0.022 };
+        quad(b, [vec3(x[0], y[0], z), vec3(x[1], y[0], z), vec3(x[1], y[1], z), vec3(x[0], y[1], z)], |p| vec2(p.x, -p.y) / MODULE);
         let mut last = b.rng.below(3);
         for i in 0..n as i32 {
             let c = x[0] + step * (i as f32 + 0.5);
@@ -172,14 +172,13 @@ impl Scrap {
             self.gusset(b, vec3(s * 1.44, 2.83, -0.09), -s, -1.0);
             self.gusset(b, vec3(s * 1.44, 0.07, -0.09), -s, 1.0);
         }
-        // Patches over the holes, and a strip of steel against the wind
-        for (x, y, w, h, mat) in [(-0.62f32, 1.05f32, 0.62f32, 0.44f32, self.plate), (0.75, 2.05, 0.46, 0.6, self.tread)] {
+        // Patches over the holes, not unlike what they lie on, and a strip of steel against the wind. It is level and runs
+        // on in the next wall: a slanting one, or a dark patch, shows every wall of a row as a copy of the first
+        for (x, y, w, h) in [(-0.62f32, 1.05f32, 0.62f32, 0.44f32), (0.75, 2.05, 0.46, 0.6)] {
             let (dx, dy, tilt) = (b.rng.range(-0.2, 0.2), b.rng.range(-0.25, 0.25), b.rng.range(-9.0, 9.0));
-            b.at(t(x + dx, y + dy, 0.09) * rz(tilt), |b| self.patch(b, mat, w, h));
+            b.at(t(x + dx, y + dy, 0.09) * rz(tilt), |b| self.patch(b, self.plate, w, h));
         }
-        b.mat_id(self.steel).vary().at(t(0.0, 1.45, 0.097) * rz(41.0), |b| {
-            b.cube(Vec3::ZERO, vec3(1.82, 0.028, 0.004), 0.001);
-        });
+        b.mat_id(self.steel).vary().cube(vec3(0.0, 1.47, 0.097), vec3(1.44, 0.028, 0.004), 0.001);
     }
 
     fn half_wall(&self, b: &mut B) {

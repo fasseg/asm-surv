@@ -506,13 +506,19 @@ impl Wood {
 /// the engine demo's camera at (0, 3, 14). Options: `--yaw=`, `--tilt=` in degrees, `--inside` leaves the front open.
 /// `--room=floor` and `--room=roof` close the house under that ceiling and look at it from inside, as a player does:
 /// with `--lights 0 --fx 3 --sun 319 35` the demo lights it by nothing but daylight through the openings.
+/// `--row=wall` is five copies of a piece side by side, `--stairs` a flight between two floors with pillars beside it;
+/// `--zoom=` brings those closer.
 pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
     let (mut yaw, mut tilt, mut inside, mut room) = (-32.0f32, 14.0f32, false, None);
+    let (mut row, mut stairs, mut zoom) = (None, false, 1.42f32);
     for o in options {
         let number = |v: &str| v.parse::<f32>().map_err(|_| Error::new(format!("bad option '{o}'")));
         match o.split_once('=') {
             Some(("--yaw", v)) => yaw = number(v)?,
             Some(("--tilt", v)) => tilt = number(v)?,
+            Some(("--zoom", v)) => zoom = number(v)?,
+            Some(("--row", v)) => row = Some(v),
+            None if *o == "--stairs" => stairs = true,
             Some(("--room", v @ ("floor" | "roof"))) => room = Some(v),
             None if *o == "--inside" => inside = true,
             _ => return Err(Error::new(format!("bad option '{o}'"))),
@@ -549,11 +555,23 @@ pub fn base(tier: &str, options: &[&str]) -> Result<Vec<u8>> {
     put.extend([("pillar", vec3(3.0, 0.0, -3.0), 0.0), ("pillar", vec3(3.0, 0.0, 0.0), 0.0), ("pillar", vec3(0.0, 0.0, 0.0), 0.0)]);
     put.extend([("stairs", vec3(1.5, 0.0, 1.5), 0.0), ("half_wall", vec3(3.0, 3.0, -1.5), 1.0), ("half_wall", vec3(1.5, 3.0, -3.0), 2.0)]);
     put.extend([("fence", vec3(4.5, 0.0, 3.0), 0.0), ("fence", vec3(6.0, 0.0, 1.5), 1.0), ("fence", vec3(6.0, 0.0, -1.5), 1.0)]);
+    let mut middle = vec3(0.6, 1.9, 0.0);
+    if let Some(name) = row {
+        let shape = SHAPES.iter().find(|s| **s == name).ok_or_else(|| Error::new(format!("no piece '{name}'")))?;
+        put = (-2..=2).map(|i| (*shape, vec3(3.0 * i as f32, 0.0, 0.0), 0.0)).collect();
+        middle = Vec3::Y * 1.45;
+    } else if stairs {
+        put = [(0.0f32, 0.0f32), (3.0, 0.0), (0.0, -3.0), (3.0, -3.0)].map(|(x, z)| ("foundation", vec3(x, 0.0, z), 0.0)).to_vec();
+        put.extend([(3.0f32, 0.0f32), (0.0, -3.0), (3.0, -3.0)].map(|(x, z)| ("floor", vec3(x, 3.0, z), 0.0)));
+        put.extend([(1.5f32, 1.5f32), (4.5, 1.5), (4.5, -1.5), (1.5, -1.5)].map(|(x, z)| ("pillar", vec3(x, 0.0, z), 0.0)));
+        put.extend([("stairs", Vec3::ZERO, 0.0), ("wall", vec3(0.0, 0.0, -4.5), 0.0), ("wall", vec3(3.0, 0.0, -4.5), 0.0)]);
+        middle = vec3(0.9, 1.6, -0.6);
+    }
     let view = Quat::from_rotation_x(tilt.to_radians()) * Quat::from_rotation_y(yaw.to_radians());
     // What the view turns about, where that is in the scene, and the scale. In a room it is the player's eye.
     let (centre, to, scale) = match room {
         Some(_) => (vec3(-0.6, 1.7, 2.4), vec3(0.0, 3.0, 14.0), 1.0),
-        None => (vec3(0.6, 1.9, 0.0), vec3(0.0, 3.0, 0.0), 1.42),
+        None => (middle, vec3(0.0, 3.0, 0.0), zoom),
     };
     let places: Vec<(usize, Placement)> = put
         .iter()

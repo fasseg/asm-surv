@@ -96,13 +96,21 @@ pub fn bare(shade: &str, name: &str, tile: f32, tint: [f32; 3]) -> MatId {
 /// returns) and keeps it as a surface: colour and relief `side` pixels wide, occlusion with roughness and metal
 /// half of that. `material` is the end of its name in the file. `settings` are those of `made::Look`,
 /// `rough=P` raises roughness to the power P (below 1 dulls), `fade=P` and `metal=P` keep the share P of the colour
-/// and of the metal, `cap=P` takes the glare out of spots brighter than P (of 1), and `turn` turns the picture a quarter clockwise: planks and timber of the library have their
-/// grain from top to bottom.
+/// and of the metal, `cap=P` takes the glare out of spots brighter than P (of 1), `heal=TO,FROM,WIDTH` lays one upright
+/// strip of the picture over another (to lose a streak that would come back in every copy of a piece), and `turn` turns
+/// the picture a quarter clockwise: planks and timber of the library have their grain from top to bottom.
 pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, settings: &[&str]) -> Result<()> {
-    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| ["rough=", "fade=", "metal=", "cap=", "turn"].iter().any(|k| s.starts_with(k)));
+    let (own, colour): (Vec<&str>, Vec<&str>) = settings.iter().partition(|s| ["rough=", "fade=", "metal=", "cap=", "heal=", "turn"].iter().any(|k| s.starts_with(k)));
     let turn = own.contains(&"turn");
     let number = |key: &str| own.iter().find_map(|s| s.strip_prefix(key)).map_or(Ok(1.0), |v| v.parse::<f32>()).ok().filter(|p| (0.1..=4.0).contains(p)).ok_or_else(|| Error::new(format!("{key}0.1..4")));
     let (rough, fade, metal, cap) = (number("rough=")?, number("fade=")?, number("metal=")?, number("cap=")?);
+    let heal: Option<[f32; 3]> = match own.iter().find_map(|s| s.strip_prefix("heal=")) {
+        Some(v) => {
+            let shares: Vec<f32> = v.split(',').filter_map(|v| v.parse().ok()).filter(|v| (0.001..1.0).contains(v)).collect();
+            Some(shares.try_into().map_err(|_| Error::new("heal=TO,FROM,WIDTH, shares of the width"))?)
+        }
+        None => None,
+    };
     let look = Look::read(&colour)?;
     let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if !ok(name) || !(64..=4096).contains(&side) || !side.is_power_of_two() {
@@ -135,6 +143,18 @@ pub fn ingest(from: &Path, material: &str, name: &str, side: u32, note: &str, se
             if *map == "nor" {
                 // The slopes turn with the picture: right becomes down, up becomes right (green is up, as in glTF)
                 rgb.pixels_mut().for_each(|p| (p[0], p[1]) = (p[1], 255 - p[0]));
+            }
+        }
+        if let Some([to, from, wide]) = heal {
+            let (old, n) = (rgb.clone(), side as f32);
+            for (x, y, p) in rgb.enumerate_pixels_mut() {
+                // From the middle of the strip, the short way round; the outer third fades over
+                let d = (x as f32 / n - to + 0.5).rem_euclid(1.0) - 0.5;
+                let share = ((0.5 - d.abs() / wide) * 6.0).clamp(0.0, 1.0);
+                if share > 0.0 {
+                    let q = old.get_pixel((((from + d).rem_euclid(1.0) * n) as u32).min(side - 1), y);
+                    p.0 = std::array::from_fn(|k| (f32::from(p[k]) * (1.0 - share) + f32::from(q[k]) * share + 0.5) as u8);
+                }
             }
         }
         match *map {

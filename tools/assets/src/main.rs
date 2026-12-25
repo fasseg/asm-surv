@@ -49,8 +49,8 @@ const USAGE: &str = "usage: assets build <out.pak>
        assets stats
        assets ingest <from.glb> <group> <id> [side 1024] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
        assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]
-       assets ingest-surface <from.glb> <end of the material's name> <name> [side 2048] [note] [turn] [rough=P] [gain=R,G,B] [gamma=G] [quality=1..100]
-       assets base <wood|scrap|concrete|composite> <out.pak> [--yaw=DEGREES] [--tilt=DEGREES] [--inside]";
+       assets ingest-surface <from.glb> <end of the material's name> <name> [side 2048] [note] [turn] [rough=P] [heal=TO,FROM,WIDTH] [gain=R,G,B] [gamma=G] [quality=1..100]
+       assets base <wood|scrap|concrete|composite> <out.pak> [--yaw=DEGREES] [--tilt=DEGREES] [--inside] [--room=floor|roof] [--row=PIECE] [--stairs] [--zoom=1.42]";
 
 fn main() -> ExitCode {
     match run() {

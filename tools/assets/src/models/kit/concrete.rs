@@ -13,6 +13,9 @@ const PROUD: [f32; 6] = [0.0, 0.007, 0.002, 0.008, 0.001, 0.006];
 /// First joint between two lifts in the picture and their distance, in repeats.
 const JOINT: f32 = 0.1475;
 const JOINTS: f32 = 0.1672;
+/// Where rust runs down the picture, in repeats from the left. A streak in the open would come back at the same place
+/// in every copy of a piece: walls keep it behind their posts, slabs leave it out.
+const STREAK: f32 = 0.898;
 /// Where the picture of the frame is plain, and where its band of bare gravel lies, in repeats from the top.
 const PLAIN: [f32; 2] = [0.03, 0.72];
 const GRAVEL: [f32; 2] = [0.84, 0.9];
@@ -132,9 +135,11 @@ impl Concrete {
         };
         let tile = crate::mats::Mat::get(mat).tile;
         let across = h[e1].max(h[e2]) * 2.0 / tile;
-        // A slab lies within one lift of the wall's picture
-        let from = if mat == self.wall { JOINT + JOINTS * b.rng.below(6) as f32 + 0.004 } else { PLAIN[0] + (PLAIN[1] - PLAIN[0] - across).max(0.0) * b.rng.f() };
-        let u0 = b.rng.f();
+        // A slab lies within one lift of the wall's picture, those above each other in different ones, all beside the
+        // rust. Up to 2.75 m fit there
+        let slab = mat == self.wall;
+        let from = if slab { JOINT + JOINTS * ((lo.y / 0.3) as i32 * 5 % 6) as f32 + 0.004 } else { PLAIN[0] + (PLAIN[1] - PLAIN[0] - across).max(0.0) * b.rng.f() };
+        let u0 = if slab { STREAK + 0.045 } else { b.rng.f() };
         let rings: Vec<[Vec3; 8]> = stops.iter().map(|&s| ring(s)).collect();
         for i in 0..rings.len() - 1 {
             for j in 0..8 {
@@ -149,7 +154,8 @@ impl Concrete {
                 if j % 2 == 1 {
                     b.mat_id(mat);
                     let side = if (j / 2) % 2 == 0 { e1 } else { e2 };
-                    quad(b, p, |q| vec2(u0 + (q[long] - lo[long]) / tile + j as f32 * 0.17, from + (q[side] - lo[side]) / tile));
+                    let shift = if slab { 0.0 } else { j as f32 * 0.17 };
+                    quad(b, p, |q| vec2(u0 + (q[long] - lo[long]) / tile + shift, from + (q[side] - lo[side]) / tile));
                 } else {
                     b.mat_id(self.frame);
                     // Gravel in its true size, as wide as the break
@@ -170,17 +176,18 @@ impl Concrete {
         }
     }
 
-    /// Poured wall over a rectangle, seen from +z, one lift above the other. `u`: shift of the picture, in repeats.
-    fn lifts(&self, b: &mut B, x: [f32; 2], y: [f32; 2], face: f32, u: f32) {
+    /// Poured wall over a rectangle, seen from +z, one lift above the other, with the picture `down` lifts lower. Its
+    /// rust runs down behind the posts at x = -1.5 and 1.5.
+    fn lifts(&self, b: &mut B, x: [f32; 2], y: [f32; 2], face: f32, down: i32) {
         b.mat_id(self.wall);
         let row = |i: i32| face - 0.008 + PROUD[i.rem_euclid(6) as usize];
         let rows = (y[0] / LIFT + 0.01).floor() as i32..(y[1] / LIFT - 0.01).ceil() as i32;
         for i in rows.clone() {
             let head = (i + 1) as f32 * LIFT;
             let (lo, hi) = ((i as f32 * LIFT).max(y[0]), head.min(y[1]));
-            let top = JOINT + JOINTS * (5 - i).rem_euclid(6) as f32 + 0.002;
+            let top = JOINT + JOINTS * (5 - i - down).rem_euclid(6) as f32 + 0.002;
             let z = row(i);
-            let uv = |p: Vec3| vec2(p.x / MODULE + u, top + (head - p.y + z - p.z) / MODULE);
+            let uv = |p: Vec3| vec2(p.x / MODULE + STREAK - 0.5, top + (head - p.y + z - p.z) / MODULE);
             quad(b, [vec3(x[0], lo, z), vec3(x[1], lo, z), vec3(x[1], hi, z), vec3(x[0], hi, z)], uv);
             if i + 1 < rows.end {
                 let above = row(i + 1);
@@ -194,10 +201,10 @@ impl Concrete {
         }
     }
 
-    /// Both sides of a rectangle of wall. The rust of the picture runs down in the middle and beside the posts.
+    /// Both sides of a rectangle of wall, each with other lifts of the picture.
     fn skin(&self, b: &mut B, x0: f32, x1: f32, y0: f32, y1: f32) {
-        self.lifts(b, [x0, x1], [y0, y1], FACE, 0.392);
-        b.at(ry(180.0), |b| self.lifts(b, [-x1, -x0], [y0, y1], FACE, 0.62));
+        self.lifts(b, [x0, x1], [y0, y1], FACE, 0);
+        b.at(ry(180.0), |b| self.lifts(b, [-x1, -x0], [y0, y1], FACE, 3));
     }
 
     /// Holes that the ties of the formwork left, seen from +z.
@@ -311,7 +318,7 @@ impl Concrete {
         self.slab(b);
         let (deep, up) = (-0.2, -0.12);
         b.mat_id(self.ceiling);
-        quad(b, [vec3(-1.4, up, -1.4), vec3(1.4, up, -1.4), vec3(1.4, up, 1.4), vec3(-1.4, up, 1.4)], |p| vec2(p.x, p.z) / MODULE);
+        quad(b, [vec3(-1.4, up, -1.4), vec3(1.4, up, -1.4), vec3(1.4, up, 1.4), vec3(-1.4, up, 1.4)], |p| vec2(p.x / MODULE + STREAK - 0.5, p.z / MODULE));
         let uv = |p: Vec3| vec2(p.x, 1.7 - p.z - p.y) / MODULE;
         for side in 0..4 {
             b.at(ry(90.0 * side as f32), |b| {
@@ -350,7 +357,7 @@ impl Concrete {
         }
         for side in 0..4 {
             b.at(ry(90.0 * side as f32), |b| {
-                self.lifts(b, [-1.3, 1.3], [-1.5, -0.2], 1.42, 0.392 + 0.23 * side as f32);
+                self.lifts(b, [-1.3, 1.3], [-1.5, -0.2], 1.42, side);
                 // Buttress
                 let knocks = match side {
                     0 => vec![chip([1.0, 0.0, 1.0], 1.13, 0.15, 0.028)],
@@ -417,7 +424,7 @@ impl Concrete {
             courses(b, "kit_concrete_roof", self.felt, top, 0.01, 0.012);
             // Edge of the slab below the felt, and its underside with the marks of the formwork
             b.mat_id(self.ceiling);
-            let uv = |p: Vec3| vec2(p.x / MODULE + 0.2, (p.z + l) / MODULE);
+            let uv = |p: Vec3| vec2(p.x / MODULE + STREAK - 0.5, (p.z + l) / MODULE);
             quad(b, [vec3(-1.5, under, -l), vec3(1.5, under, -l), vec3(1.5, under, l), vec3(-1.5, under, l)], uv);
             b.mat_id(self.frame);
             let edge = |p: Vec3| vec2(p.x + p.z, 0.2 - p.y);

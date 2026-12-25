@@ -72,9 +72,12 @@ To add one:
 3. `assets ingest-surface <sample.glb> <_wall|_floor> <name> [side 2048] [note] [turn] [rough=P] [fade=P] [metal=P]
    [cap=P] [gain=R,G,B] [gamma=G]`. `cap` below 1 darkens glaring spots, `fade` below 1 takes colour out (rust
    comes back very orange), `metal` below 1 keeps old steel from going black in the shade, `turn` turns the picture
-   a quarter: timber for `plank` needs its grain from top to bottom.
+   a quarter: timber for `plank` needs its grain from top to bottom, `heal=TO,FROM,WIDTH` lays one upright strip of
+   the picture over another (shares of its width): a strong streak comes back in every copy of a piece.
 4. Look at it: `assets preview wall_wood ... out.pak`, and `assets base wood out.pak [--yaw=D] [--tilt=D] [--inside]`
    for a small house, a deck with stairs and a fence put together on the grid, both for the engine's demo.
+   `--row=wall` shows five copies side by side: what stands out in each of them is a rhythm. `--stairs` shows a
+   flight between two floors.
 
 ### The town
 
