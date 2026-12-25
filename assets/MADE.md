@@ -517,6 +517,15 @@ One figure for him and one for her wears both (`models/wear/hazmat.rs`). Each pi
 - **The cooling suit** is the same suit: its picture in grey, with a pale tint.
 - **The boots** go the way of the other pairs. They end where the yellow legs begin, are pulled up to 0.66 of the knee's
   height, his and hers, and go over the made trousers and over the suit's own shafts. The exo look is hand-built.
-- Not clean yet: a fold at his seat looks torn when he walks, a smear below her belt is still faintly there, and the
-  shafts of her boots have a dent at the back.
-- The figures have no air bottle, hose, straps or label, so the made suit has none.
+- **One island for each triangle** (`Sheets`): thinned out, a triangle runs over the edge of its island of the picture
+  into the next one. That is wrong where both are the same cloth, too: the edge is a ragged line across it.
+- **The seat is filled** (`without_crease`): the figure has a crease there whose walls lie on each other, and the sun
+  leaked in between them as a ragged bright line. Seen from behind, valleys less than 8 cm wide are closed. Creases of
+  the sleeves are drawn tight (`tightened`). What moved gets plain cloth: in the picture it is dark.
+- **Bottle, straps, hose, zip and label** are the hand-built suit's, laid on the made cloth (`equipment`): the figures
+  have none. A strap is as high as the highest cloth under it, leans as the cloth does and has its weights, so that it
+  goes where the cloth goes. The cooling suit has a blue bottle and no label. They have a picture of 512 texels.
+- With them the suit has three draws, the cooling suit two, and at most 10,500 triangles.
+- **The shafts of her boots** are filled to one even tube: pushed out point by point they got dents.
+- Not clean yet: the shoulder straps span the hollows of the cloth, so their middle lies about 2 cm over it, at the
+  worst place 6 cm (`ASSETS_COUNT=1` prints it), and a short slit is left in a crease of his sleeve at the elbow.
