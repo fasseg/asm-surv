@@ -141,7 +141,7 @@ fn styles_change_something() {
         if base == "fold_leg_armor" && crate::made::has("wear_leg_armor") {
             continue;
         }
-        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots", "wear_plate_armor", "wear_leg_armor"].contains(&base) {
+        let model = if base.starts_with("wpn_") || ["wear_coat", "wear_vest", "wear_trousers", "wear_boots", "wear_plate_armor", "wear_leg_armor", "wear_hood"].contains(&base) {
             // Looks of a weapon are made from its old shape, also when the weapon itself is from the made set.
             // So is a look of the coat, or it is the made coat dyed (`the_coat_and_its_looks_are_what_they_say`),
             // and a look of the vest, or it is a made vest of its own (`the_vests_are_what_they_say`)
@@ -941,6 +941,43 @@ fn the_trousers_are_what_they_say() {
                 let there: Vec<&cooker::scene::Skin> = mesh.pos.iter().zip(&mesh.skin).filter(|v| v.0.y > from && v.0.y < to).map(|v| v.1).collect();
                 let held = there.iter().filter(|v| on(v, stem)).count();
                 assert!(held * 10 > there.len() * 9, "{file}: {held} of {} points between {from} and {to} m are on {stem}", there.len());
+            }
+        }
+    }
+}
+
+/// Hood and sandals that have a figure in the made set are cut out of that one, in one one-sided draw: the hood, in
+/// fur too, with at most 3,000 triangles on head, neck, trunk and upper arms, the sandals with 2,000 on the feet.
+/// In the sandals stand the bare feet of the player. Without the files both are hand-built.
+#[test]
+fn hood_and_sandals_are_what_they_say() {
+    let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
+    for (piece, look, most, on) in [("wear_hood", "", 3000, &["head", "neck", "chest", "spine", "shoulder", "upper_arm"][..]), ("wear_hood", "-fur", 3000, &["head", "neck", "chest", "spine", "shoulder", "upper_arm"]), ("wear_sandals", "", 2000, &["foot", "toe", "lower_leg"])] {
+        for sex in ["", "_w"] {
+            let (m, made) = (model(&format!("{piece}{look}{sex}")), crate::made::has(&format!("{piece}{sex}")));
+            println!("{}: {} triangles, {} vertices in {} draws (made: {made})", m.name, m.triangles(), m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>(), m.parts.len());
+            let scan = m.parts.iter().any(|p| Mat::get(p.mat).name.starts_with("scan_"));
+            assert_eq!(scan, made && look.is_empty(), "{}", m.name);
+            if !made {
+                continue;
+            }
+            assert_eq!(m.parts.len(), 1, "{}: one draw", m.name);
+            assert!(!Mat::get(m.parts[0].mat).double, "{}: cloth of two sides", m.name);
+            assert!(m.triangles() <= most, "{}: {} triangles", m.name, m.triangles());
+            let (s, mesh) = (&set().skeletons[m.skeleton.expect("it has bones")], &m.parts[0].mesh);
+            for v in &mesh.skin {
+                let right = v.bones.iter().zip(v.weights).filter(|b| on.iter().any(|n| s.bones[usize::from(*b.0)].name.starts_with(n))).map(|b| u32::from(b.1)).sum::<u32>();
+                assert!(right > 200, "{}: it hangs on other bones, too", m.name);
+            }
+            if piece == "wear_sandals" {
+                let low = mesh.pos.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+                assert!(low.abs() < 0.01, "{}: the soles are {low} m above the ground", m.name);
+                if chars::made_player(!sex.is_empty()).is_some() {
+                    let body = model(if sex.is_empty() { "char_man_0_0" } else { "char_woman_0_0" });
+                    let bare = body.parts.iter().filter(|p| Mat::get(p.mat).name.starts_with("skin_") && !Mat::get(p.mat).name.contains("head"));
+                    let toes = bare.flat_map(|p| &p.mesh.pos).filter(|p| p.y < 0.04).count();
+                    assert!(toes > 100, "{}: no foot stands in it", m.name);
+                }
             }
         }
     }

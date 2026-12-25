@@ -403,15 +403,18 @@ impl Outfit<'_> {
         // Of the body the hands, and the neck where the head's skin ends before the collar hides it. And the shins,
         // inside the made boots and trouser legs: worn footwear comes in place of the boots and may end lower
         let shin = |c: Vec3| c.y > SHIN.0 && c.y < SHIN.1;
-        let mut left = ours(&below, &|c| {
+        let left = ours(&below, &|c| {
             let (up, off) = reach(&neck, c);
-            (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12) || shin(c)
+            (up > -body::LAP && off < 0.09) || wrists.iter().map(|s| reach(s, c)).any(|(out, off)| out > -body::LAP && off < 0.12) || shin(c) || (c.y <= SHIN.0 && c.y > -0.05)
         });
+        // Nobody sees the soles
+        let mut left = only(&left, |t| { let [a, b, c] = t.map(|i| left.pos[i as usize]); a.y.max(b.y).max(c.y) > 0.02 || (b - a).cross(c - a).normalize_or_zero().y > -0.6 });
+        barefoot(&mut left, &made.boots);
         // Made legs are not ours: where our shin comes near the made boot or trouser leg, or through it, it goes
         // 6 mm inside. Seen from the middle of the made leg at that height: it may be thinner than ours by more than
         // any margin, and it does not hang around our bone everywhere
         const STEP: f32 = 0.02;
-        let low = |p: Vec3| p.y < SHIN.1 + 0.05;
+        let low = |p: Vec3| p.y > SHIN.0 && p.y < SHIN.1 + 0.05;
         let lower = [&made.trousers, &made.boots].map(|m| only(m, |t| t.iter().any(|&i| low(m.pos[i as usize]))));
         let middles: Vec<[Vec3; 2]> = (0..((SHIN.1 + 0.1) / STEP) as usize)
             .map(|i| {
@@ -580,6 +583,38 @@ fn player_hair(o: &mut Outfit<'_>, b: &mut B, (item, cap): (&str, Option<f32>), 
     let map = |m: &str| Some(format!("strand:{}:{m}", hair_picture(item)));
     let mat = Mat { name: format!("look_hair_{item}"), base: map("base"), normal: map("nor"), mr: map("mr"), metallic: 0.0, rough: 1.0, cutoff: 0.35, double: true, ..Mat::default() };
     hair_on(o, b, item, Mat::register(mat), cap, 2600, heads, under_hat);
+}
+
+/// A place on the skin of a foot, raised by what a sole is thick: in made footwear our foot does not stand on the
+/// ground but in it.
+pub fn raised(p: Vec3) -> Vec3 {
+    const SOLE: f32 = 0.01;
+    const HIGH: f32 = 0.05;
+    if p.y < HIGH { p.with_y(SOLE + p.y.max(0.0) * (HIGH - SOLE) / HIGH) } else { p }
+}
+
+/// Our own feet stand in the made boots, and sandals show them in the tone of the skin: no nearer to the boots'
+/// outside than 4 mm.
+fn barefoot(m: &mut MeshData, boots: &MeshData) {
+    let around: Vec<(Vec3, Vec3)> = boots.idx.as_chunks::<3>().0.iter().flat_map(|t| {
+        let [a, b, c] = t.map(|i| boots.pos[i as usize]);
+        let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+        [(a + b + c) / 3.0, a, b, c, (a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5].map(|p| (p, n))
+    }).filter(|p| p.0.y < SHIN.0 + 0.04).collect();
+    let (mut most, mut moved) = (0.0f32, 0);
+    for p in m.pos.iter_mut().filter(|p| p.y < SHIN.0 + 0.01) {
+        *p = raised(*p);
+        for _ in 0..2 {
+            let (q, n) = around.iter().min_by(|a, b| a.0.distance_squared(*p).total_cmp(&b.0.distance_squared(*p))).expect("boots");
+            let by = ((*p - *q).dot(*n) + 0.004).clamp(0.0, 0.03);
+            most = most.max(by);
+            moved += (by > 0.0) as u32;
+            *p -= *n * by;
+        }
+    }
+    if std::env::var_os("ASSETS_COUNT").is_some() {
+        eprintln!("bare feet: {moved} places went into the made boots, by up to {:.0} mm", most * 1000.0);
+    }
 }
 
 /// A player: face, skin tone. Shirt, iris and hair of the face are parts of their own and come first by name:

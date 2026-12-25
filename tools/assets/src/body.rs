@@ -1708,3 +1708,12 @@ pub fn neighbours(m: &MeshData) -> Vec<Vec<usize>> {
     beside(m)
 }
 
+
+impl Figure<'_> {
+    /// Gives every triangle of `m`, a piece of the figure that was thinned out, a picture of its own cloth: one that
+    /// got its corners in two patches, or shows a `strange` colour anywhere, takes that of the nearest one in `full`,
+    /// the piece before that (`own_colours`).
+    pub fn recoloured(&self, m: &mut MeshData, full: &MeshData, strange: &(dyn Fn(Vec3) -> bool + Sync)) {
+        self.own_colours(m, full, strange);
+    }
+}

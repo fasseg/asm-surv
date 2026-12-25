@@ -20,7 +20,9 @@ use crate::texgen::label;
 mod armor;
 mod boots;
 mod coat;
+mod hood;
 mod legs;
+mod sandals;
 mod vest;
 
 pub fn build(b: &mut B, name: &str) -> bool {
@@ -189,6 +191,8 @@ fn made_piece(b: &mut B, h: &Human, name: &str) -> bool {
         _ if legs::MADE.contains(&name) => legs::made_trousers(b, h, name),
         _ if boots::MADE.contains(&name) => boots::made_boots(b, h, name),
         _ if armor::can(name) => armor::made_armor(b, h, name),
+        "wear_hood" => hood::made_hood(b, h, name),
+        "wear_sandals" => sandals::made_sandals(b, h, name),
         _ => return false,
     }
     true
@@ -350,6 +354,14 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     }
     // Looks of their own in the made set, or hand-built ones of a piece that is made
     let mut style = style;
+    // The made hood is the shape of the fur hood, too
+    if model.name == "wear_hood-fur" && !has(&model.name) && has("wear_hood") {
+        let mut b = B::new("wear_hood");
+        made_piece(&mut b, &CAST.survivor, "wear_hood");
+        model.parts = b.finish(&model.name).parts;
+        hood::fur(&mut model.parts, &CAST.survivor);
+        return;
+    }
     if let Some((base, _)) = model.name.split_once('-').filter(|(base, _)| has(&model.name) || has(base)) {
         let (h, mut b) = (&CAST.survivor, B::new(base));
         // As in `build`: without it a hand-built coat is fitted to the old body and lies under the made shirt
@@ -1284,6 +1296,33 @@ pub fn for_her(model: &mut Model) {
     if legs::MADE.contains(&model.name.as_str()) && has(&own) {
         let mut b = B::new("wear_trousers");
         legs::made_trousers(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    // And a hood
+    if hood::MADE.contains(&model.name.as_str()) && has(&own) {
+        let mut b = B::new("wear_hood");
+        hood::made_hood(&mut b, her, &own);
+        model.parts = b.finish(&own).parts;
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    if model.name == "wear_hood-fur" && !has(&own) && has("wear_hood_w") {
+        let mut b = B::new("wear_hood");
+        hood::made_hood(&mut b, her, "wear_hood_w");
+        model.parts = b.finish(&own).parts;
+        hood::fur(&mut model.parts, her);
+        model.name = own;
+        model.skeleton = Some(WOMAN);
+        return;
+    }
+    // And sandals
+    if sandals::MADE.contains(&model.name.as_str()) && has(&own) {
+        let mut b = B::new("wear_sandals");
+        sandals::made_sandals(&mut b, her, &own);
         model.parts = b.finish(&own).parts;
         model.name = own;
         model.skeleton = Some(WOMAN);
