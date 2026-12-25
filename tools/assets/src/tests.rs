@@ -1045,16 +1045,16 @@ fn the_boots_are_what_they_say() {
 }
 
 /// The hazmat suit and the rubber boots (assets/MADE.md), for him and for her. With their figures in the made set
-/// each is one one-sided draw within its triangles, the suit without a hole and in fewer triangles than what it
-/// comes in place of, its cooling look the same in grey cloth. The exo look of the boots, and all without the
-/// files, is hand-built.
+/// each is one one-sided draw off the figure within its triangles. The suit has no hole and carries the hand-built
+/// gear on its cloth: three draws with it, two in the cooling look, which is the same in grey cloth without the
+/// label. The exo look of the boots, and all without the files, is hand-built.
 #[test]
 fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
     use crate::body::Seam;
     let model = |name: &str| set().models.iter().find(|m| m.name == name).unwrap_or_else(|| panic!("no {name}"));
     let materials = |name: &str| -> Vec<String> { model(name).parts.iter().filter_map(|p| Mat::get(p.mat).base.clone()).collect() };
     let points = |m: &crate::mb::Model| m.parts.iter().map(|p| p.mesh.pos.len()).sum::<usize>();
-    for (piece, look, most) in [("wear_hazmat", "-cooling", 8600), ("wear_boots_sealed", "-exo", 3000)] {
+    for (piece, look, most) in [("wear_hazmat", "-cooling", 10_500),("wear_boots_sealed", "-exo", 3000)] {
         let mut b = crate::mb::B::new(piece);
         assert!(models::wear::hand_built(&mut b, &chars::CAST.survivor, piece));
         let old = b.finish(piece);
@@ -1071,17 +1071,37 @@ fn the_hazmat_suit_and_the_rubber_boots_are_what_they_say() {
                 assert!(materials(&file).iter().all(|key| !key.starts_with("made:")), "{file} is hand-built");
                 continue;
             }
-            assert_eq!(m.parts.len(), 1, "{file}: one draw");
-            let (mat, mesh) = (Mat::get(m.parts[0].mat), &m.parts[0].mesh);
-            assert!(mat.base.as_deref().is_some_and(|key| key.starts_with(&format!("made:{file}:diff"))), "{file}: {:?}", mat.base);
+            let cloth = |m: &'static crate::mb::Model| {
+                let made: Vec<_> = m.parts.iter().filter(|p| Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&format!("made:{file}:diff")))).collect();
+                assert_eq!(made.len(), 1, "{}: one draw off the figure", m.name);
+                made[0]
+            };
+            let (mat, mesh) = (Mat::get(cloth(m).mat), &cloth(m).mesh);
             assert!(!mat.double, "{file}: drawn from both sides");
             assert!(m.triangles() <= most, "{file}: {} triangles", m.triangles());
             let low = mesh.pos.iter().map(|p| p.y).fold(f32::MAX, f32::min);
             assert!(low.abs() < 0.015, "{file}: the soles are {low} m above the ground");
             if piece == "wear_boots_sealed" {
+                assert_eq!(m.parts.len(), 1, "{file}: one draw");
                 continue;
             }
-            assert!(materials(&styled).iter().all(|key| key.starts_with(&format!("made:{file}:diff")) && key.ends_with("#d100")), "{styled}: {:?}", materials(&styled));
+            // Bottle, straps, hose and zip are painted into one picture, the label has another. The cooling suit has none
+            let cool = model(&styled);
+            assert!(Mat::get(cloth(cool).mat).base.as_deref().is_some_and(|key| key.ends_with("#d100")), "{styled}: {:?}", materials(&styled));
+            for (m, draws) in [(m, 3), (cool, 2)] {
+                let name = &m.name;
+                assert_eq!(m.parts.len(), draws, "{name}: {:?}", materials(name));
+                let gear = m.parts.iter().find(|p| Mat::get(p.mat).base.as_deref().is_some_and(|key| key.starts_with(&format!("worn:{name}:")))).unwrap_or_else(|| panic!("{name} carries nothing"));
+                assert!(gear.mesh.skin.len() == gear.mesh.pos.len() && gear.mesh.idx.len() > 3000, "{name}: {} triangles of gear", gear.mesh.idx.len() / 3);
+                // It lies on the cloth or stands on its back: nothing of it is under the cloth by more than a strap is thick
+                let sunk = gear.mesh.pos.iter().filter(|p| {
+                    let from = p.with_z(0.0);
+                    let dir = if p.z < 0.0 { -glam::Vec3::Z } else { glam::Vec3::Z };
+                    crate::body::outermost(mesh, from, dir).is_some_and(|c| (c.0 - **p).dot(dir) > 0.008)
+                }).count();
+                println!("{name}: {} triangles, {} points in {draws} draws, {sunk} of {} points of its gear under the cloth", m.triangles(), points(m), gear.mesh.pos.len());
+                assert!(sunk * 50 < gear.mesh.pos.len(), "{name}: {sunk} points of its gear are sunk into the cloth");
+            }
             // Open is only where the gloves begin, inside the cuffs
             let h = if woman { chars::CAST.woman() } else { &chars::CAST.survivor };
             for (a, _) in crate::body::rims(mesh) {

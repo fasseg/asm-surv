@@ -408,6 +408,8 @@ pub fn paint(name: &str) -> Option<(u32, Paint, u64)> {
     let (size, hems, body) = match name {
         "wear_coat" => (2048, vec![y("lower_leg_r") + 0.045, y("chest") + 0.17], true),
         "wear_vest" => (1024, vec![y("spine") + 0.002], true),
+        // The made one has only its bottle and straps painted
+        "wear_hazmat" if has(hazmat::SUIT) => (512, Vec::new(), false),
         "wear_hazmat" => (2048, vec![y("hips") + 0.08], true),
         "wear_trousers" => (1024, vec![y("foot_r") + 0.05, y("hips") + 0.03], true),
         "wear_plate_armor" | "wear_exosuit" => (2048, Vec::new(), false),
@@ -1360,9 +1362,12 @@ pub fn for_her(model: &mut Model) {
     if (model.name == hazmat::SUIT || cooling) && has("wear_hazmat_w") {
         let mut b = B::new(hazmat::SUIT);
         hazmat::made_suit(&mut b, her, "wear_hazmat_w", cooling);
-        model.parts = b.finish(&own).parts;
-        model.name = own;
+        *model = b.finish(&own);
         model.skeleton = Some(WOMAN);
+        // His was painted already, what hers carries is not
+        if let Some(o) = super::painted(hazmat::SUIT) {
+            crate::worn::bake(model, o);
+        }
         return;
     }
     if armor::can(&model.name) && has(&own) {

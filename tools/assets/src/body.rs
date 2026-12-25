@@ -1871,3 +1871,126 @@ impl Figure<'_> {
     }
 }
 
+/// Which island of a figure's picture each texel belongs to, numbered from 1, a texel around it too. Triangles that
+/// share a corner of the picture are of one island.
+pub struct Sheets {
+    w: i32,
+    h: i32,
+    of: Vec<u32>,
+}
+
+impl Sheets {
+    pub fn new(figure: &Figure) -> Self {
+        use glam::Vec2;
+        fn top(of: &mut [usize], mut i: usize) -> usize {
+            while of[i] != i {
+                of[i] = of[of[i]];
+                i = of[i];
+            }
+            i
+        }
+        let m = &figure.mesh;
+        let mut known: HashMap<[u32; 2], usize> = HashMap::new();
+        let corner: Vec<usize> = m.uv.iter().map(|uv| {
+            let next = known.len();
+            *known.entry(uv.to_array().map(f32::to_bits)).or_insert(next)
+        }).collect();
+        let mut island: Vec<usize> = (0..known.len()).collect();
+        for t in m.idx.as_chunks::<3>().0 {
+            for k in 1..3 {
+                let (a, b) = (top(&mut island, corner[t[0] as usize]), top(&mut island, corner[t[k] as usize]));
+                island[a] = b;
+            }
+        }
+        let (w, h) = (figure.picture.width as i32, figure.picture.height as i32);
+        let size = Vec2::new(w as f32, h as f32);
+        let mut of = vec![0u32; (w * h) as usize];
+        for margin in [0.0, -1.0] {
+            for t in m.idx.as_chunks::<3>().0 {
+                let own = top(&mut island, corner[t[0] as usize]) as u32 + 1;
+                let [a, b, c] = t.map(|i| m.uv[i as usize] * size);
+                let (lo, hi) = (a.min(b).min(c).floor() - 1.0, a.max(b).max(c).ceil() + 1.0);
+                for y in lo.y as i32..=hi.y as i32 {
+                    for x in lo.x as i32..=hi.x as i32 {
+                        let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        let off = |a: Vec2, b: Vec2, c: Vec2| (b - a).perp_dot(p - a) * (b - a).perp_dot(c - a).signum() / (b - a).length().max(1e-6);
+                        let at = &mut of[(y.rem_euclid(h) * w + x.rem_euclid(w)) as usize];
+                        if *at == 0 && off(a, b, c) >= margin && off(b, c, a) >= margin && off(c, a, b) >= margin {
+                            *at = own;
+                        }
+                    }
+                }
+            }
+        }
+        Self { w, h, of }
+    }
+
+    fn at(&self, uv: glam::Vec2) -> u32 {
+        let at = |v: f32, n: i32| ((v - v.floor()) * n as f32).min(n as f32 - 1.0) as i32;
+        self.of[(at(uv.y, self.h) * self.w + at(uv.x, self.w)) as usize]
+    }
+
+    /// `within`, island by island: a triangle of a thinned piece that runs over the edge of the island that most of
+    /// it shows draws its picture together until it shows that one alone. Another island of the same cloth is wrong
+    /// there, too: its edge is a ragged line across the triangle. How many were drawn together, and for each
+    /// triangle whether so little was left that it shows no more than a speck.
+    pub fn one_each(&self, m: &mut MeshData) -> (usize, Vec<bool>) {
+        use glam::Vec2;
+        let size = Vec2::new(self.w as f32, self.h as f32);
+        let tris: Vec<[u32; 3]> = m.idx.as_chunks::<3>().0.to_vec();
+        let (mut idx, mut drawn, mut speck) = (Vec::with_capacity(m.idx.len()), 0, vec![false; tris.len()]);
+        for (k, t) in tris.iter().enumerate() {
+            let uv = t.map(|i| m.uv[i as usize]);
+            let long = (0..3).map(|k| ((uv[(k + 1) % 3] - uv[k]) * size).length()).fold(0.0, f32::max);
+            let n = (long as usize).clamp(3, 96);
+            let places: Vec<[f32; 2]> = (0..=n).flat_map(|i| (0..=n - i).map(move |j| [i as f32 / n as f32, j as f32 / n as f32])).collect();
+            let at = |uv: &[Vec2; 3], s: &[f32; 2]| uv[0] + (uv[1] - uv[0]) * s[0] + (uv[2] - uv[0]) * s[1];
+            let shown: Vec<(u32, Vec2)> = places.iter().map(|s| at(&uv, s)).map(|p| (self.at(p), p)).collect();
+            let mut times: HashMap<u32, usize> = HashMap::new();
+            shown.iter().filter(|s| s.0 != 0).for_each(|s| *times.entry(s.0).or_default() += 1);
+            let Some((&own, &most)) = times.iter().max_by_key(|t| (*t.1, *t.0)) else {
+                speck[k] = true;
+                idx.extend(t);
+                continue;
+            };
+            if most == shown.len() {
+                idx.extend(t);
+                continue;
+            }
+            let mid = shown.iter().filter(|s| s.0 == own).map(|s| s.1).sum::<Vec2>() / most as f32;
+            let mid = shown.iter().filter(|s| s.0 == own).map(|s| s.1).min_by(|a, b| a.distance_squared(mid).total_cmp(&b.distance_squared(mid))).expect("one");
+            let fits = |by: f32| places.iter().all(|s| self.at(at(&uv.map(|c| mid + (c - mid) * by), s)) == own);
+            let by = [0.92, 0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25].into_iter().find(|by| fits(*by));
+            speck[k] = by.is_none();
+            for (&v, c) in t.iter().zip(uv) {
+                let (p, nrm, skin) = (m.pos[v as usize], m.nrm[v as usize], m.skin[v as usize]);
+                m.skin.push(skin);
+                idx.push(m.push(p, nrm, mid + (c - mid) * by.unwrap_or(0.0)));
+            }
+            drawn += 1;
+        }
+        m.idx = idx;
+        *m = crate::mb::used(m);
+        (drawn, speck)
+    }
+}
+
+/// Weights put together from several, each with its share.
+pub fn hung(of: &[(cooker::scene::Skin, f32)]) -> cooker::scene::Skin {
+    let mut mix: HashMap<usize, f32> = HashMap::new();
+    for (skin, share) in of {
+        skin.bones.iter().zip(skin.weights).for_each(|(&b, w)| *mix.entry(usize::from(b)).or_default() += f32::from(w) * share);
+    }
+    skin_from(&mix.into_iter().collect::<Vec<_>>())
+}
+
+/// The outermost place of a piece in a direction from inside it, with the weights that the cloth has there.
+pub fn outermost(m: &MeshData, from: Vec3, dir: Vec3) -> Option<(Vec3, cooker::scene::Skin)> {
+    const FAR: f32 = 1.2;
+    let (far, k, _) = met(m, from + dir * FAR, -dir).filter(|hit| hit.0 < FAR)?;
+    let (p, t) = (from + dir * (FAR - far), m.idx.as_chunks::<3>().0[k]);
+    let [a, b, c] = t.map(|i| m.pos[i as usize]);
+    let part = |a: Vec3, b: Vec3| (a - p).cross(b - p).length();
+    Some((p, hung(&[(m.skin[t[0] as usize], part(b, c)), (m.skin[t[1] as usize], part(c, a)), (m.skin[t[2] as usize], part(a, b))])))
+}
+
