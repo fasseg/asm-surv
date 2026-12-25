@@ -22,7 +22,7 @@ mod boots;
 mod coat;
 pub mod exo;
 pub mod hazmat;
-mod hood;
+pub(super) mod hood;
 mod legs;
 mod sandals;
 mod vest;

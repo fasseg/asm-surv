@@ -267,8 +267,13 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
         }).collect()
     };
     eased(&mut m, laid);
+    let since = std::time::Instant::now();
     let coats = coats(h);
+    let built = since.elapsed();
     let deepest = over_coats(&mut m, &coats, under, c);
+    if count {
+        eprintln!("{id}: {:.1} s for the coats, {:.1} s to lie on them", built.as_secs_f32(), (since.elapsed() - built).as_secs_f32());
+    }
     // What shows its back after that is turned, as at the coat and the vests
     let back: Vec<bool> = m.idx.as_chunks::<3>().0.iter().map(|t| {
         let [a, b, c] = t.map(|i| m.pos[i as usize]);
@@ -307,6 +312,21 @@ pub fn made_hood(b: &mut B, h: &Human, id: &str) {
     b.mat_id(coat_cloth(id, figure.mat, None)).add_raw(m);
 }
 
+/// Builds the coats that the hoods among the models `names` need, before these are built side by side: then none of them
+/// finds the coats missing and builds them once more for itself.
+pub fn prepare(names: &[&str]) {
+    let hoods: Vec<&&str> = names.iter().filter(|n| n.contains("_hood")).collect();
+    std::thread::scope(|scope| {
+        // His is built for hers, too
+        if !hoods.is_empty() && crate::made::has("wear_hood") {
+            scope.spawn(|| coats(&CAST.survivor));
+        }
+        if hoods.iter().any(|n| n.ends_with("_w")) && crate::made::has("wear_hood_w") {
+            scope.spawn(|| coats(CAST.woman()));
+        }
+    });
+}
+
 /// What coats of the made set he or she may wear under the hood: shoulders and collar of each.
 fn coats(h: &Human) -> Arc<Vec<MeshData>> {
     static KNOWN: [Mutex<Option<Arc<Vec<MeshData>>>>; 2] = [const { Mutex::new(None) }; 2];
@@ -316,10 +336,12 @@ fn coats(h: &Human) -> Arc<Vec<MeshData>> {
     if let Some(coats) = known().clone() {
         return coats;
     }
+    use rayon::prelude::*;
     let sex = if std::ptr::eq(h, CAST.woman()) { "_w" } else { "" };
     let low = super::joint(h, "head").y - 0.45;
-    let _on = Wearing::new("wear_coat");
-    let coats: Vec<MeshData> = super::coat::MADE.iter().chain(&["wear_coat"]).filter(|name| crate::made::has(&format!("{name}{sex}"))).map(|name| {
+    let names: Vec<&str> = super::coat::MADE.iter().chain(&["wear_coat"]).copied().filter(|name| crate::made::has(&format!("{name}{sex}"))).collect();
+    let coats: Vec<MeshData> = names.par_iter().map(|name| {
+        let _on = Wearing::new("wear_coat");
         let (id, mut b) = (format!("{name}{sex}"), B::new("wear_coat"));
         if *name == "wear_coat" { super::made_coat(&mut b, h, &id, None) } else { super::coat::made_own(&mut b, h, &id) }
         let mut m = MeshData::default();
@@ -381,10 +403,15 @@ fn over_coats(m: &mut MeshData, coats: &[MeshData], under: &Under, c: Vec3) -> f
     if cloth.is_empty() {
         return 0.0;
     }
-    let shirt: Vec<(Vec3, Vec3)> = under.pos.iter().copied().zip(under.nrm.iter().copied()).filter(|p| p.0.y > c.y - 0.5).collect();
-    // Around the neck a collar stands upright: there it is off its axis, and not off the shirt
+    // One place of the shirt for each centimetre is enough, with the direction of what is around it
+    let all: Vec<(Vec3, Vec3)> = under.pos.iter().copied().zip(under.nrm.iter().copied()).filter(|p| p.0.y > c.y - 0.5).collect();
+    let mut cells = HashSet::new();
+    let few: Vec<Vec3> = all.iter().map(|p| p.0).filter(|p| cells.insert((*p * 100.0).floor().as_ivec3().to_array())).collect();
+    let shirt: Vec<(Vec3, Vec3)> = few.par_iter().map(|q| (*q, all.iter().filter(|s| s.0.distance_squared(*q) < 0.03 * 0.03).map(|s| s.1).sum::<Vec3>().normalize_or(Vec3::Y))).collect();
+    // Around the neck a collar stands upright: there it is off its axis, and not off the shirt. Not in front: coats are
+    // open there, and at the throat the hood's folds lie on each other and would be torn apart
     let collar = |p: Vec3| -> Vec3 {
-        let free = smooth(c.y - 0.03, c.y - 0.07, p.y) * smooth(c.y - 0.24, c.y - 0.2, p.y);
+        let free = smooth(c.y - 0.03, c.y - 0.07, p.y) * smooth(c.y - 0.24, c.y - 0.2, p.y) * smooth(c.z - 0.03, c.z + 0.03, p.z);
         let from = vec3(c.x, p.y, c.z);
         let (d, beside) = ((p - from).normalize_or_zero(), p.distance(from));
         if free <= 0.0 || beside < 0.03 {
@@ -398,8 +425,7 @@ fn over_coats(m: &mut MeshData, coats: &[MeshData], under: &Under, c: Vec3) -> f
         if free <= 0.0 {
             return Vec3::ZERO;
         }
-        let q = shirt.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).expect("a shirt").0;
-        let n = shirt.iter().filter(|s| s.0.distance_squared(q) < 0.03 * 0.03).map(|s| s.1).sum::<Vec3>().normalize_or(Vec3::Y);
+        let (q, n) = *shirt.iter().min_by(|a, b| a.0.distance_squared(p).total_cmp(&b.0.distance_squared(p))).expect("a shirt");
         // The outermost cloth on the line through this place that shows its face
         let from = p - n * (p - q).dot(n);
         let top = cloth.iter().filter(|t| t[3].dot(n) > 0.0).filter_map(|t| meets(t, from, n)).filter(|far| *far < HIGHEST).fold(f32::NEG_INFINITY, f32::max);
@@ -420,9 +446,34 @@ fn over_coats(m: &mut MeshData, coats: &[MeshData], under: &Under, c: Vec3) -> f
             }
         }
         deepest = deepest.max(all.iter().map(|n| n.length()).fold(0.0, f32::max));
-        eased(m, all);
+        together(m, all);
     }
     deepest
+}
+
+/// Moves every place by the most that any place close to it needs, evened: layers of a fold that lie on each other,
+/// or a trim beside its cloth, stay as they lie. Each on its own, all of them would come to lie at one height.
+fn together(m: &mut MeshData, need: Vec<Vec3>) {
+    const NEAR: f32 = 0.035;
+    let (of, around) = places(m);
+    let mut at = vec![Vec3::ZERO; around.len()];
+    let mut most = at.clone();
+    for ((k, n), p) in of.iter().zip(need).zip(&m.pos) {
+        at[*k] = *p;
+        if n.length_squared() > most[*k].length_squared() {
+            most[*k] = n;
+        }
+    }
+    let near: Vec<Vec<usize>> = at.iter().map(|p| (0..at.len()).filter(|&k| at[k].distance_squared(*p) < NEAR * NEAR).collect()).collect();
+    let longest = |a: Vec3, b: Vec3| if b.length_squared() > a.length_squared() { b } else { a };
+    let mut by: Vec<Vec3> = near.iter().map(|n| n.iter().fold(Vec3::ZERO, |a, &k| longest(a, most[k]))).collect();
+    for _ in 0..3 {
+        by = near.iter().map(|n| n.iter().map(|&k| by[k]).sum::<Vec3>() / n.len() as f32).collect();
+    }
+    m.pos.iter_mut().zip(&of).for_each(|(p, &k)| {
+        let way = most[k].normalize_or_zero();
+        *p += by[k] + way * (most[k].length() - by[k].dot(way)).max(0.0);
+    });
 }
 
 /// The cape moves as the first of the `coats` does under it, the thickest: each place as the mean of what is around it
@@ -621,7 +672,7 @@ fn yoke(cape: &MeshData, h: &Human, under: &Under, plain: &[Vec2]) -> MeshData {
             let at = vec2(neck.x, neck.z) + d * (0.055 + (far - 0.055) * (1.0 - 0.6 * d.y.abs().powi(3)));
             let near = under.pos.iter().filter(|p| vec2(p.x, p.z).distance(at) < 0.024 && p.y > neck.y - 0.2);
             let y = near.map(|p| p.y).fold(neck.y - 0.12, f32::max).min(neck.y + 0.01) + 0.013;
-            let y = hit(cape, vec3(at.x, y - 0.08, at.y), Vec3::Y).map_or(y, |q| y.min(q.y - 0.009).max(y - 0.006));
+            let y = hit(cape, vec3(at.x, y - 0.08, at.y), Vec3::Y).map_or(y, |q| (q.y - 0.012).clamp(y - 0.006, y + 0.05));
             // Where the back is steep the cape is not above it but around it
             let room = hit(cape, vec3(neck.x, y, neck.z), vec3(d.x, 0.0, d.y)).map_or(1.0, |q| vec2(q.x - neck.x, q.z - neck.z).length() - 0.01);
             let at = vec2(neck.x, neck.z) + (at - vec2(neck.x, neck.z)).clamp_length_max(room.max(0.03));
@@ -679,20 +730,22 @@ fn unstretched(m: &mut MeshData, cloth: &dyn Fn(Vec3) -> bool, light: &dyn Fn(Ve
         let pale: Vec<f32> = shown.iter().copied().filter(|l| *l > own * 1.35).collect();
         let usual = mean(&pale);
         // Its light part alone is evener than all of a trim's
-        let even = if pale.len() * 10 > shown.len() * 9 { 0.08f32 } else { 0.05 };
+        let even = if pale.len() * 10 > shown.len() * 9 { 0.055f32 } else { 0.04 };
         let flat = pale.iter().map(|l| (l - usual).powi(2)).sum::<f32>() < even.powi(2) * pale.len() as f32;
         let dark = shown.iter().filter(|l| **l < own * 0.4).count();
         here.y < c.y - 0.13 && ((dark * 5 > shown.len() && pale.is_empty()) || (pale.len() * 8 > shown.len() && flat)) && hem.iter().all(|p| p.distance(here) > 0.035)
     }).collect();
-    let good: Vec<(Vec3, [Vec2; 3], f32)> = (0..tris.len()).filter(|&k| rate[k] < most && !small[k] && !stained[k] && mean(&shown[k]) < own * 1.25).map(|k| (at(m, &tris[k]), tris[k].map(|i| m.uv[i as usize]), mean(&shown[k]))).filter(|g| cloth(g.0)).collect();
+    // Trim is mended with trim, and cloth with cloth
+    let trim = |k: usize| !stained[k] && mean(&shown[k]) > own * 1.25;
+    let good: Vec<(Vec3, [Vec2; 3], f32, bool)> = (0..tris.len()).filter(|&k| rate[k] < most && !small[k] && !stained[k]).map(|k| (at(m, &tris[k]), tris[k].map(|i| m.uv[i as usize]), mean(&shown[k]), trim(k))).filter(|g| g.3 || cloth(g.0)).collect();
     let mut n = 0;
     for (k, t) in tris.iter().enumerate().filter(|(k, _)| rate[*k] >= most || small[*k] || stained[*k]) {
         let here = at(m, t);
-        let mut near: Vec<&(Vec3, [Vec2; 3], f32)> = good.iter().collect();
+        let mut near: Vec<&(Vec3, [Vec2; 3], f32, bool)> = good.iter().filter(|g| g.3 == trim(k)).collect();
         near.sort_by(|a, b| a.0.distance_squared(here).total_cmp(&b.0.distance_squared(here)));
         near.truncate(9);
         near.sort_by(|a, b| a.2.total_cmp(&b.2));
-        let Some((_, uv, _)) =near.get(near.len() / 2) else { return };
+        let Some((_, uv, ..)) = near.get(near.len() / 2) else { continue };
         for j in 0..3 {
             let i = t[j] as usize;
             let (p, normal, skin) = (m.pos[i], m.nrm[i], m.skin[i]);

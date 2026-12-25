@@ -1126,6 +1126,20 @@ fn hood_and_sandals_are_what_they_say() {
                 let right = v.bones.iter().zip(v.weights).filter(|b| on.iter().any(|n| s.bones[usize::from(*b.0)].name.starts_with(n))).map(|b| u32::from(b.1)).sum::<u32>();
                 assert!(right > 200, "{}: it hangs on other bones, too", m.name);
             }
+            // On the shirt alone nothing of it is seen between hood, folds and cape, from in front or from behind
+            if let Some(clothes) = chars::made_player(!sex.is_empty()).filter(|_| piece == "wear_hood") {
+                let (shirt, head) = (&clothes.shirt, s.world(&s.bind())[s.find("head")].translation);
+                for (side, dir) in [("in front", glam::Vec3::NEG_Z), ("behind", glam::Vec3::Z)] {
+                    // Below the hem it may be seen
+                    let hem = |p: &glam::Vec3| mesh.pos.iter().filter(|q| (q.x - p.x).abs() < 0.03 && (**q - *p).dot(dir) > 0.0).map(|q| q.y).fold(f32::MAX, f32::min);
+                    let near = |p: &glam::Vec3| p.x.abs() < 0.12 && (0.12..0.24).contains(&(head.y - p.y)) && p.y > hem(p) + 0.02;
+                    let tris = shirt.idx.as_chunks::<3>().0.iter().map(|t| t.map(|i| shirt.pos[i as usize])).filter(|[a, b, c]| (*b - *a).cross(*c - *a).normalize_or_zero().dot(dir) > 0.1);
+                    let places: Vec<glam::Vec3> = tris.flat_map(|[a, b, c]| [(a + b + c) / 3.0, (a + b) * 0.5, (b + c) * 0.5, (c + a) * 0.5]).filter(near).collect();
+                    let bare = places.iter().filter(|p| !hidden(mesh, **p, dir)).count();
+                    println!("{}: {bare} of {} places of the shirt bare {side}", m.name, places.len());
+                    assert!(places.len() > 20 && bare * 33 < places.len(), "{}: {bare} of {} places of the shirt bare {side}", m.name, places.len());
+                }
+            }
             // The cape lies on every made coat he or she may wear under it: what of a coat's shoulders and collar is
             // over the cape instead shows as a patch in it. A few folds and the points of a torn collar may
             for coat in ["wear_coat-fur", "wear_coat-parka", "wear_coat"].iter().filter(|c| piece == "wear_hood" && crate::made::has(&format!("{c}{sex}"))) {

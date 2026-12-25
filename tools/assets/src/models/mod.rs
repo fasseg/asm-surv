@@ -85,6 +85,7 @@ pub fn build_all(names: &[&str]) -> Set {
     if names.iter().any(|n| ["char_", "drone_", "wear_jeans"].iter().any(|p| n.starts_with(p))) {
         dress::prepare();
     }
+    wear::hood::prepare(names);
     skeletons.extend(animals::skeletons());
     skeletons.push(weapons::skeleton());
     skeletons.extend(wear::coat_skeletons());
