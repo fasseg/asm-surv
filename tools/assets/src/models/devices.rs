@@ -69,6 +69,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             sign(b, t(0.41, 0.58, 0.4145), 0.07, 0.07, "radiation");
         }
         "chem_lab" => chem_lab(b),
+        "electronics_bench" if made("electronics_bench") => electronics_bench_made(b),
         "electronics_bench" => electronics_bench(b),
         "fabricator" => fabricator(b),
         "assembler" => assembler(b),
@@ -98,6 +99,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             sign(b, t(-0.4, 0.46, 0.199), 0.12, 0.06, "danger");
         }
         "console_panel" => console_panel(b),
+        "server_rack" if made("server_rack") => server_rack_made(b),
         "server_rack" => server_rack(b),
         "vending_machine" if made("vending_machine") => {
             b.scan_fit("vending_machine", &[], 8000, ry(0.0), vec3(0.0, 0.95, 0.0), vec3(0.45, 0.95, 0.4));
@@ -1059,6 +1061,52 @@ fn chem_lab(b: &mut B) {
     sign(b, t(0.33, 0.62, 0.457), 0.07, 0.07, "radiation");
 }
 
+fn electronics_bench_made(b: &mut B) {
+    b.scan_fit("electronics_bench", &[], 5000, ry(0.0), vec3(0.0, 0.5685, 0.0), vec3(1.0, 0.5685, 0.48));
+    // Light under the shelf
+    b.mat("steel_dark").bx([-0.85, 1.07, -0.29], [0.85, 1.095, -0.21], 0.004);
+    b.mat("glow_white").bx([-0.82, 1.064, -0.28], [0.82, 1.07, -0.22], 0.0);
+    // Instruments on the shelf
+    for (x, w, h, page) in [(-0.7f32, 0.15f32, 0.1f32, 1usize), (-0.28, 0.17, 0.11, 3), (0.62, 0.13, 0.09, 6)] {
+        b.at(t(x, 1.113 + h + 0.03, -0.31), |b| {
+            b.mat("plastic_tan").bx([-w - 0.03, -h - 0.03, -0.12], [w + 0.03, h + 0.02, 0.06], 0.01);
+            monitor(b, t(-w * 0.28, 0.0, 0.062), w * 0.6, h * 0.75, page, "plastic_black");
+            buttons(b, t(w * 0.72, 0.0, 0.062), 2, 4, 0.036);
+        });
+    }
+    // Spools of wire
+    for (i, m) in ["copper", "plastic_red", "plastic_blue", "copper"].iter().enumerate() {
+        b.at(t(0.07 + 0.075 * i as f32, 1.163, -0.3), |b| {
+            b.mat("plastic_black").cyl(vec3(-0.03, 0.0, 0.0), vec3(-0.025, 0.0, 0.0), 0.05, 0.05, 16).cyl(vec3(0.025, 0.0, 0.0), vec3(0.03, 0.0, 0.0), 0.05, 0.05, 16);
+            b.mat(m).cyl(vec3(-0.025, 0.0, 0.0), vec3(0.025, 0.0, 0.0), 0.04, 0.04, 16);
+        });
+    }
+    // What lies on the mat
+    b.at(t(0.0, 0.719, 0.0), |b| {
+        b.scan_in("circuit_board", &[], 700, ry(12.0), vec3(-0.08, 0.03, 0.18), vec3(0.17, 0.03, 0.17));
+        b.scan_in("industrial_microscope", &[], 1700, ry(200.0), vec3(0.66, 0.18, 0.12), vec3(0.18, 0.18, 0.24));
+        b.scan_in("retro_multimeter", &[], 1100, ry(-15.0), vec3(-0.33, 0.12, 0.12), vec3(0.12, 0.12, 0.12));
+        desk_lamp(b, t(0.35, 0.0, -0.1) * ry(-30.0));
+        for i in 0..18 {
+            let p = vec3(b.rng.range(0.18, 0.38), 0.004, b.rng.range(0.15, 0.35));
+            b.mat(["plastic_black", "copper", "ceramic", "plastic_blue"][i % 4]).cube(p, vec3(0.006, 0.004, 0.004), 0.001);
+        }
+    });
+    // Soldering station
+    b.at(t(-0.72, 0.719, 0.05), |b| {
+        b.mat("plastic_blue").bx([-0.08, 0.0, -0.09], [0.08, 0.1, 0.09], 0.01);
+        b.mat("screen").decal(vec3(-0.02, 0.065, 0.0905), vec3(0.035, 0.0, 0.0), vec3(0.0, 0.02, 0.0), screen(6));
+        b.mat("plastic_black").cyl(vec3(0.05, 0.03, 0.09), vec3(0.05, 0.03, 0.105), 0.014, 0.012, 12);
+        let spring: Vec<Vec3> = (0..50).map(|i| {
+            let a = i as f32 / 10.0 * TAU;
+            vec3(0.17 + a.cos() * 0.018, 0.05 + 0.002 * i as f32 + a.sin() * 0.012, 0.04 + 0.0012 * i as f32)
+        }).collect();
+        b.mat("steel").tube(&spring, 0.0016, 4).bx([0.12, 0.0, 0.0], [0.22, 0.01, 0.12], 0.003);
+        b.mat("plastic_yellow").cyl(vec3(0.17, 0.12, 0.08), vec3(0.17, 0.2, 0.13), 0.011, 0.014, 10);
+        hoses(b, "rubber", &[&[vec3(0.17, 0.2, 0.13), vec3(0.17, 0.24, 0.2), vec3(0.08, 0.03, 0.24), vec3(0.03, 0.02, 0.1)]], 0.004);
+    });
+}
+
 fn electronics_bench(b: &mut B) {
     b.mat("steel_dark");
     legs(b, 0.94, 0.42, 0.74, 0.025, 0.003);
@@ -1303,6 +1351,21 @@ fn console_panel(b: &mut B) {
         b.mat("steel_dark").cube(vec3(x + 0.28, 0.4, 0.3), vec3(0.014, 0.04, 0.01), 0.004);
     }
     sign(b, t(-0.4, 0.45, 0.294), 0.12, 0.06, "danger");
+}
+
+fn server_rack_made(b: &mut B) {
+    b.scan_fit("server_rack", &[], 10000, ry(0.0), vec3(0.0, 1.0, -0.01), vec3(0.35, 1.0, 0.44));
+    b.mat("steel_dark").bx([-0.32, 1.972, -0.42], [0.32, 1.984, 0.4], 0.0);
+    // Lamps on the units that still run
+    for y in [1.82f32, 1.73, 1.635, 1.43, 1.32, 1.03, 0.945, 0.84, 0.64, 0.54, 0.37, 0.28] {
+        for x in [0.12f32, 0.145, 0.17, 0.195] {
+            if b.rng.f() < 0.6 {
+                let m = ["glow_green", "glow_green", "glow_orange", "glow_red"][b.rng.below(4)];
+                b.mat(m).cube(vec3(x, y, 0.301), vec3(0.005, 0.005, 0.003), 0.0);
+            }
+        }
+    }
+    sign(b, t(0.0, 1.968, 0.4155), 0.08, 0.02, "atlas");
 }
 
 fn server_rack(b: &mut B) {
