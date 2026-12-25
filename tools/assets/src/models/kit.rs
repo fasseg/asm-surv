@@ -104,6 +104,46 @@ fn flight(b: &mut B, x: f32, sides: MatId, under: MatId) {
     quad(b, [vec3(x, 2.55, -1.5), vec3(-x, 2.55, -1.5), vec3(-x, 3.0, -1.5), vec3(x, 3.0, -1.5)], |p| vec2(p.x, -p.y) / MODULE);
 }
 
+/// Bar along a flight of stairs between two slanting lines, y + z = `under` and `over`, cut off level at the floor and
+/// plumb at the ends of the cell. The picture's upright side runs along it, one repeat a metre.
+fn slant(b: &mut B, x: [f32; 2], under: f32, over: f32) {
+    // The outline runs along -z. A line above 1.5 comes in at the front and goes out at the top, others come in at the
+    // floor and go out at the back
+    let foot = |c: f32| if c > 1.5 { vec2(-1.5, c - 1.5) } else { vec2(-c, 0.0) };
+    let head = |c: f32| if c > 1.5 { vec2(3.0 - c, 3.0) } else { vec2(1.5, c + 1.5) };
+    let mut side = vec![foot(under), head(under), head(over), foot(over)];
+    if under < 1.5 && over > 1.5 {
+        side = vec![foot(under), head(under), vec2(1.5, 3.0), head(over), foot(over), vec2(-1.5, 0.0)];
+    }
+    let shift = vec2(b.rng.f(), b.rng.f());
+    let uv = |p: Vec3| shift + vec2((p.y + p.z) * FRAC_1_SQRT_2 + p.x, (p.y - p.z) * FRAC_1_SQRT_2);
+    let idx = crate::mb::triangulate(&side);
+    let at = |p: Vec2, x: f32| vec3(x, p.y, -p.x);
+    for (x, s) in [(x[0], -1.0f32), (x[1], 1.0)] {
+        let mut m = MeshData::default();
+        for &p in &side {
+            m.push(at(p, x), Vec3::X * s, uv(at(p, x)));
+        }
+        m.idx.extend(idx.chunks_exact(3).flat_map(|f| if s > 0.0 { [f[0], f[1], f[2]] } else { [f[0], f[2], f[1]] }));
+        b.add_raw(m);
+    }
+    for k in 0..side.len() {
+        let (p, q) = (side[k], side[(k + 1) % side.len()]);
+        quad(b, [at(p, x[1]), at(p, x[0]), at(q, x[0]), at(q, x[1])], uv);
+    }
+}
+
+/// Faces of something that lies across a flight, from `-x` to `x`: its outline as (z, y), clockwise seen from -x.
+/// `at` is the place in the picture of its upper front corner. The picture folds over the edges.
+fn across(b: &mut B, x: f32, outline: &[Vec2], at: Vec2) {
+    let (lo, hi) = outline.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+    let flat = if hi.x - lo.x > hi.y - lo.y { vec2(1.0, 0.3) } else { vec2(0.3, 1.0) };
+    for e in outline.windows(2) {
+        let p = |x: f32, e: Vec2| vec3(x, e.y, e.x);
+        quad(b, [p(-x, e[1]), p(x, e[1]), p(x, e[0]), p(-x, e[0])], |p| at + vec2(p.x, (hi - vec2(p.z, p.y)).dot(flat)) / MODULE);
+    }
+}
+
 /// Height of a row of weatherboards, and where the studs behind them stand.
 const ROW: f32 = 2.9 / 14.0;
 const STUDS: [f32; 3] = [-0.72, 0.0, 0.72];
@@ -154,6 +194,13 @@ impl Boards {
         }
         m.paint.resize(m.pos.len(), Vec3::ZERO);
         b.mat_id(mat).add_raw(m);
+    }
+
+    /// Board `wide` metres across that lies across a flight, see the function of that name.
+    fn across(&self, b: &mut B, x: f32, wide: f32, outline: &[Vec2]) {
+        let (mat, at) = self.pick(b, wide);
+        b.mat_id(mat);
+        across(b, x, outline, at);
     }
 
     /// Lapped boards over a rectangle of wall, seen from +z. The rows lie at the same heights in every piece, so
@@ -424,25 +471,56 @@ impl Wood {
         self.beam(b, [-1.5, -0.14, 1.37], [1.5, 0.08, 1.47]);
     }
 
+    /// Steps let into two wide strings, closed with risers, on a carriage in the middle. Treads end where the next
+    /// riser stands, so from below it is as whole as from above.
     fn stairs(&self, b: &mut B) {
+        const X: f32 = 1.35;
+        const THICK: f32 = 0.044;
+        // How far a tread reaches over the riser below it
+        const NOSE: f32 = 0.03;
         for i in 0..10 {
             // Step i has its top at 0.3 (i + 1)
-            let (y, z) = (0.3 * (i + 1) as f32, 1.35 - 0.3 * i as f32);
+            let (y, z) = (0.3 * (i + 1) as f32, 1.5 - 0.3 * i as f32);
             // Two boards a tread, the front one worn lower
             let (dip, gap) = (b.rng.range(0.002, 0.008), b.rng.range(0.004, 0.01));
-            for (front, half) in [(1.0f32, 0.09f32), (-1.0, 0.072)] {
-                let c = vec3(b.rng.range(-0.012, 0.0), y - 0.022 - if front > 0.0 { dip } else { 0.0 }, z + if front > 0.0 { 0.075 } else { -0.087 - gap });
-                self.planks.plank(b, c, vec3(1.385, 0.022, half), if front > 0.0 { 0.006 } else { 0.0 });
+            let (joint, back) = (z - b.rng.range(0.16, 0.2), z - if i < 9 { 0.306 + NOSE } else { 0.295 });
+            let (top, under) = (y - dip, y - THICK);
+            let edge = 0.007;
+            let front = [vec2(joint, top), vec2(z - edge, top), vec2(z, top - edge), vec2(z, under), vec2(joint, under), vec2(joint, top)];
+            self.planks.across(b, X, 0.2, &front);
+            // The back one reaches below it, no light comes through the gap
+            self.planks.across(b, X, 0.2, &[vec2(back, y), vec2(joint - gap, y), vec2(joint + 0.012, under - 0.001), vec2(back, under)]);
+            // Risers are boards of the walls, all in one shade: each shade is a draw
+            let (face, foot) = (z - NOSE - b.rng.range(0.0, 0.005), y - 0.3);
+            let (back, low) = (z - NOSE - 0.022, (foot - THICK).max(0.0));
+            let (_, at) = self.wall.pick(b, 0.27);
+            b.mat_id(self.wall.shades[0]);
+            across(b, X, &[vec2(face, under), vec2(face, foot)], at);
+            across(b, X, &[vec2(face, low), vec2(back, low), vec2(back, under)], at);
+        }
+        // Cut level on the floor below and plumb against the one above
+        for s in [-1.0f32, 1.0] {
+            self.string(b, [s * 1.366 - 0.022, s * 1.366 + 0.022], 1.36, 1.825);
+            // Ends of the treads, driven through the string
+            for i in 0..10 {
+                let (y, z) = (0.3 * (i + 1) as f32 - THICK * 0.5, 1.4 - 0.3 * i as f32 + b.rng.range(-0.01, 0.01));
+                let end = [vec2(-0.05, -0.018), vec2(0.05, -0.018), vec2(0.05, 0.018), vec2(-0.05, 0.018)];
+                let at = |p: Vec2, x: f32| vec3(s * x, y + p.y, z - s * p.x);
+                let shift = b.rng.f();
+                quad(b, end.map(|p| at(p, 1.4)), |p| vec2(shift + p.z, p.y));
+                for k in 0..4 {
+                    let (p, q) = (end[k], end[(k + 1) % 4]);
+                    quad(b, [at(p, 1.386), at(q, 1.386), at(q, 1.4), at(p, 1.4)], |p| vec2(shift + p.z + p.y, p.x));
+                }
             }
         }
-        // Strings: whole timbers at the sides that the treads lie on, a lighter one in the middle
-        let wear = std::mem::take(&mut b.wear);
-        b.at(t(0.0, 1.5, 0.0) * rx(45.0), |b| {
-            for (x, half) in [(-1.27f32, 0.055), (0.0, 0.035), (1.27, 0.055)] {
-                self.beam(b, [x - half, -0.23, -2.1], [x + half, 0.015, 2.1]);
-            }
-        });
-        b.wear = wear;
+        self.string(b, [-0.04, 0.04], 1.17, 1.42);
+    }
+
+    /// Timber along a flight between two slanting lines, y + z = `under` and `over`, cut off at the storey's ends.
+    fn string(&self, b: &mut B, x: [f32; 2], under: f32, over: f32) {
+        b.mat_id(self.dark);
+        slant(b, x, under, over);
     }
 
     fn pillar(&self, b: &mut B) {
