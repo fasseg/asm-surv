@@ -1417,6 +1417,13 @@ pub fn for_her(model: &mut Model) {
         }
         return;
     }
+    // Of the gauntlets the guard first: what sits on it goes with it
+    let gauntlets = model.name.starts_with("wear_gauntlets");
+    if gauntlets {
+        model.parts.sort_by_key(|p| p.bone.is_some());
+    }
+    let mut guard: Vec<(Vec3, Vec3)> = Vec::new();
+    let steel = model.parts.iter().find(|p| gauntlets && p.bone.is_none()).map(|p| p.mesh.clone()).unwrap_or_default();
     for p in &mut model.parts {
         // A made pack goes over as it is, only its straps follow her
         if made && p.bone.is_some() && ["wear_backpack_", "wear_jetpack_"].iter().any(|n| model.name.starts_with(n)) {
@@ -1426,12 +1433,28 @@ pub fn for_her(model: &mut Model) {
         }
         // Steel on the back of the hand stays as high as on his, snug it sinks into the glove, which is open under it
         let hands = ["hand_l", "hand_r"].map(|b| Some(her.skeleton.find(b) as u32));
-        if model.name.starts_with("wear_gauntlets") && hands.contains(&p.bone) {
+        if gauntlets && hands.contains(&p.bone) {
             him.refit(her, &mut p.mesh, 0.05, 0.0);
             continue;
         }
         // What is hard keeps more of its shape
         let his = p.mesh.pos.clone();
+        // Bolts on the forearm stay on the steel as on his: they go where that went beside them. The glove's cuff and
+        // its stud lie under it, unseen, and would come through hers, which is narrower
+        if gauntlets && p.bone.is_some() {
+            let side = if his[0].x > 0.0 { "r" } else { "l" };
+            let (elbow, wrist) = (joint(him, &format!("lower_arm_{side}")), joint(him, &format!("hand_{side}")));
+            let way = (wrist - elbow).normalize();
+            let under: Vec<bool> = his.iter().map(|q| {
+                let out = (*q - elbow).reject_from(way).normalize_or(Vec3::Y);
+                crate::body::hit(&steel, *q + out * 1e-4, out).is_some_and(|s| s.distance(*q) < 0.03)
+            }).collect();
+            p.mesh.idx = p.mesh.idx.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(|&i| under[i as usize])).flatten().copied().collect();
+            him.refit(her, &mut p.mesh, 0.05, 0.0);
+            p.mesh.pos = his.iter().map(|q| *q + carried_along(*q, &guard)).collect();
+            p.mesh = crate::mb::used(&p.mesh);
+            continue;
+        }
         him.refit(her, &mut p.mesh, if p.bone.is_some() { 0.05 } else { 0.012 }, 0.014);
         if let (Some(from), Some(to)) = (made_under(him), made_under(her)) {
             as_high(&his, &mut p.mesh, from, to, p.bone.is_some());
@@ -1442,7 +1465,24 @@ pub fn for_her(model: &mut Model) {
         if made && ["wear_gasmask", "wear_goggles"].iter().any(|n| model.name.starts_with(n)) {
             off_the_skin(her, &mut p.mesh, 0.008);
         }
+        if gauntlets {
+            guard.extend(his.iter().zip(&p.mesh.pos).map(|(from, to)| (*from, *to - *from)));
+        }
     }
+    if gauntlets {
+        model.parts.retain(|p| !p.mesh.idx.is_empty());
+    }
+}
+
+/// How far the points nearest to `p` went, of places and their ways, evened over a bolt's width.
+fn carried_along(p: Vec3, on: &[(Vec3, Vec3)]) -> Vec3 {
+    const EVEN: f32 = 0.008;
+    let near = on.iter().map(|q| q.0.distance(p)).fold(f32::INFINITY, f32::min);
+    let (sum, all) = on.iter().fold((Vec3::ZERO, 0.0), |(sum, all), q| {
+        let w = ((near - q.0.distance(p)) / EVEN).exp();
+        (sum + q.1 * w, all + w)
+    });
+    sum / all
 }
 
 /// What was `his` and has been moved over to her skin comes to lie as high above her made clothes as it lay above

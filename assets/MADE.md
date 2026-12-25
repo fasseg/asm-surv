@@ -193,7 +193,8 @@ are fitted to its clothes by three rules, and nothing else knows of it:
   it. What comes in place of made clothes (hazmat, exosuit, boots, sandals) lies on none of them and is built as
   on the old body: the game does not draw shirt, trousers or boots under it.
 - **Hers are his, moved over** (`for_her`), as before; then every point is put as high above her made clothes
-  as it was above his (`as_high`), hard parts as a whole.
+  as it was above his (`as_high`), hard parts as a whole. The bolts of the gauntlets go where the guard beside them
+  went (`carried_along`); the glove's cuff, which his guard covers, is left out.
 - **Our own shins** (`SHIN` in `models/chars.rs`) are part of the player's skin, from 12 to 37 cm above the
   ground, 6 mm inside the made boots and trouser legs, seen from the middle of the made leg at each height (it
   does not hang around our bone everywhere). The shin has few, long triangles and a made trouser leg is gathered
@@ -456,7 +457,9 @@ always are. The game leaves the made body's own boots out under worn ones; its t
   23 mm (`Leg::widened`), one measure per 2 cm of height and 15 degrees, evened. It begins at the ankle and is whole
   6 cm above, over the instep higher. Counted cell by cell it is 20 mm and more nearly everywhere; at the tongue of the
   body's own boots, which are not drawn, less.
-- **Closed**: soles are kept by the 96 views, small holes are closed. Each shaft has a wall of 4 mm at its rim, a lining
+- **Closed**: soles are kept by the 96 views, holes up to 30 cm2 are closed with the least area between their edges
+  (`rings`, `patched`), and triangles are turned as their neighbours are (`body::one_side`, as for the trousers): by
+  their own normals some were slits in the shin. Each shaft has a wall of 4 mm at its rim, a lining
   8 cm down and a floor there, in one patch of the cuff's picture.
 - **Colours**: a triangle that got its corners in two patches of the picture when it was thinned out takes the picture
   of its neighbour (`own_colours`). His wool came out orange: `DYED` multiplies his picture.
@@ -532,7 +535,8 @@ The sandals (at most 2,000 triangles for the pair, one draw):
 - **Bare feet are ours**, in the tone of the skin: `Outfit::ends` in `models/chars.rs` keeps them, without their soles,
   with the shins in the player's skin part. They always stand in the footwear: raised by 1 cm (`raised`) and 4 mm
   inside the made boots (`barefoot`). That is 876 triangles of a man and 804 of a woman more; she has 95 left of 24,000.
-- **Sole and straps** are what is not skin below the ankle. Scraps go, torn edges are smoothed (`tidy`), the sole is
+- **Sole and straps** are what is not skin below the ankle. Scraps go, torn edges are smoothed (`tidy`, in a fixed order: sums
+  over a HashMap made another pair, and another hood of hers, every time), the sole is
   scaled to our foot with a rim of 1 cm, straps lie 3 to 8 mm off the foot. A level insole closes the place where the
   figure's foot stood.
 
