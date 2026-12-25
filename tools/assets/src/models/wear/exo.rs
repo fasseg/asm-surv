@@ -276,14 +276,23 @@ pub fn made_suit(b: &mut B, h: &Human, id: &str) {
     let more = split(&mut m, 0.032, &|p| p.y < 0.045 && p.z < -0.05 && p.z > -0.22);
     super::boots::around_foot(&mut m, &crate::models::chars::bare_foot(h, woman), id);
     let light: Vec<bool> = m.uv.iter().map(|uv| plate(figure.colour(*uv))).collect();
-    fixed(&mut m, &light);
+    let tied = fixed(h, &mut m, &light);
     let wider = around_shin(h, &mut m, &light, &cloth);
+    if !tied.is_empty() {
+        // Those triangles are cloth
+        let which: Vec<Option<usize>> = m.idx.as_chunks::<3>().0.iter().map(|t| {
+            let ends = t.iter().any(|i| tied.contains(&m.pos[*i as usize]));
+            (ends && t.iter().all(|i| plate(figure.colour(m.uv[*i as usize])))).then_some(2)
+        }).collect();
+        painted(&mut m, &which, &[steel, steel, cloth]);
+    }
     let own = m.idx.len() / 3;
     joined(&mut m, gloves(h, &cloth));
     if std::env::var_os("ASSETS_COUNT").is_some() {
         let mut of: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
         bones.iter().for_each(|b| *of.entry(b.map_or("cloth", |b| h.skeleton.bones[b].name.as_str())).or_default() += 1);
         eprintln!("{id}: places on {of:?}");
+        eprintln!("{id}: tied to plates they are no part of: {tied:.3?}");
         eprintln!("{id}: {} triangles, {own} without gloves, {} points, {turned} turned, {drawn} drawn together, {plain} made plain, {more} more in the soles, shins up to {:.0} mm wider, plates {grey:.2}, cloth {black:.2}", m.idx.len() / 3, m.pos.len(), wider * 1e3);
     }
     let mat = Mat::register(Mat { name: format!("scan_{id}"), tint: TINT[usize::from(woman)], ..Mat::get(figure.mat).clone() });
@@ -317,10 +326,14 @@ fn split(m: &mut MeshData, long: f32, there: &dyn Fn(Vec3) -> bool) -> usize {
 }
 
 /// Thinned out, points of plates have shares of what was around them. Each plate above the boots goes back to one bone,
-/// the one most of it hangs on; where it is grown together with the plate of another bone, point by point.
-fn fixed(m: &mut MeshData, light: &[bool]) {
+/// the one most of it hangs on; where it is grown together with the plate of another bone, point by point. Gives back
+/// the places that light triangles tie to a plate they are no part of.
+fn fixed(h: &Human, m: &mut MeshData, light: &[bool]) -> Vec<Vec3> {
+    let mut tied = Vec::new();
     let mut ids: HashMap<[u32; 3], usize> = HashMap::new();
     let of: Vec<usize> = m.pos.iter().map(|p| { let n = ids.len(); *ids.entry(p.to_array().map(f32::to_bits)).or_insert(n) }).collect();
+    let mut at = vec![Vec3::ZERO; ids.len()];
+    of.iter().zip(&m.pos).for_each(|(k, p)| at[*k] = *p);
     let mut around: Vec<Vec<usize>> = vec![Vec::new(); ids.len()];
     let mut own = vec![[0.0f32; 256]; ids.len()];
     for t in m.idx.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|i| light[*i as usize] && m.pos[*i as usize].y > 0.17)) {
@@ -351,7 +364,13 @@ fn fixed(m: &mut MeshData, light: &[bool]) {
         }
         let most = best(&sum);
         if sum[most] > 0.7 * sum.iter().sum::<f32>() {
-            part.iter().for_each(|k| bone[*k] = Some(most));
+            // Not a place of the cloth high over the joint that a long triangle ties to the plate: as the joint bends it
+            // would come through the plate in front of it
+            let start = joint(h, &h.skeleton.bones[most].name);
+            let strange = |k: usize| own[k][most] < 0.1 * own[k].iter().sum::<f32>() && at[k].y > start.y + 0.2;
+            for k in part {
+                if strange(k) { tied.push(at[k]) } else { bone[k] = Some(most) }
+            }
         }
     }
     for (s, k) in m.skin.iter_mut().zip(&of) {
@@ -359,6 +378,7 @@ fn fixed(m: &mut MeshData, light: &[bool]) {
             *s = Skin { bones: [b as u8, 0, 0, 0], weights: [255, 0, 0, 0] };
         }
     }
+    tied
 }
 
 /// Our own shins are drawn under a suit, too (the game has them, the hands and the neck in one part), and the

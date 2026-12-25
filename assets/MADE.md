@@ -603,7 +603,8 @@ together make the made suit, or his and hers would not match; else both are the 
   in black.
 - **Gloves** are those of the hazmat suit in the figure's black cloth; the plates on the hands of the figures are lost.
 - Two draws, at most 11,000 triangles.
-- **Still open**, seen close up only: some plates are crumpled where they were thinned out, a black wedge in her left
-  thigh plate, notches in the front of her collar, thin orange lines between the bars on her calves. In a crouch his
-  knee cap stands off, and at her raised knee a black and cyan piece is drawn out to a wedge. The two figures differ in
-  boots, calves and in where the lights are.
+- **Still open**, seen close up only: some plates are crumpled where they were thinned out, notches in the
+  front of her collar, thin orange lines between the bars on her calves. In a crouch his knee cap stands off, and the
+  light at her raised knee is drawn long. The two figures differ in boots, calves and in where the lights are.
+- **Tied by one triangle** (`fixed`): thinned out, a place of the cloth high over a joint may share a light triangle with
+  the plate below it. It keeps its own bone and the triangle becomes cloth, or it comes through the plate in front.
