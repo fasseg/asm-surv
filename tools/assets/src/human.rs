@@ -341,6 +341,12 @@ pub fn down_the_neck(uv: Vec2) -> f32 {
     ((uv.x - NECK_BOX.0.x) / (NECK_BOX.1.x - NECK_BOX.0.x)).clamp(0.0, 1.0)
 }
 
+/// The vertices of the mouth, out to that ring of `Human::head`.
+pub fn mouth_within(ring: f32) -> BTreeSet<usize> {
+    let rings = &head().rings;
+    (0..rings.len()).filter(|&v| rings[v] <= ring).collect()
+}
+
 /// The head as a part of its own, cut off at the neck seam.
 struct Head {
     /// Faces of the body group above the seam with their uvs in the head's own texture, one per corner.

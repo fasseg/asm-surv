@@ -11,7 +11,7 @@ use super::animals::{painted, scratch, smooth, taper};
 use super::chars::{CAST, on_bone};
 use crate::body::{LAP, Seam};
 use crate::fur::{self, Tuft, strands};
-use crate::human::{FACE, Human, hand_bones};
+use crate::human::{FACE, Human, LIPS, hand_bones, mouth_within};
 use crate::mats::{Mat, MatId};
 use crate::mb::{B, MeshData, loft_mesh, rx, ry, rz, spline, t};
 use crate::noise::{Rng, fbm, noise, worley};
@@ -218,24 +218,30 @@ fn in_cell(m: &mut MeshData, cell: usize) {
 /// The beard on the face that wears it, and for each of its points where that is on the common face, from the
 /// middle between the eyes. Where a beard grows is known there (`beard_area`); his face is the same skin with
 /// its points elsewhere, a wider mouth and a longer nose. So it is cut on the common face and he wears it: it
-/// ends at his own lips and under his own nose.
-fn short_beard() -> (MeshData, Vec<Vec3>) {
+/// ends under his own nose and, by the rings of faces around the mouth, at the red of his own lips. Those rings
+/// come with each point, see `Human::head`.
+pub fn short_beard() -> (MeshData, Vec<(Vec3, f32)>) {
     let (common, h) = (&CAST.survivor, &CAST.men[BEARDED]);
     let e = eyes(common);
+    let mouth = mouth_within(LIPS.1);
     // The faces of the skin come in the same order for both
     let kept = std::cell::RefCell::new(Vec::new());
     // Not smoothed: over the folds beside his mouth and in his chin a smoothed one dips under the skin, which
     // shows there as dark strokes, the stubble that is painted under it
-    let cut = cover(common, 0.0022, 0, &|p, _| {
-        let grows = beard_area(p - e) > 0.03;
+    let cut = cover(common, 0.0022, 0, &mouth, &|p, _| {
+        let grows = whiskers(p - e) > 0.03;
         kept.borrow_mut().push(grows);
         grows
     });
     let (kept, next) = (kept.into_inner(), std::cell::Cell::new(0));
-    let mut m = cover(h, 0.0022, 0, &|_, _| kept[next.replace(next.get() + 1)]);
+    let mut m = cover(h, 0.0022, 0, &mouth, &|_, _| kept[next.replace(next.get() + 1)]);
     assert_eq!((m.pos.len(), &m.idx), (cut.pos.len(), &cut.idx), "the same skin");
-    let there: Vec<Vec3> = cut.pos.iter().map(|p| *p - e).collect();
-    m.uv = there.iter().map(|q| vec2(q.x.atan2(0.055 - q.z) / 3.6 + 0.5, (-0.02 - q.y) / 0.15)).collect();
+    // Both have the skin's uvs of MakeHuman's layout, which tell the ring
+    let bits = |uv: Vec2| uv.to_array().map(f32::to_bits);
+    let rings: std::collections::HashMap<[u32; 2], f32> = common.head().1.iter().map(|at| (bits(at.truncate()), at.z)).collect();
+    let there: Vec<(Vec3, f32)> = cut.pos.iter().zip(&cut.uv).map(|(p, uv)| (*p - e, rings.get(&bits(*uv)).copied().unwrap_or(f32::MAX).min(99.0))).collect();
+    // Down from above where it begins before the ears: beyond the picture's rim that ended in a gap
+    m.uv = there.iter().map(|(q, _)| vec2(q.x.atan2(0.055 - q.z) / 3.6 + 0.5, (-0.002 - q.y) / 0.166)).collect();
     (m, there)
 }
 
@@ -305,7 +311,9 @@ fn face_hair_atlas(map: &str) -> Image {
                 let at = vec2(x as f32, y as f32);
                 let w = [(p[1] - at).perp_dot(p[2] - at), (p[2] - at).perp_dot(p[0] - at), (p[0] - at).perp_dot(p[1] - at)].map(|w| w / area);
                 if w.iter().all(|w| *w > -0.02) {
-                    dense[(y * c + x) as usize] = beard_area(q[0] * w[0] + q[1] * w[1] + q[2] * w[2]);
+                    let (at, ring) = (0..3).fold((Vec3::ZERO, 0.0), |(at, ring), k| (at + q[k].0 * w[k], ring + q[k].1 * w[k]));
+                    // It thins out towards the red of the lips
+                    dense[(y * c + x) as usize] = whiskers(at) * smooth(LIPS.1 - 0.5, LIPS.1 + 1.0, ring);
                 }
             }
         }
@@ -372,14 +380,20 @@ struct Face {
 /// Hair of any colour covers the scalp.
 const PLAYER: Face = Face { tint: Vec3::ONE, stubble: 0.0, scalp: 0.5, dirt: 0.22, scar: false, size: 2048 };
 
-/// Where a beard grows, `q` relative to the middle between the eyes.
+/// Where a beard grows, `q` relative to the middle between the eyes: `whiskers` around a bare mouth.
 pub fn beard_area(q: Vec3) -> f32 {
+    let q = vec3(q.x.abs(), q.y, q.z);
+    let lips = ((q - vec3(0.0, -0.066, -0.036)) / vec3(0.026, if q.y > -0.066 { 0.0068 } else { 0.0095 }, 0.024)).length();
+    whiskers(q) * smooth(0.9, 1.25, lips)
+}
+
+/// The same across the mouth, for a beard that knows from the face where the lips are.
+fn whiskers(q: Vec3) -> f32 {
     let q = vec3(q.x.abs(), q.y, q.z);
     let wobble = noise(q * 160.0, 0, 61) * 0.005;
     let top = -0.05 + 0.034 * smooth(-0.01, 0.05, q.z);
-    let lips = ((q - vec3(0.0, -0.066, -0.036)) / vec3(0.026, if q.y > -0.066 { 0.0068 } else { 0.0095 }, 0.024)).length();
     let low = -0.135 - 0.012 * smooth(0.0, 0.05, q.z);
-    smooth(top + 0.006, top - 0.01, q.y + wobble) * smooth(low - 0.012, low + 0.012, q.y + wobble) * smooth(0.075, 0.055, q.z) * smooth(0.9, 1.25, lips) * smooth(0.12, 0.1, q.x)
+    smooth(top + 0.006, top - 0.01, q.y + wobble) * smooth(low - 0.012, low + 0.012, q.y + wobble) * smooth(0.075, 0.055, q.z) * smooth(0.12, 0.1, q.x)
 }
 
 fn skin(h: &'static Human, file: &str, f: Face) -> Piece {
@@ -682,8 +696,8 @@ fn beanie() -> Piece {
 }
 
 /// Part of the skin moved outwards; its border sinks into the skin.
-fn cover(h: &Human, out: f32, soften: usize, keep: &dyn Fn(Vec3, usize) -> bool) -> MeshData {
-    let mut m = h.part("body", &BTreeSet::new(), keep);
+fn cover(h: &Human, out: f32, soften: usize, bare: &BTreeSet<usize>, keep: &dyn Fn(Vec3, usize) -> bool) -> MeshData {
+    let mut m = h.part("body", bare, keep);
     let key = |p: Vec3| (p * 20000.0).round().as_ivec3();
     let mut edges = std::collections::HashMap::new();
     let mut around: std::collections::HashMap<glam::IVec3, Vec<glam::IVec3>> = std::collections::HashMap::new();
@@ -720,7 +734,7 @@ fn knit_mask() -> Piece {
     let h = &CAST.raider;
     let e = eyes(h);
     let skull: Vec<usize> = FACE.iter().chain(&["neck"]).map(|n| h.skeleton.find(n)).collect();
-    let mut mesh = cover(h, 0.0065, 3, &|p, bone| {
+    let mut mesh = cover(h, 0.0065, 3, &BTreeSet::new(), &|p, bone| {
         let q = p - e;
         let slit = (q.x / 0.062).powi(2) + ((q.y - 0.006) / 0.021).powi(2);
         skull.contains(&bone) && q.y > -0.215 && !(slit < 1.0 && q.z < 0.03)
@@ -741,7 +755,7 @@ fn gloves() -> Piece {
     let wrist = joint(h, "hand_r");
     // The finger tips stay bare.
     let reach = ["index2_r", "middle2_r", "ring2_r", "little2_r"].map(|n| joint(h, n)).iter().sum::<Vec3>() / 4.0;
-    let mesh = cover(h, 0.0028, 1, &|p, bone| hand.contains(&bone) && p.x.abs() > wrist.x - 0.05 && p.x.abs() < reach.x + 0.012);
+    let mesh = cover(h, 0.0028, 1, &BTreeSet::new(), &|p, bone| hand.contains(&bone) && p.x.abs() > wrist.x - 0.05 && p.x.abs() < reach.x + 0.012);
     let painter = move |at: &Point| {
         let p = at.pos;
         let grain = worley(p * 380.0, 0, 96);
@@ -758,7 +772,7 @@ fn mitts(h: &'static Human, leather: Vec3, thick: f32) -> Piece {
     let seam = Seam::wrist(h, false);
     let along = move |p: Vec3| seam.beyond(vec3(p.x.abs(), p.y, p.z));
     // The cuff goes into the sleeve
-    let mut mesh = cover(h, thick, 1, &|p, bone| hand.contains(&bone) && along(p) > -LAP);
+    let mut mesh = cover(h, thick, 1, &BTreeSet::new(), &|p, bone| hand.contains(&bone) && along(p) > -LAP);
     // With a straight edge: where the made sleeve is short or narrow, the cuff shows
     for p in &mut mesh.pos {
         let back = -LAP - along(*p);
