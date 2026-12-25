@@ -314,6 +314,8 @@ pub fn restyle(model: &mut Model, style: &[(&str, &str)]) {
     let mut style = style;
     if let Some((base, _)) = model.name.split_once('-').filter(|(base, _)| has(&model.name) || has(base)) {
         let (h, mut b) = (&CAST.survivor, B::new(base));
+        // As in `build`: without it a hand-built coat is fitted to the old body and lies under the made shirt
+        let _on = Wearing::new(base);
         let made = has(&model.name) && made_piece(&mut b, h, &model.name);
         if !made {
             hand_built(&mut b, h, base);
