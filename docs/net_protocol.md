@@ -633,7 +633,7 @@ bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on avera
 # Part two: the game on top
 
 `common/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `server/main.c` (the dedicated server)
-and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 5. What
+and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 6. What
 is still open is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
 directly, the replay digest of `tests/test_replay.c` is unchanged.
 
@@ -650,7 +650,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | Type | Direction | Stream | Content | Largest, bytes |
 |---|---|---|---|---|
 | `PM_HELLO` | c → s | control | protocol version, content hash, name | 33 |
-| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze, decay) | 12 |
+| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze, decay), map (`world_map`: 0 the region of five lands, 1 the dry basin; since version 6) | 12 |
 | `PM_READY` | c → s | control | hash of the generated terrain, hash of the layout | 16 |
 | `PM_ENTER` | s → c | control | player slot, the server's tick in full (64 bits), time of day | 19 |
 | `PM_ROSTER` | s → c | control | one line of the list: slot, here, away (the body stands, its owner left), role, crew, person, the player's permanent number, ping, name | 37 |
@@ -682,8 +682,8 @@ means raising `PROTO_VERSION`.
 ```
 client                                   server
   HELLO  version, content, name    →     refused with NET_VERSION / NET_CONTENT if different
-                                   ←     WELCOME  seed, rules
-  makes the world from the seed (terrain, layout: seconds)
+                                   ←     WELCOME  seed, map, rules
+  makes the world from the seed and the map (terrain, layout: seconds)
   READY  terrain hash, layout hash →     refused with NET_CONTENT if the world came out differently
                                    ←     ENTER  slot, tick, time; ROSTER for everybody present
   first INPUT                      →     from here on snapshots, events, pieces

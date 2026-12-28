@@ -109,6 +109,7 @@ are found.
 
 ```
 build/asm-surv-server --seed 7                  # dedicated: no window, no sound; --help lists the rest
+build/asm-surv-server --seed 7 --map region     # the older map of five lands instead of the dry basin
 build/asm-surv --connect HOST[:PORT] --name Ada # join it (UDP port 24642 unless given)
 build/asm-surv --host --seed 7                  # play and let up to 8 others join
 ```

@@ -194,6 +194,12 @@ Version 1 still loads: its player is person 0 and owns everything built, the sec
 says is checked and mended (`mend_people`); `tests/test_rules.c` and `tests/test_save.c` damage files of all three
 versions, with the sums made right, and play what is let in. The file holds the secret: it is not for clients.
 
+Version 5 says which map the world is (`world_map`): four bytes at the end of the `HEAD` chunk, behind seed, tick,
+content hash and time, so `save_peek` knows what to make before anything is loaded. Files of versions 1 to 4 are
+`MAP_REGION`, the only map there was. The weather's fourth byte, a spare one until then, holds the same value: a copy
+of the state to save from has no terrain to ask. A file whose map is not the one of the world it is loaded into is
+refused like one with another seed.
+
 Trees and rocks: the `NODE` chunk holds only those that are not as the map makes them (felled, cleared, damaged), each
 with its number in the layout, its kind and its place; a record whose number no longer fits is found by its place.
 Version 4 ends the chunk with the count of nodes the world had when it was written. A file without that count (versions
@@ -205,6 +211,13 @@ never grows a tree into a house.
 ## World
 Right-handed, y up, metres. The region spans -2048..2048 on x and z, sea level is y = 0. Yaw 0 looks down -z and grows to the left.
 A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each.
+
+Two maps, both 4096 m and a pure function of seed and map (`world_map`, carried by `terrain.map`): `MAP_REGION`
+("Five Lands": coast, desert, forest, highland, marsh, the sea in the south and east), which every world was before
+there were others and which must come out bit for bit as it always did (`tests/test_world.c` holds seed 3 to its
+hashes), and `MAP_DRY` ("Dry Basin"), where new games start: one biome, the savanna, no sea, an escarpment on all
+four sides, and a lake in the middle third that all water runs to. Its water is fresh. The basin of today is a
+stand-in made from the desert's formulas (`shape_dry` in `terrain.c`).
 
 Whatever looks like a tree is one. The layout's nodes come in two parts: first what the map scatters and sets down
 (`nature` and the steps before `woods` in `populate.c`, 28,600 to 31,200 on ten seeds), then the trees of the woods
