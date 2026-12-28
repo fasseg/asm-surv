@@ -197,30 +197,35 @@ static inline vf buttes(const region *g, vf x, vf z, vf h) {
     there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(ox), vabs(oz)), VF(WORLD_HALF - 270), _CMP_LT_OQ));
     there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.5f * 1.5f), _CMP_GT_OQ));
     if (!_mm256_movemask_ps(there)) return h;
-    const vf ragged = VF(1) + VF(0.2f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 75.f), z * VF(1 / 75.f), g->s + 36), VF(1)), VF(-1))
-                            + VF(0.08f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 26.f), z * VF(1 / 26.f), g->s + 48), VF(1)), VF(-1));
+    /* The foot of a wall wanders in and out by up to 12 m, in bays and noses of 30 to 50 m, and never by more than 0.94 m
+     * to the metre (vnoise is no steeper than 3.6 to its unit): seen from its middle an outline is crossed once in every
+     * direction, so a table has no hole. As a share of the radius the long tables could have one, and that is a pit. */
+    const vf wander = VF(2.5f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 180.f), z * VF(1 / 180.f), g->s + 49), VF(1)), VF(-1))
+                    + VF(5.5f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 50.f), z * VF(1 / 50.f), g->s + 36), VF(1)), VF(-1))
+                    + VF(4.2f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 30.f), z * VF(1 / 30.f), g->s + 48), VF(1)), VF(-1));
     const vf qx = x - ox, qz = z - oz, edge = _mm256_sqrt_ps(qx * qx + qz * qz) - VF(BUTTE_GRID / 2 - 40);     /* where the square's own ground ends */
     /* The table: round or up to 340 m long */
     const vf ux = vbits(k, 0, 255) - VF(0.503f), uz = vbits(k, 8, 255) - VF(0.497f), ul = _mm256_sqrt_ps(ux * ux + uz * uz), c = ux / ul, s = uz / ul;
     const vf rb = VF(38) + VF(62) * vbits(k, 16, 255), stretch = vbits(k2, 0, 255), ra = _mm256_min_ps(rb * (VF(1) + VF(1.8f) * stretch * stretch), VF(170));
     const vf top = VF(54) + VF(14) * vbits(k, 24, 15), loose = _mm256_max_ps(VF(160) - ra, VF(0)) * VF(1.1f);       /* a long one keeps to the middle */
     const vf mx = ox + (vbits(k2, 8, 255) - VF(0.5f)) * loose, mz = oz + (vbits(k2, 16, 255) - VF(0.5f)) * loose;
-    const vf d1 = _mm256_max_ps(oval(x, z, mx, mz, c, s, ra * ragged, rb * ragged), edge);
+    const vf less = _mm256_min_ps(rb * VF(1 / 60.f), VF(1)) * wander;        /* a small one wanders less. The second table as the first: they cross twice */
+    const vf d1 = _mm256_max_ps(oval(x, z, mx, mz, c, s, ra, rb) - less, edge);
     /* A second one grown into its long side, a little lower or higher */
     const vf out2 = (VF(0.8f) + VF(0.25f) * vbits(k4, 16, 15)) * rb * (vbits(k4, 20, 1) * VF(2) - VF(1)), slip = (vbits(k4, 0, 255) - VF(0.5f)) * VF(1.2f) * ra;
     const vf r2 = rb * (VF(0.5f) + VF(0.35f) * vbits(k4, 8, 255)), top2 = _mm256_max_ps(top + VF(3) - VF(10) * vbits(k2, 24, 15), VF(50));
     /* Neither it nor the butte where the edge of the square would cut them */
-    const vf ax2 = mx - s * out2 + c * slip, az2 = mz + c * out2 + s * slip, far2 = _mm256_sqrt_ps((ax2 - ox) * (ax2 - ox) + (az2 - oz) * (az2 - oz)) + r2 * VF(1.6f);
+    const vf ax2 = mx - s * out2 + c * slip, az2 = mz + c * out2 + s * slip, far2 = _mm256_sqrt_ps((ax2 - ox) * (ax2 - ox) + (az2 - oz) * (az2 - oz)) + r2 * VF(1.35f) + VF(19);
     const vf has2 = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(vbits(k2, 28, 15), VF(0.6f), _CMP_LT_OQ)), _mm256_cmp_ps(far2, VF(BUTTE_GRID / 2 - 40), _CMP_LT_OQ));
     const vf vx = vbits(k3, 0, 255) - VF(0.503f), vz = vbits(k3, 8, 255) - VF(0.497f), vl = _mm256_sqrt_ps(vx * vx + vz * vz), ec = vx / vl, es = vz / vl;
-    const vf d2 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax2, az2, ec, es, r2 * VF(1.35f) * ragged, r2 * ragged), edge), has2);
-    /* A butte apart, 50 to 90 m off the table's wall */
+    const vf d2 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax2, az2, ec, es, r2 * VF(1.35f), r2) - less, edge), has2);
+    /* A butte apart, 60 to 100 m off the table's wall: at least 20 m stay between them */
     const vf ca = (ec * c + es * s) / ra, cb = (es * c - ec * s) / rb, r3 = VF(18) + VF(20) * vbits(k3, 16, 255);
-    const vf off = VF(1) / _mm256_sqrt_ps(ca * ca + cb * cb) + VF(50) + VF(40) * vbits(k3, 24, 15) + r3, top3 = _mm256_max_ps(top + VF(2) - VF(12) * vbits(k4, 24, 15), VF(46));
-    const vf bx3 = mx + ec * off - ox, bz3 = mz + es * off - oz, back = _mm256_blendv_ps(VF(1), VF(-1), _mm256_cmp_ps(_mm256_sqrt_ps(bx3 * bx3 + bz3 * bz3) + r3 * VF(1.3f), VF(BUTTE_GRID / 2 - 40), _CMP_GE_OQ));
-    const vf ax3 = mx + ec * off * back, az3 = mz + es * off * back, far3 = _mm256_sqrt_ps((ax3 - ox) * (ax3 - ox) + (az3 - oz) * (az3 - oz)) + r3 * VF(1.3f);
+    const vf off = VF(1) / _mm256_sqrt_ps(ca * ca + cb * cb) + VF(60) + VF(40) * vbits(k3, 24, 15) + r3, top3 = _mm256_max_ps(top + VF(2) - VF(12) * vbits(k4, 24, 15), VF(46));
+    const vf bx3 = mx + ec * off - ox, bz3 = mz + es * off - oz, back = _mm256_blendv_ps(VF(1), VF(-1), _mm256_cmp_ps(_mm256_sqrt_ps(bx3 * bx3 + bz3 * bz3) + r3 + VF(16), VF(BUTTE_GRID / 2 - 40), _CMP_GE_OQ));
+    const vf ax3 = mx + ec * off * back, az3 = mz + es * off * back, far3 = _mm256_sqrt_ps((ax3 - ox) * (ax3 - ox) + (az3 - oz) * (az3 - oz)) + r3 + VF(16);
     const vf has3 = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(vbits(k3, 28, 15), VF(0.55f), _CMP_LT_OQ)), _mm256_cmp_ps(far3, VF(BUTTE_GRID / 2 - 40), _CMP_LT_OQ));
-    const vf d3 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax3, az3, c, s, r3 * ragged, r3 * ragged), edge), has3);
+    const vf d3 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax3, az3, c, s, r3, r3) - r3 * VF(1 / 60.f) * wander, edge), has3);
     const vf base = h + _mm256_and_ps(there, VF(1) - vsmooth(0, 40, _mm256_min_ps(d1, _mm256_min_ps(d2, d3)))) * VF(6);
     const vf upper = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(rb, VF(66), _CMP_GT_OQ)), vsmooth(0, 12, VF(0) - d1 - rb * VF(0.45f)));
     vf out = vmix(base, top, _mm256_and_ps(there, vsmooth(0, 13, VF(0) - d1))) + upper * VF(24);
