@@ -20,7 +20,8 @@ static int walk_at(float x, float z) { return (int)((z + WORLD_HALF) / 4 + 0.5f)
 static ground heaviest(u32 s) { int best = 0; for (int i = 1; i < GROUND_COUNT; i++) if ((s >> 4 * i & 15) > (s >> 4 * best & 15)) best = i; return (ground)best; }
 
 /* Where can one walk to from the start? Slopes under 42 degrees, wading up to 1.2 m: as test_world has it.
- * `out`: from where can one come to the start, when every way down is a way too and water carries? What is left is a pit. */
+ * `out`: from where can one come to the start, when every way down is a way too and water carries? What is left is a pit.
+ * Out of a pit one may also step aslant: a cleft that runs aslant between two tables is no pit. */
 static u8 *walk(const terrain *t, const poi *start, int out) {
     u8 *seen = calloc(WALK_N * WALK_N, 1); int *queue = malloc(sizeof(int) * WALK_N * WALK_N), n = 0;
 #define AT(c) terrain_height(t, (float)((c) % WALK_N) * 4 - WORLD_HALF, (float)((c) / WALK_N) * 4 - WORLD_HALF)
@@ -28,13 +29,14 @@ static u8 *walk(const terrain *t, const poi *start, int out) {
     seen[first] = 1; queue[n++] = first;
     for (int i = 0; i < n; i++) {
         const int c = queue[i], x = c % WALK_N, z = c / WALK_N; const float h = AT(c);
-        static const int step[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-        for (int k = 0; k < 4; k++) {
+        static const int step[8][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
+        for (int k = 0; k < (out ? 8 : 4); k++) {
             const int nx = x + step[k][0], nz = z + step[k][1], o = nz * WALK_N + nx;
             if (nx < 0 || nz < 0 || nx >= WALK_N || nz >= WALK_N || seen[o]) continue;
             const float to = AT(o), mid = terrain_height(t, (float)(x + nx) * 2 - WORLD_HALF, (float)(z + nz) * 2 - WORLD_HALF);
             const int level = fabsf(mid - h) <= 1.8f && fabsf(to - mid) <= 1.8f;
-            if (out ? !(mid <= to + 1.8f && h <= mid + 1.8f) && !(to < 0 && h < 0) : to < -1.2f || !level) continue;
+            const float up = k < 4 ? 1.8f : 2.55f;
+            if (out ? !(mid <= to + up && h <= mid + up) && !(to < 0 && h < 0) : to < -1.2f || !level) continue;
             seen[o] = 1; queue[n++] = o;
         }
     }
@@ -261,7 +263,10 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     CHECK(!out, "seed %llu: the edge can be reached at %d places", id, out);
     u8 *home = walk(t, pois, 1);
     for (int i = 0; i < WALK_N * WALK_N; i++) pits += !home[i] && mini(mini(i % WALK_N, i / WALK_N), mini(WALK_N - 1 - i % WALK_N, WALK_N - 1 - i / WALK_N)) > 5;   /* nobody stands on the rim */
-    CHECK(pits <= 12, "seed %llu: %d places of 16 m2 from where nobody comes back", id, pits);
+    CHECK(!pits, "seed %llu: %d places of 16 m2 from where nobody comes back", id, pits);
+    for (int i = 0, told = 0; i < WALK_N * WALK_N && pits && told < 3; i++) if (!home[i] && mini(mini(i % WALK_N, i / WALK_N), mini(WALK_N - 1 - i % WALK_N, WALK_N - 1 - i / WALK_N)) > 5) {
+        printf("seed %llu: nobody comes back from %.0f %.0f\n", id, (float)(i % WALK_N) * (2 * WORLD_HALF / (WALK_N - 1)) - WORLD_HALF, (float)(i / WALK_N) * (2 * WORLD_HALF / (WALK_N - 1)) - WORLD_HALF); told++;
+    }
     /* The start: water to drink in sight, and level ground for a house next to it */
     float drink = 1e9f; int level = 0;
     for (float x = -120; x <= 120; x += 2) for (float z = -120; z <= 120; z += 2) if (terrain_height(t, pois[0].pos.x + x, pois[0].pos.z + z) < -0.3f) drink = minf(drink, hypotf(x, z));
