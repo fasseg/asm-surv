@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <time.h>
 
+static world_map new_map = MAP_DRY;
 static char seed_text[24], name_text[32]; static int seed_focus, name_focus; static float scroll, help_scroll; static int settings_tab;
 static save_info saves[64]; static int save_count = -1;
 
@@ -263,7 +264,7 @@ void submenu_draw(void) {
             const time_t t = (time_t)saves[i].written;
             struct tm tm;
             if (localtime_r(&t, &tm)) strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
-            ui_textf(x + 20, y + 44, 15, C_DIM, LEFT, "Day %d, seed %llu", day_index(saves[i].time) + 1, (unsigned long long)saves[i].seed);
+            ui_textf(x + 20, y + 44, 15, C_DIM, LEFT, "Day %d, %s, seed %llu", day_index(saves[i].time) + 1, map_names[saves[i].map], (unsigned long long)saves[i].seed);
             ui_text(x + w - 34, y + 25, 16, C_DIM, RIGHT, when);
             if (h && ui.pressed & 1) { ui_beep(1); load_or_host(saves[i].name); }
         }
@@ -275,14 +276,22 @@ void submenu_draw(void) {
         ui_field((rect){ x + 140, r.y + 108, 420, 40 }, name_text, sizeof name_text, &name_focus, "my shelter");
         ui_text(x, r.y + 170, 18, C_DIM, LEFT, "World seed");
         ui_field((rect){ x + 140, r.y + 162, 420, 40 }, seed_text, sizeof seed_text, &seed_focus, "random");
-        ui_wrap(x, r.y + 240, minf(w, 720), 20, RGBA(206, 198, 180, 255), "Sixteen square kilometres of coast, desert, dead forest, highland and marsh, different for every seed. Somewhere in it stands a climate station that could still be repaired.");
-        if (ui_button((rect){ x, r.y + 380, 260, 52 }, "Begin", 1)) {
+        ui_text(x, r.y + 224, 18, C_DIM, LEFT, "Map");
+        static const world_map maps[MAP_COUNT] = { MAP_DRY, MAP_REGION };
+        static const char *const tabs[MAP_COUNT] = { "DRY BASIN", "FIVE LANDS" };
+        static const char *const about[MAP_COUNT] = {
+            [MAP_DRY] = "Sixteen square kilometres of warm savanna around a lake, closed in by cliffs and different for every seed: waterholes, dry riverbeds, mesas, dunes and a range of hills. A kind place to begin. Somewhere in it stands a climate station that could still be repaired.",
+            [MAP_REGION] = "Sixteen square kilometres of coast, desert, dead forest, highland and marsh, different for every seed. Somewhere in it stands a climate station that could still be repaired.",
+        };
+        for (int i = 0; i < MAP_COUNT; i++) if (ui_tab((rect){ x + 140 + (float)i * 212, r.y + 216, 208, 40 }, tabs[i], new_map == maps[i])) new_map = maps[i];
+        const float told = ui_wrap(x, r.y + 286, minf(w, 720), 20, RGBA(206, 198, 180, 255), about[new_map]);
+        if (ui_button((rect){ x, r.y + 286 + told + 30, 260, 52 }, "Begin", 1)) {
             u64 seed = 0;
             if (!seed_text[0]) seed = eng_time_ns() / 1000 % 1000000007ull;
             else { char *end; seed = strtoull(seed_text, &end, 10); if (*end) seed = hash_str(seed_text); }
             snprintf(g.save_name, sizeof g.save_name, "%s", name_text[0] ? name_text : "my shelter");
             for (char *p = g.save_name; *p; p++) if (*p == '/' || *p == '.' || (u8)*p < 32) *p = '_';
-            game_new(seed, MAP_DRY);
+            game_new(seed, new_map);
         }
     } else if (g.win == WIN_HELP) {
         ui_head(x, r.y + 24, 44, 0.03f, C_TEXT, LEFT, "CONTROLS");

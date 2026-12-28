@@ -84,5 +84,5 @@ void game_leave(void);
 struct online_options;
 void game_online(const struct online_options *o);       /* joins or hosts; the loading screen shows until the world is entered */
 int game_save_path(char *out, size_t size, const char *name);   /* 0 ok. -1: no name for a file */
-typedef struct save_info { char name[64]; u64 seed; double time; i64 written; } save_info;
+typedef struct save_info { char name[64]; u64 seed; world_map map; double time; i64 written; } save_info;
 int saves_list(save_info *out, int max);                /* newest first */

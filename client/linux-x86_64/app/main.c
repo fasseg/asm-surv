@@ -158,7 +158,7 @@ int saves_list(save_info *out, int max) {
         char path[840];
         snprintf(path, sizeof path, "%s/%s", save_dir, e->d_name);
         struct stat st;
-        if (stat(path, &st) || save_peek(path, &out[n].seed, 0, &out[n].time)) continue;
+        if (stat(path, &st) || save_peek(path, &out[n].seed, &out[n].map, &out[n].time)) continue;
         snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)len - 4, e->d_name);
         out[n++].written = st.st_mtime;
     }
@@ -596,7 +596,7 @@ static void on_update(void *user, const eng_frame *f) {
 
     if (g.mode == MODE_TITLE) title_draw();
     if (g.mode == MODE_LOADING && online_active()) online_loading();
-    else if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : "Drowning the coast, burning the woods");
+    else if (g.mode == MODE_LOADING) loading_draw(1 - expf(-maker_time / 2), maker.path[0] ? "Remembering" : maker.map == MAP_DRY ? "Drying the riverbeds, filling the waterholes" : "Drowning the coast, burning the woods");
     if (g.mode == MODE_GAME && g.s) {
         hud_draw(g.s);
         ui_rim(1);

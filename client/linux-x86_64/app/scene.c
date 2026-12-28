@@ -136,7 +136,7 @@ static void sounds_frame(const sim *s, float dt) {
         want[AMB_RAIN_ROOF] = maxf(w->rain, w->acid) * roof;
         want[AMB_DUST] = w->dust * open;
         want[AMB_BLIZZARD] = w->snow * open;
-        want[AMB_SEA] = smoothf(18, 0, p.y) * (b == BIOME_COAST ? 0.8f : 0.3f) * open;
+        want[AMB_SEA] = s->ground->map == MAP_DRY ? 0 : smoothf(18, 0, p.y) * (b == BIOME_COAST ? 0.8f : 0.3f) * open;   /* a lake has no surf */
         want[AMB_DAY] = b == BIOME_FOREST || b == BIOME_DESERT || b == BIOME_COAST || b == BIOME_SAVANNA ? smoothf(0, 0.2f, sun) * (1 - w->cloud * 0.6f) * open : 0;
         want[AMB_NIGHT] = smoothf(0, -0.2f, sun) * (1 - maxf(w->rain, w->snow)) * open;
         want[AMB_MARSH] = b == BIOME_MARSH ? 0.8f * open : 0;

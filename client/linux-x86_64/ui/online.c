@@ -314,6 +314,7 @@ static void join_page(rect r) {
 /* --- the page: host --- */
 
 static char host_password[PASSWORD_SIZE], host_port[8], host_seed[24], host_save[64];
+static world_map host_map = MAP_DRY;
 static save_info saves[64]; static int save_count = -1; static float save_scroll;
 
 int online_save_is(const char *name) {
@@ -370,6 +371,9 @@ static void host_page(rect r) {
     ui_text(x + 20, fresh.y + 9, 19, C_TEXT, LEFT, "A new world");
     ui_text(x + 20, fresh.y + 49, 16, C_DIM, LEFT, "Seed");
     if (ui_click(fresh)) { host_save[0] = 0; ui_beep(1); }
+    static const world_map maps[MAP_COUNT] = { MAP_DRY, MAP_REGION };
+    static const char *const tabs[MAP_COUNT] = { "DRY BASIN", "FIVE LANDS" };
+    for (int i = 0; i < MAP_COUNT; i++) if (ui_tab((rect){ x + lw - 276 + (float)i * 132, fresh.y + 4, 128, 32 }, tabs[i], is_new && host_map == maps[i])) host_map = maps[i];
     (void)field((rect){ x + 72, fresh.y + 42, lw - 92, 34 }, host_seed, sizeof host_seed, F_HOST_SEED, "random", 0);
     const rect view = { x, fresh.y + 94, lw, note - 14 - fresh.y - 94 };
     float y = ui_scroll(view, &save_scroll, (float)save_count * 60);
@@ -379,7 +383,7 @@ static void host_page(rect r) {
         ui_box(q, on ? RGBA(226, 142, 58, 20) : RGBA(255, 255, 255, h ? 20 : 8), 2);
         if (on) ui_box((rect){ x, y, 3, 54 }, C_ACCENT, 0);
         ui_fit(x + 20, y + 6, lw - 50, 18, C_TEXT, saves[i].name);
-        ui_textf(x + 20, y + 30, 14, C_DIM, LEFT, online_save_is(saves[i].name) ? "Day %d, shared before" : "Day %d", day_index(saves[i].time) + 1);
+        ui_textf(x + 20, y + 30, 14, C_DIM, LEFT, online_save_is(saves[i].name) ? "Day %d, %s, shared before" : "Day %d, %s", day_index(saves[i].time) + 1, map_names[saves[i].map]);
         if (h && ui.pressed & 1) { snprintf(host_save, sizeof host_save, "%.63s", saves[i].name); ui_beep(1); }
     }
     ui_scroll_end();
@@ -434,7 +438,7 @@ static void host_page(rect r) {
         book_write();
         trying.active = 0; trying.address[0] = 0; focus = F_NONE; save_count = -1;
         snprintf(trying.name, sizeof trying.name, "%s", name);
-        const online_options o = { .host = 1, .port = probe.port, .seed = seed, .map = MAP_DRY, .name = online_player_name(), .server_name = name, .password = host_password, .slots = book.host.slots,
+        const online_options o = { .host = 1, .port = probe.port, .seed = seed, .map = host_map, .name = online_player_name(), .server_name = name, .password = host_password, .slots = book.host.slots,
             .pvp = book.host.pvp, .raze = book.host.raze, .save = is_new || game_save_path(path, sizeof path, host_save) ? 0 : path };
         game_online(&o);
         return;
