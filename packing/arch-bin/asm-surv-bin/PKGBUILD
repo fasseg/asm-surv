@@ -1,0 +1,25 @@
+# Installs the game's package that ../../arch/PKGBUILD builds, as it lies on the FTP server. Nothing is compiled.
+# After a new upload: set _release, pkgver and pkgrel, then `updpkgsums`.
+pkgname=asm-surv-bin
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Survival crafting game after a climate collapse (as built, from the FTP server)"
+arch=('x86_64')
+url="https://github.com/fasseg/asm-surv"
+license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
+depends=('glibc' 'libgcc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
+optdepends=('asm-surv-server-bin: a world that runs without the game, as a service')
+makedepends=('libarchive')
+provides=("asm-surv=$pkgver")
+conflicts=('asm-surv')
+options=('!strip' '!debug')
+_release=alpha-0.1
+_file="asm-surv-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
+source=("ftp://lallafa.objecthunter.net/$_release/$_file")
+noextract=("$_file")
+sha256sums=('9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed')
+
+package() {
+  # the package's files without its own records
+  bsdtar -xf "$srcdir/$_file" -C "$pkgdir" --exclude='.PKGINFO' --exclude='.BUILDINFO' --exclude='.MTREE' --exclude='.INSTALL' --exclude='.CHANGELOG'
+}

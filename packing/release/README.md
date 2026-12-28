@@ -16,8 +16,7 @@ This is the first test version, for Arch Linux. Source, manual and pictures:
 |---|---|---|---|
 | `asm-surv-0.3.0-1-x86_64.pkg.tar.zst` | the game | 3.44 GB (5.2 GB installed) | `9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed` |
 | `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` | the dedicated server | 0.55 MB (1.3 MB installed) | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
-| `PKGBUILD` | installs both packages from this server | | in `SHA256SUMS` |
-| `SHA256SUMS` | the hashes of the files above, for `sha256sum -c` | | |
+| `SHA256SUMS` | the hashes of the two packages, for `sha256sum -c` | | |
 
 Alpha 0.1 is package version 0.3.0. Each package is complete by itself: the game needs no server package to host a
 world for friends, and the server needs neither the game nor a graphics card.
@@ -33,16 +32,21 @@ world for friends, and the server needs neither the game nor a graphics card.
 
 ## Install
 
-**Both packages with the PKGBUILD.** It downloads them, checks their hashes and installs them as `asm-surv-bin` and
-`asm-surv-server-bin`. Take it from the project on GitHub, which comes over an encrypted connection; the copy in
-this folder is the same file, but FTP cannot prove that, and the PKGBUILD is what holds the hashes:
+**With a PKGBUILD,** one for the game and one for the server. Each downloads its package from this server, checks
+its hash and installs it as `asm-surv-bin` or `asm-surv-server-bin`. The PKGBUILDs lie in the project on GitHub,
+which comes over an encrypted connection, and they are what holds the hashes:
 
 ```
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/PKGBUILD
+mkdir asm-surv-bin && cd asm-surv-bin                    # the game
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-bin/PKGBUILD
+makepkg -si
+
+mkdir asm-surv-server-bin && cd asm-surv-server-bin      # the dedicated server
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-server-bin/PKGBUILD
 makepkg -si
 ```
 
-**By hand,** also when you want only one of the two:
+**By hand:**
 
 ```
 curl -O ftp://lallafa.objecthunter.net/alpha-0.1/SHA256SUMS
@@ -65,8 +69,7 @@ hashes stand in the README of the project on GitHub, which comes over an encrypt
 sha256sum asm-surv-0.3.0-1-x86_64.pkg.tar.zst asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
-The `PKGBUILD` holds the two hashes as well, and `makepkg` refuses a download that does not match them. That only
-helps when the `PKGBUILD` itself came from GitHub.
+Each `PKGBUILD` on GitHub holds its package's hash as well, and `makepkg` refuses a download that does not match it.
 
 ## Play
 

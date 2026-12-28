@@ -23,9 +23,9 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 
 ## Download
 
-**Alpha 0.1** for Arch Linux lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`: the game, the dedicated server, a
-`PKGBUILD` that installs both, and a README. It is an early test version; what it needs stands under
-[What you need](#what-you-need).
+**Alpha 0.1** for Arch Linux lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`: the game, the dedicated server and
+a README. It is an early test version; what it needs stands under [What you need](#what-you-need). Each of the two
+has a `PKGBUILD` here that downloads its package, checks it against the hash below and installs it. Take one or both.
 
 | File | Size | SHA-256 |
 |---|---|---|
@@ -33,14 +33,18 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 | `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.55 MB | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
 
 ```
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/PKGBUILD
-makepkg -si        # downloads both packages, checks them against these hashes, installs them
+mkdir asm-surv-bin && cd asm-surv-bin                    # the game
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-bin/PKGBUILD
+makepkg -si
+
+mkdir asm-surv-server-bin && cd asm-surv-server-bin      # the dedicated server
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-server-bin/PKGBUILD
+makepkg -si
 ```
 
-FTP is not encrypted: trust a download only when its hash is the one on this page. Take the `PKGBUILD` from here as
-above, not from the FTP server, because it is the file that holds the hashes and says what gets installed; then
-`makepkg` does the check by itself. By hand it is `sha256sum asm-surv-*.pkg.tar.zst`, then `sudo pacman -U` with the
-files.
+FTP is not encrypted: trust a download only when its hash is the one on this page. The `PKGBUILD`s come from here
+over an encrypted connection and hold the hashes, so `makepkg` does the check by itself. By hand it is
+`sha256sum asm-surv-*.pkg.tar.zst`, then `sudo pacman -U` with the files.
 
 ## Pictures
 
@@ -102,8 +106,9 @@ fewer at a time: `RAYON_NUM_THREADS=4 make assets`. Later runs only rebuild what
 **Arch packages:** run `makepkg` in `packing/arch`. It makes two packages, each complete by itself: `asm-surv`, the
 game with a menu entry, and `asm-surv-server`, the dedicated server with its systemd service. Set
 `ASSETS=/path/to/assets/download` to use sources you already have, and `PAK=/path/to/build/assets` as well to pack a
-`game.pak` and `sounds/` that are already built. `packing/arch-bin` installs the same two packages as they lie on
-the FTP server, without building: `makepkg -si` there.
+`game.pak` and `sounds/` that are already built. `packing/arch-bin/asm-surv-bin` and
+`packing/arch-bin/asm-surv-server-bin` install the same two packages as they lie on the FTP server, without
+building: `makepkg -si` there.
 
 ## Your first hour
 
