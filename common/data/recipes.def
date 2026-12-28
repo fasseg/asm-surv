@@ -164,6 +164,17 @@ recipe melted_ice {
   output clean_water 1
   seconds 8
 }
+# Where no snow lies ice comes out of a machine
+recipe frozen_water {
+  station chem_lab
+  skill chemistry
+  power 100
+  name "Freeze water"
+  research climate_control
+  input clean_water 1
+  output ice_chunk 3
+  seconds 20
+}
 recipe herbal_tea {
   station campfire
   skill cooking
