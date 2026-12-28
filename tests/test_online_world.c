@@ -158,12 +158,13 @@ static void test_copies(void) {
     /* The own body's numbers come, the other's never */
     S->players[pa].life.health = 61.5f; S->players[pa].life.food = 33;
     S->players[pa].bag[0] = stack_make(&C, item_of("torch"), 1, 50); S->players[pa].hotbar = 0;
+    S->players[pa].bag[9] = stack_make(&C, item_of("log"), 7, 50);            /* behind the kit every newcomer has, the client's copy too */
     S->players[pa].worn[0] = stack_make(&C, item_of("helmet_scrap"), 1, 50);
     O.in[A] = (sim_input){ .crouch = 1, .yaw = 1.0f, .pitch = -0.4f };
     online_run(&O, 2 * SIM_HZ);
     CHECK(fabsf(wa->players[pa].life.health - S->players[pa].life.health) < 0.2f && fabsf(wa->players[pa].life.food - S->players[pa].life.food) < 0.2f, "%.2f", (double)wa->players[pa].life.health);
     CHECK(wb->players[pa].life.health > 99, "Bob learns nothing of Ada's health: %.1f", (double)wb->players[pa].life.health);
-    CHECK(wb->players[pa].bag[0].item == item_of("torch") && wb->players[pa].worn[0].item == item_of("helmet_scrap") && stack_empty(&wb->players[pa].bag[1]), "what she holds and wears shows");
+    CHECK(wb->players[pa].bag[0].item == item_of("torch") && wb->players[pa].worn[0].item == item_of("helmet_scrap") && stack_empty(&wb->players[pa].bag[9]), "what she holds and wears shows");
     CHECK(wa->players[pa].bag[0].item == item_of("torch") && wa->players[pa].worn[0].item == item_of("helmet_scrap"));
     CHECK(wb->players[pa].crouching && fabsf(wb->players[pa].pitch + 0.4f) < 0.01f && fabsf(remainderf(wb->players[pa].yaw - 1.0f, 2 * PI_F)) < 0.01f);
     CHECK(client_shown(O.cl[B], NK_PLAYER, pa, &seen) && v3_dist(seen, S->players[pa].body.pos) < 0.03f);

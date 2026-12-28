@@ -249,6 +249,11 @@ void player_start(sim *s, u32 who) {
         p->bag[0] = stack_make(s->c, i, 1, 50);
         break;
     }
+    /* And what the content says a newcomer has: water and a bite for the first day */
+    for (int i = 0; i < s->c->item_count; i++) {
+        item_stack kit = stack_make(s->c, i, s->c->items[i].start, 50);
+        if (!stack_empty(&kit)) slots_add(s->c, p->bag, BAG_SLOTS, &kit);
+    }
 }
 
 void sim_go_online(sim *s) {

@@ -81,7 +81,7 @@ static const field item_fields[] = {
     NAME(item_def, "wear", wear, wear_slot_names, WEAR_COUNT), NAME(item_def, "part", part, part_slot_names, PART_SLOT_COUNT),
     NAME(item_def, "attack", attack, attack_ids, COUNT(attack_ids)), NAME(item_def, "damage_type", damage_type, damage_names, DMG_COUNT),
     { "material", F_REF8, offsetof(item_def, material), KIND_MATERIAL, 0, 0, 0 },
-    INT16(item_def, "stack", stack_max, 1, 1000), INT16(item_def, "insight", insight, 0, 1000),
+    INT16(item_def, "stack", stack_max, 1, 1000), INT16(item_def, "insight", insight, 0, 1000), INT16(item_def, "start", start, 0, 1000),
     REF(item_def, model, KIND_MODEL), REF(item_def, ammo, KIND_ITEM), REF(item_def, teaches, KIND_RESEARCH), REF(item_def, fills, KIND_ITEM), INT16(item_def, "holds", holds, 0, 100),
     FLOAT(item_def, fuel, 0, 1e5f), FLOAT(item_def, food, -100, 100), FLOAT(item_def, drink, -100, 100), FLOAT(item_def, heal, -100, 100),
     FLOAT(item_def, stamina, -100, 100), FLOAT(item_def, warmth, -20, 20), FLOAT(item_def, cure_toxin, -100, 100), FLOAT(item_def, cure_radiation, -100, 100),

@@ -3121,6 +3121,7 @@ item jerky {
   stamina 10
   spoil_hours 900
   color 0.3 0.1 0.06
+  start 3
 }
 item stew {
   name "Hunter's stew"
@@ -3159,6 +3160,7 @@ item water_bag {
   fuel 8
   fills dirty_water
   holds 4
+  start 1
 }
 item clean_water {
   name "Clean water"
@@ -3169,6 +3171,7 @@ item clean_water {
   era stone
   drink 40
   color 0.4 0.6 0.75
+  start 4
 }
 item herbal_tea {
   name "Herbal tea"

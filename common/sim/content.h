@@ -68,6 +68,7 @@ typedef struct item_def {
     u16 teaches;                        /* blueprint: research index */
     u16 fills; u16 holds;               /* a vessel: what open water puts into the bag, and how many of those each one carries */
     u16 insight;                        /* research points when dismantled the first time */
+    u16 start;                          /* so many of it a newcomer has in the bag */
     u8 slots[PART_SLOT_COUNT];          /* modular weapon: 0 no such slot, 1 optional, 2 required */
     item_stats stats;                   /* parts: flat additions; `scale` multiplies */
     item_stats scale;                   /* parts: multipliers, 1 where unset */
