@@ -60,11 +60,17 @@ static vec3 ground_at(const sim *s, float x, float z) { return v3(x, terrain_hei
 static vec3 chest_of(const player *p) { return v3_add(p->body.pos, v3(0, p->crouching ? 0.7f : 1.2f, 0)); }
 /* What kills a newcomer in seconds has a from_day. Before that day it is met only in its own regions, well away from where
  * everybody begins. The day is that of whoever would meet it: on a server that has run for weeks newcomers get their first days too */
+/* The savanna is the kind land where people begin. It has numbers of its own: fewer of a kind, and a later day */
+static float density_in(const creature_def *d, biome b) { return b == BIOME_SAVANNA && d->savanna[0] > 0 ? d->density * d->savanna[0] : d->density; }
 static int too_early(const sim *s, const creature_def *d, vec3 pos, u32 who) {
-    if (d->from_day <= 1 || who >= MAX_PLAYERS) return 0;
+    const biome b = terrain_biome(s->ground, pos.x, pos.z);
+    /* and it keeps to its own kinds: what does not live there is neither called in nor does it raid there */
+    if (b == BIOME_SAVANNA && !(d->biomes >> b & 1)) return 1;
+    const int from = b == BIOME_SAVANNA && d->savanna[1] > 0 ? (int)d->savanna[1] : d->from_day;
+    if (from <= 1 || who >= MAX_PLAYERS) return 0;
     const int day = 1 + (s->rules.online ? (int)((double)player_ticks(s, who) * (double)SIM_DT / DAY_SECONDS) : day_index(s->time));
-    if (day >= d->from_day) return 0;
-    if (!(d->biomes >> terrain_biome(s->ground, pos.x, pos.z) & 1)) return 1;
+    if (day >= from) return 0;
+    if (!(d->biomes >> b & 1)) return 1;
     return s->layout && s->layout->poi_count && s->layout->pois[0].kind == POI_START && flat_dist(pos, s->layout->pois[0].pos) < EARLY_FAR;
 }
 /* The player a creature is busy with: at first the nearest, then whoever it noticed last. 0 once they have left the game */
@@ -351,9 +357,10 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from, u32 who) {
         float total = 0;
         for (int d = 0; d < s->c->creature_count; d++) {
             const creature_def *def = &s->c->creatures[d];
-            if (def->mind != mind || def->density <= 0 || too_early(s, def, place->pos, who)) continue;
-            total += def->density;
-            if (rng_f(&s->rng) * total < def->density) pick = d;
+            const float many = density_in(def, terrain_biome(s->ground, place->pos.x, place->pos.z));
+            if (def->mind != mind || many <= 0 || too_early(s, def, place->pos, who)) continue;
+            total += many;
+            if (rng_f(&s->rng) * total < many) pick = d;
         }
         if (pick < 0) continue;
         vec3 p = place->pos;
@@ -432,12 +439,13 @@ static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     const float a = rng_range(&s->rng, 0, 2 * PI_F), r = rng_range(&s->rng, SPAWN_MIN + 10, SPAWN_MAX);
     const vec3 at = v3(from.x + r * cosf(a), 0, from.z + r * sinf(a));
     if (fabsf(at.x) > WORLD_HALF - 30 || fabsf(at.z) > WORLD_HALF - 30) return;
-    const u32 bit = 1u << terrain_biome(s->ground, at.x, at.z);
+    const biome here = terrain_biome(s->ground, at.x, at.z);
+    const u32 bit = 1u << here;
     float total = 0, open = 0;
     int pick = -1;
     for (int d = 0; d < s->c->creature_count; d++) {
         const creature_def *def = &s->c->creatures[d];
-        const float want = def->density * time_factor(def, t->light) * area_km2 * ABUNDANCE;
+        const float want = density_in(def, here) * time_factor(def, t->light) * area_km2 * ABUNDANCE;
         if (!(def->biomes & bit) || want <= 0 || too_early(s, def, at, t->who[centre])) continue;
         total += want;
         int have = 0;

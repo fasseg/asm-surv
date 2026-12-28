@@ -1,12 +1,15 @@
 # Creatures. speed in m/s, attack_rate per second, density per square kilometre, bleed, infect and poison are chances per hit.
 # raid_from: only in raids of that strength and more, the first ones are about 4.
 # length: from the middle of the body to the nose. from_day: before that day only in its own biomes and 700 m from the start.
+# savanna SHARE DAY: of its density only that share lives in the savanna, and DAY is its from_day there (0: as elsewhere).
+# Day 100 keeps a kind 700 m from the start of the dry basin for good. What does not live in the savanna never comes there.
 creature wolf {
   name "Wolf"
   mind predator
   model char_wolf
   loot creature_wolf
   biomes forest highland desert savanna
+  savanna 0.25 4
   hp 60
   speed 1.8
   run_speed 7.4
@@ -31,7 +34,8 @@ creature boar {
   mind territorial
   model char_boar
   loot creature_boar
-  biomes coast forest marsh
+  biomes coast forest marsh savanna
+  savanna 0.8 2
   hp 90
   speed 1.4
   run_speed 6.2
@@ -55,7 +59,8 @@ creature deer {
   mind prey
   model char_deer
   loot creature_deer
-  biomes coast forest highland
+  biomes coast forest highland savanna
+  savanna 1.2 0
   hp 45
   speed 1.6
   run_speed 9
@@ -126,7 +131,8 @@ creature mutant {
   mind predator
   model char_mutant
   loot creature_mutant
-  biomes marsh desert highland
+  biomes marsh desert highland savanna
+  savanna 0.4 100
   hp 150
   speed 1.5
   run_speed 5.8
@@ -156,6 +162,7 @@ creature scavenger {
   weapon_model wpn_pipe_pistol
   loot creature_scavenger
   biomes coast desert forest highland savanna
+  savanna 0.5 5
   attack gun
   hp 100
   speed 1.6
@@ -182,7 +189,8 @@ creature scavenger_heavy {
   model char_scavenger_heavy
   weapon_model wpn_shotgun
   loot creature_scavenger_heavy
-  biomes desert highland
+  biomes desert highland savanna
+  savanna 0.5 100
   attack gun
   hp 220
   speed 1.3
@@ -208,6 +216,7 @@ creature drone_scout {
   model drone_scout
   loot creature_drone_scout
   biomes coast desert forest highland marsh savanna
+  savanna 0.4 6
   attack beam
   flying 1
   hp 32

@@ -149,6 +149,7 @@ typedef struct creature_def {
     float length;                       /* from its middle to its nose. 0: no further than its radius */
     float raid_from;                    /* takes part in raids of this strength and more */
     u8 from_day;                        /* before that day it keeps to its regions and far from the start, see too_early */
+    float savanna[2];                   /* in the savanna: the share of `density` that lives there, and its from_day. 0: as elsewhere */
     float tint[3];
 } creature_def;
 
