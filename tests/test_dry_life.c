@@ -356,20 +356,18 @@ static void test_days(void) {
 
 /* --- what lives there ---
  * The first three days of a new world, AI on: by day somebody walks about within 250 m of the start, by night they stay at
- * the camp. Nothing that hunts shows itself within 300 m, nothing attacks at night, and there is game to be seen.
- * The last case is day ten: what does not live in the savanna is not there, and what lives far out keeps far out. */
-static const struct { u64 seed; int from_day, days; } quiet[] = { { 1, 0, 3 }, { 2, 0, 3 }, { 3, 0, 3 }, { 1, 9, 1 } };
+ * the camp. Nothing that hunts shows itself within 300 m, nothing attacks at night, and there is game to be seen. */
+enum { QUIET = 3, LATE = 2 };
+static int hunts(const creature_def *d) { return d->mind == MIND_PREDATOR || d->mind == MIND_HUMAN || d->mind == MIND_DRONE; }
 static void quiet_days(int index) {
-    const u64 seed = quiet[index].seed; const unsigned long long id = seed; const int late = quiet[index].from_day > 0;
+    const u64 seed = (u64)index + 1; const unsigned long long id = seed;
     sim *s = dry_world(seed);
     D = (driver){ .r = rng_seed(seed) };
     rng r = rng_seed(seed * 77);
     player *const p = &s->players[0]; survival *const l = &p->life;
     const vec3 home = p->body.pos, camp = s->layout->pois[0].pos;
-    s->time += (double)quiet[index].from_day * DAY_SECONDS;
-    p->cheats.god = (u8)late;                                 /* by then wolves are about, and this is not about them */
-    u32 told_of = 0; int game = 0, game_most = 0, hunters = 0, blows = 0;
-    const u64 end = s->tick + (u64)((double)quiet[index].days * DAY_SECONDS * SIM_HZ);
+    u32 told_of = 0; int game = 0, game_most = 0, blows = 0;
+    const u64 end = s->tick + (u64)(3 * DAY_SECONDS * SIM_HZ);
     while (s->tick < end && !l->dead) {
         const float hour = day_fraction(s->time); const int night = hour > 0.72f || hour < 0.27f;
         /* Like anybody they keep their distance from boars, and go home when one comes close */
@@ -387,7 +385,7 @@ static void quiet_days(int index) {
         tick(s, &D);
         if (l->health < before - 0.5f && p->harm == HARM_CREATURE) {
             blows++;
-            CHECK(!night || late, "seed %llu: attacked at the camp in the night of day %d", id, day_index(s->time) + 1);
+            CHECK(!night, "seed %llu: attacked at the camp in the night of day %d", id, day_index(s->time) + 1);
         }
         if (s->tick % SIM_HZ) continue;
         game = 0;
@@ -395,19 +393,79 @@ static void quiet_days(int index) {
             const creature *c = &s->creatures[i];
             if (!c->used || c->mode == CM_DEAD) continue;
             const creature_def *d = &C.creatures[c->def]; const float off = flat_dist_to(c->body.pos, camp);
-            const int hunts = d->mind == MIND_PREDATOR || d->mind == MIND_HUMAN || d->mind == MIND_DRONE;
-            game += !hunts && off < 300; hunters += hunts && late;
-            const int wrong = late ? !(d->biomes >> BIOME_SAVANNA & 1) || (d->savanna[1] >= 100 && off < 700) : hunts && off < 300;
-            if (wrong && !(told_of >> c->def & 1)) { told_of |= 1u << c->def; CHECK(0, "seed %llu, day %d at %.0f h: a %s %.0f m from the start", id, day_index(s->time) + 1, (double)hour * 24, d->id, (double)off); }
+            game += !hunts(d) && off < 300;
+            if (hunts(d) && off < 300 && !(told_of >> c->def & 1)) { told_of |= 1u << c->def; CHECK(0, "seed %llu, day %d at %.0f h: a %s %.0f m from the start", id, day_index(s->time) + 1, (double)hour * 24, d->id, (double)off); }
         }
         game_most = maxi(game_most, game);
     }
     CHECK(!l->dead, "seed %llu: dead on day %d", id, day_index(s->time) + 1);
     CHECK(game_most >= 2, "seed %llu: no game near the start", id);
-    if (late) CHECK(hunters > 0, "seed %llu: nothing hunts on day ten either", id);
-    printf("  dry seed %llu, day %d to %d: up to %d deer and boar within 300 m of the start, %d blows taken%s\n", id, quiet[index].from_day + 1, quiet[index].from_day + quiet[index].days, game_most, blows, late ? ", hunters about" : told_of ? "" : ", no hunter seen");
+    printf("  dry seed %llu, day 1 to 3: up to %d deer and boar within 300 m of the start, %d blows taken%s\n", id, game_most, blows, told_of ? "" : ", no hunter seen");
     sim_destroy(s);
 }
+
+/* Later the land is not empty of danger. From day ten somebody who cannot be hurt walks the whole basin for two days and
+ * nights, a minute at each stop: every other stop lies a hundred metres from one of the world's places, with their back
+ * to it (nothing appears where somebody looks), the rest anywhere dry. The places are held, hunters roam between them,
+ * what does not live in the savanna is not there, and what lives far out keeps far from the start. */
+static void late_days(int index) {
+    const u64 seed = (u64)index + 1; const unsigned long long id = seed;
+    sim *s = dry_world(seed);
+    D = (driver){ .r = rng_seed(seed) };
+    rng r = rng_seed(seed * 91);
+    player *const p = &s->players[0];
+    const world_layout *const l = s->layout; const vec3 camp = l->pois[0].pos;
+    static u8 met[65536 / 8], before[65536 / 8];   /* groups of hunters about now and a second ago: their numbers are used again */
+    u32 told_of = 0, kinds = 0, far_kinds = 0; int stops = 0, place = 0, held_now = 0, visited = 0, held = 0, guards = 0, roaming = 0;
+    s->time += 9 * DAY_SECONDS;
+    p->cheats.god = 1;
+    const u64 end = s->tick + (u64)(2 * DAY_SECONDS * SIM_HZ);
+    while (s->tick < end) {
+        if (s->tick % (60 * SIM_HZ) == 0) {
+            visited += place > 0; held += held_now;
+            place = stops % 2 && l->poi_count > 1 ? 1 + stops / 2 % (l->poi_count - 1) : 0; held_now = 0; stops++;
+            for (int k = 0; k < 200; k++) {
+                const float a = rng_range(&r, 0, 2 * PI_F), d = rng_range(&r, 100, 130);
+                const float x = place ? l->pois[place].pos.x + d * cosf(a) : rng_range(&r, -WORLD_HALF + 150, WORLD_HALF - 150), z = place ? l->pois[place].pos.z + d * sinf(a) : rng_range(&r, -WORLD_HALF + 150, WORLD_HALF - 150);
+                if (terrain_height(s->ground, x, z) < 1 || terrain_normal(s->ground, x, z).y < 0.85f || hypotf(x - camp.x, z - camp.z) < 150) continue;
+                go(s, ground_at(s, x, z));
+                if (place) D.in[0].yaw = atan2f(l->pois[place].pos.x - x, l->pois[place].pos.z - z);
+                break;
+            }
+        }
+        tick(s, &D);
+        if (s->tick % SIM_HZ) continue;
+        memcpy(before, met, sizeof before); memset(met, 0, sizeof met);
+        for (int i = 0; i < s->creature_top; i++) {
+            const creature *c = &s->creatures[i];
+            if (!c->used || c->mode == CM_DEAD) continue;
+            const creature_def *d = &C.creatures[c->def]; const float off = flat_dist_to(c->body.pos, camp);
+            if ((!(d->biomes >> BIOME_SAVANNA & 1) || (d->savanna[1] >= 100 && off < 700)) && !(told_of >> c->def & 1)) {
+                told_of |= 1u << c->def;
+                CHECK(0, "seed %llu, day %d: a %s %.0f m from the start", id, day_index(s->time) + 1, d->id, (double)off);
+            }
+            if (!hunts(d)) continue;
+            int holds = 0;                             /* the place it holds, as spawn_at_pois has it, with the spread of its group */
+            for (int k = 1; k < l->poi_count && !holds; k++) if (d->mind != MIND_PREDATOR && flat_dist_to(c->home, l->pois[k].pos) < l->pois[k].radius + 25) holds = k;
+            held_now |= place && holds == place;
+            const int known = (met[c->group >> 3] | before[c->group >> 3]) >> (c->group & 7) & 1;
+            met[c->group >> 3] |= (u8)(1 << (c->group & 7));
+            if (known) continue;
+            if (holds) guards++; else { roaming++; kinds |= 1u << c->def; }
+            if (off > 700) far_kinds |= 1u << c->def;
+        }
+    }
+    char names[160] = "", far_names[160] = ""; size_t n = 0, m = 0;
+    for (int i = 0; i < C.creature_count; i++) {
+        if (kinds >> i & 1) n += (size_t)snprintf(names + n, sizeof names - n, " %s", C.creatures[i].id);
+        if (far_kinds >> i & 1 && C.creatures[i].savanna[1] >= 100) m += (size_t)snprintf(far_names + m, sizeof far_names - m, " %s", C.creatures[i].id);
+    }
+    printf("  dry seed %llu, day 10 and 11, %d stops all over the basin: %d of %d places visited are held, %d groups of guards, %d groups of hunters roaming:%s; far out also:%s\n", id, stops, held, visited, guards, roaming, names, m ? far_names : " nothing more");
+    CHECK(visited >= 10 && held * 2 >= visited, "seed %llu: on day ten only %d of %d places are held", id, held, visited);
+    CHECK(roaming >= 2, "seed %llu: on day ten nothing hunts between the places (%d groups in two days)", id, roaming);
+    sim_destroy(s);
+}
+static void foes_case(int index) { if (index < QUIET) quiet_days(index); else late_days(index - QUIET); }
 
 int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
@@ -423,7 +481,7 @@ int main(void) {
         free(l);
     }
     if (wanted("days")) test_days();
-    if (wanted("foes")) in_parallel(quiet_days, (int)COUNT(quiet));
+    if (wanted("foes")) in_parallel(foes_case, QUIET + LATE);
     free(basin);
     if (g_fails) { printf("dry_life: %d failures\n", g_fails); return 1; }
     puts("dry_life: ok");
