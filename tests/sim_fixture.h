@@ -32,7 +32,7 @@ static ingredient by_class(u32 classes, int count, int role) { return (ingredien
 static void fixture_content(void) {
     content *c = &g_c;
     memset(c, 0, sizeof *c);
-    c->carry = 40;
+    c->carry = 40; c->effort = 1;
     c->material_count = 4;
     c->materials[M_WOOD] = (material_def){ "wood", "Wood", 1u << MC_wood, 2, 6, 0.2f, 1.5f, 1.2f, 5 };
     c->materials[M_IRON] = (material_def){ "iron", "Iron", 1u << MC_metal, 5, 3, 6, 6, 7, 1 };

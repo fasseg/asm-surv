@@ -65,7 +65,7 @@ static void move(sim *s, u32 who, const sim_input *in) {
     if (swimming) speed = in->sprint && l->stamina > 1 ? 3.0f : 2.0f;
     else if (depth > 0.3f) speed *= 1 - 0.4f * clampf(depth / 1.25f, 0, 1);
     speed = maxf(speed + (swimming || p->crouching ? 0.5f : 1) * faster, 0.5f) * slow;
-    if (p->sprinting) l->stamina = maxf(l->stamina - 9 * (1 + maxf(load - 0.5f, 0)) * SIM_DT, 0);
+    if (p->sprinting) l->stamina = maxf(l->stamina - 9 * (1 + maxf(load - 0.5f, 0)) * content_effort(s->c) * SIM_DT, 0);
 
     const vec3 goal = v3_mul(wish, speed);
     const float grip = 1 - expf(-(swimming ? 4 : b->grounded ? 14 : 2.0f) * SIM_DT);
@@ -78,15 +78,16 @@ static void move(sim *s, u32 who, const sim_input *in) {
         b->vel.y += (lift - b->vel.y) * (1 - expf(-5 * SIM_DT));
         /* Floating still is a rest, unless the load pulls down */
         const float effort = load > 1 ? 6 : !moving ? -3 : in->sprint && l->stamina > 1 ? 5 : 1.2f;
-        l->stamina = clampf(l->stamina - effort * SIM_DT, 0, 100);
+        l->stamina = clampf(l->stamina - effort * (effort > 0 ? content_effort(s->c) : 1) * SIM_DT, 0, 100);
         if (l->stamina <= 0 && s->tick % (2 * SIM_HZ) == 0) player_hurt(s, who, 5, b->pos, HARM_DROWN);
         p->fall_speed = 0;
     } else {
         b->vel.y -= GRAVITY * SIM_DT;
-        if (in->jump && b->grounded && !p->crouching && l->stamina >= 6 && load <= 1.2f) {
+        const float leap = 6 * content_effort(s->c);
+        if (in->jump && b->grounded && !p->crouching && l->stamina >= leap && load <= 1.2f) {
             b->vel.y = JUMP_SPEED * (l->fracture ? 0.6f : 1);
             b->grounded = 0;
-            l->stamina -= 6;
+            l->stamina -= leap;
             sim_emit_by(s, who, EV_JUMP, b->pos, 0, 0, 0);
         }
         b->vel.y = maxf(b->vel.y, -55);

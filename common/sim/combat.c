@@ -811,7 +811,7 @@ static void melee_tick(sim *s, u32 who, item_stack *st, item_stats *w, damage_ty
     if (before > contact && p->swing <= contact) melee_strike(s, who, st, w, type);
     if (!attack || p->swing > 0) return;
     p->swing = period * (p->life.stamina < 5 ? 1.4f : 1);
-    p->life.stamina = maxf(p->life.stamina - 2.5f - 0.5f * w->v[STAT_weight], 0);
+    p->life.stamina = maxf(p->life.stamina - (2.5f + 0.5f * w->v[STAT_weight]) * content_effort(s->c), 0);
     sim_emit_by(s, who, EV_SWING, player_eye(s, who), blow_number(s, who), st->item, 0);
 }
 

@@ -168,6 +168,7 @@ typedef struct loot_entry { u16 item; u16 min, max; float weight; } loot_entry;
 typedef struct loot_def { char id[32]; u16 model; u8 rolls_min, rolls_max, entry_count; loot_entry entries[16]; } loot_def;
 
 #define CARRY_BASE 200.0f              /* the timber and stone of a small base */
+#define EFFORT 0.5f                    /* sprinting, swimming, blows and jumps take half of what they took: twice the breath */
 typedef struct content {
     material_def materials[MAX_MATERIALS]; int material_count;
     model_def models[MAX_MODELS]; int model_count;
@@ -180,10 +181,12 @@ typedef struct content {
     node_def nodes[MAX_NODE_DEFS]; int node_count;
     loot_def loot[MAX_LOOT_TABLES]; int loot_count;
     float carry;                           /* kg anybody carries without a pack. 0: CARRY_BASE */
+    float effort;                          /* share of the stamina an exertion costs by the rules. 0: EFFORT */
     char error[256];
 } content;
 
 static inline float content_carry(const content *c) { return c->carry > 0 ? c->carry : CARRY_BASE; }
+static inline float content_effort(const content *c) { return c->effort > 0 ? c->effort : EFFORT; }
 int content_load(content *c, const char *data_dir);        /* reads every known file. 0 or -1 with error set */
 int content_validate(const content *c, void (*report)(const char *line)); /* number of problems: cycles, unreachable items... */
 int content_find_item(const content *c, const char *id);   /* index or -1, all of these */

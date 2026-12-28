@@ -108,7 +108,7 @@ static piece_def *add_prop(int i, const char *id, int kind, vec3 half) {
 
 static void make_content(void) {
     C = calloc(1, sizeof *C);
-    C->carry = 40;                                           /* as when the game was recorded */
+    C->carry = 40; C->effort = 1;                            /* as when the game was recorded */
     C->material_count = M_COUNT;
     C->materials[M_WOOD] = (material_def){ "wood", "Wood", 1u << MC_wood, 2, 6, 0.2f, 1.5f, 1.2f, 5 };
     C->materials[M_STONE] = (material_def){ "stone", "Stone", 1u << MC_stone, 6, 1, 0.5f, 7, 6, 2 };
