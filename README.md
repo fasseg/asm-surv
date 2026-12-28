@@ -155,6 +155,7 @@ whom the guard found (`LOAD_TIME=1800` for half an hour).
 - Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect crowd`
 - `ui.demo 1` fills the multiplayer screens with made-up people and servers; `ui.demo error 5`, `ui.demo key`, `ui.demo chat`, `ui.demo crowd 40`
 - Looking inside: `inspect net.dump prof mem stat show.model show.boxes show.nets show.ai show.cull freeze`
+- `new [seed] [dry|region]` starts a game on a map, `map` says which map and world this is
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`
 - Measuring: `crowd 40` or `crowd 128` puts dressed people ahead of you; in a script `measure <frames> [name]` prints medians of frame and pass times, see `tools/showcase/crowd.cfg`
