@@ -5,7 +5,7 @@
 #include "net/proto.h"
 
 typedef struct online_options {
-    const char *address, *name, *key; u64 seed; int port, host;
+    const char *address, *name, *key; u64 seed; world_map map; int port, host;    /* seed, map: of the new world to host */
     const char *password;                       /* joining: what to say; hosting: what to ask. 0 = none */
     const u8 *pinned;                           /* joining: the key this server showed last time */
     const char *server_name, *save;             /* hosting: the save file to go on with, 0 = a new world from the seed */

@@ -1,4 +1,5 @@
-# Things to gather. density is per hectare for coast, desert, forest, highland and marsh. hp counts down by the tool's power per hit,
+# Things to gather. density is per hectare for coast, desert, forest, highland, marsh and savanna (left out: 0; for now the
+# desert's value wherever that is above 0). hp counts down by the tool's power per hit,
 # yield is per point of power, finish comes with the last hit. A pickup is taken whole. min_power 0 also yields to bare hands, slowly.
 # --- taken by hand ---
 node stick_pile {
@@ -9,7 +10,7 @@ node stick_pile {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 2.4 1.2 2.8 1.2 1.8
+  density 2.4 1.2 2.8 1.2 1.8 1.2
   grounds sand dust grass forest mud rubble
   finish stick 3
 }
@@ -21,7 +22,7 @@ node stone_small {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 2.4 2 2 2.2 1.2
+  density 2.4 2 2 2.2 1.2 2
   grounds sand dust grass forest rock mud rubble
   finish stone 2
 }
@@ -33,7 +34,7 @@ node flint_small {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 1.2 1.2 1 1.4 0.6
+  density 1.2 1.2 1 1.4 0.6 1.2
   grounds sand dust grass forest rock rubble mud
   finish flint 1
 }
@@ -45,7 +46,7 @@ node bush_dry {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 1.6 2 1 0.8 0.5
+  density 1.6 2 1 0.8 0.5 2
   grounds sand dust grass forest rubble mud
   finish fiber 4
   finish stick 1
@@ -96,7 +97,7 @@ node herb_red {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 0.3 0.1 0.5 0.4 0.4
+  density 0.3 0.1 0.5 0.4 0.4 0.1
   grounds grass forest rock mud
   finish red_herb 3
 }
@@ -108,7 +109,7 @@ node aloe {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 0.3 0.6 0.1 0 0
+  density 0.3 0.6 0.1 0 0 0.6
   grounds sand dust grass
   finish aloe_leaf 3
 }
@@ -134,7 +135,7 @@ node bone_pile {
   hp 1
   respawn_hours 36
   max_slope 40
-  density 0.2 0.5 0.2 0.2 0.3
+  density 0.2 0.5 0.2 0.2 0.3 0.5
   grounds sand dust grass forest rock mud rubble
   finish bone 4
 }
@@ -145,7 +146,7 @@ node nest {
   tool cut
   hp 1
   max_slope 40
-  density 0.2 0.1 0.25 0.3 0.3
+  density 0.2 0.1 0.25 0.3 0.3 0.1
   grounds sand dust grass forest rock mud
   finish egg 2
   finish feather 6
@@ -162,7 +163,7 @@ node flax {
   respawn_hours 48
   max_slope 35
   min_power 0
-  density 0.7 0.1 0.6 0.2 0.4
+  density 0.7 0.1 0.6 0.2 0.4 0.1
   grounds grass forest mud
   yield fiber 2
   finish fiber 4
@@ -190,7 +191,7 @@ node cactus {
   hp 6
   respawn_hours 48
   max_slope 35
-  density 0 1.4 0 0 0
+  density 0 1.4 0 0 0 1.4
   grounds sand dust rock
   yield fiber 1
   finish cactus_fruit 3
@@ -207,7 +208,7 @@ node tree_dead_a {
   respawn_hours 96
   stump_model stump_dead_a
   max_slope 38
-  density 1.4 0.6 3 0.96 1.5
+  density 1.4 0.6 3 0.96 1.5 0.6
   yield log 1
   finish stick 6
   grounds sand dust grass forest rock mud rubble snow
@@ -221,7 +222,7 @@ node tree_dead_b {
   respawn_hours 96
   stump_model stump_dead_b
   max_slope 38
-  density 0.7 0.3 2.4 0.64 1.2
+  density 0.7 0.3 2.4 0.64 1.2 0.3
   hp 20
   yield log 1
   finish stick 8
@@ -266,7 +267,7 @@ node tree_burnt {
   stump_model stump_burnt
   max_slope 38
   grounds dust grass forest rock mud snow
-  density 0.2 0.6 1.5 0.48 0.3
+  density 0.2 0.6 1.5 0.48 0.3 0.6
   hp 12
   yield log 1
   finish charcoal 5
@@ -279,7 +280,7 @@ node tree_palm {
   respawn_hours 96
   stump_model stump_palm
   max_slope 38
-  density 1.4 0.3 0 0 0
+  density 1.4 0.3 0 0 0 0.3
   hp 14
   yield log 1
   yield fiber 1
@@ -309,7 +310,7 @@ node log_fallen {
   tool chop
   respawn_hours 96
   max_slope 38
-  density 0.4 0.2 0.6 0.2 0.6
+  density 0.4 0.2 0.6 0.2 0.6 0.2
   min_power 0
   hp 10
   yield log 1
@@ -328,7 +329,7 @@ node rock_a {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.6 0.9 0.5 1.1 0.2
+  density 0.6 0.9 0.5 1.1 0.2 0.9
   yield stone 1
   finish flint 2
 }
@@ -340,7 +341,7 @@ node rock_b {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.3 0.6 0.3 0.9 0.1
+  density 0.3 0.6 0.3 0.9 0.1 0.6
   hp 36
   yield stone 1
   finish flint 3
@@ -353,7 +354,7 @@ node rock_c {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.7 0.8 0.5 1 0.3
+  density 0.7 0.8 0.5 1 0.3 0.8
   hp 10
   yield stone 1
   finish flint 1
@@ -367,7 +368,7 @@ node ore_copper {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.3 0.45 0.25 0.6 0.1
+  density 0.3 0.45 0.25 0.6 0.1 0.45
   hp 28
   yield copper_ore 1
   finish tin_ore 5
@@ -381,7 +382,7 @@ node ore_coal {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.15 0.2 0.3 0.6 0.15
+  density 0.15 0.2 0.3 0.6 0.15 0.2
   hp 28
   yield coal 1
   finish sulfur 4
@@ -394,7 +395,7 @@ node ore_iron {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.25 0.4 0.3 0.8 0.1
+  density 0.25 0.4 0.3 0.8 0.1 0.4
   min_power 3
   hp 36
   yield iron_ore 1
@@ -408,7 +409,7 @@ node crystal_quartz {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.1 0.3 0.1 0.45 0
+  density 0.1 0.3 0.1 0.45 0 0.3
   min_power 3
   hp 24
   yield quartz 1
@@ -421,7 +422,7 @@ node ore_lithium {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0.05 0.4 0 0.2 0
+  density 0.05 0.4 0 0.2 0 0.4
   min_power 3
   hp 28
   yield lithium_ore 1
@@ -435,7 +436,7 @@ node ore_titanium {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0 0.12 0 0.35 0
+  density 0 0.12 0 0.35 0 0.12
   min_power 6
   hp 48
   yield titanium_ore 1
@@ -448,7 +449,7 @@ node ore_uranium {
   respawn_hours 120
   max_slope 45
   grounds sand dust grass forest rock snow mud rubble
-  density 0 0.12 0 0.15 0.05
+  density 0 0.12 0 0.15 0.05 0.12
   min_power 6
   hp 48
   yield uranium_ore 1
@@ -475,7 +476,7 @@ node clay_mound {
   min_power 1
   hp 16
   respawn_hours 72
-  density 0.3 0.1 0.25 0.1 0.6
+  density 0.3 0.1 0.25 0.1 0.6 0.1
   min_height -0.3
   yield clay 1
   finish sand 3
@@ -488,7 +489,7 @@ node sand_salt {
   min_power 1
   hp 16
   respawn_hours 72
-  density 0.4 0.5 0.1 0.1 0.15
+  density 0.4 0.5 0.1 0.1 0.15 0.5
   min_height -0.3
   yield sand 1
   finish salt 6
@@ -505,7 +506,7 @@ node scrap_heap {
   hp 20
   respawn_hours 144
   grounds sand dust grass forest rock mud rubble
-  density 0.5 0.5 0.35 0.3 0.4
+  density 0.5 0.5 0.35 0.3 0.4 0.5
   yield scrap_metal 1
   finish nails 6
   finish rubber 1
@@ -518,7 +519,7 @@ node car_wreck {
   min_power 1
   respawn_hours 144
   grounds sand dust grass forest rock mud rubble
-  density 0.15 0.2 0.12 0.08 0.1
+  density 0.15 0.2 0.12 0.08 0.1 0.2
   hp 48
   max_slope 18
   yield scrap_metal 1
@@ -534,7 +535,7 @@ node barrel_oil {
   min_power 1
   respawn_hours 144
   grounds sand dust grass forest rock mud rubble
-  density 0.12 0.2 0.08 0.08 0.12
+  density 0.12 0.2 0.08 0.08 0.12 0.2
   hp 10
   max_slope 20
   finish crude_oil 5
@@ -548,7 +549,7 @@ node e_waste {
   min_power 1
   respawn_hours 144
   grounds sand dust grass forest rock mud rubble
-  density 0.2 0.18 0.12 0.1 0.12
+  density 0.2 0.18 0.12 0.1 0.12 0.18
   hp 16
   max_slope 25
   yield electronic_scrap 1

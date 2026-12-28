@@ -18,7 +18,7 @@ static void dot(u8 *img, int n, float x, float z, float scale, float x0, float z
 }
 static void picture(const char *file, const terrain *t, const world_layout *l, float cx, float cz, float span, int biomes) {
     static const float ground_rgb[GROUND_COUNT][3] = { { 205, 190, 140 }, { 190, 150, 105 }, { 120, 130, 70 }, { 85, 80, 50 }, { 125, 120, 115 }, { 240, 245, 250 }, { 80, 70, 50 }, { 60, 60, 66 } };
-    static const float biome_rgb[BIOME_COUNT][3] = { { 90, 140, 200 }, { 220, 180, 100 }, { 90, 130, 60 }, { 230, 230, 240 }, { 120, 70, 130 } };
+    static const float biome_rgb[BIOME_COUNT][3] = { { 90, 140, 200 }, { 220, 180, 100 }, { 90, 130, 60 }, { 230, 230, 240 }, { 120, 70, 130 }, { 200, 170, 90 } };
     enum { N = 1024 }; u8 *img = malloc(N * N * 3); const float scale = N / span, x0 = cx - span / 2, z0 = cz - span / 2; const vec3 light = v3_norm(v3(-1, 1.1f, -1));
     for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
         const float wx = x0 + ((float)x + 0.5f) / scale, wz = z0 + ((float)y + 0.5f) / scale, h = terrain_height(t, wx, wz); float c[3] = { 0 };
@@ -137,7 +137,7 @@ static void check_woods(const terrain *t, const world_layout *l, u64 seed) {
 
 static u32 check_world(u64 seed, int pictures) {
     terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
-    const double a = now(); terrain_generate(t, seed); const double b = now(); world_populate(l, t, &con); const double c = now();
+    const double a = now(); terrain_generate(t, seed, MAP_REGION); const double b = now(); world_populate(l, t, &con); const double c = now();
     printf("seed %llu: generate %.0f ms, populate %.0f ms, %d pois, %d props, %d loot, %d nodes\n", (unsigned long long)seed, b - a, c - b, l->poi_count, l->prop_count, l->loot_count, l->node_count);
 
     long count[BIOME_COUNT] = { 0 }; float top = -1e9f, bottom = 1e9f; long wet = 0, flat_city = 0, city = 0;
@@ -147,7 +147,9 @@ static u32 check_world(u64 seed, int pictures) {
         count[t->biome[i]]++; top = maxf(top, t->height[i]); bottom = minf(bottom, t->height[i]);
         if (t->biome[i] == BIOME_COAST && t->height[i] > -5) { city++; wet += t->height[i] < 0; flat_city += fabsf(t->height[i]) < 4; }
     }
-    for (int k = 0; k < BIOME_COUNT; k++) CHECK(count[k] > TERRAIN_N * TERRAIN_N / 25, "%s covers only %ld samples", biome_names[k], count[k]);
+    /* The five lands of the region; the savanna is another map's (test_dry) */
+    for (int k = 0; k < BIOME_SAVANNA; k++) CHECK(count[k] > TERRAIN_N * TERRAIN_N / 25, "%s covers only %ld samples", biome_names[k], count[k]);
+    CHECK(!count[BIOME_SAVANNA], "%ld samples of savanna in the region", count[BIOME_SAVANNA]);
     CHECK(top > 280 && top < 460 && bottom > -30, "heights %f..%f", bottom, top);
     CHECK(flat_city > city * 13 / 20 && wet > city / 5, "city: %ld flat, %ld wet of %ld", flat_city, wet, city);
     CHECK(terrain_biome(t, -1500, 0) == BIOME_DESERT && terrain_biome(t, 0, -1800) == BIOME_HIGHLAND && terrain_biome(t, 1500, 1500) == BIOME_MARSH && terrain_biome(t, -200, 1650) == BIOME_COAST, "biomes in the wrong place");
@@ -188,7 +190,7 @@ static u32 check_world(u64 seed, int pictures) {
         CHECK(props >= 8 && loot >= 3, "%s at %.0f %.0f: %d props, %d loot", poi_names[p->kind], p->pos.x, p->pos.z, props, loot);
         if (pictures) printf("  %-16s %-15s %6.0f %6.0f  h %6.1f  %3d props %2d loot\n", poi_names[p->kind], biome_names[p->biome], p->pos.x, p->pos.z, p->pos.y, props, loot);
     }
-    CHECK(kinds == (1 << POI_KIND_COUNT) - 1 && biomes == (1 << BIOME_COUNT) - 1, "kinds %x biomes %x", kinds, biomes);
+    CHECK(kinds == (1 << POI_KIND_COUNT) - 1 && biomes == (1 << BIOME_SAVANNA) - 1, "kinds %x biomes %x", kinds, biomes);
     /* Nobody walks off the map: every reachable edge cell would be a hole in the rim. */
     for (int i = 0; i < WALK_N; i++) CHECK(!seen[i] && !seen[i * WALK_N] && !seen[(WALK_N - 1) * WALK_N + i] && !seen[i * WALK_N + WALK_N - 1], "the edge can be reached at %d: %d %d %d %d", i, seen[i], seen[i * WALK_N], seen[(WALK_N - 1) * WALK_N + i], seen[i * WALK_N + WALK_N - 1]);
     int water = 0; for (float x = -150; x <= 150; x += 4) for (float z = -150; z <= 150; z += 4) water |= terrain_height(t, l->pois[0].pos.x + x, l->pois[0].pos.z + z) < -0.6f;
@@ -268,18 +270,34 @@ static u32 check_world(u64 seed, int pictures) {
     return h;
 }
 
-/* Rows in any order and split give the same terrain. */
+/* Field by field: node_spawn and poi have padding */
+static u32 layout_hash(const world_layout *l) {
+    u32 h = 2166136261u;
+    h = mix(h, &l->poi_count, 4); h = mix(h, &l->prop_count, 4); h = mix(h, &l->loot_count, 4); h = mix(h, &l->node_count, 4); h = mix(h, &l->wood_count, 4);
+    for (int i = 0; i < l->poi_count; i++) { const poi *p = l->pois + i; h = mix(h, &p->kind, 1); h = mix(h, &p->biome, 1); h = mix(h, &p->radius, 4); h = mix(h, &p->pos, 12); h = mix(h, &p->yaw, 4); }
+    for (int i = 0; i < l->prop_count; i++) { const prop *p = l->props + i; h = mix(h, &p->model, 2); h = mix(h, &p->poi, 2); h = mix(h, &p->pos, 12); h = mix(h, &p->yaw, 4); h = mix(h, &p->scale, 4); h = mix(h, &p->up, 12); }
+    for (int i = 0; i < l->loot_count; i++) { const loot_spawn *p = l->loot + i; h = mix(h, &p->table, 2); h = mix(h, &p->poi, 2); h = mix(h, &p->pos, 12); h = mix(h, &p->yaw, 4); }
+    for (int i = 0; i < l->node_count; i++) { const node_spawn *p = l->nodes + i; h = mix(h, &p->type, 2); h = mix(h, &p->pos, 12); h = mix(h, &p->yaw, 4); h = mix(h, &p->scale, 4); }
+    return h;
+}
+/* Rows in any order and split give the same terrain. And the region of seed 3 is what it was before there were other
+ * maps and a sixth biome: a world somebody plays in is made again from its seed on every start, so whoever changes
+ * these numbers moves the ground under every base there is. */
 static void test_rows(void) {
-    terrain *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b);
-    terrain_generate(a, 3);
-    for (int part = 7; part >= 0; part--) terrain_rows(b, 3, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
+    terrain *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b); world_layout *l = calloc(1, sizeof *l);
+    terrain_generate(a, 3, MAP_REGION);
+    for (int part = 7; part >= 0; part--) terrain_rows(b, 3, MAP_REGION, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
     terrain_finish(b);
     CHECK(!memcmp(a, b, sizeof *a), "rows in parts differ");
-    free(a); free(b);
+    world_populate(l, a, &con);
+    const u32 height = mix(2166136261u, a->height, sizeof a->height), splat = mix(2166136261u, a->splat, sizeof a->splat), biomes = mix(2166136261u, a->biome, sizeof a->biome), layout = layout_hash(l);
+    CHECK(height == 0x1934ed4a && splat == 0x21652c19 && biomes == 0x10c2b8cf && layout == 0x8501356f && a->map == MAP_REGION,
+          "the old map of seed 3 is not what it was: height %08x splat %08x biome %08x layout %08x", height, splat, biomes, layout);
+    free(a); free(b); free(l);
 }
 static void test_empty_content(void) {
     static content none; terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
-    terrain_generate(t, 3); world_populate(l, t, &none);
+    terrain_generate(t, 3, MAP_REGION); world_populate(l, t, &none);
     CHECK(l->poi_count > 25 && !l->prop_count && !l->node_count && !l->loot_count, "empty content");
     free(t); free(l);
 }
@@ -327,7 +345,7 @@ static void test_weather(void) {
 /* Decoration: the same on every visit, on dry land, off roads and yards */
 static void test_decor(void) {
     static terrain t; static decor a[384], b[384];
-    terrain_generate(&t, 1);
+    terrain_generate(&t, 1, MAP_REGION);
     int total = 0;
     for (int near = 0; near < 2; near++) for (float z = -WORLD_HALF; z < WORLD_HALF; z += 64) for (float x = -WORLD_HALF; x < WORLD_HALF; x += 64) {
         const int n = world_decor(&t, x, z, 64, near, a, 384), m = world_decor(&t, x, z, 64, near, b, 384);

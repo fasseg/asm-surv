@@ -7,8 +7,12 @@ enum { TERRAIN_N = 2049 };             /* samples per side */
 #define WORLD_HALF 2048.0f             /* the region spans -2048..2048 on x and z */
 #define SEA_LEVEL 0.0f
 
-typedef enum biome { BIOME_COAST, BIOME_DESERT, BIOME_FOREST, BIOME_HIGHLAND, BIOME_MARSH, BIOME_COUNT } biome;
+typedef enum biome { BIOME_COAST, BIOME_DESERT, BIOME_FOREST, BIOME_HIGHLAND, BIOME_MARSH, BIOME_SAVANNA, BIOME_COUNT } biome;
 extern const char *const biome_names[BIOME_COUNT];
+/* Maps. 0 is the region every world was before there were others: whatever knows nothing of maps means that one. */
+typedef enum world_map { MAP_REGION, MAP_DRY, MAP_COUNT } world_map;
+extern const char *const map_names[MAP_COUNT];
+extern const char *const map_ids[MAP_COUNT];           /* for options and the console */
 
 /* Ground layers. splat holds eight 4-bit weights, layer n in bits 4n..4n+3, summing to 15. */
 typedef enum ground { GROUND_SAND, GROUND_DUST, GROUND_GRASS, GROUND_FOREST, GROUND_ROCK, GROUND_SNOW, GROUND_MUD, GROUND_RUBBLE, GROUND_COUNT } ground;
@@ -18,10 +22,11 @@ typedef struct terrain {
     float height[TERRAIN_N * TERRAIN_N];   /* row = z, column = x */
     u32 splat[TERRAIN_N * TERRAIN_N];
     u8 biome[TERRAIN_N * TERRAIN_N];
+    u8 map;                                /* world_map */
 } terrain;
 
-void terrain_generate(terrain *t, u64 seed);               /* under 3 s on one core, or use threads=... via terrain_rows */
-void terrain_rows(terrain *t, u64 seed, int row0, int row1); /* thread-safe pure per-sample part; terrain_generate = rows + finish */
+void terrain_generate(terrain *t, u64 seed, world_map map); /* under 3 s on one core, or use threads=... via terrain_rows */
+void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1); /* thread-safe pure per-sample part; terrain_generate = rows + finish */
 void terrain_finish(terrain *t);                           /* flattening for roads and POIs, erosion, splat */
 /* Each cell is two triangles split along the (x+1,z)-(x,z+1) diagonal. The renderer uses the same split. */
 float terrain_height(const terrain *t, float x, float z);
@@ -61,7 +66,7 @@ typedef struct world_layout {
     int wood_count;                     /* the last so many nodes are the trees of the woods, which were decoration once */
 } world_layout;
 
-int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed only */
+int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed and the map only */
 struct content;
 void world_populate(world_layout *out, const terrain *t, const struct content *c);
 
@@ -87,7 +92,7 @@ extern const char *const season_names[SEASON_COUNT];
 extern const char *const weather_names[WEATHER_KIND_COUNT];
 
 typedef struct weather {
-    u8 kind, next, season, pad;
+    u8 kind, next, season, map;         /* map: world_map, set by whoever owns the weather. Saved in what was a spare byte */
     float intensity;        /* 0..1, ramps in and out */
     float remaining;        /* seconds until the next change */
     float wind, wind_yaw;   /* m/s */

@@ -3,7 +3,9 @@
 #include <immintrin.h>
 #include <stdlib.h>
 
-const char *const biome_names[BIOME_COUNT] = { "Drowned Coast", "Dust Desert", "Dead Forest", "Frozen Highland", "Toxic Marsh" };
+const char *const biome_names[BIOME_COUNT] = { "Drowned Coast", "Dust Desert", "Dead Forest", "Frozen Highland", "Toxic Marsh", "Dry Savanna" };
+const char *const map_names[MAP_COUNT] = { "Five Lands", "Dry Basin" };
+const char *const map_ids[MAP_COUNT] = { "region", "dry" };
 
 /* ---- eight-wide gradient noise ---- */
 typedef __m256 vf;
@@ -53,15 +55,18 @@ static inline vf vridge(vf x, vf z, float size, int octaves, u32 seed) {
 }
 
 /* ---- the shape of the region ---- */
-typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; } region;
-static region region_of(u64 seed) {
+typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; world_map map; float lake_x, lake_z, lake_r; } region;
+static region region_of(u64 seed, world_map map) {
     rng r = rng_seed(seed ^ 0x7e44a14ull);
-    region g = { .s = rng_u32(&r) };
+    region g = { .s = rng_u32(&r), .map = map };
     g.highland = rng_range(&r, 780, 1060); g.coast = rng_range(&r, 1020, 1220);
     g.marsh_x = rng_range(&r, 420, 820); g.marsh_z = rng_range(&r, 420, 760); g.desert = rng_range(&r, 560, 900);
     const float a = rng_range(&r, 0.2f, 1.2f); g.dune_c = cosf(a); g.dune_s = sinf(a);
+    /* The basin's lake: somewhere in the middle third, 150 to 250 m across */
+    g.lake_x = rng_range(&r, -WORLD_HALF / 3, WORLD_HALF / 3); g.lake_z = rng_range(&r, -WORLD_HALF / 3, WORLD_HALF / 3); g.lake_r = rng_range(&r, 75, 125);
     return g;
 }
+void plan_lake(u64 seed, float *x, float *z, float *r) { const region g = region_of(seed, MAP_DRY); *x = g.lake_x; *z = g.lake_z; *r = g.lake_r; }
 
 /* Heights and biome weights of eight samples. The plan leaves out `detail`. */
 static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
@@ -83,6 +88,7 @@ static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detai
     w[BIOME_COAST] = _mm256_max_ps(vsmooth(-110, 110, dc), shore) * rest; rest -= w[BIOME_COAST];
     w[BIOME_DESERT] = vsmooth(-120, 120, dd) * rest;
     w[BIOME_FOREST] = _mm256_max_ps(rest - w[BIOME_DESERT], VF(0));
+    w[BIOME_SAVANNA] = VF(0);
 
     /* Rolling hills. */
     const vf hills = vfbm(qx, qz, 620, 4, s + 10);
@@ -114,6 +120,34 @@ static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detai
     }
     return vmix(VF(-15), h, land);
 }
+/* The dry basin, a stand-in until it gets a land of its own: the desert's plain and dunes, lower and all savanna, with
+ * rolling hills where the desert has mesas: a river that cuts through a cliff leaves pits beside it (add_plan is coarse).
+ * No sea: a lake in a calm hollow, its surface the water plane, is where everything drains to. */
+static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
+    const u32 s = g->s;
+    const vf wx = VF(400) * vnoise(x * VF(1 / 1000.f), z * VF(1 / 1000.f), s + 1) + VF(70) * vnoise(x * VF(1 / 260.f), z * VF(1 / 260.f), s + 2);
+    const vf wz = VF(400) * vnoise(x * VF(1 / 1000.f), z * VF(1 / 1000.f), s + 3) + VF(70) * vnoise(x * VF(1 / 260.f), z * VF(1 / 260.f), s + 4);
+    const vf qx = x + wx, qz = z + wz;
+    for (int i = 0; i < BIOME_COUNT; i++) w[i] = VF(0);
+    w[BIOME_SAVANNA] = VF(1);
+    /* 1 at the shore, which is no circle */
+    const vf lx = x - VF(g->lake_x), lz = z - VF(g->lake_z);
+    const vf d = _mm256_sqrt_ps(lx * lx + lz * lz) * VF(1 / g->lake_r) * (VF(1) + VF(0.16f) * vnoise(x * VF(1 / 90.f), z * VF(1 / 90.f), s + 91));
+    const vf calm = vsmooth(2.2f, 3.4f, d);
+    const vf plain = VF(10) + VF(4) * vfbm(qx, qz, 1000, 2, s + 30);
+    const vf m = vfbm(x + wx * VF(0.6f), z + wz * VF(0.6f), 640, 3, s + 33) + VF(0.03f) * vnoise(x * VF(1 / 38.f), z * VF(1 / 38.f), s + 39);
+    const vf hills = vsmooth(0.05f, 0.75f, m) * VF(34);
+    const vf along = (x * VF(g->dune_c) + z * VF(g->dune_s) + VF(75) * vnoise(x * VF(1 / 230.f), z * VF(1 / 230.f), s + 41)) * VF(1 / 88.f);
+    const vf saw = along - _mm256_floor_ps(along);
+    const vf crest = _mm256_min_ps(saw * VF(1 / 0.7f), (VF(1) - saw) * VF(1 / 0.3f));
+    const vf dunes = crest * crest * (VF(3) - VF(2) * crest) * VF(6) * vsmooth(-0.25f, 0.35f, vnoise(x * VF(1 / 480.f), z * VF(1 / 480.f), s + 43)) * (VF(1) - vsmooth(0.12f, 0.3f, m));
+    vf h = plain + (hills + dunes) * calm;
+    if (detail) h += vfbm(x, z, 46, 4, s + 70) * VF(0.3f);
+    /* The bowl: 4 m deep, and a smooth minimum with the land around it */
+    const vf bowl = VF(-4) + VF(4) * d * d, f = vclamp01(VF(0.5f) + (h - bowl) * VF(0.5f / 2));
+    return vmix(h, bowl, f) - VF(2 * 0.5f) * f * (VF(1) - f);
+}
+static inline vf shape_of(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) { return g->map == MAP_DRY ? shape_dry(g, x, z, w, detail) : shape(g, x, z, w, detail); }
 static inline vi heaviest(const vf w[BIOME_COUNT], vf *best) {
     *best = w[0]; vi b = _mm256_setzero_si256();
     for (int i = 1; i < BIOME_COUNT; i++) {
@@ -123,12 +157,12 @@ static inline vi heaviest(const vf w[BIOME_COUNT], vf *best) {
     return b;
 }
 
-void plan_macro(u64 seed, float *height, u8 *biome_out, u8 *purity) {
-    const region g = region_of(seed);
+void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purity) {
+    const region g = region_of(seed, map);
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     for (int z = 0; z < PLAN_N; z++) for (int x = 0; x < PLAN_N; x += 8) {
         vf w[BIOME_COUNT], best; float h[8]; int b[8]; float p[8];
-        _mm256_storeu_ps(h, shape(&g, (VF((float)x) + step) * VF(PLAN_STEP) - VF(WORLD_HALF), VF((float)z * PLAN_STEP - WORLD_HALF), w, 0));
+        _mm256_storeu_ps(h, shape_of(&g, (VF((float)x) + step) * VF(PLAN_STEP) - VF(WORLD_HALF), VF((float)z * PLAN_STEP - WORLD_HALF), w, 0));
         _mm256_storeu_si256((vi *)b, heaviest(w, &best)); _mm256_storeu_ps(p, best);
         for (int i = 0; i < 8 && x + i < PLAN_N; i++) {
             const int c = z * PLAN_N + x + i;
@@ -137,19 +171,22 @@ void plan_macro(u64 seed, float *height, u8 *biome_out, u8 *purity) {
     }
 }
 
-/* Until terrain_finish, splat carries the biome weights in 6-bit fields. */
-void terrain_rows(terrain *t, u64 seed, int row0, int row1) {
-    if (row0 <= 0) t->seed = seed;
-    const region g = region_of(seed);
+/* Until terrain_finish, splat carries the biome weights in 6-bit fields. Five fit: the savanna's is what is left of 1,
+ * and it only grows on maps that say so (paint). */
+enum { PACKED_BIOMES = BIOME_SAVANNA };
+static_assert(PACKED_BIOMES * 6 <= 32 && BIOME_COUNT == PACKED_BIOMES + 1);
+void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1) {
+    if (row0 <= 0) { t->seed = seed; t->map = (u8)map; }
+    const region g = region_of(seed, map);
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     for (int z = maxi(row0, 0); z < mini(row1, TERRAIN_N); z++) {
         const vf wz = VF((float)z * TERRAIN_STEP - WORLD_HALF);
         for (int x = 0; x < TERRAIN_N; x += 8) {
             vf w[BIOME_COUNT], best;
-            const vf h = shape(&g, (VF((float)x) + step) * VF(TERRAIN_STEP) - VF(WORLD_HALF), wz, w, 1);
+            const vf h = shape_of(&g, (VF((float)x) + step) * VF(TERRAIN_STEP) - VF(WORLD_HALF), wz, w, 1);
             const vi b = heaviest(w, &best);
             vi pack = _mm256_setzero_si256();
-            for (int i = 0; i < BIOME_COUNT; i++) pack = _mm256_or_si256(pack, _mm256_slli_epi32(_mm256_cvtps_epi32(w[i] * VF(63)), 6 * i));
+            for (int i = 0; i < PACKED_BIOMES; i++) pack = _mm256_or_si256(pack, _mm256_slli_epi32(_mm256_cvtps_epi32(w[i] * VF(63)), 6 * i));
             const int c = z * TERRAIN_N + x, n = mini(8, TERRAIN_N - x);
             float hs[8]; u32 ps[8]; int bs[8];
             _mm256_storeu_ps(hs, h); _mm256_storeu_si256((vi *)ps, pack); _mm256_storeu_si256((vi *)bs, b);
@@ -272,8 +309,8 @@ static void flatten_pois(terrain *t, world_plan *p) {
         const span in = span_of(o->pos.x - r * 0.7f, o->pos.x + r * 0.7f, o->pos.z - r * 0.7f, o->pos.z + r * 0.7f);
         for (int z = in.z0; z <= in.z1; z++) for (int x = in.x0; x <= in.x1; x++) { sum += t->height[z * TERRAIN_N + x]; n++; }
         float y = (float)(sum / maxi(n, 1));
-        /* Drowned blocks stand ankle deep or just dry. */
-        y = o->kind == POI_DROWNED_BLOCK ? clampf(y, -0.55f, 1.6f) : maxf(y, 1.4f);
+        /* Drowned blocks stand ankle deep or just dry. In the basin they are as dry as everything. */
+        y = o->kind == POI_DROWNED_BLOCK && t->map != MAP_DRY ? clampf(y, -0.55f, 1.6f) : maxf(y, 1.4f);
         o->pos.y = y;
         const span q = span_of(o->pos.x - reach, o->pos.x + reach, o->pos.z - reach, o->pos.z + reach);
         for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
@@ -348,11 +385,12 @@ static void lay_roads(terrain *t, const world_plan *p, strokes *s, u8 *road) {
     free(line); free(raw); free(fixed);
 }
 
-/* The dry edges, west and north, end in an escarpment nobody can climb. */
+/* The dry edges, west and north, end in an escarpment nobody can climb. The basin has no sea: all four do. */
 static void raise_rim(terrain *t, u32 seed) {
+    const int all = t->map == MAP_DRY;
     for (int z = 0; z < TERRAIN_N; z++) for (int x = 0; x < TERRAIN_N; x++) {
-        const int edge = mini(x, z);
-        if (edge > 60) { if (z > 60) break; continue; }
+        const int edge = all ? mini(mini(x, z), mini(TERRAIN_N - 1 - x, TERRAIN_N - 1 - z)) : mini(x, z);
+        if (edge > 60) { if (z > 60 && !all) break; continue; }
         const float wx = SAMPLE_POS(x), wz = SAMPLE_POS(z);
         const float d = (float)edge * TERRAIN_STEP + 14 * noise2(wx / 70, wz / 70, seed);
         float *h = t->height + z * TERRAIN_N + x;
@@ -364,11 +402,16 @@ static void raise_rim(terrain *t, u32 seed) {
         float *n = t->height + k * TERRAIN_N + i, *w = t->height + i * TERRAIN_N + k;
         if (n[TERRAIN_N] > -4.5f) *n = maxf(*n, n[TERRAIN_N] + 2.6f);
         if (w[1] > -4.5f) *w = maxf(*w, w[1] + 2.6f);
+        if (!all) continue;
+        float *s = t->height + (TERRAIN_N - 1 - k) * TERRAIN_N + i, *e = t->height + i * TERRAIN_N + TERRAIN_N - 1 - k;
+        if (s[-TERRAIN_N] > -4.5f) *s = maxf(*s, s[-TERRAIN_N] + 2.6f);
+        if (e[-1] > -4.5f) *e = maxf(*e, e[-1] + 2.6f);
     }
 }
 
 /* Ground layers from biome, slope, height and noise. */
 static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
+    const int savanna = t->map == MAP_DRY;
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     float *up = malloc(sizeof(float) * (TERRAIN_N + 8) * 4), *line = up + TERRAIN_N + 8, *down = line + TERRAIN_N + 8, *slope = down + TERRAIN_N + 8;
     for (int z = 0; z < TERRAIN_N; z++) {
@@ -385,8 +428,10 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
             memcpy(packed, t->splat + c, (size_t)n * 4);
             for (int i = 0; i < n; i++) { rd[i] = road[c + i] * (1 / 255.f); wt[i] = wet[c + i] * (1 / 255.f); }
             const vi pk = _mm256_loadu_si256((const vi *)packed);
-            vf b[BIOME_COUNT];
-            for (int i = 0; i < BIOME_COUNT; i++) b[i] = _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(pk, 6 * i), _mm256_set1_epi32(63))) * VF(1 / 63.f);
+            vf b[BIOME_COUNT]; vi rest = _mm256_set1_epi32(63);
+            for (int i = 0; i < PACKED_BIOMES; i++) { const vi v = _mm256_and_si256(_mm256_srli_epi32(pk, 6 * i), _mm256_set1_epi32(63)); rest = _mm256_sub_epi32(rest, v); b[i] = _mm256_cvtepi32_ps(v) * VF(1 / 63.f); }
+            b[BIOME_SAVANNA] = VF(0);
+            if (savanna) b[BIOME_SAVANNA] = _mm256_cvtepi32_ps(_mm256_max_epi32(rest, _mm256_setzero_si256())) * VF(1 / 63.f);
             const vf px = (VF((float)x) + step) * VF(TERRAIN_STEP), pz = VF((float)z * TERRAIN_STEP);
             const vf h = _mm256_loadu_ps(line + x), sl = _mm256_loadu_ps(slope + x), rv = _mm256_loadu_ps(rd), wv = _mm256_loadu_ps(wt);
             const vf n1 = vfbm(px, pz, 70, 3, seed + 80), n2 = vnoise(px * VF(1 / 14.f), pz * VF(1 / 14.f), seed + 85), n3 = vnoise(px * VF(1 / 210.f), pz * VF(1 / 210.f), seed + 86);
@@ -408,11 +453,13 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
             g[GROUND_FOREST] += b[3] * (VF(1) - snow) * VF(0.4f) * (VF(1) - patch);
             /* marsh */
             g[GROUND_MUD] += b[4] * (VF(0.45f) + low); g[GROUND_GRASS] += b[4] * patch * (VF(1) - low) * VF(1.2f); g[GROUND_FOREST] += b[4] * (VF(1) - patch) * (VF(1) - low) * VF(0.4f);
+            /* savanna: the desert's ground for now. Only where it grows, so that not a bit of the older maps changes */
+            if (savanna) { g[GROUND_DUST] += b[5] * (VF(0.25f) + patch * VF(0.9f)); g[GROUND_SAND] += b[5] * (VF(1.05f) - patch * VF(0.9f)); g[GROUND_ROCK] += b[5] * vsmooth(0.35f, 0.7f, sl); }
 
             for (int i = 0; i < GROUND_COUNT; i++) g[i] *= (VF(1) - cliff) * (VF(1) - wv * VF(0.85f)) * (VF(1) - rv * VF(0.85f));
             g[GROUND_ROCK] += cliff * VF(0.96f) * (VF(1) - rv);
             /* The climate of a wall, the renderer colours the rock by it and lets snow lie on its ledges */
-            { const vf hint = cliff * VF(0.24f) * (VF(1) - rv); g[GROUND_SNOW] += hint * b[3] * vsmooth(60, 120, h + n1 * VF(35)); g[GROUND_DUST] += hint * b[1]; g[GROUND_FOREST] += hint * (b[2] + b[4]); }
+            { const vf hint = cliff * VF(0.24f) * (VF(1) - rv); g[GROUND_SNOW] += hint * b[3] * vsmooth(60, 120, h + n1 * VF(35)); g[GROUND_DUST] += hint * b[1]; g[GROUND_FOREST] += hint * (b[2] + b[4]); if (savanna) g[GROUND_DUST] += hint * b[5]; }
             g[GROUND_MUD] += wv * VF(0.7f); g[GROUND_SAND] += wv * patch * VF(0.5f); g[GROUND_RUBBLE] += rv * VF(1.1f);
 
             vf sum = VF(1e-6f); for (int i = 0; i < GROUND_COUNT; i++) sum += g[i];
@@ -433,7 +480,7 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
 
 void terrain_finish(terrain *t) {
     const size_t cells = (size_t)TERRAIN_N * TERRAIN_N;
-    world_plan *p = plan_create(t->seed);
+    world_plan *p = plan_create(t->seed, (world_map)t->map);
     strokes s = { malloc(cells * 4), malloc(cells * 4) };
     u8 *road = calloc(cells, 1), *wet = calloc(cells, 1);
     if (!s.near || !s.value || !road || !wet) die("terrain: out of memory");
@@ -448,9 +495,8 @@ void terrain_finish(terrain *t) {
     paint(t, road, wet, seed);
     free(p); free(s.near); free(s.value); free(road); free(wet);
 }
-void terrain_generate(terrain *t, u64 seed) {
-    t->seed = seed;
-    terrain_rows(t, seed, 0, TERRAIN_N);
+void terrain_generate(terrain *t, u64 seed, world_map map) {
+    terrain_rows(t, seed, map, 0, TERRAIN_N);
     terrain_finish(t);
 }
 
@@ -481,7 +527,7 @@ ground terrain_ground(const terrain *t, float x, float z) {
     return (ground)best;
 }
 int terrain_pois(const terrain *t, poi out[MAX_POIS]) {
-    world_plan *p = plan_create(t->seed);
+    world_plan *p = plan_create(t->seed, (world_map)t->map);
     const int n = p->poi_count;
     memset(out, 0, sizeof(poi) * MAX_POIS); memcpy(out, p->pois, sizeof(poi) * (size_t)n);
     for (int i = 0; i < n; i++) out[i].pos.y = terrain_height(t, out[i].pos.x, out[i].pos.z);

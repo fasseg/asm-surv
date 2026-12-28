@@ -13,6 +13,7 @@ enum { SERVER_JOIN_SECONDS = 180 };     /* from connecting to playing: making th
 typedef struct server_config {
     const content *c;
     u64 seed;
+    world_map map;                  /* of the world to make */
     sim *world;                     /* optional: a ready world instead of making one from the seed. The server takes it over */
     host_config host;               /* identity, port, password, name, limits. app_hash and listen are filled in here */
     sim_rules rules;                /* pvp, raze, decay */

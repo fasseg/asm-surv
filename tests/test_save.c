@@ -11,13 +11,14 @@ static int g_fails;
 static content g_c, g_other;
 
 /* Flat ground: quick to make, and everything else in the world is real */
-static sim *make_sim(const content *c, u64 seed) {
+static sim *make_on(const content *c, u64 seed, world_map map) {
     terrain *t = calloc(1, sizeof *t);
     if (!t) exit(1);
-    t->seed = seed;
-    for (int i = 0; i < TERRAIN_N * TERRAIN_N; i++) { t->height[i] = 20; t->splat[i] = 15u << 4 * GROUND_GRASS; t->biome[i] = BIOME_FOREST; }
+    t->seed = seed; t->map = (u8)map;
+    for (int i = 0; i < TERRAIN_N * TERRAIN_N; i++) { t->height[i] = 20; t->splat[i] = 15u << 4 * GROUND_GRASS; t->biome[i] = map == MAP_DRY ? BIOME_SAVANNA : BIOME_FOREST; }
     return sim_create_on(c, seed, t);
 }
+static sim *make_sim(const content *c, u64 seed) { return make_on(c, seed, MAP_REGION); }
 
 /* Presses every button at random, so that all parts of the state get used */
 static void play(sim *s, int ticks, u64 seed) {
@@ -90,7 +91,7 @@ static void test_round_trip(sim *a, sim *b) {
     CHECK(sim_save(a, PATH) == 0 && sim_hash(a) == before);
     u64 seed = 0;
     double when = 0;
-    CHECK(!save_peek(PATH, &seed, &when) && seed == a->seed && when == a->time);
+    CHECK(!save_peek(PATH, &seed, 0, &when) && seed == a->seed && when == a->time);
     CHECK(sim_load(b, PATH, error, sizeof error) == 0 && !error[0]);
     CHECK(sim_hash(b) == before);
     /* Saving the loaded game gives the same file */
@@ -168,7 +169,7 @@ static void test_refusal(sim *s) {
     char error[128];
     const u64 before = sim_hash(s);
     CHECK(sim_load(s, "build/tests/save/none.sav", error, sizeof error) == -1 && error[0]);
-    CHECK(save_peek("build/tests/save/none.sav", 0, 0) == -1);
+    CHECK(save_peek("build/tests/save/none.sav", 0, 0, 0) == -1);
     CHECK(sim_save(s, "build/tests/none/x.sav") == -1);
     sim *other = make_sim(&g_c, 77);
     CHECK(sim_save(other, "build/tests/save/other.sav") == 0);
@@ -178,11 +179,56 @@ static void test_refusal(sim *s) {
     CHECK(sim_hash(s) == before);
 }
 
+/* The file says which map its world is since version 5. A file of version 4 had no map: it is the region, the only one
+ * there was. And a world of the basin comes back as one, and goes into no other. */
+static void test_maps(sim *a) {
+    char error[128] = "";
+    const char *old_path = "build/tests/save/v4.sav";
+    world_map map = MAP_COUNT;
+    u64 seed = 0;
+    size_t n;
+    const u64 before = sim_hash(a);
+    CHECK(sim_save(a, PATH) == 0 && !save_peek(PATH, &seed, &map, 0) && map == MAP_REGION && seed == a->seed);
+    /* Version 4 from version 5: the head chunk without its last four bytes */
+    u8 *file = read_all(PATH, &n);
+    u32 version, head, last;
+    memcpy(&version, file + 4, 4); memcpy(&head, file + 12, 4); memcpy(&last, file + 20 + 32, 4);
+    CHECK(n > 64 && version == 5 && head == 36 && last == MAP_REGION);
+    version = 4; head = 32;
+    memcpy(file + 4, &version, 4); memcpy(file + 12, &head, 4);
+    memmove(file + 20 + 32, file + 20 + 36, n - 56);
+    fix_sums(file, n - 4);
+    write_all(old_path, file, n - 4);
+    free(file);
+    sim *old = make_sim(&g_c, a->seed);
+    map = MAP_COUNT;
+    CHECK(!save_peek(old_path, &seed, &map, 0) && map == MAP_REGION && seed == a->seed);
+    CHECK(sim_load(old, old_path, error, sizeof error) == 0 && sim_hash(old) == before && old->weather.map == MAP_REGION);
+    sim_destroy(old);
+
+    sim *dry = make_on(&g_c, a->seed, MAP_DRY), *again = make_on(&g_c, a->seed, MAP_DRY);
+    CHECK(dry->weather.map == MAP_DRY && dry->ground->map == MAP_DRY);
+    play(dry, 200, 3);
+    CHECK(sim_save(dry, PATH) == 0 && !save_peek(PATH, &seed, &map, 0) && map == MAP_DRY && seed == dry->seed);
+    CHECK(sim_load(again, PATH, error, sizeof error) == 0 && sim_hash(again) == sim_hash(dry) && again->weather.map == MAP_DRY);
+    CHECK(sim_load(a, PATH, error, sizeof error) == -1 && strstr(error, "world") && sim_hash(a) == before);   /* same seed, other map */
+    CHECK(sim_load(again, old_path, error, sizeof error) == -1 && strstr(error, "world"));
+    /* the basin's file as version 4 would be a region: refused by the basin, and a weather that says otherwise is damage */
+    file = read_all(PATH, &n);
+    memcpy(file + 20 + 32, &(u32){ MAP_REGION }, 4);
+    fix_sums(file, n);
+    write_all(old_path, file, n);
+    free(file);
+    CHECK(sim_load(again, old_path, error, sizeof error) == -1 && sim_load(a, old_path, error, sizeof error) == -1 && sim_hash(a) == before);
+    sim_destroy(dry); sim_destroy(again);
+    remove(old_path);
+}
+
 static void test_backups(sim *s) {
     const char *names[] = { PATH, PATH ".1", PATH ".2", PATH ".3" };
     double times[5];
     for (int i = 0; i < 5; i++) { s->time += 10; times[i] = s->time; CHECK(sim_save(s, PATH) == 0); }
-    for (int i = 0; i < 4; i++) { double t = 0; CHECK(!save_peek(names[i], 0, &t) && t == times[4 - i]); }
+    for (int i = 0; i < 4; i++) { double t = 0; CHECK(!save_peek(names[i], 0, 0, &t) && t == times[4 - i]); }
     struct stat st;
     CHECK(stat(PATH ".4", &st) && stat(PATH ".tmp", &st));
 }
@@ -201,13 +247,13 @@ static void test_damage(sim *s) {
         memcpy(bad, good, n);
         bad[i < 60 ? (size_t)i : rng_below(&r, (u32)n)] ^= (u8)(1 << rng_below(&r, 8));
         write_all(path, bad, n);
-        save_peek(path, 0, 0);
+        save_peek(path, 0, 0, 0);
         if (sim_load(s, path, error, sizeof error) != -1) { printf("flipped bit accepted\n"); g_fails++; }
     }
     for (int i = 0; i < CUTS; i++) {
         const size_t cut = i < 60 ? (size_t)i : i < 80 ? n - 1 - (size_t)(i - 60) : rng_below(&r, (u32)n);
         write_all(path, good, cut);
-        save_peek(path, 0, 0);
+        save_peek(path, 0, 0, 0);
         if (sim_load(s, path, error, sizeof error) != -1) { printf("file of %zu bytes accepted\n", cut); g_fails++; }
     }
     CHECK(sim_hash(s) == before);
@@ -283,6 +329,7 @@ int main(void) {
     test_copy(a);
     test_refusal(a);
     test_backups(a);
+    test_maps(a);
     test_changed_content(a);
     test_damage(a);
     sim_destroy(a);

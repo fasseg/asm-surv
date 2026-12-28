@@ -358,7 +358,13 @@ static void c_load(int argc, const char **argv) {
     if (argc < 2) { for (int i = 0; i < n; i++) console_print("%s  day %d", saves[i].name, day_index(saves[i].time) + 1); return; }
     game_load(argv[1]);
 }
-static void c_new(int argc, const char **argv) { NUMBER(seed, 1, 1); snprintf(g.save_name, sizeof g.save_name, "console"); game_new((u64)maxf(seed, 0)); }
+static void c_new(int argc, const char **argv) {
+    NUMBER(seed, 1, 1);
+    int map = MAP_DRY;
+    if (argc > 2) for (map = 0; map < MAP_COUNT && strcmp(argv[2], map_ids[map]); map++);
+    if (map == MAP_COUNT) { console_print("maps: %s, %s", map_ids[MAP_DRY], map_ids[MAP_REGION]); return; }
+    snprintf(g.save_name, sizeof g.save_name, "console"); game_new((u64)maxf(seed, 0), (world_map)map);
+}
 static void c_quit(int argc, const char **argv) { (void)argc; (void)argv; eng_quit(); }
 static void c_cheats(int argc, const char **argv) { NUMBER(v, 1, 1); console_cheats(v > 0); console_print("cheats %s", v > 0 ? "on" : "off"); }
 
@@ -414,6 +420,6 @@ void commands_init(void) {
     cmd_register("screenshot", "[file.ppm]", "save the next frame", 0, c_shot, 0);
     cmd_register("save", "[name]", "save the game", 0, c_save, 0);
     cmd_register("load", "[name]", "load a game, lists them without a name", 0, c_load, 0);
-    cmd_register("new", "[seed]", "start a new game", 0, c_new, 0);
+    cmd_register("new", "[seed] [dry|region]", "start a new game", 0, c_new, 0);
     cmd_register("quit", "", "leave the game", 0, c_quit, 0);
 }

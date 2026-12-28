@@ -89,13 +89,13 @@ void weather_force(weather *w, weather_kind kind, float seconds) {
 
 /* Mean and half the swing between night and day. */
 static const float climate[SEASON_COUNT][BIOME_COUNT][2] = {
-    [SEASON_THAW]   = { { 10, 3.5f }, { 20, 13 }, { 8, 6 }, { -5, 7 }, { 11, 4 } },
-    [SEASON_SCORCH] = { { 27, 5 }, { 30, 14 }, { 25, 8 }, { 8, 8 }, { 28, 5 } },
-    [SEASON_STORM]  = { { 14, 3 }, { 21, 10 }, { 11, 5 }, { -4, 5 }, { 15, 3 } },
-    [SEASON_FROST]  = { { -2, 4 }, { 2, 11 }, { -9, 6 }, { -22, 8 }, { -3, 4 } },
+    [SEASON_THAW]   = { { 10, 3.5f }, { 20, 13 }, { 8, 6 }, { -5, 7 }, { 11, 4 }, { 23, 6 } },
+    [SEASON_SCORCH] = { { 27, 5 }, { 30, 14 }, { 25, 8 }, { 8, 8 }, { 28, 5 }, { 26, 6 } },
+    [SEASON_STORM]  = { { 14, 3 }, { 21, 10 }, { 11, 5 }, { -4, 5 }, { 15, 3 }, { 22, 5 } },
+    [SEASON_FROST]  = { { -2, 4 }, { 2, 11 }, { -9, 6 }, { -22, 8 }, { -3, 4 }, { 19, 5 } },
 };
 float air_temperature(const weather *w, biome b, double time_seconds, float altitude) {
-    static const float usual[BIOME_COUNT] = { 2, 30, 25, 170, 2 };            /* the table holds at this height */
+    static const float usual[BIOME_COUNT] = { 2, 30, 25, 170, 2, 10 };            /* the table holds at this height */
     const season s = season_at(time_seconds), then = (season)((s + 1) % SEASON_COUNT);
     const double days = time_seconds / DAY_SECONDS + START_FRACTION;
     /* The last day of a season leads over to the next. */
@@ -108,12 +108,12 @@ float air_temperature(const weather *w, biome b, double time_seconds, float alti
     return t;
 }
 float biome_toxicity(const weather *w, biome b, float altitude) {
-    static const float base[BIOME_COUNT] = { 0, 0, 0, 0, 0.35f };
+    static const float base[BIOME_COUNT] = { 0, 0, 0, 0, 0.35f, 0 };
     /* Marsh gas lies in the hollows and rain washes it down. */
     const float gas = base[b] * (1 - smoothf(4, 30, altitude)) * (1 - 0.4f * w->rain);
     return clampf(gas + 0.45f * w->acid + (b == BIOME_DESERT ? 0.05f * w->dust : 0), 0, 1);
 }
 float biome_radiation(biome b) {
-    static const float base[BIOME_COUNT] = { 0, 0.02f, 0, 0, 0.08f };
+    static const float base[BIOME_COUNT] = { 0, 0.02f, 0, 0, 0.08f, 0 };
     return base[b];
 }

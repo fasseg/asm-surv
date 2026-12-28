@@ -11,7 +11,9 @@ static const float len8[8] = { 1, 1.41421356f, 1, 1.41421356f, 1, 1.41421356f, 1
 static inline int inner(int c) { const int x = c % PLAN_N, z = c / PLAN_N; return x > 0 && z > 0 && x < PLAN_N - 1 && z < PLAN_N - 1; }
 static inline float pos_x(int c) { return (float)(c % PLAN_N) * PLAN_STEP - WORLD_HALF; }
 static inline float pos_z(int c) { return (float)(c / PLAN_N) * PLAN_STEP - WORLD_HALF; }
-static inline int rim(int c) { return mini(c % PLAN_N, c / PLAN_N) < 11; }    /* the escarpment is not eroded */
+/* Cells from the nearest edge that ends in the escarpment: west and north in the region, all four in the basin */
+static inline int rim_cells(const world_plan *p, int c) { const int x = c % PLAN_N, z = c / PLAN_N, e = mini(x, z); return p->map == MAP_DRY ? mini(e, mini(PLAN_N - 1 - x, PLAN_N - 1 - z)) : e; }
+static inline int rim(const world_plan *p, int c) { return rim_cells(p, c) < 11; }    /* the escarpment is not eroded */
 static inline float border(int c) { const int x = c % PLAN_N, z = c / PLAN_N; return PLAN_STEP * (float)mini(mini(x, z), mini(PLAN_N - 1 - x, PLAN_N - 1 - z)); }
 
 /* ---- binary heap; ties break on the cell so the result never depends on layout ---- */
@@ -35,14 +37,15 @@ static item pop(heap *h) {
 }
 
 /* ---- erosion ---- */
-/* Floods inwards from the sea. Every cell gets a neighbour nearer to the sea, and `order` lists cells sea first. */
+/* Floods inwards from the sea, or outwards from the lake where there is none. Every cell gets a neighbour nearer to
+ * the sea, and `order` lists cells sea first. */
 static void drain(world_plan *p, heap *h, float *filled) {
     int n = 0; h->n = 0;
     /* `order` doubles as the stack while the sea spreads from the edge. Inland pools are not sea: they overflow. */
     memset(p->sea, 0, sizeof p->sea);
     for (int c = 0; c < PLAN_CELLS; c++) {
         filled[c] = -1e9f; p->down[c] = -1;
-        if (!inner(c) && p->h[c] <= -1) { p->sea[c] = 1; p->order[n++] = c; }
+        if ((p->map == MAP_DRY ? c == p->lake : !inner(c)) && p->h[c] <= -1) { p->sea[c] = 1; p->order[n++] = c; }
     }
     while (n) {
         const int c = p->order[--n]; filled[c] = p->h[c]; push(h, p->h[c], c);
@@ -71,17 +74,18 @@ static void drain(world_plan *p, heap *h, float *filled) {
 }
 /* `filled` drops strictly along `down`, so `order` stays valid: receivers always have a lower filled height. */
 static void erode(world_plan *p, heap *h, float *filled, const float *rough, int rounds) {
-    static const float soft[BIOME_COUNT] = { 0.05f, 0.12f, 0.55f, 1, 0.05f };
+    static const float soft[BIOME_COUNT] = { 0.05f, 0.12f, 0.55f, 1, 0.05f, 0.12f };
     for (int r = 0; r < rounds; r++) {
         drain(p, h, filled);
         for (int i = 0; i < PLAN_CELLS; i++) {
-            const int c = p->order[i], d = p->down[c]; if (d < 0 || rim(c)) continue;
+            const int c = p->order[i], d = p->down[c]; if (d < 0 || rim(p, c)) continue;
             const float hard = soft[p->biome[c]] * (0.75f + 0.5f * rough[c]);
             const float f = hard * 0.031f * sqrtf(p->area[c]) / (1 + 0.004f * sqrtf(p->area[c]));
             if (p->h[c] > p->h[d]) p->h[c] = (p->h[c] + f * p->h[d]) / (1 + f);
         }
         /* Soil creep rounds the crests a little. */
-        for (int z = 11; z < PLAN_N - 1; z++) for (int x = 11; x < PLAN_N - 1; x++) {
+        const int far_ = p->map == MAP_DRY ? PLAN_N - 11 : PLAN_N - 1;
+        for (int z = 11; z < far_; z++) for (int x = 11; x < far_; x++) {
             const int c = z * PLAN_N + x;
             const float mean = (p->h[c - 1] + p->h[c + 1] + p->h[c - PLAN_N] + p->h[c + PLAN_N]) * 0.25f;
             p->h[c] += (mean - p->h[c]) * 0.035f * soft[p->biome[c]];
@@ -102,12 +106,13 @@ static void rivers(world_plan *p, u32 seed) {
     for (int c = 0; c < PLAN_CELLS; c++) up[c] = -1;
     for (int i = 0; i < PLAN_CELLS; i++) { const int c = p->order[i], d = p->down[c]; if (d >= 0 && (up[d] < 0 || p->area[c] > p->area[up[d]])) up[d] = c; }
     int mouths[PLAN_MAX_RIVERS];
+    const float least = p->map == MAP_DRY ? p->lake_r * 1.3f : 700;       /* a lake has no room for mouths far apart */
     for (int r = 0; r < PLAN_MAX_RIVERS; r++) {
         float best = 900; int mouth = -1;
         for (int c = 0; c < PLAN_CELLS; c++) {
             const int d = p->down[c];
             if (d < 0 || p->sea[c] || !p->sea[d] || p->area[c] <= best) continue;
-            int apart = 1; for (int k = 0; k < r; k++) apart &= hypotf(pos_x(c) - pos_x(mouths[k]), pos_z(c) - pos_z(mouths[k])) > 700;
+            int apart = 1; for (int k = 0; k < r; k++) apart &= hypotf(pos_x(c) - pos_x(mouths[k]), pos_z(c) - pos_z(mouths[k])) > least;
             if (apart) { best = p->area[c]; mouth = c; }
         }
         if (mouth < 0) break;
@@ -133,7 +138,7 @@ static void rivers(world_plan *p, u32 seed) {
                 const int c = z * PLAN_N + x; float f;
                 const float d = maxf(segment_distance(pos_x(c), pos_z(c), v + i, v + i + 1, &f) - 14, 0);
                 const float floor_ = lerpf(v[i].y, v[i + 1].y, f) + 2.6f + d * 0.05f + d * d * 0.0011f;
-                if (floor_ < p->h[c] && !rim(c)) p->h[c] = floor_;
+                if (floor_ < p->h[c] && !rim(p, c)) p->h[c] = floor_;
             }
         }
     }
@@ -185,7 +190,7 @@ static void dig_pond(world_plan *p, int start) {
     }
 }
 static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
-    const float radius = poi_radius[kind];
+    const float radius = poi_radius[kind]; const int dry = p->map == MAP_DRY;
     float best = -1e9f; int at = -1;
     for (int attempt = 0; attempt < 4 && at < 0; attempt++) {
         const float apart = (kind == POI_DROWNED_BLOCK ? 205.f : 300.f) * (1 - 0.18f * (float)attempt);
@@ -193,7 +198,10 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
             const int c = (int)rng_below(r, PLAN_CELLS); const float jitter = rng_f(r);
             if (p->biome[c] != b || border(c) < 210 + radius * 0.5f) continue;
             const float h = p->h[c], x = pos_x(c), z = pos_z(c);
-            if (kind == POI_DROWNED_BLOCK ? h < -1.8f || h > 2.6f : h < 0.8f) continue;
+            if (kind == POI_DROWNED_BLOCK && !dry ? h < -1.8f || h > 2.6f : h < 0.8f) continue;
+            /* The lake is small: no yard reaches into it. What the flood left stands by its shore, dry */
+            const float lake = dry ? hypotf(x - p->lake_x, z - p->lake_z) - p->lake_r * 1.2f - radius : 1e9f;
+            if (lake < (kind == POI_START ? 0 : 20)) continue;
             float gap = 1e9f;
             for (int i = 0; i < p->poi_count; i++) {
                 const float need = apart + (i == 0 && kind != POI_CAMP && kind != POI_GAS_STATION ? 120 : 0);
@@ -206,10 +214,13 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
             switch (kind) {
             case POI_START: {
                 const float water = open_water(p, c);
-                score = jitter * 0.2f - steep * 9 - fabsf(water - 55) * 0.03f - fabsf(x) * 0.0006f - maxf(h - 9, 0) * 0.12f + (p->purity[c] < 235 ? 0.5f : 0); break; }
+                score = jitter * 0.2f - steep * 9 - fabsf(water - 55) * 0.03f - fabsf(x) * 0.0006f - maxf(h - 9, 0) * 0.12f + (p->purity[c] < 235 ? 0.5f : 0);
+                if (dry) score += fabsf(x) * 0.0006f - lake * 0.0012f;      /* not far from the lake, wherever that is */
+                break; }
             case POI_RADIO_TOWER: score += h * 0.012f; break;
             case POI_CLIMATE_STATION: score += clampf(h, 0, 230) * 0.006f; break;
             case POI_BUNKER: score += minf(steep, 0.15f) * 7; break;
+            case POI_DROWNED_BLOCK: if (dry) score -= minf(lake, 600) * 0.004f; break;
             default: break;
             }
             score += minf(gap, 250) * 0.002f;
@@ -232,10 +243,16 @@ static void choose_pois(world_plan *p, rng *r) {
         { POI_BUNKER, BIOME_HIGHLAND }, { POI_RADIO_TOWER, BIOME_HIGHLAND }, { POI_CRASH_SITE, BIOME_HIGHLAND }, { POI_CAMP, BIOME_HIGHLAND },
         { POI_CRASH_SITE, BIOME_MARSH }, { POI_BUNKER, BIOME_MARSH }, { POI_CAMP, BIOME_MARSH }, { POI_DROWNED_BLOCK, BIOME_MARSH },
     };
-    for (size_t i = 0; i < COUNT(list); i++) {
-        const int n = p->poi_count;
-        place(p, r, (poi_kind)list[i][0], (biome)list[i][1]);
-        if (i < 2 && p->poi_count == n) die("world seed %llu has no room for %s", (unsigned long long)p->seed, poi_names[list[i][0]]);
+    /* The basin: every kind, of the drowned blocks only two. All in the one land it has */
+    static const u8 dry[] = { POI_START, POI_CLIMATE_STATION, POI_HOSPITAL, POI_FACTORY, POI_DROWNED_BLOCK, POI_DROWNED_BLOCK,
+        POI_FACTORY, POI_BUNKER, POI_RADIO_TOWER, POI_GAS_STATION, POI_CRASH_SITE, POI_GAS_STATION, POI_CAMP,
+        POI_HOSPITAL, POI_FACTORY, POI_BUNKER, POI_RADIO_TOWER, POI_GAS_STATION, POI_GAS_STATION, POI_CAMP, POI_CAMP,
+        POI_BUNKER, POI_RADIO_TOWER, POI_CRASH_SITE, POI_CAMP, POI_CRASH_SITE, POI_BUNKER, POI_CAMP };
+    const int basin = p->map == MAP_DRY;
+    for (size_t i = 0; i < (basin ? COUNT(dry) : COUNT(list)); i++) {
+        const int n = p->poi_count; const poi_kind kind = (poi_kind)(basin ? dry[i] : list[i][0]);
+        place(p, r, kind, basin ? BIOME_SAVANNA : (biome)list[i][1]);
+        if (i < 2 && p->poi_count == n) die("world seed %llu has no room for %s", (unsigned long long)p->seed, poi_names[kind]);
         if (i == 0) dig_pond(p, cell_at(p->pois[0].pos));
     }
 }
@@ -314,22 +331,23 @@ static void build_roads(world_plan *p, heap *h) {
     free(cost); free(enter); free(from); free(cells); free(goal); free(slow);
 }
 
-world_plan *plan_create(u64 seed) {
+world_plan *plan_create(u64 seed, world_map map) {
     world_plan *p = calloc(1, sizeof *p);
     heap h = { malloc(sizeof(item) * PLAN_CELLS * 8), 0 };
     float *filled = malloc(sizeof(float) * PLAN_CELLS), *rough = malloc(sizeof(float) * PLAN_CELLS);
     if (!p || !h.v || !filled || !rough) die("world plan: out of memory");
-    p->seed = seed;
+    p->seed = seed; p->map = map;
     rng r = rng_seed(seed ^ 0x9a7e5ull); const u32 s = rng_u32(&r);
-    plan_macro(seed, p->macro, p->biome, p->purity);
+    plan_macro(seed, map, p->macro, p->biome, p->purity);
+    if (map == MAP_DRY) { plan_lake(seed, &p->lake_x, &p->lake_z, &p->lake_r); p->lake = cell_at(v3(p->lake_x, 0, p->lake_z)); }
     /* The rim (raise_rim) stands in the way of water here already. */
-    for (int c = 0; c < PLAN_CELLS; c++) p->macro[c] += 90 * (1 - smoothf(48, 170, (float)mini(c % PLAN_N, c / PLAN_N) * PLAN_STEP)) * smoothf(-9, -1, p->macro[c]);
+    for (int c = 0; c < PLAN_CELLS; c++) p->macro[c] += 90 * (1 - smoothf(48, 170, (float)rim_cells(p, c) * PLAN_STEP)) * smoothf(-9, -1, p->macro[c]);
     memcpy(p->h, p->macro, sizeof p->h);
     for (int c = 0; c < PLAN_CELLS; c++) rough[c] = clampf(0.5f + 0.7f * noise2(pos_x(c) / 60, pos_z(c) / 60, s), 0, 1);
     erode(p, &h, filled, rough, 9);
     rivers(p, s + 9);
     erode(p, &h, filled, rough, 2);
-    for (int c = 0; c < PLAN_CELLS; c++) p->h[c] = lerpf(p->macro[c], p->h[c], smoothf(10, 22, (float)mini(c % PLAN_N, c / PLAN_N)));
+    for (int c = 0; c < PLAN_CELLS; c++) p->h[c] = lerpf(p->macro[c], p->h[c], smoothf(10, 22, (float)rim_cells(p, c)));
     choose_pois(p, &r);
     build_roads(p, &h);
     free(h.v); free(filled); free(rough);

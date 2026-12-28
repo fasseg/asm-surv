@@ -155,7 +155,7 @@ static void test_slopes(void) {
 
 /* The real map with 60000 random bodies: rays and overlaps against brute force, fuzz walks, timings. */
 static void test_world(void) {
-    terrain *t = calloc(1, sizeof *t); terrain_generate(t, 7);
+    terrain *t = calloc(1, sizeof *t); terrain_generate(t, 7, MAP_REGION);
     phys *p = phys_create(t); rng r = rng_seed(99);
     static const char *const things[] = { "tree_pine_a", "rock_b", "boulder", "wall_wood", "stairs_wood", "house_ruin", "apartment_block", "factory_hall", "loot_crate", "bus_wreck", "doorway_wood", "overpass" };
     static u32 ids[PHYS_MAX_BODIES]; int n = 0;

@@ -282,7 +282,7 @@ void submenu_draw(void) {
             else { char *end; seed = strtoull(seed_text, &end, 10); if (*end) seed = hash_str(seed_text); }
             snprintf(g.save_name, sizeof g.save_name, "%s", name_text[0] ? name_text : "my shelter");
             for (char *p = g.save_name; *p; p++) if (*p == '/' || *p == '.' || (u8)*p < 32) *p = '_';
-            game_new(seed);
+            game_new(seed, MAP_DRY);
         }
     } else if (g.win == WIN_HELP) {
         ui_head(x, r.y + 24, 44, 0.03f, C_TEXT, LEFT, "CONTROLS");

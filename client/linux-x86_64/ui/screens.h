@@ -77,7 +77,7 @@ void won_draw(sim *s);
 void console_draw(void);
 
 /* What the menus ask the main loop to do */
-void game_new(u64 seed);
+void game_new(u64 seed, world_map map);
 void game_load(const char *name);
 int game_save(const char *name);
 void game_leave(void);

@@ -6,7 +6,7 @@ creature wolf {
   mind predator
   model char_wolf
   loot creature_wolf
-  biomes forest highland desert
+  biomes forest highland desert savanna
   hp 60
   speed 1.8
   run_speed 7.4
@@ -155,7 +155,7 @@ creature scavenger {
   model char_scavenger
   weapon_model wpn_pipe_pistol
   loot creature_scavenger
-  biomes coast desert forest highland
+  biomes coast desert forest highland savanna
   attack gun
   hp 100
   speed 1.6
@@ -207,7 +207,7 @@ creature drone_scout {
   mind drone
   model drone_scout
   loot creature_drone_scout
-  biomes coast desert forest highland marsh
+  biomes coast desert forest highland marsh savanna
   attack beam
   flying 1
   hp 32

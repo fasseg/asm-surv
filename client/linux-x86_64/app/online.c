@@ -15,7 +15,7 @@ static struct {
     char address[128], name[PROTO_NAME], error[160];
     /* the world is made on another thread, as for a game of one's own */
     pthread_t thread; atomic_int job;           /* 0 idle 1 busy 2 done */
-    u64 seed; sim *made; server_config scfg;
+    u64 seed; world_map map; sim *made; server_config scfg;
     double left, server_left;
     char password[PASSWORD_SIZE], server_name[HOST_NAME], save[640], bans[720]; u8 pin[SEC_KEY]; int has_pin, cancelled;
 } o;
@@ -53,7 +53,7 @@ static void *make(void *arg) {
     if (o.hosting) {
         if (o.save[0]) {
             double time;
-            if (save_peek(o.save, &o.seed, &time) || !(o.scfg.world = sim_create(&g.c, o.seed)) || sim_load(o.scfg.world, o.save, o.error, sizeof o.error)) {
+            if (save_peek(o.save, &o.seed, &o.map, &time) || !(o.scfg.world = sim_create(&g.c, o.seed, o.map)) || sim_load(o.scfg.world, o.save, o.error, sizeof o.error)) {
                 if (!o.error[0]) snprintf(o.error, sizeof o.error, "The save can't be read");
                 if (o.scfg.world) sim_destroy(o.scfg.world);
                 atomic_store(&o.job, 2);
@@ -68,7 +68,7 @@ static void *make(void *arg) {
             terrain *t = malloc(sizeof *t);
             if (t) { memcpy(t, server_sim(o.sv)->ground, sizeof *t); o.made = sim_create_on(&g.c, o.seed, t); }
         }
-    } else o.made = sim_create(&g.c, o.seed);
+    } else o.made = sim_create(&g.c, o.seed, o.map);
     if (!o.made && !o.error[0]) snprintf(o.error, sizeof o.error, "Not enough memory");
     atomic_store(&o.job, 2);
     return 0;
@@ -120,9 +120,9 @@ int online_start(const online_options *opt) {
     if (opt->pinned) { memcpy(o.pin, opt->pinned, SEC_KEY); o.has_pin = 1; }
     o.on = 1;
     if (o.hosting) {
-        o.seed = opt->seed;
+        o.seed = opt->seed; o.map = opt->map;
         snprintf(o.address, sizeof o.address, "127.0.0.1");
-        o.scfg = (server_config){ .c = &g.c, .seed = o.seed, .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 }, .owner = o.id.pk, .rules = { .pvp = opt->pvp != 0, .raze = opt->raze != 0 } };
+        o.scfg = (server_config){ .c = &g.c, .seed = o.seed, .map = o.map, .guard = { .watch = 1, .decoys = 1, .kick_proven = 1 }, .owner = o.id.pk, .rules = { .pvp = opt->pvp != 0, .raze = opt->raze != 0 } };
         host_defaults(&o.scfg.host, 1);
         o.scfg.host.identity = &o.id; o.scfg.host.port = (u16)o.port; o.scfg.host.name = o.server_name; o.scfg.host.max_conns = (u16)(opt->slots ? clampi(opt->slots, 2, MAX_PLAYERS) : 8);
         o.scfg.host.password = o.password[0] ? o.password : 0;
@@ -202,7 +202,7 @@ void online_frame(float dt) {
     const client_state before = client_state_of(o.cl), st = client_update(o.cl);
     if (st == CL_MAKING && !atomic_load(&o.job)) {
         if (o.made) client_attach(o.cl, o.made);
-        else { o.seed = client_seed(o.cl); if (start_job()) { fail(FAIL_LOCAL, "The computer has no thread to spare."); return; } }
+        else { o.seed = client_seed(o.cl); o.map = client_map(o.cl); if (start_job()) { fail(FAIL_LOCAL, "The computer has no thread to spare."); return; } }
     }
     if (st == CL_PLAYING && before != CL_PLAYING) { o.left = 0; app_enter_world(o.made, client_me(o.cl)); online_joined(host_key(client_host(o.cl), client_conn(o.cl))); }
     if (st == CL_ENDED) { const char *text; const int reason = client_reason(o.cl, &text); fail(reason, text); }

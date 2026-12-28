@@ -15,7 +15,7 @@
 #include <unistd.h>
 #undef link
 
-enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 4, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
+enum { SAVE_MAGIC = 0x56525341 /* "ASRV" */, SAVE_VERSION = 5, HEADER_SIZE = 8, CHUNK_HEAD = 12, MAX_FILE = 64 << 20, BACKUPS = 3 };
 #define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
 /* CH_PLAYER and CH_KNOWN are version 1 only. CH_PLAYERS stands for the player chunks of version 2, CH_PEOPLE for those of
  * version 3: one per player or person */
@@ -233,7 +233,7 @@ static void xfer_crew(io *f, crew *c) {
 }
 
 static void xfer_weather(io *f, weather *w) {
-    X(w->kind); X(w->next); X(w->season); X(w->pad);
+    X(w->kind); X(w->next); X(w->season); X(w->map);        /* map: a spare byte before version 5, read_state sets it */
     below(f, w->kind, WEATHER_KIND_COUNT); below(f, w->next, WEATHER_KIND_COUNT); below(f, w->season, SEASON_COUNT);
     F(w->intensity); F(w->remaining); F(w->wind); F(w->wind_yaw); F(w->cloud); F(w->rain); F(w->snow); F(w->dust); F(w->acid); F(w->flood);
 }
@@ -494,10 +494,14 @@ static u32 crc32(const u8 *data, size_t n) {
     return ~crc;
 }
 
-typedef struct head { u64 seed, tick, content; double time; } head;
+/* map: a world_map, with version 5. Worlds of before are the one map there was */
+typedef struct head { u64 seed, tick, content; double time; u32 map; } head;
+enum { HEAD_OLD = 32, HEAD_BYTES = 36 };       /* in the file, before version 5 and since */
 
 static void xfer_head(io *f, head *h) {
     X(h->seed); X(h->tick); X(h->content); X(h->time);
+    if (f->version >= 5) { X(h->map); below(f, h->map, MAP_COUNT); }
+    else h->map = MAP_REGION;
     if (!f->writing && !(h->time >= 0 && h->time < 1e9)) f->bad = 1;
 }
 
@@ -560,7 +564,7 @@ int sim_save(const sim *s, const char *path) {
     if (strlen(path) + 8 > sizeof temp) return -1;
     io file = { .writing = 1, .version = SAVE_VERSION }, *const f = &file;
     u32 magic = SAVE_MAGIC, version = SAVE_VERSION, loot = (u32)s->layout->loot_count;
-    head h = { s->seed, s->tick, content_hash(s->c), s->time };
+    head h = { s->seed, s->tick, content_hash(s->c), s->time, s->weather.map };    /* a copy to save from has no ground to ask */
     X(magic); X(version);
     for (enum chunk c = 0; c < CH_COUNT; c++) {
         if (!chunk_in(c, SAVE_VERSION)) continue;
@@ -854,7 +858,7 @@ static void mend_people(sim *n, u32 version) {
     n->rights_dirty = n->rules.online;           /* not saved: the first tick writes down again who owns what */
 }
 
-static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {
+static const char *read_state(sim *n, world_map map, u8 *data, size_t size, id_maps *maps) {
     io found[CH_COUNT] = { 0 }, *const people = calloc(MAX_PEOPLE, sizeof *people);
     head h = { 0 };
     u32 loot = 0, version = 0;
@@ -875,12 +879,14 @@ static const char *read_state(sim *n, u8 *data, size_t size, id_maps *maps) {
                 else xfer_person(f, n, &slot);
             } else xfer_chunk(f, n, c, &h, &loot);
             if (!why && (f->bad || f->at != f->size)) why = "the file is damaged";
-            if (!why && c == CH_HEAD && h.seed != n->seed) why = "the save belongs to another world";
+            if (!why && c == CH_HEAD && (h.seed != n->seed || h.map != (u32)map)) why = "the save belongs to another world";
         }
     }
     free(people);
     if (why) return why;
     if (!n->rules.online && (!n->players[0].used || people_count > 1)) return "the file is damaged";   /* alone means: exactly player 0 */
+    if (version >= 5 && n->weather.map != h.map) return "the file is damaged";
+    n->weather.map = (u8)map;
     n->tick = h.tick;
     n->time = h.time;
     /* Before version 3 the slot was the person */
@@ -910,7 +916,7 @@ int sim_load(sim *s, const char *path, char *error, size_t error_size) {
         n->c = s->c;
         n->layout = s->layout;
         n->seed = s->seed;
-        why = read_state(n, data, size, maps);
+        why = read_state(n, (world_map)(s->ground ? s->ground->map : s->weather.map), data, size, maps);
     }
     if (!why) {
         /* The records of people are most of the state and nearly all of them empty: only as far as either reaches */
@@ -933,19 +939,21 @@ int sim_load(sim *s, const char *path, char *error, size_t error_size) {
     return why ? -1 : 0;
 }
 
-int save_peek(const char *path, u64 *seed, double *time) {
-    u8 data[HEADER_SIZE + CHUNK_HEAD + sizeof(head)];
+int save_peek(const char *path, u64 *seed, world_map *map, double *time) {
+    u8 data[HEADER_SIZE + CHUNK_HEAD + HEAD_BYTES];
     FILE *const file = fopen(path, "rb");
     if (!file) return -1;
     const size_t got = fread(data, 1, sizeof data, file);
     fclose(file);
-    if (got != sizeof data || word_at(data) != SAVE_MAGIC || word_at(data + 4) < 1 || word_at(data + 4) > SAVE_VERSION || word_at(data + 8) != chunk_tags[CH_HEAD]) return -1;
-    if (word_at(data + 12) != sizeof(head) || (crc32(data + HEADER_SIZE + CHUNK_HEAD, sizeof(head)) ^ chunk_tags[CH_HEAD]) != word_at(data + 16)) return -1;
+    if (got < HEADER_SIZE + CHUNK_HEAD + HEAD_OLD || word_at(data) != SAVE_MAGIC || word_at(data + 4) < 1 || word_at(data + 4) > SAVE_VERSION || word_at(data + 8) != chunk_tags[CH_HEAD]) return -1;
+    const u32 version = word_at(data + 4), bytes = version >= 5 ? HEAD_BYTES : HEAD_OLD;
+    if (got < HEADER_SIZE + CHUNK_HEAD + bytes || word_at(data + 12) != bytes || (crc32(data + HEADER_SIZE + CHUNK_HEAD, bytes) ^ chunk_tags[CH_HEAD]) != word_at(data + 16)) return -1;
     head h = { 0 };
-    io f = { .data = data + HEADER_SIZE + CHUNK_HEAD, .size = sizeof(head) };
+    io f = { .data = data + HEADER_SIZE + CHUNK_HEAD, .size = bytes, .version = version };
     xfer_head(&f, &h);
     if (f.bad) return -1;
     if (seed) *seed = h.seed;
+    if (map) *map = (world_map)h.map;
     if (time) *time = h.time;
     return 0;
 }

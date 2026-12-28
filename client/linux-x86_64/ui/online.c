@@ -434,7 +434,7 @@ static void host_page(rect r) {
         book_write();
         trying.active = 0; trying.address[0] = 0; focus = F_NONE; save_count = -1;
         snprintf(trying.name, sizeof trying.name, "%s", name);
-        const online_options o = { .host = 1, .port = probe.port, .seed = seed, .name = online_player_name(), .server_name = name, .password = host_password, .slots = book.host.slots,
+        const online_options o = { .host = 1, .port = probe.port, .seed = seed, .map = MAP_DRY, .name = online_player_name(), .server_name = name, .password = host_password, .slots = book.host.slots,
             .pvp = book.host.pvp, .raze = book.host.raze, .save = is_new || game_save_path(path, sizeof path, host_save) ? 0 : path };
         game_online(&o);
         return;

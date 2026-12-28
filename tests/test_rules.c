@@ -1557,8 +1557,8 @@ static void test_saved(void) {
 
     /* And the single player game of version 1 */
     u64 seed = 0;
-    CHECK(save_peek("tests/replay_v1.sav", &seed, 0) == 0);
-    S = sim_create(&C, seed);
+    CHECK(save_peek("tests/replay_v1.sav", &seed, 0, 0) == 0);
+    S = sim_create(&C, seed, MAP_REGION);
     /* That file is from a game with other pieces and creatures, and every load says so a dozen times: not here,
      * unless RULES_LOUD is set (which is how to see what a sanitizer has to say about a crash in this part) */
     fflush(stdout); fflush(stderr);

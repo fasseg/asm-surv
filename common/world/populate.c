@@ -418,7 +418,7 @@ static void landmarks(builder *b) {
         if (w == BIOME_COAST) {
             if (n.y > 0.985f && k < 0.5f && noise2(x / 160, z / 160, (u32)b->t->seed) > -0.1f) foundations(b, at, 0, 0, 0);
             else if (k < 0.65f) stand(b, k < 0.55f ? "rubble_pile" : "ruin_pillar", at, 0, 0, 0, 0);
-        } else if (k < (w == BIOME_HIGHLAND ? 0.10f : w == BIOME_DESERT ? 0.09f : 0.02f) * (n.y < 0.93f ? 2.f : 1.f) && n.y > 0.7f && h > 1) {
+        } else if (k < (w == BIOME_HIGHLAND ? 0.10f : w == BIOME_DESERT || w == BIOME_SAVANNA ? 0.09f : 0.02f) * (n.y < 0.93f ? 2.f : 1.f) && n.y > 0.7f && h > 1) {
             const float scale = rng_range(&b->r, 0.6f, 1.9f);
             mark(b, &(solid){ x, z, 2.2f * scale, 2 * scale, sinf(spin), cosf(spin) }, 1.2f, MASK_BUILT);
             prop_at(b, "boulder", (place){ v3(x, h - scale * (0.25f + (1 - n.y) * 2), z), spin }, scale);
@@ -434,7 +434,7 @@ static void outcrops(builder *b) {
     for (int i = 0; i < 14000; i++) {
         const float x = rng_range(&r, -1900, 1900), z = rng_range(&r, -1900, 1900), k = rng_f(&r), grow = rng_range(&r, 0.7f, 1.35f), turn = rng_range(&r, -0.5f, 0.5f);
         const biome w = terrain_biome(b->t, x, z); const vec3 n = terrain_normal(b->t, x, z); const float h = terrain_height(b->t, x, z);
-        if (h < 2 || n.y > 0.93f || n.y < 0.6f || k > (w == BIOME_HIGHLAND ? 0.5f : w == BIOME_DESERT ? 0.6f : 0.35f)) continue;
+        if (h < 2 || n.y > 0.93f || n.y < 0.6f || k > (w == BIOME_HIGHLAND ? 0.5f : w == BIOME_DESERT || w == BIOME_SAVANNA ? 0.6f : 0.35f)) continue;
         const int kind = rng_f(&r) < 0.45f ? 2 : rng_f(&r) < 0.7f ? 0 : 1;
         const float yaw = atan2f(n.x, n.z) + turn, hx = kinds[kind].hx * grow, hz = kinds[kind].hz * grow;     /* the face looks downhill */
         const solid s = { x, z, hx, hz, sinf(yaw), cosf(yaw) };
@@ -722,7 +722,7 @@ static void woods(builder *b) {
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
-    world_plan *plan = plan_create(t->seed);
+    world_plan *plan = plan_create(t->seed, (world_map)t->map);
     builder *b = calloc(1, sizeof *b);
     u8 *mask = calloc((size_t)TERRAIN_N * TERRAIN_N, 1);
     if (!b || !mask) die("populate: out of memory");

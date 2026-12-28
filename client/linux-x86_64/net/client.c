@@ -25,7 +25,7 @@ struct client {
     client_config cfg;
     host *h; host_conn conn; sim *s;
     client_state state; int reason; char text[CHAN_TEXT], name[PROTO_NAME];
-    u64 seed, terrain, layout;
+    u64 seed, terrain, layout; world_map map;
     sim_rules rules;
     u32 me, tick;
     u8 attached, clocked, any_snap, any_body, any_world, god, settled;
@@ -56,6 +56,7 @@ struct client {
 
 client_state client_state_of(const client *cl) { return cl->state; }
 u64 client_seed(const client *cl) { return cl->seed; }
+world_map client_map(const client *cl) { return cl->map; }
 u32 client_me(const client *cl) { return cl->me; }
 int client_settled(const client *cl) { return cl->settled && (cl->own_parts & OWN_BAG); }
 int client_reason(const client *cl, const char **text) { if (text) *text = cl->text; return cl->reason; }
@@ -737,7 +738,7 @@ static void message(client *cl, const host_event *e) {
         proto_welcome m = { 0 };
         proto_welcome_x(&b, &m);
         if (b.bad || cl->state != CL_CONNECTING) break;
-        cl->seed = m.seed; cl->rules = m.rules;
+        cl->seed = m.seed; cl->map = (world_map)m.map; cl->rules = m.rules;
         cl->state = CL_MAKING;
         if (cl->attached) ready(cl);
         return;

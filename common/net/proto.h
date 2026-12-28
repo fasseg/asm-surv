@@ -6,7 +6,7 @@
 #include "sim/sim.h"
 
 enum {
-    PROTO_VERSION = 5,
+    PROTO_VERSION = 6,
     PROTO_PORT = 24642,             /* UDP, unless the server's owner says otherwise */
     PROTO_NAME = 24,
     PROTO_CHAT = 200,               /* bytes of one line, with its end */
@@ -25,7 +25,7 @@ enum { PS_CONTROL, PS_STATE, PS_EVENTS, PS_BULK };
 typedef enum proto_msg {
     PM_NONE,
     PM_HELLO,        /* up, control: version, content, name */
-    PM_WELCOME,      /* down, control: the seed to make the world from */
+    PM_WELCOME,      /* down, control: the seed and the map to make the world from */
     PM_READY,        /* up, control: the world is made, here is what came out */
     PM_ENTER,        /* down, control: you are in, as this player */
     PM_INPUT,        /* up, unreliable */
@@ -50,7 +50,7 @@ typedef enum proto_msg {
 } proto_msg;
 
 typedef struct proto_hello { u32 version; u64 content; char name[PROTO_NAME]; } proto_hello;
-typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; } proto_welcome;
+typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; u8 map; /* world_map */ } proto_welcome;
 typedef struct proto_ready { u64 terrain, layout; } proto_ready;
 typedef struct proto_enter { u32 slot; u64 tick; double time; } proto_enter;   /* tick: the server's count in full; snapshots carry its low half */
 /* One player of the list. crew: 0 for none, else the crew's number + 1. role: 0 player, 1 admin, 2 warden. person: their record

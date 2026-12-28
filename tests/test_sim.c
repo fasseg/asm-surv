@@ -179,7 +179,7 @@ static void test_determinism(const content *c, const char *name, int own_world) 
     for (int k = 0; k < 3; k++) {
         const u64 seed = k == 2 ? 78 : 77;
         sim *s;
-        if (own_world) s = sim_create(c, seed); else s = fixture_sim(seed);
+        if (own_world) s = sim_create(c, seed, MAP_REGION); else s = fixture_sim(seed);
         s->cheats.no_ai = 0;
         stock(s);
         play(s, seed, 5000, &mid[k]);
@@ -221,7 +221,7 @@ int main(void) {
     static content real;
     if (content_load(&real, "common/data") == 0 && real.item_count && real.node_count) {
         test_determinism(&real, "game data", 1);
-        sim *s = sim_create(&real, 5);
+        sim *s = sim_create(&real, 5, MAP_REGION);
         printf("start gear: %s; %d nodes, %d props, %d loot, %d pieces\n", stack_empty(&s->players[0].bag[0]) ? "none" : real.items[s->players[0].bag[0].item].id,
                s->layout->node_count, s->layout->prop_count, s->layout->loot_count, s->piece_top);
         test_cost(s);

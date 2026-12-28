@@ -97,21 +97,21 @@ void sim_stir(sim *s, u64 entropy) {
 
 /* --- creation --- */
 
-typedef struct row_job { terrain *t; u64 seed; int first, last; } row_job;
+typedef struct row_job { terrain *t; u64 seed; world_map map; int first, last; } row_job;
 static void *row_worker(void *arg) {
     const row_job *const j = arg;
-    terrain_rows(j->t, j->seed, j->first, j->last);
+    terrain_rows(j->t, j->seed, j->map, j->first, j->last);
     return 0;
 }
 
-static void generate(terrain *t, u64 seed) {
+static void generate(terrain *t, u64 seed, world_map map) {
     enum { MAX_WORKERS = 16 };
     const int n = clampi(get_nprocs(), 1, MAX_WORKERS);
     pthread_t threads[MAX_WORKERS];
     row_job jobs[MAX_WORKERS];
     int started[MAX_WORKERS] = { 0 };
     for (int i = 0; i < n; i++) {
-        jobs[i] = (row_job){ t, seed, TERRAIN_N * i / n, TERRAIN_N * (i + 1) / n };
+        jobs[i] = (row_job){ t, seed, map, TERRAIN_N * i / n, TERRAIN_N * (i + 1) / n };
         if (i) started[i] = !pthread_create(&threads[i], 0, row_worker, &jobs[i]);
     }
     for (int i = 0; i < n; i++)
@@ -274,6 +274,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     s->rng = rng_seed(s->secret);
     s->time = day_fraction(0) > 0.2f ? 0 : 0.33 * DAY_SECONDS;
     weather_init(&s->weather, &s->rng);
+    s->weather.map = t->map;
 
     for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].def = s->pieces[i].device = s->pieces[i].owner = s->pieces[i].base = NONE16;
     for (int i = 0; i < MAX_CREATURES; i++) s->creatures[i].target = s->creatures[i].base = NOBODY;
@@ -295,11 +296,11 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     return s;
 }
 
-sim *sim_create(const content *c, u64 seed) {
+sim *sim_create(const content *c, u64 seed, world_map map) {
     terrain *const t = malloc(sizeof *t);
     if (!t) die("out of memory");
     memset(t, 0, sizeof *t);
-    generate(t, seed);
+    generate(t, seed, map);
     return sim_create_on(c, seed, t);
 }
 
@@ -321,6 +322,7 @@ void sim_set_secret(sim *s, u64 secret) {
     s->secret = secret;
     s->rng = rng_seed(secret);
     weather_init(&s->weather, &s->rng);
+    s->weather.map = s->ground->map;
 }
 
 /* --- tick --- */

@@ -102,6 +102,7 @@ static void usage(void) {
            "                    (default: world.sav next to the key; FILE.1 to FILE.3 are the ones before)\n"
            "  --no-save         the world is made anew and never written\n"
            "  --seed N          the world to make when there is none yet (default: 1)\n"
+           "  --map NAME        and its map: dry (the default) or region, the five lands of before. A world that is there keeps its own\n"
            "  --port N          UDP port (default: %d)\n"
            "  --bind ADDRESS    listen on this address only\n"
            "  --name TEXT       shown in server lists\n"
@@ -130,11 +131,18 @@ int main(int argc, char **argv) {
     static u8 admin_keys[64][SEC_KEY], warden_keys[64][SEC_KEY];
     int admin_count = 0, warden_count = 0, guarded = 1, saving = 1, newcomers = 8;
     u64 seed = 1;
+    world_map map = MAP_DRY;
     int port = PROTO_PORT, slots = MAX_PLAYERS, quiet = 0;
     sim_rules rules = { 0 };
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : 0;
         if (!strcmp(a, "--seed") && v) seed = strtoull(argv[++i], 0, 10);
+        else if (!strcmp(a, "--map") && v) {
+            int m = 0;
+            while (m < MAP_COUNT && strcmp(v, map_ids[m])) m++;
+            if (m == MAP_COUNT) die("--map is dry or region");
+            map = (world_map)m; i++;
+        }
         else if (!strcmp(a, "--port") && v) port = clampi(atoi(argv[++i]), 1, 65535);
         else if (!strcmp(a, "--bind") && v) bind = argv[++i];
         else if (!strcmp(a, "--name") && v) name = argv[++i];
@@ -183,7 +191,7 @@ int main(int argc, char **argv) {
     if (wardens) warden_count = read_keys(wardens, warden_keys, COUNT(warden_keys));
     if (sec_identity_load(&id, key, 1)) die("the server's key %s cannot be read or made (it must be readable by its owner only)", key);
 
-    server_config cfg = { .c = &c, .seed = seed, .rules = rules, .guard = { .watch = (u8)guarded, .decoys = (u8)guarded, .kick_proven = (u8)guarded }, .quiet = quiet,
+    server_config cfg = { .c = &c, .seed = seed, .map = map, .rules = rules, .guard = { .watch = (u8)guarded, .decoys = (u8)guarded, .kick_proven = (u8)guarded }, .quiet = quiet,
                           .admins = admin_keys, .admin_count = admin_count, .wardens = warden_keys, .warden_count = warden_count, .ban_file = ban_file, .newcomers = newcomers,
                           .guard_file = guarded ? guard_file : 0, .case_file = guarded ? case_file : 0 };
     host_defaults(&cfg.host, 1);
@@ -192,15 +200,15 @@ int main(int argc, char **argv) {
         /* A world that is there is never made anew over: what cannot be read stops the server, the files before it are FILE.1 ... */
         char error[256] = "";
         double time = 0;
-        if (save_peek(world_file, &seed, &time)) die("%s is no world of this game. Move it away, or put one of %s.1 to .3 in its place", world_file, world_file);
-        log_msg("loading %s (world %llu, %.1f h old) ...", world_file, (unsigned long long)seed, time / 3600);
-        cfg.world = sim_create(&c, seed);
+        if (save_peek(world_file, &seed, &map, &time)) die("%s is no world of this game. Move it away, or put one of %s.1 to .3 in its place", world_file, world_file);
+        log_msg("loading %s (world %llu, %s, %.1f h old) ...", world_file, (unsigned long long)seed, map_names[map], time / 3600);
+        cfg.world = sim_create(&c, seed, map);
         if (sim_load(cfg.world, world_file, error, sizeof error)) die("%s: %s. Move it away, or put one of %s.1 to .3 in its place", world_file, error, world_file);
-        cfg.seed = seed;
-    } else log_msg("making world %llu ...", (unsigned long long)seed);
+        cfg.seed = seed; cfg.map = map;
+    } else log_msg("making world %llu, %s ...", (unsigned long long)seed, map_names[map]);
     server *const sv = server_create(&cfg);
     if (!sv) die("port %d is taken, or the address is not ours", port);
-    log_msg("asm-surv-server \"%s\" on UDP port %d, %d slots%s%s, %d admins%s", name, port, slots, rules.pvp ? ", player damage on" : "", password ? ", password" : "", admin_count, guarded ? "" : ", unguarded");
+    log_msg("asm-surv-server \"%s\" on UDP port %d, map %s, %d slots%s%s, %d admins%s", name, port, map_names[map], slots, rules.pvp ? ", player damage on" : "", password ? ", password" : "", admin_count, guarded ? "" : ", unguarded");
 
     struct sigaction sa = { .sa_handler = on_signal };
     sigaction(SIGINT, &sa, 0); sigaction(SIGTERM, &sa, 0);

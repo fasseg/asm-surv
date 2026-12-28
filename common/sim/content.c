@@ -32,7 +32,7 @@ static const char *const attack_ids[] = { "none", "melee", "bow", "gun", "beam",
 static const char *const mind_ids[] = { "prey", "predator", "territorial", "human", "drone" };
 static const char *const tier_ids[] = { "wood", "scrap", "concrete", "composite" };
 static const char *const category_ids[] = { "structure", "production", "power", "water", "storage", "defence", "comfort" };
-static const char *const biome_ids[] = { "coast", "desert", "forest", "highland", "marsh" };
+static const char *const biome_ids[] = { "coast", "desert", "forest", "highland", "marsh", "savanna" };
 static const char *const ground_ids[] = { "sand", "dust", "grass", "forest", "rock", "snow", "mud", "rubble" };
 static const char *const need_ids[] = { "none", "optional", "required" };
 static const char *const minimum_ids[] = { "hardness", "flexibility", "conductivity", "heat_resist", "insulation" };
@@ -47,7 +47,7 @@ typedef struct loader {
     const def_key *key;
 } loader;
 
-typedef enum field_type { F_TEXT, F_FLOAT, F_U8, F_U16, F_NAME8, F_MASK, F_REF8, F_REF16 } field_type;
+typedef enum field_type { F_TEXT, F_FLOAT, F_FLOAT_MORE, F_U8, F_U16, F_NAME8, F_MASK, F_REF8, F_REF16 } field_type;
 typedef struct field {
     const char *name;
     u8 type;
@@ -60,6 +60,8 @@ typedef struct field {
 #define TEXT(T, m) { #m, F_TEXT, offsetof(T, m), sizeof(((T *)0)->m), 0, 0, 0 }
 #define FLOAT(T, m, lo, hi) { #m, F_FLOAT, offsetof(T, m), 1, 0, lo, hi }
 #define FLOATS(T, key, m, n, lo, hi) { key, F_FLOAT, offsetof(T, m), n, 0, lo, hi }
+/* A list that has grown by one: files of before leave the last value out, and it is 0 */
+#define FLOATS_MORE(T, key, m, n, lo, hi) { key, F_FLOAT_MORE, offsetof(T, m), n, 0, lo, hi }
 #define INT8(T, m, lo, hi) { #m, F_U8, offsetof(T, m), 1, 0, lo, hi }
 #define INT16(T, key, m, lo, hi) { key, F_U16, offsetof(T, m), 1, 0, lo, hi }
 #define NAME(T, key, m, list, n) { key, F_NAME8, offsetof(T, m), n, list, 0, 0 }
@@ -126,7 +128,7 @@ static const field creature_fields[] = {
 static const field node_fields[] = {
     TEXT(node_def, name), NAME(node_def, "tool", tool, tool_names, TOOL_KIND_COUNT), INT8(node_def, min_power, 0, 255), INT8(node_def, pickup, 0, 1), INT8(node_def, branches, 0, 1), INT8(node_def, scan, 0, 1),
     REF(node_def, model, KIND_MODEL), REF(node_def, stump_model, KIND_MODEL), FLOAT(node_def, hp, 0.1f, 1e5f), FLOAT(node_def, respawn_hours, 0, 1e5f),
-    FLOATS(node_def, "density", density[0], BIOME_COUNT, 0, 50), FLOAT(node_def, min_height, -500, 2000), FLOAT(node_def, max_height, -500, 2000),
+    FLOATS_MORE(node_def, "density", density[0], BIOME_COUNT, 0, 50), FLOAT(node_def, min_height, -500, 2000), FLOAT(node_def, max_height, -500, 2000),
     FLOAT(node_def, max_slope, 0, 90), FLOAT(node_def, min_scale, 0.1f, 10), FLOAT(node_def, max_scale, 0.1f, 10),
     MASK(node_def, "grounds", grounds, ground_ids, GROUND_COUNT), { 0 } };
 
@@ -201,8 +203,8 @@ static int resist(loader *l, float out[DMG_COUNT]) {
 static int read_field(loader *l, const field *f, void *object) {
     char *const at = (char *)object + f->offset;
     const def_key *const k = l->key;
-    const int wanted = f->type == F_FLOAT ? f->size : 1;
-    if (f->type == F_MASK ? !k->count : k->count != wanted) return fail(l, "%s needs %d value%s", k->name, wanted, wanted == 1 ? "" : "s");
+    const int wanted = f->type == F_FLOAT || f->type == F_FLOAT_MORE ? f->size : 1;
+    if (f->type == F_MASK ? !k->count : k->count != wanted && !(f->type == F_FLOAT_MORE && k->count == wanted - 1)) return fail(l, "%s needs %d value%s", k->name, wanted, wanted == 1 ? "" : "s");
     const char *const text = k->value[0];
     u16 v = 0;
     switch ((field_type)f->type) {
@@ -210,9 +212,11 @@ static int read_field(loader *l, const field *f, void *object) {
         if (strlen(text) >= (size_t)f->size) return fail(l, "%s is longer than %d bytes", k->name, f->size - 1);
         strcpy(at, text);
         return 0;
-    case F_FLOAT:
-        for (int i = 0; i < f->size; i++)
-            if (number(l, k->value[i], f->lo, f->hi, (float *)at + i)) return -1;
+    case F_FLOAT: case F_FLOAT_MORE:
+        for (int i = 0; i < f->size; i++) {
+            if (i >= k->count) ((float *)at)[i] = 0;
+            else if (number(l, k->value[i], f->lo, f->hi, (float *)at + i)) return -1;
+        }
         return 0;
     case F_U8:
         if (integer(l, text, (int)f->lo, (int)f->hi, &v)) return -1;

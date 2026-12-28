@@ -355,8 +355,8 @@ typedef struct sim {
 } sim;
 
 /* --- sim.c --- */
-sim *sim_create(const content *c, u64 seed);               /* generates the world and a new single-player game with player 0 */
-sim *sim_create_on(const content *c, u64 seed, terrain *t);/* same with a ready terrain, takes ownership */
+sim *sim_create(const content *c, u64 seed, world_map map); /* generates the world and a new single-player game with player 0 */
+sim *sim_create_on(const content *c, u64 seed, terrain *t);/* same with a ready terrain, takes ownership. The map is the terrain's */
 void sim_destroy(sim *s);
 /* inputs[i] is what player i holds; players past input_count stand still. Every command names its player in cmd->who.
  * Inputs are cleaned and commands checked on the way in (sim_input_clean, sim_cmd_check); what fails is listed in s->refusals. */
@@ -638,5 +638,5 @@ void noise_by(sim *s, vec3 pos, float loudness, u32 by);
 
 /* --- save.c --- */
 int sim_save(const sim *s, const char *path);                                /* temp file, fsync, rename. 0 ok */
-int sim_load(sim *s, const char *path, char *error, size_t error_size);      /* into a sim created with the save's seed. Damaged files are refused */
-int save_peek(const char *path, u64 *seed, double *time);
+int sim_load(sim *s, const char *path, char *error, size_t error_size);      /* into a sim created with the save's seed and map. Damaged files are refused */
+int save_peek(const char *path, u64 *seed, world_map *map, double *time);    /* each may be 0. Saves of before there were maps are MAP_REGION */

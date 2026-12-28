@@ -1,4 +1,4 @@
-/* Private to common/world: the coarse plan of a region. A pure function of the seed, so the terrain, the POI list
+/* Private to common/world: the coarse plan of a region. A pure function of the seed and the map, so the terrain, the POI list
  * and the layout can each rebuild it and agree without storing it in `terrain`. */
 #pragma once
 #include "world/world.h"
@@ -13,11 +13,14 @@ typedef struct path { int first, count; } path;
 
 typedef struct world_plan {
     u64 seed;
+    world_map map;
+    float lake_x, lake_z, lake_r;  /* MAP_DRY: the lake all water runs to, and its cell */
+    int lake;
     float macro[PLAN_CELLS];       /* as terrain_rows has it, without the detail octaves */
     float h[PLAN_CELLS];           /* after erosion and valleys */
     float area[PLAN_CELLS];        /* upstream cells */
     u8 biome[PLAN_CELLS], purity[PLAN_CELLS]; /* purity: weight of that biome, 0..255 */
-    u8 sea[PLAN_CELLS];            /* below -1 m and joined to the map's edge */
+    u8 sea[PLAN_CELLS];            /* below -1 m and joined to the map's edge, or the lake of MAP_DRY */
     int down[PLAN_CELLS], order[PLAN_CELLS];
     path_point river_points[PLAN_MAX_RIVERS][PLAN_RIVER_POINTS]; int river_count[PLAN_MAX_RIVERS], rivers;
     poi pois[MAX_POIS]; int poi_count;
@@ -25,8 +28,9 @@ typedef struct world_plan {
     path_point points[PLAN_MAX_POINTS]; int point_count;
 } world_plan;
 
-world_plan *plan_create(u64 seed); /* free() it */
-void plan_macro(u64 seed, float *height, u8 *biome, u8 *purity);   /* terrain.c: macro heights on the plan grid */
+world_plan *plan_create(u64 seed, world_map map);  /* free() it */
+void plan_macro(u64 seed, world_map map, float *height, u8 *biome, u8 *purity);    /* terrain.c: macro heights on the plan grid */
+void plan_lake(u64 seed, float *x, float *z, float *r);    /* terrain.c: where the lake of MAP_DRY lies, r to its shore */
 extern const float poi_radius[POI_KIND_COUNT];
 
 /* Distance from (x, z) to the segment, `t` where along it. */
