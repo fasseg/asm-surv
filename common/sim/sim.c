@@ -273,8 +273,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     s->secret = seed;                            /* a server replaces it before anything is rolled: sim_set_secret */
     s->rng = rng_seed(s->secret);
     s->time = day_fraction(0) > 0.2f ? 0 : 0.33 * DAY_SECONDS;
-    weather_init(&s->weather, &s->rng);
-    s->weather.map = t->map;
+    weather_begin(&s->weather, &s->rng, (world_map)t->map);
 
     for (int i = 0; i < MAX_PIECES; i++) s->pieces[i].def = s->pieces[i].device = s->pieces[i].owner = s->pieces[i].base = NONE16;
     for (int i = 0; i < MAX_CREATURES; i++) s->creatures[i].target = s->creatures[i].base = NOBODY;
@@ -321,8 +320,7 @@ void sim_destroy(sim *s) {
 void sim_set_secret(sim *s, u64 secret) {
     s->secret = secret;
     s->rng = rng_seed(secret);
-    weather_init(&s->weather, &s->rng);
-    s->weather.map = s->ground->map;
+    weather_begin(&s->weather, &s->rng, (world_map)s->ground->map);
 }
 
 /* --- tick --- */

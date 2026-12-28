@@ -209,7 +209,7 @@ static void clock_box(const sim *s) {
     const float f = day_fraction(s->time);
     const int minutes = (int)(f * 1440);
     ui_textf(x, 24, 30, C_TEXT, RIGHT, "%02d:%02d", minutes / 60, minutes % 60);
-    ui_textf(x, 60, 16, C_TEXT, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_names[s->weather.season]);
+    ui_textf(x, 60, 16, C_TEXT, RIGHT, "Day %d, %s", day_index(s->time) + 1, season_name((world_map)s->weather.map, (season)s->weather.season));
     ui_textf(x, 82, 16, C_TEXT, RIGHT, "%s, %.0f\u00b0", weather_names[s->weather.kind], (double)me()->life.air_temp);
     ui_textf(x, 104, 16, C_FROST, RIGHT, "%u insight", me()->insight);
 }

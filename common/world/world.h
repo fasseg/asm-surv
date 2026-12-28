@@ -88,7 +88,8 @@ int world_decor(const terrain *t, float x0, float z0, float size, int set, decor
 typedef enum season { SEASON_THAW, SEASON_SCORCH, SEASON_STORM, SEASON_FROST, SEASON_COUNT } season;
 typedef enum weather_kind { WEATHER_CLEAR, WEATHER_OVERCAST, WEATHER_RAIN, WEATHER_ACID_RAIN, WEATHER_DUST_STORM,
                             WEATHER_HEAT_WAVE, WEATHER_BLIZZARD, WEATHER_FLOOD, WEATHER_KIND_COUNT } weather_kind;
-extern const char *const season_names[SEASON_COUNT];
+extern const char *const season_names[SEASON_COUNT];     /* the ids, for the console */
+const char *season_name(world_map map, season s);        /* what that map's people call it: Bloom, Scorch, Rains, Cool in the dry basin */
 extern const char *const weather_names[WEATHER_KIND_COUNT];
 
 typedef struct weather {
@@ -102,7 +103,8 @@ typedef struct weather {
 
 #define DAY_SECONDS 1440.0f           /* one day in game time takes this many real seconds */
 enum { SEASON_DAYS = 6 };
-void weather_init(weather *w, rng *r);
+void weather_init(weather *w, rng *r);                   /* the region's */
+void weather_begin(weather *w, rng *r, world_map map);   /* that map's: its odds decide the first forecast already */
 void weather_tick(weather *w, rng *r, double time_seconds, float dt);
 void weather_force(weather *w, weather_kind kind, float seconds);
 float day_fraction(double time_seconds);                   /* 0 midnight, 0.5 noon. The game starts at 0.33 on day 0 */
