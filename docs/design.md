@@ -229,8 +229,11 @@ year of its dice over four bodies and four days of a newcomer in every season to
 
 Creatures have numbers of their own for the savanna (`savanna SHARE DAY` in `creatures.def`): the share of their density
 that lives there and their `from_day` there. Until that day a kind keeps 700 m from the start (`too_early`), and day 100
-is how mutants and heavy scavengers are kept out there until nobody is a newcomer. What does not live in the savanna is never called in
-by scouts and never raids there. A newcomer has a kit that the content names (`start COUNT` on an item): today a water
+is how mutants and heavy scavengers are kept out there until nobody is a newcomer. What does not live in the savanna is
+never called in by scouts and never raids there. Later the basin is not empty of danger, only thinner than the Five
+Lands: two groups of wildlife are about a player at a time and about one in five of them hunts (one in four at night),
+and every place but the start is held by scavengers or scout drones from their day on. `tests/test_dry_life.c` walks
+the whole basin on days 10 and 11 to hold it to that. A newcomer has a kit that the content names (`start COUNT` on an item): today a water
 bag, four clean water and three jerky beside the torch, which is still found by its rule.
 
 Two maps, both 4096 m and a pure function of seed and map (`world_map`, carried by `terrain.map`): `MAP_REGION`
