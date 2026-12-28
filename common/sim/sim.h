@@ -20,6 +20,7 @@ enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 65536, MAX_DEVICES = 16384, MAX_
        MAX_PLAYERS = 128, MAX_BASES = 16384, REFUSALS_EACH = 4, MAX_REFUSALS = (MAX_PLAYERS + 1) * REFUSALS_EACH,
        /* Everybody who ever joined has a record (`person`): MAX_PLAYERS of them can be in the world at a time */
        MAX_PEOPLE = 4096, MAX_CREWS = 1024, CREW_SIZE = 16, NAME_SIZE = 24 };
+#define CARRY_BASE 200.0f              /* kg anybody carries without a pack: the timber and stone of a small base */
 #define NONE32 0xffffffffu
 /* Where a player index is stored or passed and there is none: the world, a creature, a turret. Anything >= MAX_PLAYERS means nobody. */
 #define NOBODY 0xffffu

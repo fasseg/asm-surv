@@ -236,7 +236,7 @@ void player_start(sim *s, u32 who) {
     p->life = (survival){ .health = 100, .stamina = 100, .food = 80, .water = 80, .body_temp = 37 };
     p->bed_piece = p->open_container = p->open_device = NONE32;
     p->target = (sim_target){ .kind = BODY_NONE, .index = NONE32 };
-    p->carry_max = 40;
+    p->carry_max = CARRY_BASE;
     for (int i = 0; i < BAG_SLOTS; i++) p->bag[i] = EMPTY_STACK;
     for (int i = 0; i < WEAR_COUNT; i++) p->worn[i] = EMPTY_STACK;
     for (int i = 0; i < QUEUE_LEN; i++)

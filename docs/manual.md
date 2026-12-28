@@ -26,7 +26,7 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 | Wooden doorway and Wooden door | 1 each | 9 planks, 1 rope |
 | Wooden floor, used as a flat roof | 2 | 12 planks |
 
-That is 36 logs with the planks: two grown pines, or five or six young trees. Build as you go, because 36 logs weigh more than you can carry (a log is 1.5 kg, so about 26 fit in empty hands). Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
+That is 36 logs with the planks: two grown pines, or five or six young trees. You can carry all of it at once: 36 logs weigh 54 kg and you carry 200 kg (above 120 kg you get slower). Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
 
 The inventory, crafting and building windows do **not** pause the game. The Esc menu does.
 
@@ -50,7 +50,7 @@ The inventory, crafting and building windows do **not** pause the game. The Esc 
 - An infection below 25 heals by itself if food and water are above 40 and toxins below 30. Above that it only grows. Treat it early.
 - Without clothes you are comfortable between about 15 and 33 °C. **Every point of cold protection moves the lower limit down by one degree**, heat protection moves the upper one up. Example: the four pieces Fur hood, Fur coat, Hide trousers and Hide boots give about 26, so they hold to about -11 °C while you are dry and out of the wind.
 - Food spoils, shown by a small bar. Stale food may infect you. A powered Refrigerator stops the clock.
-- You can carry 40 kg, more with a pack: Back basket 10, Hide pack 18, Large backpack 30. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run. Trees, rocks and piles on the ground never load you beyond 100 %: what does not fit stays lying there. Crates, crafting and single heavy things can.
+- You can carry 200 kg, enough timber and stone for a small base, and more with a pack: Back basket 25, Hide pack 45, Large backpack 75. Worn things count half. Above 60 % load you get slower, above 100 % you cannot run. Trees, rocks and piles on the ground never load you beyond 100 %: what does not fit stays lying there. Crates, crafting and single heavy things can.
 
 **Sitting.** E on a chair sits down, any step gets up again. While you sit, sleep or wave, you see yourself from outside.
 

@@ -2554,7 +2554,7 @@ item vest_combat {
   material steel
   armor 27
   heat -2
-  carry 4
+  carry 10
   speed -0.15
   durability 1000
 }
@@ -2642,7 +2642,7 @@ item exosuit {
   dust 30
   toxin 30
   radiation 35
-  carry 35
+  carry 90
   speed 0.3
   durability 3500
 }
@@ -2727,7 +2727,7 @@ item gauntlets_power {
   cold 4
   heat 2
   radiation 5
-  carry 8
+  carry 20
   durability 2000
 }
 item trousers_fiber {
@@ -2813,7 +2813,7 @@ item exo_legs {
   cold 6
   heat 3
   radiation 8
-  carry 15
+  carry 40
   speed 0.7
   durability 2500
 }
@@ -2917,7 +2917,7 @@ item basket {
   wear back
   era stone
   material fiber
-  carry 10
+  carry 25
   durability 300
 }
 item pack_hide {
@@ -2929,7 +2929,7 @@ item pack_hide {
   wear back
   era stone
   material leather
-  carry 18
+  carry 45
   durability 600
 }
 item pack_large {
@@ -2941,7 +2941,7 @@ item pack_large {
   wear back
   era scrap
   material cloth
-  carry 30
+  carry 75
   speed -0.1
   durability 800
 }
@@ -2954,7 +2954,7 @@ item pack_frame {
   wear back
   era electronic
   material titanium
-  carry 55
+  carry 140
   speed -0.05
   armor 3
   durability 1800
