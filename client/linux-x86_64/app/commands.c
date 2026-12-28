@@ -93,7 +93,7 @@ static void move_to(vec3 at) {
 static void c_tp(int argc, const char **argv) {
     NEED_GAME
     const world_layout *l = g.s->layout;
-    if (argc < 2) { for (int i = 0; i < l->poi_count; i++) console_print("%2d  %-18s %6.0f %6.0f  %s", i, poi_names[l->pois[i].kind], (double)l->pois[i].pos.x, (double)l->pois[i].pos.z, biome_names[l->pois[i].biome]); return; }
+    if (argc < 2) { for (int i = 0; i < l->poi_count; i++) console_print("%2d  %-18s %6.0f %6.0f  %s", i, poi_name((world_map)g.s->ground->map, (poi_kind)l->pois[i].kind), (double)l->pois[i].pos.x, (double)l->pois[i].pos.z, biome_names[l->pois[i].biome]); return; }
     NUMBER(a, 1, 0); NUMBER(b, 2, 0);
     if (argc == 2) {
         const int i = (int)a;

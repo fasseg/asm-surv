@@ -27,9 +27,9 @@ void map_draw(sim *s, rect r) {
         if (ui_hover((rect){ x - 12, y - 12, 24, 24 })) {
             char t[128];
             snprintf(t, sizeof t, "%s\n%.0f m away", biome_names[p->biome], (double)v3_dist(p->pos, me()->body.pos));
-            ui_tooltip(poi_names[p->kind], k, t);
+            ui_tooltip(poi_name((world_map)g.s->ground->map, (poi_kind)p->kind), k, t);
         }
-        if (i == 1) { const float lw = ui_width(poi_names[p->kind], 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 225), 3); ui_text(x, y + 9, 15, k, CENTER, poi_names[p->kind]); }
+        if (i == 1) { const float lw = ui_width(poi_name((world_map)g.s->ground->map, (poi_kind)p->kind), 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 225), 3); ui_text(x, y + 9, 15, k, CENTER, poi_name((world_map)g.s->ground->map, (poi_kind)p->kind)); }
     }
     online_map(x0, y0, size);
     const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);

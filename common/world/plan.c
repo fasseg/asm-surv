@@ -4,6 +4,9 @@
 
 const char *const poi_names[POI_KIND_COUNT] = { "Shoreline Camp", "Climate Station", "Drowned Block", "Gas Station", "Bunker", "Factory",
                                                 "Radio Tower", "Hospital", "Crash Site", "Scavenger Camp" };
+const char *poi_name(world_map map, poi_kind kind) {
+    return map != MAP_DRY ? poi_names[kind] : kind == POI_START ? "Waterside Camp" : kind == POI_DROWNED_BLOCK ? "Abandoned Block" : poi_names[kind];
+}
 const float poi_radius[POI_KIND_COUNT] = { 36, 62, 84, 40, 42, 62, 34, 52, 46, 34 };
 
 static const int near8[8] = { 1, PLAN_N + 1, PLAN_N, PLAN_N - 1, -1, -PLAN_N - 1, -PLAN_N, -PLAN_N + 1 };

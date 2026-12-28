@@ -1419,11 +1419,10 @@ static void env_frame(const sim *s, float dt, int snap) {
     const float h = sun_height(time);
     vec3 dir = sun_direction(time);
     const float gloom = clampf(maxf(w->cloud * w->cloud, maxf(w->rain, maxf(w->dust, w->snow))), 0, 1);
-    /* the savanna has the desert's air until it gets its own */
-    static const float fogs[BIOME_COUNT] = { 0.0016f, 0.0011f, 0.0026f, 0.0010f, 0.0052f, 0.0011f };
-    static const float murk[BIOME_COUNT] = { 0.35f, 0.4f, 0.5f, 0.1f, 0.95f, 0.4f };
-    static const float tints[BIOME_COUNT][3] = { { 0.97f, 1, 1.02f }, { 1.05f, 0.99f, 0.9f }, { 0.98f, 1, 0.96f }, { 0.94f, 0.99f, 1.06f }, { 0.97f, 1.03f, 0.9f }, { 1.05f, 0.99f, 0.9f } };
-    static const float hazes[BIOME_COUNT][3] = { { 0.62f, 0.7f, 0.76f }, { 0.78f, 0.68f, 0.55f }, { 0.62f, 0.67f, 0.66f }, { 0.72f, 0.79f, 0.88f }, { 0.55f, 0.62f, 0.45f }, { 0.78f, 0.68f, 0.55f } };
+    static const float fogs[BIOME_COUNT] = { 0.0016f, 0.0011f, 0.0026f, 0.0010f, 0.0052f, 0.0010f };
+    static const float murk[BIOME_COUNT] = { 0.35f, 0.4f, 0.5f, 0.1f, 0.95f, 0.3f };
+    static const float tints[BIOME_COUNT][3] = { { 0.97f, 1, 1.02f }, { 1.05f, 0.99f, 0.9f }, { 0.98f, 1, 0.96f }, { 0.94f, 0.99f, 1.06f }, { 0.97f, 1.03f, 0.9f }, { 1.03f, 1, 0.93f } };
+    static const float hazes[BIOME_COUNT][3] = { { 0.62f, 0.7f, 0.76f }, { 0.78f, 0.68f, 0.55f }, { 0.62f, 0.67f, 0.66f }, { 0.72f, 0.79f, 0.88f }, { 0.55f, 0.62f, 0.45f }, { 0.74f, 0.72f, 0.62f } };
     const biome b = s ? terrain_biome(s->ground, g.eye.x, g.eye.z) : BIOME_COAST;
 
     /* One shadow-casting light: the sun, handed over to the moon while both are too weak to notice */

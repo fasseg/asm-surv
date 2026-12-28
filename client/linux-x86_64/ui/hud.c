@@ -137,7 +137,7 @@ static void compass(const sim *s) {
         ui_box((rect){ x - 4, y + 19, 8, 8 }, k, i < 0 ? 4 : 1);
         if (fabsf(x - cx) >= best) continue;                   /* one name, the one closest to the middle */
         best = fabsf(x - cx); label_x = x; label_c = k;
-        snprintf(label, sizeof label, "%s %.0f m", i < 0 ? me()->bed_piece != NONE32 ? "Bed" : "Camp" : poi_names[s->layout->pois[i].kind], (double)dist);
+        snprintf(label, sizeof label, "%s %.0f m", i < 0 ? me()->bed_piece != NONE32 ? "Bed" : "Camp" : poi_name((world_map)s->ground->map, (poi_kind)s->layout->pois[i].kind), (double)dist);
     }
     scan_update(s);
     for (int i = scan_count - 1; i >= 0; i--) {
@@ -832,7 +832,7 @@ static void hud_all(sim *s) {
         const poi *q = &s->layout->pois[i];
         const float dx = q->pos.x - p.x, dz = q->pos.z - p.z;
         place_seen[i] = maxf(0, place_seen[i] - ui.dt);
-        if (dx * dx + dz * dz < q->radius * q->radius) { if (place_seen[i] <= 0) show_banner(poi_names[q->kind], biome_names[q->biome]); place_seen[i] = 300; }
+        if (dx * dx + dz * dz < q->radius * q->radius) { if (place_seen[i] <= 0) show_banner(poi_name((world_map)s->ground->map, (poi_kind)q->kind), biome_names[q->biome]); place_seen[i] = 300; }
     }
     banner_t = maxf(0, banner_t - ui.dt);
     if (banner_t > 0 && !covered) {

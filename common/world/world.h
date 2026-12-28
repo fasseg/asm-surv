@@ -38,6 +38,7 @@ ground terrain_ground(const terrain *t, float x, float z); /* heaviest layer */
 typedef enum poi_kind { POI_START, POI_CLIMATE_STATION, POI_DROWNED_BLOCK, POI_GAS_STATION, POI_BUNKER, POI_FACTORY,
                         POI_RADIO_TOWER, POI_HOSPITAL, POI_CRASH_SITE, POI_CAMP, POI_KIND_COUNT } poi_kind;
 extern const char *const poi_names[POI_KIND_COUNT];
+const char *poi_name(world_map map, poi_kind kind);   /* what that map calls it: nothing drowned in the dry basin */
 typedef struct poi { u8 kind, biome; float radius; vec3 pos; float yaw; } poi;
 
 /* Static props: ruins, wrecks, rocks that can't be harvested. */
