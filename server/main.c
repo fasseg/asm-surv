@@ -21,18 +21,19 @@ static void make_dirs(const char *path) {
     (void)mkdir(p, 0755);
 }
 static int find_data(const char *given, char *out, size_t size) {
-    char exe[400] = "", tries[6][512];
+    char exe[400] = "", tries[7][512];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     exe[n > 0 ? n : 0] = 0;
     char *slash = strrchr(exe, '/');
     if (slash) *slash = 0;
     snprintf(tries[0], sizeof tries[0], "%s", given ? given : "");
     snprintf(tries[1], sizeof tries[1], "%s/../data", exe);
-    snprintf(tries[2], sizeof tries[2], "%s/../share/asm-surv/data", exe);     /* installed */
-    snprintf(tries[3], sizeof tries[3], "data");
-    snprintf(tries[4], sizeof tries[4], "%s/../common/data", exe);             /* build/asm-surv-server in the source tree */
-    snprintf(tries[5], sizeof tries[5], "common/data");
-    for (int i = given ? 0 : 1; i < (given ? 1 : 6); i++) {
+    snprintf(tries[2], sizeof tries[2], "%s/../share/asm-surv-server/data", exe);  /* installed: the server's own copy */
+    snprintf(tries[3], sizeof tries[3], "%s/../share/asm-surv/data", exe);     /* or the game's */
+    snprintf(tries[4], sizeof tries[4], "data");
+    snprintf(tries[5], sizeof tries[5], "%s/../common/data", exe);             /* build/asm-surv-server in the source tree */
+    snprintf(tries[6], sizeof tries[6], "common/data");
+    for (int i = given ? 0 : 1; i < (given ? 1 : 7); i++) {
         char probe[600];
         snprintf(probe, sizeof probe, "%s/items.def", tries[i]);
         if (!access(probe, R_OK)) { snprintf(out, size, "%s", tries[i]); return 0; }

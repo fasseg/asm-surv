@@ -1,6 +1,6 @@
 [Unit]
 Description=asm-surv dedicated server
-Documentation=file:///usr/share/doc/asm-surv/README.md
+Documentation=file:///usr/share/doc/asm-surv-server/README.md
 Wants=network-online.target
 After=network-online.target
 

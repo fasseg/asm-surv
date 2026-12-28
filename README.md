@@ -75,8 +75,11 @@ make run         # builds engine and game, starts it
 `make assets` needs a lot of memory, because it works on many large textures at once. With 16 GB or less free, let it do
 fewer at a time: `RAYON_NUM_THREADS=4 make assets`. Later runs only rebuild what changed.
 
-**Arch package:** run `makepkg` in `packing/arch`. It holds the game, the dedicated server and a menu entry. Set
-`ASSETS=/path/to/assets/download` to use sources you already have.
+**Arch packages:** run `makepkg` in `packing/arch`. It makes two packages, each complete by itself: `asm-surv`, the
+game with a menu entry, and `asm-surv-server`, the dedicated server with its systemd service. Set
+`ASSETS=/path/to/assets/download` to use sources you already have, and `PAK=/path/to/build/assets` as well to pack a
+`game.pak` and `sounds/` that are already built. `packing/arch-bin` installs the same two packages as they lie on
+the FTP server, without building: `makepkg -si` there.
 
 ## Your first hour
 
@@ -136,7 +139,7 @@ build/asm-surv-server --name "Shore" --admins admins.txt --decay 30 --newcomers 
 - `--newcomers N`: keys never seen here that one address may bring in a day (8), so that nobody fills the server's
   4,096 records of people with made-up players.
 
-The Arch package brings a systemd service that runs the server as a user of its own, locked in its folder. Options stand in
+The `asm-surv-server` package brings a systemd service that runs the server as a user of its own, locked in its folder. Options stand in
 `/etc/asm-surv/server.conf`, the world in `/var/lib/asm-surv`. As root:
 
 ```

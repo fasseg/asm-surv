@@ -29,7 +29,7 @@ OBJ      = $(1:%.c=$(BUILD)/%.o)
 SAN_OBJ  = $(1:%.c=$(BUILD)/san/%.o)
 TESTS   := $(patsubst tests/test_%.c,%,$(wildcard tests/test_*.c))
 
-.PHONY: all engine test-engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim load-test clean
+.PHONY: install-client install-server all engine test-engine run install assets test $(TESTS:%=test-%) test-replay-plain check-data fuzz-net bench-net bench-sim load-test clean
 all: $(BUILD)/asm-surv $(BUILD)/asm-surv-server
 
 engine:
@@ -150,17 +150,24 @@ run: all
 	$(BUILD)/asm-surv
 
 PREFIX ?= /usr
-install:
+# ASSETS_OUT: where game.pak and sounds/ lie, for packaging from a pak that is already built
+ASSETS_OUT ?= $(BUILD)/assets
+install: install-client install-server
+install-client:
 	install -Dm755 $(BUILD)/asm-surv $(DESTDIR)$(PREFIX)/bin/asm-surv
-	install -Dm755 $(BUILD)/asm-surv-server $(DESTDIR)$(PREFIX)/bin/asm-surv-server
-	install -Dm644 $(BUILD)/assets/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
+	install -Dm644 $(ASSETS_OUT)/game.pak -t $(DESTDIR)$(PREFIX)/share/asm-surv/
 	install -Dm644 common/data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv/data/
-	install -Dm644 $(BUILD)/assets/sounds/*.wav $(BUILD)/assets/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
+	install -Dm644 $(ASSETS_OUT)/sounds/*.wav $(ASSETS_OUT)/sounds/*.ogg -t $(DESTDIR)$(PREFIX)/share/asm-surv/sounds/
 	install -Dm644 README.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/
 	install -Dm644 assets/CREDITS.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/assets/
 	install -Dm644 docs/*.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/
 	install -Dm644 docs/screenshots/*.jpg -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/screenshots/
 	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
+# The server has its own copy of the data, so that it and the game can be installed without each other
+install-server:
+	install -Dm755 $(BUILD)/asm-surv-server $(DESTDIR)$(PREFIX)/bin/asm-surv-server
+	install -Dm644 common/data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv-server/data/
+	install -Dm644 README.md docs/manual.md docs/net_protocol.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv-server/
 	install -Dm644 packing/asm-surv-server.service -t $(DESTDIR)$(PREFIX)/lib/systemd/system/
 	install -Dm644 packing/server.conf -t $(DESTDIR)/etc/asm-surv/
 
