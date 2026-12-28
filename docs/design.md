@@ -82,7 +82,8 @@ crew over whose founder has been away 14 days. `EV_CREW` tells the members.
   hold server and clients to it.
 - A base has a **holder** (`base.holder`): whoever built first on free ground. What somebody builds in a base whose
   holder is no friend (any more) is the holder's: so leaving a crew leaves what one built in its base behind, cables
-  between former friends are cut, a bed there is lost (one sweep at the end of the tick, `rights_dirty`). For 60 s
+  between former friends are cut, a bed there is lost (one sweep at the end of the tick, `rights_dirty`; a bed is
+  kept by who may use it or set its lock, the rule that let them lie down, so the sweep after loading takes none). For 60 s
   after parting both sides still open each other's doors, to get out. `CMD_UNSTUCK` gets anybody out of anything: not
   in a fight, 15 s standing still and unharmed, then to the shore with what one carries, once in 30 minutes.
 - A holder who is forgotten or decays leaves the base to whoever built most of the rest of it.

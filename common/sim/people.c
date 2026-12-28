@@ -160,10 +160,14 @@ void person_bed(sim *s, u32 p, u32 bed) {
     if (bed < (u32)s->piece_top && s->pieces[bed].used && s->pieces[bed].device < MAX_DEVICES) s->devices[s->pieces[bed].device].user = (u16)(p + 1);
 }
 
-/* A bed that is no longer theirs to sleep in is no place to wake up in either */
+/* A bed that is no longer theirs to sleep in is no place to wake up in either. Theirs it is by the rule that let them
+ * lie down (sim_may_open): whoever holds the base sleeps in any bed of it, also a private one. The sweep after loading
+ * took such a bed away, and a loaded game went on differently from the one that was saved */
 static void bed_lost(sim *s, u32 p) {
     player *const me = person_state(s, p);
-    if (!me || me->bed_piece >= (u32)s->piece_top || !s->pieces[me->bed_piece].used || may(s, p, &s->pieces[me->bed_piece], RIGHT_USE)) return;
+    if (!me || me->bed_piece >= (u32)s->piece_top || !s->pieces[me->bed_piece].used) return;
+    const piece *const bed = &s->pieces[me->bed_piece];
+    if (may(s, p, bed, RIGHT_USE) || may(s, p, bed, RIGHT_LOCK)) return;
     person_bed(s, p, NONE32);
 }
 
