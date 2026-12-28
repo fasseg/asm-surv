@@ -1,20 +1,22 @@
 # Installs the two packages that ../arch/PKGBUILD builds, as they lie on the FTP server. Nothing is compiled.
-# After a new upload: set pkgver and pkgrel, then `updpkgsums`.
+# After a new upload: set _release, pkgver and pkgrel, then `updpkgsums`.
 pkgbase=asm-surv-bin
 pkgname=('asm-surv-bin' 'asm-surv-server-bin')
 pkgver=0.3.0
 pkgrel=1
 arch=('x86_64')
-url="ftp://lallafa.objecthunter.net"
+url="https://github.com/fasseg/asm-surv"
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 makedepends=('libarchive')
 options=('!strip' '!debug')
+_release=alpha-0.1
+_ftp="ftp://lallafa.objecthunter.net/$_release"
 _game="asm-surv-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
 _server="asm-surv-server-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
-source=("$url/$_game" "$url/$_server")
+source=("$_ftp/$_game" "$_ftp/$_server")
 noextract=("$_game" "$_server")
-sha256sums=('SKIP'
-            'SKIP')
+sha256sums=('9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed'
+            '34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53')
 
 # A package's files without its own records
 _unpack() {

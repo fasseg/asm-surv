@@ -1,11 +1,14 @@
 # ASM Surv
 
-A survival crafting game after a climate collapse. You wake up at an old camp with one torch. Somewhere in the
-highland stands a climate station that can still be repaired.
+A survival crafting game after a climate collapse, to play alone or with up to 128 others in one world. You wake up
+at an old camp with a torch, a water bag and a little food. Somewhere out there stands a climate station that can
+still be repaired.
 
 ![A finished base in the evening](docs/screenshots/base_dusk.jpg)
 
-- **One region, new for every seed:** 4 x 4 km of drowned coast, dust desert, dead forest, frozen highland and toxic marsh
+- **Two maps, new for every seed:** the Dry Basin, 4 x 4 km of warm savanna around a lake, where new games start, and
+  the Five Lands of drowned coast, dust desert, dead forest, frozen highland and toxic marsh
+- **Alone or together:** up to 128 players on a dedicated server, or host a world for friends from the menu
 - **A body that needs care:** hunger, thirst, body heat, wetness, toxins, radiation, bleeding, fractures, infection
 - **Crafting where the material counts:** 269 items and 256 recipes. Hardness, flexibility and conductivity decide what
   you get, and weapons are built from parts
@@ -17,6 +20,25 @@ highland stands a climate station that can still be repaired.
 - **An ending**
 
 The rules are written in C23. The hot loops and the [engine](engine) are x86-64 assembly, drawing with Vulkan 1.3 on Wayland.
+
+## Download
+
+**Alpha 0.1** for Arch Linux lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`: the game, the dedicated server, a
+`PKGBUILD` that installs both, and a README. It is an early test version; what it needs stands under
+[What you need](#what-you-need).
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `asm-surv-0.3.0-1-x86_64.pkg.tar.zst` (the game) | 3.44 GB | `9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed` |
+| `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.55 MB | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
+
+```
+curl -O ftp://lallafa.objecthunter.net/alpha-0.1/PKGBUILD
+makepkg -si        # downloads both packages, checks them against these hashes, installs them
+```
+
+FTP is not encrypted: trust a download only when its hash is the one on this page. `makepkg` checks that by itself;
+by hand it is `sha256sum asm-surv-*.pkg.tar.zst`, then `sudo pacman -U` with the files.
 
 ## Pictures
 
@@ -50,7 +72,7 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 | System | Linux on x86-64 with Wayland and PipeWire |
 | Processor | with AVX2 (x86-64-v3) |
 | Graphics | Vulkan 1.3, **8 GB of video memory** |
-| Disk | about 4 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
+| Disk | about 5.2 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
 
 Measured on an Intel Arc 140T at 2560 x 1440: Low 134, Medium 88, High 65, Ultra 42 frames per second. With 128 people in view Low stays at about 90.
 
