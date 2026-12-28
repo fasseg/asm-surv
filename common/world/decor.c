@@ -20,8 +20,8 @@ static const choice tall[BIOME_COUNT][6] = {
     [BIOME_FOREST]   = { { DECOR_FIR, .52f, .3f, .8f }, { DECOR_OAK, .18f, .35f, .65f }, { DECOR_TAAIBOS_A, .12f, .7f, 1.2f }, { DECOR_KAREE_B, .1f, .7f, 1.1f }, { DECOR_KAREE_B, .08f, .5f, .9f } },
     [BIOME_HIGHLAND] = { { DECOR_FIR, .7f, .25f, .7f }, { DECOR_TAAIBOS_B, .16f, .4f, .8f }, { DECOR_TAAIBOS_B, .14f, .6f, 1.f } },
     [BIOME_MARSH]    = { { DECOR_OAK, .3f, .35f, .7f }, { DECOR_TAAIBOS_A, .3f, .7f, 1.2f }, { DECOR_KAREE_A, .2f, .7f, 1.1f }, { DECOR_KAREE_A, .2f, .5f, .9f } },
-    /* the desert's, until the savanna has its own */
-    [BIOME_SAVANNA]  = { { DECOR_KAREE_C, .32f, .6f, 1.1f }, { DECOR_TAAIBOS_B, .25f, .6f, 1.1f }, { DECOR_QUIVER, .25f, .6f, 1.3f }, { DECOR_TAAIBOS_B, .18f, .4f, .8f } } };
+    /* thorn trees and bushes; how many depends on the ground, see world_decor */
+    [BIOME_SAVANNA]  = { { DECOR_KAREE_A, .28f, .6f, 1.25f }, { DECOR_TAAIBOS_A, .22f, .6f, 1.2f }, { DECOR_KAREE_C, .2f, .6f, 1.1f }, { DECOR_QUIVER, .15f, .6f, 1.3f }, { DECOR_TAAIBOS_B, .15f, .5f, 1.f } } };
 static const float tall_share[BIOME_COUNT] = { .15f, .06f, .3f, .17f, .27f, .06f };
 static const choice low[BIOME_COUNT][6] = {
     [BIOME_COAST]    = { { DECOR_STONES, .45f, .7f, 1.8f }, { DECOR_SHRUB, .35f, .6f, 1.f }, { DECOR_NOTHING, .2f, .8f, 1.4f } },
@@ -29,7 +29,7 @@ static const choice low[BIOME_COUNT][6] = {
     [BIOME_FOREST]   = { { DECOR_SAPLING, .3f, .7f, 1.4f }, { DECOR_NOTHING, .28f, .8f, 1.6f }, { DECOR_SHRUB, .24f, .7f, 1.2f }, { DECOR_STONES, .11f, .7f, 1.8f }, { DECOR_ROOTS, .03f, .5f, .9f }, { DECOR_STUMP, .04f, .6f, 1.f } },
     [BIOME_HIGHLAND] = { { DECOR_STONES, .6f, .7f, 2.4f }, { DECOR_SAPLING, .2f, .6f, 1.2f }, { DECOR_NOTHING, .1f, .8f, 1.4f }, { DECOR_SHRUB, .1f, .5f, .9f } },
     [BIOME_MARSH]    = { { DECOR_SHRUB, .5f, .7f, 1.2f }, { DECOR_NOTHING, .25f, .8f, 1.6f }, { DECOR_ROOTS, .1f, .5f, 1.f }, { DECOR_STONES, .15f, .7f, 1.3f } },
-    [BIOME_SAVANNA]  = { { DECOR_STONES, .75f, .7f, 2.2f }, { DECOR_SHRUB, .15f, .4f, .8f }, { DECOR_NOTHING, .1f, .8f, 1.3f } } };
+    [BIOME_SAVANNA]  = { { DECOR_SHRUB, .45f, .5f, 1.f }, { DECOR_STONES, .35f, .7f, 2.f }, { DECOR_NOTHING, .2f, .8f, 1.3f } } };
 static const float low_share[BIOME_COUNT] = { .1f, .1f, .3f, .14f, .22f, .1f };
 
 int world_decor(const terrain *t, float x0, float z0, float size, int set, decor *out, int max) {
@@ -51,9 +51,12 @@ int world_decor(const terrain *t, float x0, float z0, float size, int set, decor
         /* Broken rock lies below walls */
         const float slope = sqrtf(up.x * up.x + up.z * up.z) + 1e-4f;
         const int scree = near && slope > 0.04f && terrain_height(t, x - up.x / slope * 8, z - up.z / slope * 8) - y > 6;
-        if (chance > (scree ? 0.55f : (near ? low_share : tall_share)[w] * (0.12f + 1.5f * thick))) continue;
         const int cx = (int)((x + WORLD_HALF) / TERRAIN_STEP + 0.5f), cz = (int)((z + WORLD_HALF) / TERRAIN_STEP + 0.5f);
         const u32 s = t->splat[cz * TERRAIN_N + cx];
+        float share = (near ? low_share : tall_share)[w];
+        /* The savanna: thin on the dust, thick in the green by the water, nothing on the dunes and the sand flats */
+        if (w == BIOME_SAVANNA) { const float green = (float)(s >> 8 & 15) / 15; share = (s & 15) > 8 ? 0 : near ? 0.05f + 0.2f * green : 0.02f + 0.34f * green * green; }
+        if (chance > (scree ? 0.55f : share * (0.12f + 1.5f * thick))) continue;
         if (y < 0.35f || up.y < (near ? 0.72f : 0.78f) || (s >> 28) > 2) continue;           /* rubble: roads and yards */
         const u32 rock = (s >> 16 & 15) + (s >> 20 & 15);
         const choice *c = (near ? low : tall)[w];

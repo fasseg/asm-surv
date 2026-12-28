@@ -3,7 +3,7 @@
 #pragma once
 #include "world/world.h"
 
-enum { PLAN_N = 257, PLAN_CELLS = PLAN_N * PLAN_N, PLAN_MAX_POINTS = 8192, PLAN_MAX_ROADS = 80, PLAN_MAX_RIVERS = 2, PLAN_RIVER_POINTS = 1024 };
+enum { PLAN_N = 257, PLAN_CELLS = PLAN_N * PLAN_N, PLAN_MAX_POINTS = 8192, PLAN_MAX_ROADS = 80, PLAN_MAX_RIVERS = 4, PLAN_RIVER_POINTS = 1024, PLAN_MAX_PANS = 12 };
 #define PLAN_STEP 16.0f
 #define ROAD_HALF 3.5f             /* flat half width of a road */
 #define NO_POI 0xffff
@@ -11,17 +11,32 @@ enum { PLAN_N = 257, PLAN_CELLS = PLAN_N * PLAN_N, PLAN_MAX_POINTS = 8192, PLAN_
 typedef struct path_point { float x, z, w, y; } path_point;    /* w: river half width, y: river bed */
 typedef struct path { int first, count; } path;
 
+/* The dry country (MAP_DRY) has one biome and several lands. The lake lies near the middle with a low plain around it,
+ * a range of hills stands on one side, mesas and a dune field to the left and right of it. What is none of them
+ * rises between them. A sample's weights of these travel where the region has its biome weights. */
+enum { ZONE_PLAIN, ZONE_DUNES, ZONE_MESA, ZONE_HILLS, ZONE_SPARE, ZONE_BETWEEN, ZONE_COUNT };
+static_assert((int)ZONE_COUNT == (int)BIOME_COUNT);
+typedef struct dry_land {
+    float lake_x, lake_z, lake_r, lake_c, lake_s, lake_k;   /* an ellipse of lake_r * lake_k by lake_r / lake_k, turned */
+    float plain;                                            /* how far the plain reaches from the lake, give or take a fifth */
+    float hill_x, hill_z, hill_c, hill_s, hill_len, hill_top;   /* the range: middle, direction, half length, height of its crests */
+    float mesa_x, mesa_z, mesa_r, dune_x, dune_z, dune_r;
+} dry_land;
+
 typedef struct world_plan {
     u64 seed;
     world_map map;
-    float lake_x, lake_z, lake_r;  /* MAP_DRY: the lake all water runs to, and its cell */
-    int lake;
+    dry_land land;                 /* MAP_DRY */
+    int lake;                      /* MAP_DRY: the cell all water runs to */
+    u8 zone[PLAN_CELLS];           /* MAP_DRY: the heaviest ZONE_ */
+    path_point pans[PLAN_MAX_PANS]; int pan_count;  /* MAP_DRY: waterholes. w: radius of the water, y: its bottom */
     float macro[PLAN_CELLS];       /* as terrain_rows has it, without the detail octaves */
     float h[PLAN_CELLS];           /* after erosion and valleys */
     float area[PLAN_CELLS];        /* upstream cells */
     u8 biome[PLAN_CELLS], purity[PLAN_CELLS]; /* purity: weight of that biome, 0..255 */
     u8 sea[PLAN_CELLS];            /* below -1 m and joined to the map's edge, or the lake of MAP_DRY */
     int down[PLAN_CELLS], order[PLAN_CELLS];
+    /* The region has two rivers. MAP_DRY has up to four beds that run dry (wadis): y below 0 holds water */
     path_point river_points[PLAN_MAX_RIVERS][PLAN_RIVER_POINTS]; int river_count[PLAN_MAX_RIVERS], rivers;
     poi pois[MAX_POIS]; int poi_count;
     path roads[PLAN_MAX_ROADS]; int road_count;
@@ -29,8 +44,8 @@ typedef struct world_plan {
 } world_plan;
 
 world_plan *plan_create(u64 seed, world_map map);  /* free() it */
-void plan_macro(u64 seed, world_map map, float *height, u8 *biome, u8 *purity);    /* terrain.c: macro heights on the plan grid */
-void plan_lake(u64 seed, float *x, float *z, float *r);    /* terrain.c: where the lake of MAP_DRY lies, r to its shore */
+void plan_macro(u64 seed, world_map map, float *height, u8 *biome, u8 *purity, u8 *zone);  /* terrain.c: macro heights on the plan grid */
+dry_land plan_land(u64 seed);      /* terrain.c: where the lands of MAP_DRY lie */
 extern const float poi_radius[POI_KIND_COUNT];
 
 /* Distance from (x, z) to the segment, `t` where along it. */

@@ -55,18 +55,28 @@ static inline vf vridge(vf x, vf z, float size, int octaves, u32 seed) {
 }
 
 /* ---- the shape of the region ---- */
-typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; world_map map; float lake_x, lake_z, lake_r; } region;
+typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; world_map map; dry_land d; } region;
 static region region_of(u64 seed, world_map map) {
     rng r = rng_seed(seed ^ 0x7e44a14ull);
     region g = { .s = rng_u32(&r), .map = map };
     g.highland = rng_range(&r, 780, 1060); g.coast = rng_range(&r, 1020, 1220);
     g.marsh_x = rng_range(&r, 420, 820); g.marsh_z = rng_range(&r, 420, 760); g.desert = rng_range(&r, 560, 900);
     const float a = rng_range(&r, 0.2f, 1.2f); g.dune_c = cosf(a); g.dune_s = sinf(a);
-    /* The basin's lake: somewhere in the middle third, 150 to 250 m across */
-    g.lake_x = rng_range(&r, -WORLD_HALF / 3, WORLD_HALF / 3); g.lake_z = rng_range(&r, -WORLD_HALF / 3, WORLD_HALF / 3); g.lake_r = rng_range(&r, 75, 125);
+    if (map != MAP_DRY) return g;
+    /* The hills stand on one side, the lake lies a little towards the other, mesas and dunes to the left and right */
+    dry_land *l = &g.d;
+    const float at = rng_range(&r, 0, 2 * PI_F), c = cosf(at), s = sinf(at), side = rng_f(&r) < 0.5f ? -1.f : 1.f;
+    const float back = rng_range(&r, 120, 320), off = rng_range(&r, -260, 260), turn = rng_range(&r, 0, PI_F);
+    l->lake_x = -c * back - s * off; l->lake_z = -s * back + c * off; l->lake_r = rng_range(&r, 105, 165); l->lake_k = rng_range(&r, 1, 1.3f);
+    l->lake_c = cosf(turn); l->lake_s = sinf(turn); l->plain = rng_range(&r, 620, 780);
+    const float far_ = rng_range(&r, 1200, 1340), axis = at + PI_F / 2 + rng_range(&r, -0.3f, 0.3f);
+    l->hill_x = c * far_; l->hill_z = s * far_; l->hill_c = cosf(axis); l->hill_s = sinf(axis); l->hill_len = rng_range(&r, 850, 1050); l->hill_top = rng_range(&r, 104, 138);
+    const float am = at + side * rng_range(&r, 1.9f, 2.4f), ad = at - side * rng_range(&r, 1.9f, 2.4f), rm = rng_range(&r, 1100, 1250), rd = rng_range(&r, 1150, 1300);
+    l->mesa_x = cosf(am) * rm; l->mesa_z = sinf(am) * rm; l->mesa_r = rng_range(&r, 700, 820);
+    l->dune_x = cosf(ad) * rd; l->dune_z = sinf(ad) * rd; l->dune_r = rng_range(&r, 620, 760);
     return g;
 }
-void plan_lake(u64 seed, float *x, float *z, float *r) { const region g = region_of(seed, MAP_DRY); *x = g.lake_x; *z = g.lake_z; *r = g.lake_r; }
+dry_land plan_land(u64 seed) { return region_of(seed, MAP_DRY).d; }
 
 /* Heights and biome weights of eight samples. The plan leaves out `detail`. */
 static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
@@ -120,32 +130,102 @@ static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detai
     }
     return vmix(VF(-15), h, land);
 }
-/* The dry basin, a stand-in until it gets a land of its own: the desert's plain and dunes, lower and all savanna, with
- * rolling hills where the desert has mesas: a river that cuts through a cliff leaves pits beside it (add_plan is coarse).
- * No sea: a lake in a calm hollow, its surface the water plane, is where everything drains to. */
+/* ---- the dry country ---- */
+static inline vi vhash2(vi a, vi b, u32 seed) {
+    vi h = _mm256_xor_si256(_mm256_add_epi32(_mm256_mullo_epi32(a, _mm256_set1_epi32(0x27d4eb2d)), _mm256_set1_epi32((int)seed)), _mm256_mullo_epi32(b, _mm256_set1_epi32(0x165667b1)));
+    h = _mm256_mullo_epi32(_mm256_xor_si256(h, _mm256_srli_epi32(h, 15)), _mm256_set1_epi32((int)0x85ebca6b));
+    h = _mm256_mullo_epi32(_mm256_xor_si256(h, _mm256_srli_epi32(h, 13)), _mm256_set1_epi32((int)0xc2b2ae35));
+    return _mm256_xor_si256(h, _mm256_srli_epi32(h, 16));
+}
+static inline vf vbits(vi h, int shift, int mask) { return _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(h, shift), _mm256_set1_epi32(mask))) * VF(1 / (float)mask); }
+/* Mesas, one to a square of a grid and never two that touch: between any two a gap stays open, so they wall nothing in.
+ * Flat tops at heights of their own, a wall around, a second storey on the larger ones and scree at the foot. */
+#define BUTTE_GRID 430.0f
+static inline vf buttes(const region *g, vf x, vf z, vf h) {
+    const dry_land *l = &g->d;
+    const vi cz = _mm256_cvtps_epi32(_mm256_floor_ps(z * VF(1 / BUTTE_GRID)));
+    const vf ragged = VF(1) + VF(0.18f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 75.f), z * VF(1 / 75.f), g->s + 36), VF(1)), VF(-1));
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        /* every other row half a square aside: no rows and columns of mesas */
+        const vi cj = _mm256_add_epi32(cz, _mm256_set1_epi32(j)); const vf aside = _mm256_cvtepi32_ps(_mm256_and_si256(cj, _mm256_set1_epi32(1))) * VF(0.5f);
+        const vi ci = _mm256_add_epi32(_mm256_cvtps_epi32(_mm256_floor_ps(x * VF(1 / BUTTE_GRID) - aside)), _mm256_set1_epi32(i)), k = vhash2(ci, cj, g->s + 35);
+        const vf mx = (_mm256_cvtepi32_ps(ci) + aside + VF(0.5f) + (vbits(k, 0, 255) - VF(0.5f)) * VF(0.28f)) * VF(BUTTE_GRID);
+        const vf mz = (_mm256_cvtepi32_ps(cj) + VF(0.5f) + (vbits(k, 8, 255) - VF(0.5f)) * VF(0.28f)) * VF(BUTTE_GRID);
+        const vf r = VF(60) + VF(50) * vbits(k, 16, 255), top = VF(54) + VF(14) * vbits(k, 24, 15);
+        /* In mesa country, off the plain, the hills and the rim */
+        const vf ax = mx - VF(l->mesa_x), az = mz - VF(l->mesa_z), bx = mx - VF(l->lake_x), bz = mz - VF(l->lake_z), ex = mx - VF(l->hill_x), ez = mz - VF(l->hill_z);
+        const vf along = (ex * VF(l->hill_c) + ez * VF(l->hill_s)) * VF(1 / l->hill_len), across = (ez * VF(l->hill_c) - ex * VF(l->hill_s)) * VF(1 / 430.f);
+        vf there = _mm256_and_ps(_mm256_cmp_ps(ax * ax + az * az, VF(l->mesa_r * l->mesa_r * 0.9f), _CMP_LT_OQ), _mm256_cmp_ps(vbits(k, 28, 15), VF(0.85f), _CMP_LT_OQ));
+        there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + 150) * (l->plain * 1.15f + 150)), _CMP_GT_OQ));
+        there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(mx), vabs(mz)), VF(WORLD_HALF - 270), _CMP_LT_OQ));
+        there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.5f * 1.5f), _CMP_GT_OQ));
+        const vf dx = x - mx, dz = z - mz, d = _mm256_sqrt_ps(dx * dx + dz * dz) - r * ragged;       /* metres outside the foot of its wall */
+        const vf scree = _mm256_and_ps(there, VF(1) - vsmooth(0, 40, d)), wall = _mm256_and_ps(there, vsmooth(0, 13, VF(0) - d));
+        const vf upper = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(r, VF(82), _CMP_GT_OQ)), vsmooth(0, 12, VF(0) - d - r * VF(0.5f)));
+        h = vmix(vmix(h + scree * VF(6), top, wall), top + VF(26), upper);
+    }
+    return h;
+}
+/* Koppies: heaps of rock a few houses high, here and there on the land between. One to a square at most, well inside it */
+#define KOPPIE_GRID 520.0f
+static inline vf koppies(const region *g, vf x, vf z, vf h) {
+    const dry_land *l = &g->d;
+    const vf gx = _mm256_floor_ps(x * VF(1 / KOPPIE_GRID)), gz = _mm256_floor_ps(z * VF(1 / KOPPIE_GRID));
+    const vi k = vhash2(_mm256_cvtps_epi32(gx), _mm256_cvtps_epi32(gz), g->s + 37);
+    const vf mx = (gx + VF(0.5f) + (vbits(k, 0, 255) - VF(0.5f)) * VF(0.6f)) * VF(KOPPIE_GRID), mz = (gz + VF(0.5f) + (vbits(k, 8, 255) - VF(0.5f)) * VF(0.6f)) * VF(KOPPIE_GRID);
+    const vf r = VF(40) + VF(40) * vbits(k, 16, 255), tall = r * (VF(0.2f) + VF(0.14f) * vbits(k, 24, 15));
+    const vf ax = mx - VF(l->mesa_x), az = mz - VF(l->mesa_z), bx = mx - VF(l->lake_x), bz = mz - VF(l->lake_z), ux = mx - VF(l->dune_x), uz = mz - VF(l->dune_z), ex = mx - VF(l->hill_x), ez = mz - VF(l->hill_z);
+    const vf along = (ex * VF(l->hill_c) + ez * VF(l->hill_s)) * VF(1 / l->hill_len), across = (ez * VF(l->hill_c) - ex * VF(l->hill_s)) * VF(1 / 430.f);
+    vf there = _mm256_cmp_ps(vbits(k, 28, 15), VF(0.75f), _CMP_LT_OQ);
+    there = _mm256_and_ps(there, _mm256_cmp_ps(ax * ax + az * az, VF(l->mesa_r * l->mesa_r), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + 140) * (l->plain * 1.15f + 140)), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(ux * ux + uz * uz, VF(l->dune_r * l->dune_r * 0.75f), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.2f * 1.2f), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(mx), vabs(mz)), VF(WORLD_HALF - 300), _CMP_LT_OQ));
+    if (!_mm256_movemask_ps(there)) return h;
+    const vf dx = x - mx, dz = z - mz, ragged = VF(1) + VF(0.25f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 60.f), z * VF(1 / 60.f), g->s + 38), VF(1)), VF(-1));
+    const vf dome = vsmooth(0, 1, VF(1) - _mm256_sqrt_ps(dx * dx + dz * dz) / (r * ragged));
+    return h + _mm256_and_ps(there, tall * dome * (VF(0.8f) + VF(0.2f) * vridge(x, z, 70, 2, g->s + 39)));
+}
+/* Heights of eight samples of the dry country, and in `w` their weights of its lands (ZONE_). See dry_land. */
 static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
-    const u32 s = g->s;
+    const u32 s = g->s; const dry_land *l = &g->d;
     const vf wx = VF(400) * vnoise(x * VF(1 / 1000.f), z * VF(1 / 1000.f), s + 1) + VF(70) * vnoise(x * VF(1 / 260.f), z * VF(1 / 260.f), s + 2);
     const vf wz = VF(400) * vnoise(x * VF(1 / 1000.f), z * VF(1 / 1000.f), s + 3) + VF(70) * vnoise(x * VF(1 / 260.f), z * VF(1 / 260.f), s + 4);
-    const vf qx = x + wx, qz = z + wz;
-    for (int i = 0; i < BIOME_COUNT; i++) w[i] = VF(0);
-    w[BIOME_SAVANNA] = VF(1);
-    /* 1 at the shore, which is no circle */
-    const vf lx = x - VF(g->lake_x), lz = z - VF(g->lake_z);
-    const vf d = _mm256_sqrt_ps(lx * lx + lz * lz) * VF(1 / g->lake_r) * (VF(1) + VF(0.16f) * vnoise(x * VF(1 / 90.f), z * VF(1 / 90.f), s + 91));
-    const vf calm = vsmooth(2.2f, 3.4f, d);
-    const vf plain = VF(10) + VF(4) * vfbm(qx, qz, 1000, 2, s + 30);
-    const vf m = vfbm(x + wx * VF(0.6f), z + wz * VF(0.6f), 640, 3, s + 33) + VF(0.03f) * vnoise(x * VF(1 / 38.f), z * VF(1 / 38.f), s + 39);
-    const vf hills = vsmooth(0.05f, 0.75f, m) * VF(34);
-    const vf along = (x * VF(g->dune_c) + z * VF(g->dune_s) + VF(75) * vnoise(x * VF(1 / 230.f), z * VF(1 / 230.f), s + 41)) * VF(1 / 88.f);
-    const vf saw = along - _mm256_floor_ps(along);
-    const vf crest = _mm256_min_ps(saw * VF(1 / 0.7f), (VF(1) - saw) * VF(1 / 0.3f));
-    const vf dunes = crest * crest * (VF(3) - VF(2) * crest) * VF(6) * vsmooth(-0.25f, 0.35f, vnoise(x * VF(1 / 480.f), z * VF(1 / 480.f), s + 43)) * (VF(1) - vsmooth(0.12f, 0.3f, m));
-    vf h = plain + (hills + dunes) * calm;
-    if (detail) h += vfbm(x, z, 46, 4, s + 70) * VF(0.3f);
-    /* The bowl: 4 m deep, and a smooth minimum with the land around it */
-    const vf bowl = VF(-4) + VF(4) * d * d, f = vclamp01(VF(0.5f) + (h - bowl) * VF(0.5f / 2));
-    return vmix(h, bowl, f) - VF(2 * 0.5f) * f * (VF(1) - f);
+    const vf qx = x + wx * VF(0.35f), qz = z + wz * VF(0.35f);
+    /* The lake, 1 at its shore, and the plain around it: low, 1 to 6 m above the water */
+    const vf lx = x - VF(l->lake_x), lz = z - VF(l->lake_z), la = lx * VF(l->lake_c) + lz * VF(l->lake_s), lb = lz * VF(l->lake_c) - lx * VF(l->lake_s);
+    const vf d = _mm256_sqrt_ps(la * la * VF(1 / (l->lake_k * l->lake_k)) + lb * lb * VF(l->lake_k * l->lake_k)) * VF(1 / l->lake_r) * (VF(1) + VF(0.2f) * vnoise(x * VF(1 / 90.f), z * VF(1 / 90.f), s + 91));
+    const vf rise = vsmooth(0, 420, _mm256_sqrt_ps(lx * lx + lz * lz) - VF(l->plain) * (VF(1) + VF(0.26f) * vnoise(x * VF(1 / 640.f), z * VF(1 / 640.f), s + 92) + VF(0.09f) * vnoise(x * VF(1 / 200.f), z * VF(1 / 200.f), s + 93)));
+    const vf low = VF(1.5f) + VF(4) * vsmooth(-0.7f, 0.7f, vfbm(qx, qz, 520, 2, s + 30)) + VF(0.5f) * vnoise(x * VF(1 / 110.f), z * VF(1 / 110.f), s + 31);
+    /* Beyond it the land rises to 15 to 40 m */
+    const vf mid = VF(17) + VF(19) * vsmooth(-0.8f, 0.8f, vfbm(qx, qz, 900, 2, s + 32)) + VF(4) * vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 300, 3, s + 24);
+    /* The range: a long back with crests on it */
+    const vf hx = x + wx * VF(0.25f) - VF(l->hill_x), hz = z + wz * VF(0.25f) - VF(l->hill_z);
+    const vf along = (hx * VF(l->hill_c) + hz * VF(l->hill_s)) * VF(1 / l->hill_len), across = (hz * VF(l->hill_c) - hx * VF(l->hill_s)) * VF(1 / 430.f);
+    const vf range = VF(1) - vsmooth(0.12f, 1, _mm256_sqrt_ps(along * along + across * across));
+    const vf hills = range * (VF(l->hill_top) - mid) * (VF(0.5f) + VF(0.5f) * vridge(x + wx * VF(0.4f), z + wz * VF(0.4f), 560, 4, s + 20));
+    /* The dune field lies lower: trains of dunes, a long windward side and a short lee side */
+    const vf ux = qx - VF(l->dune_x), uz = qz - VF(l->dune_z);
+    const vf sand = VF(1) - vsmooth(0.62f, 1, _mm256_sqrt_ps(ux * ux + uz * uz) * VF(1 / l->dune_r));
+    const vf run = (x * VF(g->dune_c) + z * VF(g->dune_s) + VF(75) * vnoise(x * VF(1 / 230.f), z * VF(1 / 230.f), s + 41)) * VF(1 / 88.f);
+    const vf saw = run - _mm256_floor_ps(run), crest = _mm256_min_ps(saw * VF(1 / 0.7f), (VF(1) - saw) * VF(1 / 0.3f));
+    const vf dunes = crest * crest * (VF(3) - VF(2) * crest) * VF(10) * vsmooth(-0.45f, 0.25f, vnoise(x * VF(1 / 480.f), z * VF(1 / 480.f), s + 43)) * sand;
+    vf h = vmix(low, vmix(mid, VF(14), sand * VF(0.8f)) + hills + dunes, rise);
+    /* Mesa country */
+    const vf mx = qx - VF(l->mesa_x), mz = qz - VF(l->mesa_z), mesa = VF(1) - vsmooth(0.8f, 1.05f, _mm256_sqrt_ps(mx * mx + mz * mz) * VF(1 / l->mesa_r));
+    const vf ox = x - VF(l->mesa_x), oz = z - VF(l->mesa_z);
+    if (_mm256_movemask_ps(_mm256_cmp_ps(ox * ox + oz * oz, VF((l->mesa_r + 420) * (l->mesa_r + 420)), _CMP_LT_OQ))) h = buttes(g, x, z, h);
+    h = koppies(g, x, z, h);
+    if (detail) h += vfbm(x, z, 46, 4, s + 70) * (VF(0.3f) + VF(1.3f) * range * rise) + (vridge(x, z, 90, 4, s + 75) - VF(0.4f)) * range * rise * VF(7);
+    vf rest = rise;
+    w[ZONE_PLAIN] = VF(1) - rise; w[ZONE_SPARE] = VF(0);
+    w[ZONE_HILLS] = range * rest; rest -= w[ZONE_HILLS];
+    w[ZONE_MESA] = mesa * rest; rest -= w[ZONE_MESA];
+    w[ZONE_DUNES] = sand * rest; w[ZONE_BETWEEN] = _mm256_max_ps(rest - w[ZONE_DUNES], VF(0));
+    /* The lake's bowl, and a smooth minimum with the land around it */
+    const vf bowl = VF(-4.5f) + VF(4.5f) * d * d, f = vclamp01(VF(0.5f) + (h - bowl) * VF(0.5f / 2));
+    return vmix(h, bowl, f) - VF(2) * f * (VF(1) - f);
 }
 static inline vf shape_of(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) { return g->map == MAP_DRY ? shape_dry(g, x, z, w, detail) : shape(g, x, z, w, detail); }
 static inline vi heaviest(const vf w[BIOME_COUNT], vf *best) {
@@ -157,7 +237,7 @@ static inline vi heaviest(const vf w[BIOME_COUNT], vf *best) {
     return b;
 }
 
-void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purity) {
+void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purity, u8 *zone) {
     const region g = region_of(seed, map);
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     for (int z = 0; z < PLAN_N; z++) for (int x = 0; x < PLAN_N; x += 8) {
@@ -167,12 +247,13 @@ void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purit
         for (int i = 0; i < 8 && x + i < PLAN_N; i++) {
             const int c = z * PLAN_N + x + i;
             height[c] = h[i]; biome_out[c] = (u8)b[i]; purity[c] = (u8)(p[i] * 255);
+            if (map == MAP_DRY) { zone[c] = (u8)b[i]; biome_out[c] = BIOME_SAVANNA; purity[c] = 255; }   /* its weights are of lands */
         }
     }
 }
 
 /* Until terrain_finish, splat carries the biome weights in 6-bit fields. Five fit: the savanna's is what is left of 1,
- * and it only grows on maps that say so (paint). */
+ * and it only grows on maps that say so (paint). The dry country is all savanna and keeps its lands' weights there. */
 enum { PACKED_BIOMES = BIOME_SAVANNA };
 static_assert(PACKED_BIOMES * 6 <= 32 && BIOME_COUNT == PACKED_BIOMES + 1);
 void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1) {
@@ -184,7 +265,7 @@ void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1) {
         for (int x = 0; x < TERRAIN_N; x += 8) {
             vf w[BIOME_COUNT], best;
             const vf h = shape_of(&g, (VF((float)x) + step) * VF(TERRAIN_STEP) - VF(WORLD_HALF), wz, w, 1);
-            const vi b = heaviest(w, &best);
+            const vi b = map == MAP_DRY ? _mm256_set1_epi32(BIOME_SAVANNA) : heaviest(w, &best);
             vi pack = _mm256_setzero_si256();
             for (int i = 0; i < PACKED_BIOMES; i++) pack = _mm256_or_si256(pack, _mm256_slli_epi32(_mm256_cvtps_epi32(w[i] * VF(63)), 6 * i));
             const int c = z * TERRAIN_N + x, n = mini(8, TERRAIN_N - x);
@@ -302,6 +383,43 @@ static void carve_rivers(terrain *t, const world_plan *p, strokes *s, u8 *wet) {
     }
 }
 
+/* Waterholes of the dry country: shallow bowls with a round bottom and banks that never get steeper than 11 degrees,
+ * a little longer one way than the other. */
+static void dig_pans(terrain *t, const world_plan *p) {
+    for (int i = 0; i < p->pan_count; i++) {
+        const path_point *o = p->pans + i;
+        const float round = 0.8f, deep = -o->y, grade = sqrtf(deep * deep + 2 * round * deep) / o->w, reach = (7 + deep) / grade * 1.15f;
+        const u32 k = hash_u32((u32)p->seed + 977u * (u32)i);
+        const float turn = (float)(k & 1023) * (PI_F / 1023), c = cosf(turn), s = sinf(turn), longer = 1 + 0.15f * (float)(k >> 10 & 255) / 255;
+        const span q = span_of(o->x - reach, o->x + reach, o->z - reach, o->z + reach);
+        for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
+            const float dx = SAMPLE_POS(x) - o->x, dz = SAMPLE_POS(z) - o->z, a = (dx * c + dz * s) / longer, b = dz * c - dx * s;
+            const float bowl = -deep - round + sqrtf(round * round + grade * grade * (a * a + b * b));
+            float *h = t->height + z * TERRAIN_N + x; const float f = clampf(0.5f + 0.5f * (*h - bowl), 0, 1);
+            *h = lerpf(*h, bowl, f) - f * (1 - f);
+        }
+    }
+}
+/* How green the dry country is: 255 at open water, 0 from 70 m away. A dry bed keeps a narrow fringe. `far_` is scratch. */
+static u8 *moisture(const terrain *t, float *far_, const u8 *wet) {
+    const size_t cells = (size_t)TERRAIN_N * TERRAIN_N; u8 *out = malloc(cells);
+    if (!out) die("terrain: out of memory");
+    for (size_t i = 0; i < cells; i++) far_[i] = t->height[i] < -0.05f ? 0 : wet[i] > 150 ? 38 : 1e9f;
+    const float side = TERRAIN_STEP, across = TERRAIN_STEP * 1.41421356f;
+    for (int z = 0; z < TERRAIN_N; z++) for (int x = 0; x < TERRAIN_N; x++) {
+        float *d = far_ + z * TERRAIN_N + x;
+        if (x) *d = minf(*d, d[-1] + side);
+        if (z) { *d = minf(*d, d[-TERRAIN_N] + side); if (x) *d = minf(*d, d[-TERRAIN_N - 1] + across); if (x < TERRAIN_N - 1) *d = minf(*d, d[-TERRAIN_N + 1] + across); }
+    }
+    for (int z = TERRAIN_N - 1; z >= 0; z--) for (int x = TERRAIN_N - 1; x >= 0; x--) {
+        float *d = far_ + z * TERRAIN_N + x;
+        if (x < TERRAIN_N - 1) *d = minf(*d, d[1] + side);
+        if (z < TERRAIN_N - 1) { *d = minf(*d, d[TERRAIN_N] + side); if (x < TERRAIN_N - 1) *d = minf(*d, d[TERRAIN_N + 1] + across); if (x) *d = minf(*d, d[TERRAIN_N - 1] + across); }
+    }
+    for (size_t i = 0; i < cells; i++) out[i] = (u8)(255 * (1 - smoothf(4, 72, far_[i])));
+    return out;
+}
+
 static void flatten_pois(terrain *t, world_plan *p) {
     for (int i = 0; i < p->poi_count; i++) {
         poi *o = p->pois + i; const float r = o->radius, reach = r * 1.25f + 24;
@@ -309,8 +427,8 @@ static void flatten_pois(terrain *t, world_plan *p) {
         const span in = span_of(o->pos.x - r * 0.7f, o->pos.x + r * 0.7f, o->pos.z - r * 0.7f, o->pos.z + r * 0.7f);
         for (int z = in.z0; z <= in.z1; z++) for (int x = in.x0; x <= in.x1; x++) { sum += t->height[z * TERRAIN_N + x]; n++; }
         float y = (float)(sum / maxi(n, 1));
-        /* Drowned blocks stand ankle deep or just dry. In the basin they are as dry as everything. */
-        y = o->kind == POI_DROWNED_BLOCK && t->map != MAP_DRY ? clampf(y, -0.55f, 1.6f) : maxf(y, 1.4f);
+        /* Drowned blocks stand ankle deep or just dry. By the lake of the dry country they are dry until a flood comes. */
+        y = o->kind != POI_DROWNED_BLOCK ? maxf(y, 1.4f) : t->map == MAP_DRY ? clampf(y, 0.45f, 1.1f) : clampf(y, -0.55f, 1.6f);
         o->pos.y = y;
         const span q = span_of(o->pos.x - reach, o->pos.x + reach, o->pos.z - reach, o->pos.z + reach);
         for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
@@ -340,6 +458,7 @@ static void lay_roads(terrain *t, const world_plan *p, strokes *s, u8 *road) {
             for (int k = -9; k <= 9; k++) { const float w = 10 - fabsf((float)k); sum += w * raw[clampi(i + k, 0, n - 1)]; weight += w; }
             const biome b = terrain_biome(t, line[i].x, line[i].z);
             line[i].y = maxf(sum / weight, b == BIOME_COAST || b == BIOME_MARSH ? 0.45f : -0.35f);  /* causeways in the wetlands, fords in rivers */
+            if (t->map == MAP_DRY) line[i].y = maxf(line[i].y, minf(raw[i], 0.3f));                /* and no ford beside the water: dry ground stays dry */
         }
         /* Both ends (a junction or a POI) and everything on POI ground are fixed. The rest keeps a walkable grade. */
         float grade = 0.24f * gap; int last = 0;
@@ -410,7 +529,7 @@ static void raise_rim(terrain *t, u32 seed) {
 }
 
 /* Ground layers from biome, slope, height and noise. */
-static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
+static void paint(terrain *t, const u8 *road, const u8 *wet, const u8 *green, u32 seed) {
     const int savanna = t->map == MAP_DRY;
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     float *up = malloc(sizeof(float) * (TERRAIN_N + 8) * 4), *line = up + TERRAIN_N + 8, *down = line + TERRAIN_N + 8, *slope = down + TERRAIN_N + 8;
@@ -424,14 +543,19 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
         for (int x = TERRAIN_N; x < TERRAIN_N + 8; x++) slope[x] = 0, line[x] = 0;
         for (int x = 0; x < TERRAIN_N; x += 8) {
             const int c = z * TERRAIN_N + x, n = mini(8, TERRAIN_N - x);
-            u32 packed[8] = { 0 }; float rd[8] = { 0 }, wt[8] = { 0 };
+            u32 packed[8] = { 0 }; float rd[8] = { 0 }, wt[8] = { 0 }, gr[8] = { 0 };
             memcpy(packed, t->splat + c, (size_t)n * 4);
             for (int i = 0; i < n; i++) { rd[i] = road[c + i] * (1 / 255.f); wt[i] = wet[c + i] * (1 / 255.f); }
+            if (green) for (int i = 0; i < n; i++) gr[i] = green[c + i] * (1 / 255.f);
             const vi pk = _mm256_loadu_si256((const vi *)packed);
             vf b[BIOME_COUNT]; vi rest = _mm256_set1_epi32(63);
             for (int i = 0; i < PACKED_BIOMES; i++) { const vi v = _mm256_and_si256(_mm256_srli_epi32(pk, 6 * i), _mm256_set1_epi32(63)); rest = _mm256_sub_epi32(rest, v); b[i] = _mm256_cvtepi32_ps(v) * VF(1 / 63.f); }
             b[BIOME_SAVANNA] = VF(0);
-            if (savanna) b[BIOME_SAVANNA] = _mm256_cvtepi32_ps(_mm256_max_epi32(rest, _mm256_setzero_si256())) * VF(1 / 63.f);
+            vf land[ZONE_COUNT];                    /* the dry country: all savanna, and what was unpacked are its lands */
+            if (savanna) {
+                for (int i = 0; i < PACKED_BIOMES; i++) land[i] = b[i], b[i] = VF(0);
+                land[ZONE_BETWEEN] = _mm256_cvtepi32_ps(_mm256_max_epi32(rest, _mm256_setzero_si256())) * VF(1 / 63.f); b[BIOME_SAVANNA] = VF(1);
+            }
             const vf px = (VF((float)x) + step) * VF(TERRAIN_STEP), pz = VF((float)z * TERRAIN_STEP);
             const vf h = _mm256_loadu_ps(line + x), sl = _mm256_loadu_ps(slope + x), rv = _mm256_loadu_ps(rd), wv = _mm256_loadu_ps(wt);
             const vf n1 = vfbm(px, pz, 70, 3, seed + 80), n2 = vnoise(px * VF(1 / 14.f), pz * VF(1 / 14.f), seed + 85), n3 = vnoise(px * VF(1 / 210.f), pz * VF(1 / 210.f), seed + 86);
@@ -453,14 +577,29 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, u32 seed) {
             g[GROUND_FOREST] += b[3] * (VF(1) - snow) * VF(0.4f) * (VF(1) - patch);
             /* marsh */
             g[GROUND_MUD] += b[4] * (VF(0.45f) + low); g[GROUND_GRASS] += b[4] * patch * (VF(1) - low) * VF(1.2f); g[GROUND_FOREST] += b[4] * (VF(1) - patch) * (VF(1) - low) * VF(0.4f);
-            /* savanna: the desert's ground for now. Only where it grows, so that not a bit of the older maps changes */
-            if (savanna) { g[GROUND_DUST] += b[5] * (VF(0.25f) + patch * VF(0.9f)); g[GROUND_SAND] += b[5] * (VF(1.05f) - patch * VF(0.9f)); g[GROUND_ROCK] += b[5] * vsmooth(0.35f, 0.7f, sl); }
+            /* savanna: green by the water, mud at its edge and under it where it is shallow. Away from it dust and sand with
+             * tufts of dry grass, sand on the dunes, rock on the hills, on slopes and on the mesas' tops.
+             * Only where it grows, so that not a bit of the older maps changes */
+            if (savanna) {
+                const vf ms = _mm256_loadu_ps(gr), plain = land[ZONE_PLAIN], dune = land[ZONE_DUNES], hill = land[ZONE_HILLS];
+                const vf dry = vsmooth(-0.5f, 0.15f, h), belt = vsmooth(0.12f, 0.5f, ms + n2 * VF(0.12f)) * dry, bare = VF(1) - belt;
+                /* Flats of dust and flats of sand, hundreds of metres across, and tufts of dry grass: many on the plain */
+                const vf flat = vsmooth(-0.3f, 0.4f, n3 + n1 * VF(0.3f));
+                const vf tuft = vsmooth(-0.15f, 0.45f, n1 * VF(0.8f) + n2 * VF(0.3f) + n3 * VF(0.3f)) * plain * VF(1.9f) + vsmooth(0.3f, 0.75f, n1 * VF(0.8f) + n3 * VF(0.6f)) * (land[ZONE_BETWEEN] + land[ZONE_MESA]) * VF(0.5f);
+                g[GROUND_GRASS] += belt * VF(1.6f) + bare * tuft;
+                g[GROUND_MUD] += vsmooth(0.8f, 0.95f, ms) * (VF(1) - vsmooth(1.5f, 3.5f, VF(0) - h)) * VF(1.7f);
+                g[GROUND_DUST] += bare * (VF(0.4f) + flat * VF(0.6f) + patch * VF(0.3f)) * (VF(1) - dune);
+                g[GROUND_SAND] += bare * ((VF(0.95f) - flat * VF(0.7f) - patch * VF(0.2f)) * (VF(1) - hill * VF(0.7f)) + dune * VF(1.6f)) + (VF(1) - dry) * VF(0.8f);
+                g[GROUND_ROCK] += bare * (vsmooth(0.3f, 0.65f, sl) * VF(1.2f) + hill * (VF(0.6f) + patch2 * VF(0.5f)) + land[ZONE_MESA] * vsmooth(44, 52, h) * VF(0.7f));
+            }
 
             for (int i = 0; i < GROUND_COUNT; i++) g[i] *= (VF(1) - cliff) * (VF(1) - wv * VF(0.85f)) * (VF(1) - rv * VF(0.85f));
             g[GROUND_ROCK] += cliff * VF(0.96f) * (VF(1) - rv);
             /* The climate of a wall, the renderer colours the rock by it and lets snow lie on its ledges */
             { const vf hint = cliff * VF(0.24f) * (VF(1) - rv); g[GROUND_SNOW] += hint * b[3] * vsmooth(60, 120, h + n1 * VF(35)); g[GROUND_DUST] += hint * b[1]; g[GROUND_FOREST] += hint * (b[2] + b[4]); if (savanna) g[GROUND_DUST] += hint * b[5]; }
-            g[GROUND_MUD] += wv * VF(0.7f); g[GROUND_SAND] += wv * patch * VF(0.5f); g[GROUND_RUBBLE] += rv * VF(1.1f);
+            if (savanna) g[GROUND_SAND] += wv * VF(1.4f);       /* a dry bed has a floor of sand */
+            else { g[GROUND_MUD] += wv * VF(0.7f); g[GROUND_SAND] += wv * patch * VF(0.5f); }
+            g[GROUND_RUBBLE] += rv * VF(1.1f);
 
             vf sum = VF(1e-6f); for (int i = 0; i < GROUND_COUNT; i++) sum += g[i];
             const vf scale = VF(15) / sum;
@@ -489,11 +628,13 @@ void terrain_finish(terrain *t) {
     add_plan(t, p);
     droplets(t, 170000);
     carve_rivers(t, p, &s, wet);
+    dig_pans(t, p);
     flatten_pois(t, p);
     lay_roads(t, p, &s, road);
     raise_rim(t, seed);
-    paint(t, road, wet, seed);
-    free(p); free(s.near); free(s.value); free(road); free(wet);
+    u8 *green = t->map == MAP_DRY ? moisture(t, s.near, wet) : 0;
+    paint(t, road, wet, green, seed);
+    free(p); free(s.near); free(s.value); free(road); free(wet); free(green);
 }
 void terrain_generate(terrain *t, u64 seed, world_map map) {
     terrain_rows(t, seed, map, 0, TERRAIN_N);

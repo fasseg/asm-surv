@@ -106,8 +106,8 @@ static void rivers(world_plan *p, u32 seed) {
     for (int c = 0; c < PLAN_CELLS; c++) up[c] = -1;
     for (int i = 0; i < PLAN_CELLS; i++) { const int c = p->order[i], d = p->down[c]; if (d >= 0 && (up[d] < 0 || p->area[c] > p->area[up[d]])) up[d] = c; }
     int mouths[PLAN_MAX_RIVERS];
-    const float least = p->map == MAP_DRY ? p->lake_r * 1.3f : 700;       /* a lake has no room for mouths far apart */
-    for (int r = 0; r < PLAN_MAX_RIVERS; r++) {
+    const float least = 700;
+    for (int r = 0; r < 2; r++) {         /* the region has two */
         float best = 900; int mouth = -1;
         for (int c = 0; c < PLAN_CELLS; c++) {
             const int d = p->down[c];
@@ -145,6 +145,84 @@ static void rivers(world_plan *p, u32 seed) {
     free(up);
 }
 
+/* ---- the dry country: beds that run dry, and waterholes ---- */
+static inline float rand_of(u32 seed, int n) { return (float)(hash_u32(seed + 7919u * (u32)n) >> 8) * (1 / 16777216.f); }
+/* Up to four wadis: each begins where most water comes together on the plain, away from the others, runs down into the
+ * lake or into another bed, and is followed up to where it starts. Where one comes to the lake it holds water for
+ * 150 to 300 m. Above that its sandy floor lies a little over the water plane as far as the land lets it, and dips
+ * under it for a pool every 300 to 500 m. */
+static void wadis(world_plan *p, u32 seed) {
+    const dry_land *l = &p->land;
+    int *up = malloc(sizeof(int) * PLAN_CELLS), *line = malloc(sizeof(int) * (PLAN_RIVER_POINTS + 1024)), tail[1024];
+    float *floor_ = malloc(sizeof(float) * PLAN_CELLS);             /* the bed that runs through a cell */
+    for (int c = 0; c < PLAN_CELLS; c++) up[c] = -1, floor_[c] = 1e9f;
+    for (int i = 0; i < PLAN_CELLS; i++) { const int c = p->order[i], d = p->down[c]; if (d >= 0 && (up[d] < 0 || p->area[c] > p->area[up[d]])) up[d] = c; }
+    for (int r = 0; r < PLAN_MAX_RIVERS; r++) {
+        float best = 250; int from = -1;
+        for (int c = 0; c < PLAN_CELLS; c++) {
+            if (p->sea[c] || p->down[c] < 0 || p->area[c] <= best || hypotf(pos_x(c) - l->lake_x, pos_z(c) - l->lake_z) > l->plain) continue;
+            int apart = 1;
+            for (int k = 0; k < r && apart; k++) for (int i = 0; i < p->river_count[k] && apart; i += 3) apart = hypotf(pos_x(c) - p->river_points[k][i].x, pos_z(c) - p->river_points[k][i].z) > 320;
+            if (apart) { best = p->area[c]; from = c; }
+        }
+        if (from < 0) break;
+        int m = 0, count = 0, joins = 0;
+        for (int c = p->down[from], in = 0; c >= 0 && m < (int)COUNT(tail); c = p->down[c]) {
+            tail[m++] = c;
+            if (floor_[c] < 1e8f) { joins = 1; break; }
+            if (p->sea[c] && ++in == 3) break;
+        }
+        while (m) line[count++] = tail[--m];
+        for (int c = from; c >= 0 && count < PLAN_RIVER_POINTS && p->area[c] > 200; c = up[c]) line[count++] = c;
+        path_point *v = p->river_points[r]; int n = 0, pool = 0, pools = 0;
+        const float wet = joins ? 0 : 150 + 150 * rand_of(seed, r * 64);
+        float far_ = 0, bed = 0.45f, next = wet + 240 + 160 * rand_of(seed, r * 64 + 1);
+        for (int i = 0; i < count; i++) {
+            const int c = line[i]; const float land = p->h[c];
+            /* It winds: water on the plan's grid runs dead straight down an even slope */
+            const float x = pos_x(c) + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 2);
+            const float z = pos_z(c) + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed + 1) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 3);
+            float w = clampf(0.1f * sqrtf(p->area[c]), 3, 9), y = -1.3f;
+            if (!i && joins) { v[n++] = (path_point){ x, z, 3, floor_[c] }; bed = maxf(bed, minf(floor_[c], 1.4f)); continue; }
+            if (p->sea[c]) { v[n++] = (path_point){ x, z, 7, floor_[c] = -1.6f }; continue; }
+            if (n) far_ += hypotf(x - v[n - 1].x, z - v[n - 1].z);
+            if (far_ >= wet) {
+                bed = maxf(bed, maxf(minf(0.45f + (far_ - wet) * 0.0007f, 1.4f), land - 6));
+                y = maxf(minf(bed, land - 0.9f), 0.35f);                        /* down into a hollow with the ground */
+                if (far_ >= next && bed < 1.5f && land < 7) { pool = 2; next = far_ + 300 + 200 * rand_of(seed, r * 64 + 2 + ++pools); }
+                if (pool) { pool--; y = -1.7f; w = maxf(w, 5) * 1.6f; }
+            }
+            v[n++] = (path_point){ x, z, w, floor_[c] = y };
+        }
+        smooth_line(v, n, 3);
+        p->river_count[r] = n; p->rivers = r + 1;
+    }
+    free(up); free(line); free(floor_);
+}
+static float river_distance(const world_plan *p, float x, float z);
+static float water_distance(const world_plan *p, float x, float z);
+/* Waterholes on the plain, away from the lake, the wadis and each other: where water is furthest, there first. */
+static void pans(world_plan *p, rng *r) {
+    const dry_land *l = &p->land;
+    while (p->pan_count < PLAN_MAX_PANS) {
+        float best = 0; int at = -1;
+        for (int k = 0; k < 4000; k++) {
+            const int c = (int)rng_below(r, PLAN_CELLS); const float jitter = rng_f(r), x = pos_x(c), z = pos_z(c);
+            if (p->zone[c] != ZONE_PLAIN || border(c) < 400) continue;
+            /* clear: of the lake, the beds and the other waterholes. water: how far it is to water without this one */
+            float top = p->h[c], clear = minf(hypotf(x - l->lake_x, z - l->lake_z) - l->lake_r * 1.45f, river_distance(p, x, z) + 50), water = minf(clear, water_distance(p, x, z));
+            for (int i = 0; i < 8; i++) top = maxf(top, p->h[c + near8[i] * 3]);
+            for (int i = 0; i < p->pan_count; i++) { const float d = hypotf(x - p->pans[i].x, z - p->pans[i].z) - 110; clear = minf(clear, d); water = minf(water, d); }
+            if (top > 5.2f || clear < 150) continue;
+            const float score = minf(water, 900) + jitter * 25;
+            if (score > best) { best = score; at = c; }
+        }
+        const float size = rng_f(r), deep = rng_f(r);
+        if (at < 0) break;
+        p->pans[p->pan_count++] = (path_point){ pos_x(at), pos_z(at), 11 + 14 * size, -1.2f - 1.3f * size * deep };
+    }
+}
+
 /* ---- points of interest ---- */
 static int cell_at(vec3 v) { return (int)((v.z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((v.x + WORLD_HALF) / PLAN_STEP + 0.5f); }
 static float steepness(const world_plan *p, int c, float radius) {
@@ -176,6 +254,25 @@ static float open_water(const world_plan *p, int c) {
     }
     return best;
 }
+/* The dry country: to the edge of the lake, as far as 190 m or so */
+static float lake_edge(const world_plan *p, int c) {
+    float best = 1e9f;
+    for (int j = -12; j <= 12; j++) for (int i = -12; i <= 12; i++) {
+        const int o = clampi(c / PLAN_N + j, 0, PLAN_N - 1) * PLAN_N + clampi(c % PLAN_N + i, 0, PLAN_N - 1);
+        if (p->h[o] < -0.4f) best = minf(best, PLAN_STEP * sqrtf((float)(i * i + j * j)) - 8);
+    }
+    return best;
+}
+/* And to the edge of the nearest lake, waterhole or bed that holds water */
+static float dry_water(const world_plan *p, int c) {
+    const float x = pos_x(c), z = pos_z(c); float best = lake_edge(p, c), f;
+    for (int r = 0; r < p->rivers; r++) for (int i = 0; i + 1 < p->river_count[r]; i++) {
+        const path_point *v = p->river_points[r] + i;
+        if (v[0].y < 0 && v[1].y < 0) best = minf(best, segment_distance(x, z, v, v + 1, &f) - v->w - 3);
+    }
+    for (int i = 0; i < p->pan_count; i++) best = minf(best, hypotf(x - p->pans[i].x, z - p->pans[i].z) - p->pans[i].w);
+    return best;
+}
 /* A few seeds have no water by the forest: the start gets a pond in the lowest spot nearby. */
 static void dig_pond(world_plan *p, int start) {
     if (open_water(p, start) < 110) return;
@@ -189,8 +286,8 @@ static void dig_pond(world_plan *p, int start) {
         p->h[c] = minf(p->h[c], -4.5f + d * d * 0.0042f);
     }
 }
-static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
-    const float radius = poi_radius[kind]; const int dry = p->map == MAP_DRY;
+static void place(world_plan *p, rng *r, poi_kind kind, biome b, int zones) {
+    const float radius = poi_radius[kind]; const int dry = p->map == MAP_DRY; const dry_land *l = &p->land;
     float best = -1e9f; int at = -1;
     for (int attempt = 0; attempt < 4 && at < 0; attempt++) {
         const float apart = (kind == POI_DROWNED_BLOCK ? 205.f : 300.f) * (1 - 0.18f * (float)attempt);
@@ -199,12 +296,19 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
             if (p->biome[c] != b || border(c) < 210 + radius * 0.5f) continue;
             const float h = p->h[c], x = pos_x(c), z = pos_z(c);
             if (kind == POI_DROWNED_BLOCK && !dry ? h < -1.8f || h > 2.6f : h < 0.8f) continue;
-            /* The lake is small: no yard reaches into it. What the flood left stands by its shore, dry */
-            const float lake = dry ? hypotf(x - p->lake_x, z - p->lake_z) - p->lake_r * 1.2f - radius : 1e9f;
-            if (lake < (kind == POI_START ? 0 : 20)) continue;
+            /* The dry country: in the land it belongs to (any, when there is no room), and no yard reaches into the lake
+             * or fills a waterhole. What the flood left stands by the lake's shore, dry */
+            float lake = 1e9f;
+            if (dry) {
+                if (!(zones >> p->zone[c] & 1) && attempt < 3) continue;
+                lake = kind == POI_DROWNED_BLOCK ? lake_edge(p, c) - radius - 18 : hypotf(x - l->lake_x, z - l->lake_z) - l->lake_r * 1.45f - radius;
+                float pan = lake - 6; for (int i = 0; i < p->pan_count; i++) pan = minf(pan, hypotf(x - p->pans[i].x, z - p->pans[i].z) - p->pans[i].w - radius * 1.25f - 34);
+                if (pan < 0) continue;
+            }
             float gap = 1e9f;
             for (int i = 0; i < p->poi_count; i++) {
-                const float need = apart + (i == 0 && kind != POI_CAMP && kind != POI_GAS_STATION ? 120 : 0);
+                /* Nobody starts next to those who live in the camps of the dry country */
+                const float need = apart + (i != 0 ? 0 : kind == POI_CAMP ? dry * 240 : kind != POI_GAS_STATION ? 120 : 0);
                 gap = minf(gap, hypotf(x - p->pois[i].pos.x, z - p->pois[i].pos.z) - need);
             }
             if (gap < 0) continue;
@@ -213,14 +317,19 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b) {
             float score = jitter * 0.6f - steep * 7 - maxf(steep - 0.25f, 0) * 30 - (p->purity[c] < 200 ? 0.6f : 0);
             switch (kind) {
             case POI_START: {
+                if (dry) {      /* by the water, far enough that its yard leaves the bank alone */
+                    const float water = dry_water(p, c);
+                    if (water < 60 || water > (attempt < 2 ? 92 : 160)) continue;
+                    score = jitter * 0.2f - steep * 9 - fabsf(water - 72) * 0.02f - maxf(h - 5, 0) * 0.3f;
+                    break;
+                }
                 const float water = open_water(p, c);
                 score = jitter * 0.2f - steep * 9 - fabsf(water - 55) * 0.03f - fabsf(x) * 0.0006f - maxf(h - 9, 0) * 0.12f + (p->purity[c] < 235 ? 0.5f : 0);
-                if (dry) score += fabsf(x) * 0.0006f - lake * 0.0012f;      /* not far from the lake, wherever that is */
                 break; }
             case POI_RADIO_TOWER: score += h * 0.012f; break;
-            case POI_CLIMATE_STATION: score += clampf(h, 0, 230) * 0.006f; break;
+            case POI_CLIMATE_STATION: score += dry ? h * 0.02f : clampf(h, 0, 230) * 0.006f; break;
             case POI_BUNKER: score += minf(steep, 0.15f) * 7; break;
-            case POI_DROWNED_BLOCK: if (dry) score -= minf(lake, 600) * 0.004f; break;
+            case POI_DROWNED_BLOCK: if (dry) score -= minf(lake, 600) * 0.02f; break;
             default: break;
             }
             score += minf(gap, 250) * 0.002f;
@@ -243,17 +352,21 @@ static void choose_pois(world_plan *p, rng *r) {
         { POI_BUNKER, BIOME_HIGHLAND }, { POI_RADIO_TOWER, BIOME_HIGHLAND }, { POI_CRASH_SITE, BIOME_HIGHLAND }, { POI_CAMP, BIOME_HIGHLAND },
         { POI_CRASH_SITE, BIOME_MARSH }, { POI_BUNKER, BIOME_MARSH }, { POI_CAMP, BIOME_MARSH }, { POI_DROWNED_BLOCK, BIOME_MARSH },
     };
-    /* The basin: every kind, of the drowned blocks only two. All in the one land it has */
-    static const u8 dry[] = { POI_START, POI_CLIMATE_STATION, POI_HOSPITAL, POI_FACTORY, POI_DROWNED_BLOCK, POI_DROWNED_BLOCK,
-        POI_FACTORY, POI_BUNKER, POI_RADIO_TOWER, POI_GAS_STATION, POI_CRASH_SITE, POI_GAS_STATION, POI_CAMP,
-        POI_HOSPITAL, POI_FACTORY, POI_BUNKER, POI_RADIO_TOWER, POI_GAS_STATION, POI_GAS_STATION, POI_CAMP, POI_CAMP,
-        POI_BUNKER, POI_RADIO_TOWER, POI_CRASH_SITE, POI_CAMP, POI_CRASH_SITE, POI_BUNKER, POI_CAMP };
-    const int basin = p->map == MAP_DRY;
-    for (size_t i = 0; i < (basin ? COUNT(dry) : COUNT(list)); i++) {
-        const int n = p->poi_count; const poi_kind kind = (poi_kind)(basin ? dry[i] : list[i][0]);
-        place(p, r, kind, basin ? BIOME_SAVANNA : (biome)list[i][1]);
+    /* The dry country: every kind, each in the lands that suit it, so that every land is worth the way. Of the drowned
+     * town two blocks, by the lake */
+    enum { P = 1 << ZONE_PLAIN, D = 1 << ZONE_DUNES, M = 1 << ZONE_MESA, H = 1 << ZONE_HILLS, B = 1 << ZONE_BETWEEN };
+    static const u8 dry[][2] = {
+        { POI_START, P }, { POI_CLIMATE_STATION, H }, { POI_DROWNED_BLOCK, P }, { POI_DROWNED_BLOCK, P }, { POI_HOSPITAL, P }, { POI_FACTORY, P | B },
+        { POI_BUNKER, M }, { POI_RADIO_TOWER, H }, { POI_CRASH_SITE, D }, { POI_GAS_STATION, P | B }, { POI_CAMP, B },
+        { POI_FACTORY, B }, { POI_BUNKER, M }, { POI_RADIO_TOWER, B | M }, { POI_GAS_STATION, B }, { POI_CAMP, D | B }, { POI_CRASH_SITE, D }, { POI_HOSPITAL, B },
+        { POI_GAS_STATION, B | M }, { POI_GAS_STATION, P | B }, { POI_CAMP, M | B }, { POI_CAMP, H | B }, { POI_BUNKER, H | B }, { POI_RADIO_TOWER, B },
+        { POI_CRASH_SITE, B | H }, { POI_CAMP, P | B }, { POI_FACTORY, B | D }, { POI_BUNKER, B } };
+    const int country = p->map == MAP_DRY;
+    for (size_t i = 0; i < (country ? COUNT(dry) : COUNT(list)); i++) {
+        const int n = p->poi_count; const poi_kind kind = (poi_kind)(country ? dry[i][0] : list[i][0]);
+        place(p, r, kind, country ? BIOME_SAVANNA : (biome)list[i][1], country ? dry[i][1] : 0);
         if (i < 2 && p->poi_count == n) die("world seed %llu has no room for %s", (unsigned long long)p->seed, poi_names[kind]);
-        if (i == 0) dig_pond(p, cell_at(p->pois[0].pos));
+        if (i == 0 && !country) dig_pond(p, cell_at(p->pois[0].pos));
     }
 }
 
@@ -301,6 +414,14 @@ static void build_roads(world_plan *p, heap *h) {
         const path_point *v = p->river_points[r] + i;
         const int c = (int)((v->z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((v->x + WORLD_HALF) / PLAN_STEP + 0.5f);
         enter[c] = maxf(enter[c], 9); if (inner(c)) { enter[c + 1] = maxf(enter[c + 1], 5); enter[c - 1] = maxf(enter[c - 1], 5); enter[c + PLAN_N] = maxf(enter[c + PLAN_N], 5); enter[c - PLAN_N] = maxf(enter[c - PLAN_N], 5); }
+        if (p->map == MAP_DRY && v->y < 0 && inner(c)) enter[c] = enter[c + 1] = enter[c - 1] = enter[c + PLAN_N] = enter[c - PLAN_N] = 60;   /* a ford where the bed is dry */
+    }
+    /* The dry country: no road through the lake or a waterhole. And where every way is as flat as the next, a road
+     * would run dead straight: ground that looks firmer here and softer there makes it wander */
+    if (p->map == MAP_DRY) for (int c = 0; c < PLAN_CELLS; c++) {
+        enter[c] *= maxf(1 + 0.6f * noise2(pos_x(c) / 240, pos_z(c) / 240, (u32)p->seed + 77) + 0.3f * noise2(pos_x(c) / 80, pos_z(c) / 80, (u32)p->seed + 78), 0.35f);
+        if (p->h[c] < 0.3f) enter[c] += 200;
+        for (int i = 0; i < p->pan_count; i++) if (hypotf(pos_x(c) - p->pans[i].x, pos_z(c) - p->pans[i].z) < p->pans[i].w + 45) enter[c] += 60;
     }
     /* One search grows from the whole network: a finished road re-enters it as new sources. */
     const int first = cell_at(p->pois[0].pos);
@@ -338,15 +459,21 @@ world_plan *plan_create(u64 seed, world_map map) {
     if (!p || !h.v || !filled || !rough) die("world plan: out of memory");
     p->seed = seed; p->map = map;
     rng r = rng_seed(seed ^ 0x9a7e5ull); const u32 s = rng_u32(&r);
-    plan_macro(seed, map, p->macro, p->biome, p->purity);
-    if (map == MAP_DRY) { plan_lake(seed, &p->lake_x, &p->lake_z, &p->lake_r); p->lake = cell_at(v3(p->lake_x, 0, p->lake_z)); }
+    plan_macro(seed, map, p->macro, p->biome, p->purity, p->zone);
+    if (map == MAP_DRY) { p->land = plan_land(seed); p->lake = cell_at(v3(p->land.lake_x, 0, p->land.lake_z)); }
     /* The rim (raise_rim) stands in the way of water here already. */
     for (int c = 0; c < PLAN_CELLS; c++) p->macro[c] += 90 * (1 - smoothf(48, 170, (float)rim_cells(p, c) * PLAN_STEP)) * smoothf(-9, -1, p->macro[c]);
     memcpy(p->h, p->macro, sizeof p->h);
     for (int c = 0; c < PLAN_CELLS; c++) rough[c] = clampf(0.5f + 0.7f * noise2(pos_x(c) / 60, pos_z(c) / 60, s), 0, 1);
-    erode(p, &h, filled, rough, 9);
-    rivers(p, s + 9);
-    erode(p, &h, filled, rough, 2);
+    if (map == MAP_DRY) {      /* nothing here is worn down on the plan: its shapes are finer than the plan's cells */
+        drain(p, &h, filled);
+        wadis(p, s + 9);
+        pans(p, &r);
+    } else {
+        erode(p, &h, filled, rough, 9);
+        rivers(p, s + 9);
+        erode(p, &h, filled, rough, 2);
+    }
     for (int c = 0; c < PLAN_CELLS; c++) p->h[c] = lerpf(p->macro[c], p->h[c], smoothf(10, 22, (float)rim_cells(p, c)));
     choose_pois(p, &r);
     build_roads(p, &h);
