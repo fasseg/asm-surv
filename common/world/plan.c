@@ -226,7 +226,8 @@ static void wadis(world_plan *p, heap *h, u32 seed) {
     u8 *source = malloc(PLAN_CELLS);
     for (int c = 0; c < PLAN_CELLS; c++) floor_[c] = 1e9f;
     for (int k = 0; k < l->beds && p->rivers < PLAN_MAX_RIVERS; k++) {
-        float far_ = k == 0 ? hypotf(l->hill_x - l->lake_x, l->hill_z - l->lake_z) - 90 : k == 1 ? hypotf(l->mesa_x - l->lake_x, l->mesa_z - l->lake_z) : 1150 + 350 * rand_of(seed, 900 + k);
+        float far_ = k == 0 ? hypotf(l->hill_x - l->lake_x, l->hill_z - l->lake_z) - 90 : k == 1 ? hypotf(l->mesa_x - l->lake_x, l->mesa_z - l->lake_z)
+                   : k == 2 ? hypotf(l->ridge_x - l->lake_x, l->ridge_z - l->lake_z) - 40 : 1150 + 350 * rand_of(seed, 900 + k);
         far_ = maxf(far_, l->plain * 1.3f);
         while (far_ > 500 && maxf(fabsf(l->lake_x + l->bed_c[k] * far_), fabsf(l->lake_z + l->bed_s[k] * far_)) > WORLD_HALF - 450) far_ -= 40;
         const int head = head_at(p, floor_, l->lake_x + l->bed_c[k] * far_, l->lake_z + l->bed_s[k] * far_);
@@ -295,7 +296,7 @@ static void pan_add(world_plan *p, float *water, float x, float z, float w, floa
 }
 /* Waterholes on the plain, off the lake and the beds, and no pattern: two or three large ones of 60 to 80 m where water is
  * furthest, then small ones wherever they fall, half of them in pairs, and then only as many more as it takes that no place
- * on the plain is further than 330 m from water. Stretches of the plain stay bare. */
+ * on the plain is further than 300 m from water. Stretches of the plain stay bare. */
 static void pans(world_plan *p, rng *r) {
     float *bed = malloc(sizeof(float) * PLAN_CELLS * 2), *water = bed + PLAN_CELLS;
     for (int c = 0; c < PLAN_CELLS; c++) { bed[c] = 1e9f; water[c] = p->sea[c] ? 0 : 1e9f; }
@@ -322,7 +323,7 @@ static void pans(world_plan *p, rng *r) {
         if (pan_fits(p, bed, cell_xz(x, z), w2)) pan_add(p, water, x, z, w2, 1.2f + 0.5f * deep);
     }
     while (p->pan_count < PLAN_MAX_PANS) {
-        float far_ = 330; int worst = -1;
+        float far_ = 300; int worst = -1;
         for (int c = 0; c < PLAN_CELLS; c++) if (p->h[c] > 0.3f && p->h[c] < 5.5f && !p->sea[c] && water[c] > far_) { far_ = water[c]; worst = c; }
         if (worst < 0) break;
         const float size = rng_f(r), deep = rng_f(r), w = 11 + 11 * size;
@@ -443,7 +444,12 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b, int zones) {
                 score = jitter * 0.2f - steep * 9 - fabsf(water - 55) * 0.03f - fabsf(x) * 0.0006f - maxf(h - 9, 0) * 0.12f + (p->purity[c] < 235 ? 0.5f : 0);
                 break; }
             case POI_RADIO_TOWER: score += h * 0.012f; break;
-            case POI_CLIMATE_STATION: score += dry ? h * 0.02f : clampf(h, 0, 230) * 0.006f; break;
+            case POI_CLIMATE_STATION:
+                if (dry) {      /* on the range, not on the lower back */
+                    const float ex = x - l->hill_x, ez = z - l->hill_z, along = (ex * l->hill_c + ez * l->hill_s) / l->hill_len, across = (ez * l->hill_c - ex * l->hill_s) / 430;
+                    if (along * along + across * across > 1) continue;
+                }
+                score += dry ? h * 0.02f : clampf(h, 0, 230) * 0.006f; break;
             case POI_BUNKER: score += minf(steep, 0.15f) * 7; break;
             case POI_DROWNED_BLOCK: if (dry) score -= minf(lake, 600) * 0.02f; break;
             case POI_FACTORY: if (dry && p->zone[c] == ZONE_PLAIN && (zones >> ZONE_PLAIN & 1)) score += 0.5f; break;      /* on the plain if one fits there */

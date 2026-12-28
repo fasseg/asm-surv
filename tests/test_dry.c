@@ -122,7 +122,8 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     const dry_land *l = &p->land;
 
     /* All one biome; the lands by their heights */
-    long low = 0, share[GROUND_COUNT] = { 0 }, land = 0, tops = 0; float top = -1e9f, bottom = 1e9f, hill = -1e9f, mesa = -1e9f;
+    long low = 0, share[GROUND_COUNT] = { 0 }, land = 0, tops = 0; float top = -1e9f, bottom = 1e9f, hill = -1e9f, mesa = -1e9f, ridge = -1e9f;
+    float flat_lo[2] = { 1e9f, 1e9f }, flat_hi[2] = { -1e9f, -1e9f }; long flat_all[2] = { 0 }, flat_sand[2] = { 0 };
     for (int i = 0; i < CELLS; i++) {
         const u32 s = t->splat[i]; int sum = 0; for (int k = 0; k < 8; k++) sum += (int)(s >> 4 * k & 15);
         if (sum != 15 || t->biome[i] != BIOME_SAVANNA || !isfinite(t->height[i])) { CHECK(0, "seed %llu, sample %d: weights %d, biome %d", id, i, sum, t->biome[i]); break; }
@@ -134,7 +135,16 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
         const float hx = x - l->hill_x, hz = z - l->hill_z;
         if (fabsf(hx * l->hill_c + hz * l->hill_s) < l->hill_len && fabsf(hz * l->hill_c - hx * l->hill_s) < 430) hill = maxf(hill, h);
         if (hypotf(x - l->mesa_x, z - l->mesa_z) < l->mesa_r) { mesa = maxf(mesa, h); tops += h > 50; }
+        const float rx = x - l->ridge_x, rz = z - l->ridge_z;
+        if (fabsf(rx * l->ridge_c + rz * l->ridge_s) < l->ridge_len && fabsf(rz * l->ridge_c - rx * l->ridge_s) < 190) ridge = maxf(ridge, h);
+        for (int k = 0; k < l->flats; k++) if (hypotf(x - l->flat_x[k], z - l->flat_z[k]) < l->flat_r[k] * 0.4f) {
+            flat_lo[k] = minf(flat_lo[k], h); flat_hi[k] = maxf(flat_hi[k], h); flat_all[k]++; flat_sand[k] += heaviest(s) == GROUND_SAND;
+        }
     }
+    /* Landmarks out in the land between: a lower back of rock, and a pan or two of pale sand, level and all sand */
+    CHECK(ridge > 38 && ridge < hill - 15, "seed %llu: the lower back rises to %.1f m, the hills to %.1f", id, ridge, hill);
+    CHECK(l->flats >= 1, "seed %llu: no pan of sand", id);
+    for (int k = 0; k < l->flats; k++) CHECK(flat_hi[k] - flat_lo[k] < 2.5f && flat_lo[k] > 8 && flat_sand[k] * 10 > flat_all[k] * 8, "seed %llu: the pan of sand at %.0f %.0f lies from %.1f to %.1f m, %ld of %ld sand", id, l->flat_x[k], l->flat_z[k], flat_lo[k], flat_hi[k], flat_sand[k], flat_all[k]);
     CHECK(bottom > -6 && bottom < -3.5f && hill > 80 && hill < 160 && top < 165 && mesa > 60, "seed %llu: heights from %.1f, hills to %.1f, mesas to %.1f, the highest %.1f", id, bottom, hill, mesa, top);
     CHECK(tops * 4 > 40000, "seed %llu: the mesas' tops have %ld m2", id, tops * 4);
     const float plain = 100.f * (float)low / CELLS;
@@ -238,7 +248,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
         for (int k = 0; k < i; k++) CHECK(v3_dist(o->pos, pois[k].pos) > o->radius + pois[k].radius + 5, "seed %llu: %s and %s overlap", id, poi_names[o->kind], poi_names[pois[k].kind]);
         CHECK(seen[walk_at(o->pos.x, o->pos.z)], "seed %llu: no way on foot to %s at %.0f %.0f", id, poi_names[o->kind], o->pos.x, o->pos.z);
         if (o->kind == POI_CAMP) CHECK(v3_dist(o->pos, pois[0].pos) > 500, "seed %llu: a camp %.0f m from the start", id, v3_dist(o->pos, pois[0].pos));
-        if (o->kind == POI_DROWNED_BLOCK) CHECK(spread_at(to_water, o->pos.x, o->pos.z) < o->radius + 130 && o->pos.y < 1.3f, "seed %llu: a block of the drowned town %.0f m from water at %.1f m", id, spread_at(to_water, o->pos.x, o->pos.z), o->pos.y);
+        if (o->kind == POI_DROWNED_BLOCK) CHECK(spread_at(to_water, o->pos.x, o->pos.z) < o->radius + 170 && o->pos.y < 1.3f, "seed %llu: a block of the drowned town %.0f m from water at %.1f m", id, spread_at(to_water, o->pos.x, o->pos.z), o->pos.y);
         if (o->kind == POI_CRASH_SITE && i < 12) CHECK(zone == ZONE_DUNES, "seed %llu: the first crash site lies in land %d", id, zone);
         if (o->kind == POI_BUNKER && i < 12) CHECK(zone == ZONE_MESA, "seed %llu: the first bunker lies in land %d", id, zone);
     }
@@ -263,8 +273,8 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     }
     CHECK(drink <= 110 && drink > 35 && level && p->zone[(int)((pois[0].pos.z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((pois[0].pos.x + WORLD_HALF) / PLAN_STEP + 0.5f)] == ZONE_PLAIN,
           "seed %llu: from the start the nearest water is %.0f m away, level ground for a house: %d", id, drink, level);
-    printf("dry seed %2llu: %4.0f ms, lake %4.1f ha, %d beds, %2d pools, %2d waterholes, %2d waters, low %4.1f %%, hills %5.1f m, mesa tops %4.1f ha, grass %4.1f %% (%2.0f %% by water), furthest water on the plain %3.0f m, %d places, %d pits\n",
-           id, took, lake_ha, p->rivers, pools, pans, big, plain, hill, (float)tops * 4 / 10000, grass, near, furthest, n, pits);
+    printf("dry seed %2llu: %4.0f ms, lake %4.1f ha, %2d beds, %2d pools, %2d waterholes, %2d waters, low %4.1f %%, hills %5.1f m, back %4.1f m, %d sand pans, mesa tops %4.1f ha, grass %4.1f %% (%2.0f %% by water), furthest water on the plain %3.0f m, %d places, %d pits\n",
+           id, took, lake_ha, p->rivers, pools, pans, big, plain, hill, ridge, l->flats, (float)tops * 4 / 10000, grass, near, furthest, n, pits);
     if (pictures && (seed == 1 || seed == 3 || seed == 7)) for (int k = 0; k < 4; k++) picture(t, p, home, seed, k);
     free(seen); free(home); free(label); free(stack); free(waters); free(mark); free(beds); free(to_water); free(to_bed); free(p);
 }

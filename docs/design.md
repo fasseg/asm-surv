@@ -237,11 +237,30 @@ Two maps, both 4096 m and a pure function of seed and map (`world_map`, carried 
 ("Five Lands": coast, desert, forest, highland, marsh, the sea in the south and east), which every world was before
 there were others and which must come out bit for bit as it always did (`tests/test_world.c` holds seed 3 to its
 hashes), and `MAP_DRY` ("Dry Basin"), where new games start: one biome, the savanna, no sea, an escarpment on all
-four sides, and a lake in the middle third that all water runs to. Its water is fresh. The basin of today is a
-stand-in made from the desert's formulas (`shape_dry` in `terrain.c`). Everything the game has can be got there:
-`tests/test_dry_life.c` takes out of the content what the basin lacks (plants and ores without a savanna density,
-creatures that do not live there, crates no place of it holds) and asks `content_validate` the same as of the whole
-game. Kelp grows in its lake, and ice, which no warm land has, is frozen in a chemistry lab (`frozen_water`).
+four sides, and a lake in the middle third that all water runs to. Its water is fresh.
+
+The dry country (`shape_dry` in `terrain.c`, parameters in `dry_land`, all by the seed): a lake of 200 to 350 m on a
+plain 1 to 6 m above the water that reaches out in a lobe along each main bed and leaves bays of dry ground between
+them; on one side a range of rocky hills of 100 to 140 m, left and right of it mesa country and a dune field, on the
+side of the widest gap a lower back of rock of 50 to 70 m; between all of these land of 15 to 40 m with shallow
+valleys, groups of koppies and one or two dead level pans of pale sand. The five weights in a sample's splat are
+those of these lands (`ZONE_` in `plan.h`), not of biomes. Mesas keep inside the squares of a grid, so they wall
+nothing in; the only wall is the rim.
+
+All water lies at the plane y = 0. Three to five main beds (wadis) run to the lake, from the hills, the mesas and down
+the widest gaps, each with one to three side arms (`wadis` in `plan.c`: laid out from chosen heads by the cheapest
+way, since water finds no way of its own over land this even). A bed holds water for its last 150 to 300 m before the
+lake; above that its sandy floor lies just over the plane and dips under it for a pool every 300 to 500 m. On the
+plain lie up to sixteen waterholes (`pans`): two or three of 60 to 80 m, small ones at random and in pairs, and as
+many more as it takes that nowhere on the plain water is further than 300 m. Their banks stay under 12 degrees. A
+flood would raise the plane and fill the beds, but the basin's weather has none. Grass grows within 70 m of open
+water and in a fringe along dry beds (`moisture`), in tufts on the plain, and nowhere else; `tests/test_dry.c` holds
+twenty seeds to all of this and writes maps of seeds 1, 3 and 7 into the folder `DRY_PICTURES` names.
+
+Everything the game has can be got there: `tests/test_dry_life.c` takes out of the content what the basin lacks
+(plants and ores without a savanna density, creatures that do not live there, crates no place of it holds) and asks
+`content_validate` the same as of the whole game. Kelp grows in its lake, and ice, which no warm land has, is frozen
+in a chemistry lab (`frozen_water`).
 
 Whatever looks like a tree is one. The layout's nodes come in two parts: first what the map scatters and sets down
 (`nature` and the steps before `woods` in `populate.c`, 28,600 to 31,200 on ten seeds), then the trees of the woods
