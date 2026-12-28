@@ -124,6 +124,8 @@ int main(void) {
         player *const p = &S->players[pa];
         for (int i = 1; i < BAG_SLOTS; i++) p->bag[i] = EMPTY_STACK;
         p->bag[1] = stack_make(&C, logs, 20, 50);
+        /* ballast: stones for all but 40 kg of what he carries */
+        for (int left = (int)((content_carry(&C) - 40) / 0.5f), i = 2; left > 0; i++, left -= 100) p->bag[i] = stack_make(&C, content_find_item(&C, "stone"), mini(left, 100), 50);
         online_run(&O, 4);
         const u32 n = work(content_find_node(&C, "tree_pine_b"), STAT_chop);
         online_run(&O, 4);

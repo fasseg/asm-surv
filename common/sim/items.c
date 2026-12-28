@@ -589,7 +589,7 @@ void items_tick(sim *s) {
             if (i >= BAG_SLOTS) carry += st.v[STAT_carry];
         }
         p->carry_weight = weight;
-        p->carry_max = CARRY_BASE + carry;
+        p->carry_max = content_carry(s->c) + carry;
     }
 }
 
