@@ -136,7 +136,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
         if (hypotf(x - l->mesa_x, z - l->mesa_z) < l->mesa_r) { mesa = maxf(mesa, h); tops += h > 50; }
     }
     CHECK(bottom > -6 && bottom < -3.5f && hill > 80 && hill < 160 && top < 165 && mesa > 60, "seed %llu: heights from %.1f, hills to %.1f, mesas to %.1f, the highest %.1f", id, bottom, hill, mesa, top);
-    CHECK(tops * 4 > 50000, "seed %llu: the mesas' tops have %ld m2", id, tops * 4);
+    CHECK(tops * 4 > 40000, "seed %llu: the mesas' tops have %ld m2", id, tops * 4);
     const float plain = 100.f * (float)low / CELLS;
     CHECK(plain > 5 && plain < 25, "seed %llu: %.1f %% of the map lies low", id, plain);
 

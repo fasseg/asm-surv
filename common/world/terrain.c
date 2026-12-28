@@ -154,33 +154,60 @@ static inline vi vhash2(vi a, vi b, u32 seed) {
     return _mm256_xor_si256(h, _mm256_srli_epi32(h, 16));
 }
 static inline vf vbits(vi h, int shift, int mask) { return _mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32(h, shift), _mm256_set1_epi32(mask))) * VF(1 / (float)mask); }
-/* Mesas, one to a square of a grid and never two that touch: between any two a gap stays open, so they wall nothing in.
- * Flat tops at heights of their own, a wall around, a second storey on the larger ones and scree at the foot. */
-#define BUTTE_GRID 430.0f
+/* Mesas, one group to a square of a grid and all of it well inside the square: between any two groups 80 m stay open,
+ * so they wall nothing in. A group is a table of its own size and length, often with a second one grown into its side
+ * and sometimes a butte that stands apart. Flat tops at heights of their own, a wall whose foot follows noise, a second
+ * storey on the broad ones and scree at the foot. */
+#define BUTTE_GRID 440.0f
+/* Metres outside an oval: (cx, cz) its middle, (c, s) its long axis, ra and rb half its length and width */
+static inline vf oval(vf x, vf z, vf cx, vf cz, vf c, vf s, vf ra, vf rb) {
+    const vf dx = x - cx, dz = z - cz, a = dx * c + dz * s, b = dz * c - dx * s, len = _mm256_sqrt_ps(a * a + b * b);
+    const vf k = _mm256_sqrt_ps(a * a / (ra * ra) + b * b / (rb * rb));
+    return len - _mm256_blendv_ps(len / k, rb, _mm256_cmp_ps(k, VF(1e-3f), _CMP_LT_OQ));
+}
 static inline vf buttes(const region *g, vf x, vf z, vf h) {
     const dry_land *l = &g->d;
-    const vi cz = _mm256_cvtps_epi32(_mm256_floor_ps(z * VF(1 / BUTTE_GRID)));
-    const vf ragged = VF(1) + VF(0.18f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 75.f), z * VF(1 / 75.f), g->s + 36), VF(1)), VF(-1));
-    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-        /* every other row half a square aside: no rows and columns of mesas */
-        const vi cj = _mm256_add_epi32(cz, _mm256_set1_epi32(j)); const vf aside = _mm256_cvtepi32_ps(_mm256_and_si256(cj, _mm256_set1_epi32(1))) * VF(0.5f);
-        const vi ci = _mm256_add_epi32(_mm256_cvtps_epi32(_mm256_floor_ps(x * VF(1 / BUTTE_GRID) - aside)), _mm256_set1_epi32(i)), k = vhash2(ci, cj, g->s + 35);
-        const vf mx = (_mm256_cvtepi32_ps(ci) + aside + VF(0.5f) + (vbits(k, 0, 255) - VF(0.5f)) * VF(0.28f)) * VF(BUTTE_GRID);
-        const vf mz = (_mm256_cvtepi32_ps(cj) + VF(0.5f) + (vbits(k, 8, 255) - VF(0.5f)) * VF(0.28f)) * VF(BUTTE_GRID);
-        const vf r = VF(60) + VF(50) * vbits(k, 16, 255), top = VF(54) + VF(14) * vbits(k, 24, 15);
-        /* In mesa country, off the plain, the hills and the rim */
-        const vf ax = mx - VF(l->mesa_x), az = mz - VF(l->mesa_z), bx = mx - VF(l->lake_x), bz = mz - VF(l->lake_z), ex = mx - VF(l->hill_x), ez = mz - VF(l->hill_z);
-        const vf along = (ex * VF(l->hill_c) + ez * VF(l->hill_s)) * VF(1 / l->hill_len), across = (ez * VF(l->hill_c) - ex * VF(l->hill_s)) * VF(1 / 430.f);
-        vf there = _mm256_and_ps(_mm256_cmp_ps(ax * ax + az * az, VF(l->mesa_r * l->mesa_r * 0.9f), _CMP_LT_OQ), _mm256_cmp_ps(vbits(k, 28, 15), VF(0.85f), _CMP_LT_OQ));
-        there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + 150) * (l->plain * 1.15f + 150)), _CMP_GT_OQ));
-        there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(mx), vabs(mz)), VF(WORLD_HALF - 270), _CMP_LT_OQ));
-        there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.5f * 1.5f), _CMP_GT_OQ));
-        const vf dx = x - mx, dz = z - mz, d = _mm256_sqrt_ps(dx * dx + dz * dz) - r * ragged;       /* metres outside the foot of its wall */
-        const vf scree = _mm256_and_ps(there, VF(1) - vsmooth(0, 40, d)), wall = _mm256_and_ps(there, vsmooth(0, 13, VF(0) - d));
-        const vf upper = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(r, VF(82), _CMP_GT_OQ)), vsmooth(0, 12, VF(0) - d - r * VF(0.5f)));
-        h = vmix(vmix(h + scree * VF(6), top, wall), top + VF(26), upper);
-    }
-    return h;
+    /* every other row half a square aside: no rows and columns of mesas */
+    const vi cj = _mm256_cvtps_epi32(_mm256_floor_ps(z * VF(1 / BUTTE_GRID))); const vf aside = _mm256_cvtepi32_ps(_mm256_and_si256(cj, _mm256_set1_epi32(1))) * VF(0.5f);
+    const vi ci = _mm256_cvtps_epi32(_mm256_floor_ps(x * VF(1 / BUTTE_GRID) - aside));
+    const vf ox = (_mm256_cvtepi32_ps(ci) + aside + VF(0.5f)) * VF(BUTTE_GRID), oz = (_mm256_cvtepi32_ps(cj) + VF(0.5f)) * VF(BUTTE_GRID);
+    const vi k = vhash2(ci, cj, g->s + 35), k2 = vhash2(ci, cj, g->s + 45), k3 = vhash2(ci, cj, g->s + 46), k4 = vhash2(ci, cj, g->s + 47);
+    /* In mesa country, off the plain, the hills and the rim */
+    const vf ax = ox - VF(l->mesa_x), az = oz - VF(l->mesa_z), bx = ox - VF(l->lake_x), bz = oz - VF(l->lake_z), ex = ox - VF(l->hill_x), ez = oz - VF(l->hill_z);
+    const vf along = (ex * VF(l->hill_c) + ez * VF(l->hill_s)) * VF(1 / l->hill_len), across = (ez * VF(l->hill_c) - ex * VF(l->hill_s)) * VF(1 / 430.f);
+    vf there = _mm256_and_ps(_mm256_cmp_ps(ax * ax + az * az, VF(l->mesa_r * l->mesa_r * 0.9f), _CMP_LT_OQ), _mm256_cmp_ps(vbits(k, 28, 15), VF(0.9f), _CMP_LT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + 150) * (l->plain * 1.15f + 150)), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(ox), vabs(oz)), VF(WORLD_HALF - 270), _CMP_LT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.5f * 1.5f), _CMP_GT_OQ));
+    if (!_mm256_movemask_ps(there)) return h;
+    const vf ragged = VF(1) + VF(0.2f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 75.f), z * VF(1 / 75.f), g->s + 36), VF(1)), VF(-1))
+                            + VF(0.08f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 26.f), z * VF(1 / 26.f), g->s + 48), VF(1)), VF(-1));
+    const vf qx = x - ox, qz = z - oz, edge = _mm256_sqrt_ps(qx * qx + qz * qz) - VF(BUTTE_GRID / 2 - 40);     /* where the square's own ground ends */
+    /* The table: round or up to 340 m long */
+    const vf ux = vbits(k, 0, 255) - VF(0.503f), uz = vbits(k, 8, 255) - VF(0.497f), ul = _mm256_sqrt_ps(ux * ux + uz * uz), c = ux / ul, s = uz / ul;
+    const vf rb = VF(38) + VF(62) * vbits(k, 16, 255), stretch = vbits(k2, 0, 255), ra = _mm256_min_ps(rb * (VF(1) + VF(1.8f) * stretch * stretch), VF(170));
+    const vf top = VF(54) + VF(14) * vbits(k, 24, 15), loose = _mm256_max_ps(VF(160) - ra, VF(0)) * VF(1.1f);       /* a long one keeps to the middle */
+    const vf mx = ox + (vbits(k2, 8, 255) - VF(0.5f)) * loose, mz = oz + (vbits(k2, 16, 255) - VF(0.5f)) * loose;
+    const vf d1 = _mm256_max_ps(oval(x, z, mx, mz, c, s, ra * ragged, rb * ragged), edge);
+    /* A second one grown into its long side, a little lower or higher */
+    const vf out2 = (VF(0.8f) + VF(0.25f) * vbits(k4, 16, 15)) * rb * (vbits(k4, 20, 1) * VF(2) - VF(1)), slip = (vbits(k4, 0, 255) - VF(0.5f)) * VF(1.2f) * ra;
+    const vf r2 = rb * (VF(0.5f) + VF(0.35f) * vbits(k4, 8, 255)), top2 = _mm256_max_ps(top + VF(3) - VF(10) * vbits(k2, 24, 15), VF(50));
+    /* Neither it nor the butte where the edge of the square would cut them */
+    const vf ax2 = mx - s * out2 + c * slip, az2 = mz + c * out2 + s * slip, far2 = _mm256_sqrt_ps((ax2 - ox) * (ax2 - ox) + (az2 - oz) * (az2 - oz)) + r2 * VF(1.6f);
+    const vf has2 = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(vbits(k2, 28, 15), VF(0.6f), _CMP_LT_OQ)), _mm256_cmp_ps(far2, VF(BUTTE_GRID / 2 - 40), _CMP_LT_OQ));
+    const vf vx = vbits(k3, 0, 255) - VF(0.503f), vz = vbits(k3, 8, 255) - VF(0.497f), vl = _mm256_sqrt_ps(vx * vx + vz * vz), ec = vx / vl, es = vz / vl;
+    const vf d2 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax2, az2, ec, es, r2 * VF(1.35f) * ragged, r2 * ragged), edge), has2);
+    /* A butte apart, 50 to 90 m off the table's wall */
+    const vf ca = (ec * c + es * s) / ra, cb = (es * c - ec * s) / rb, r3 = VF(18) + VF(20) * vbits(k3, 16, 255);
+    const vf off = VF(1) / _mm256_sqrt_ps(ca * ca + cb * cb) + VF(50) + VF(40) * vbits(k3, 24, 15) + r3, top3 = _mm256_max_ps(top + VF(2) - VF(12) * vbits(k4, 24, 15), VF(46));
+    const vf ax3 = mx + ec * off, az3 = mz + es * off, far3 = _mm256_sqrt_ps((ax3 - ox) * (ax3 - ox) + (az3 - oz) * (az3 - oz)) + r3 * VF(1.3f);
+    const vf has3 = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(vbits(k3, 28, 15), VF(0.55f), _CMP_LT_OQ)), _mm256_cmp_ps(far3, VF(BUTTE_GRID / 2 - 40), _CMP_LT_OQ));
+    const vf d3 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax3, az3, c, s, r3 * ragged, r3 * ragged), edge), has3);
+    const vf base = h + _mm256_and_ps(there, VF(1) - vsmooth(0, 40, _mm256_min_ps(d1, _mm256_min_ps(d2, d3)))) * VF(6);
+    const vf upper = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(rb, VF(66), _CMP_GT_OQ)), vsmooth(0, 12, VF(0) - d1 - rb * VF(0.45f)));
+    vf out = vmix(base, top, _mm256_and_ps(there, vsmooth(0, 13, VF(0) - d1))) + upper * VF(24);
+    out = _mm256_max_ps(out, vmix(base, top2, _mm256_and_ps(has2, vsmooth(0, 13, VF(0) - d2))));
+    return _mm256_max_ps(out, vmix(base, top3, _mm256_and_ps(has3, vsmooth(0, 13, VF(0) - d3))));
 }
 /* Koppies: heaps of rock a few houses high, here and there on the land between. One to a square at most, well inside it */
 #define KOPPIE_GRID 520.0f
@@ -385,11 +412,35 @@ static span stroke(strokes *s, const path_point *p, int count, float reach) {
     return all;
 }
 static void stroke_clear(strokes *s, span q) { for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) s->near[z * TERRAIN_N + x] = 1e9f; }
+/* As stroke, but `value` is what all the pieces near by want, the nearer the more: no step where the nearest one changes,
+ * as it does inside every bend. `sum` is zero before and after; soft_end turns the sums into values. */
+static span stroke_soft(strokes *s, float *sum, const path_point *p, int count, float reach) {
+    span all = { TERRAIN_N, 0, TERRAIN_N, 0 };
+    for (int i = 0; i + 1 < count; i++) {
+        const path_point *a = p + i, *b = p + i + 1;
+        const float far_ = reach + maxf(a->w, b->w);
+        const span q = span_of(minf(a->x, b->x) - far_, maxf(a->x, b->x) + far_, minf(a->z, b->z) - far_, maxf(a->z, b->z) + far_);
+        all = (span){ mini(all.x0, q.x0), maxi(all.x1, q.x1), mini(all.z0, q.z0), maxi(all.z1, q.z1) };
+        for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
+            float f; const float d = maxf(segment_distance(SAMPLE_POS(x), SAMPLE_POS(z), a, b, &f) - lerpf(a->w, b->w, f), 0);
+            if (d > reach) continue;
+            const int c = z * TERRAIN_N + x; const float g = 1 / ((d * d + 4) * (d * d + 4));
+            s->near[c] = minf(s->near[c], d); s->value[c] = (sum[c] > 0 ? s->value[c] : 0) + g * lerpf(a->y, b->y, f); sum[c] += g;
+        }
+    }
+    return all;
+}
+static void soft_end(strokes *s, float *sum, span q) {
+    for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) { const int c = z * TERRAIN_N + x; if (sum[c] > 0) { s->value[c] /= sum[c]; sum[c] = 0; } }
+}
 
 static void carve_rivers(terrain *t, const world_plan *p, strokes *s, u8 *wet) {
     const int dry = t->map == MAP_DRY; const float reach = dry ? 80 : 46;
+    float *sum = dry ? calloc((size_t)TERRAIN_N * TERRAIN_N, sizeof *sum) : 0;
+    if (dry && !sum) die("terrain: out of memory");
     for (int r = 0; r < p->rivers; r++) {
-        const span q = stroke(s, p->river_points[r], p->river_count[r], reach);
+        const span q = dry ? stroke_soft(s, sum, p->river_points[r], p->river_count[r], reach) : stroke(s, p->river_points[r], p->river_count[r], reach);
+        if (dry) soft_end(s, sum, q);
         for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
             const int c = z * TERRAIN_N + x; const float d = s->near[c];
             if (d > reach) continue;
@@ -410,6 +461,7 @@ static void carve_rivers(terrain *t, const world_plan *p, strokes *s, u8 *wet) {
         }
         stroke_clear(s, q);
     }
+    free(sum);
 }
 
 /* Waterholes of the dry country: shallow bowls with a round bottom and banks that never get steeper than 11 degrees,
