@@ -74,6 +74,22 @@ static region region_of(u64 seed, world_map map) {
     const float am = at + side * rng_range(&r, 1.9f, 2.4f), ad = at - side * rng_range(&r, 1.9f, 2.4f), rm = rng_range(&r, 1100, 1250), rd = rng_range(&r, 1150, 1300);
     l->mesa_x = cosf(am) * rm; l->mesa_z = sinf(am) * rm; l->mesa_r = rng_range(&r, 700, 820);
     l->dune_x = cosf(ad) * rd; l->dune_z = sinf(ad) * rd; l->dune_r = rng_range(&r, 620, 760);
+    /* Three to five main beds run to the lake: from the hills, from the mesas, and down the middles of the widest gaps
+     * that are left between those two and the dunes */
+    float way[6] = { atan2f(l->hill_z - l->lake_z, l->hill_x - l->lake_x) + rng_range(&r, -0.12f, 0.12f), atan2f(l->mesa_z - l->lake_z, l->mesa_x - l->lake_x) + rng_range(&r, -0.15f, 0.15f),
+                     atan2f(l->dune_z - l->lake_z, l->dune_x - l->lake_x) };
+    int ways = 3;
+    for (int more = 1 + (int)rng_below(&r, 3); more > 0; more--) {
+        float widest = 0, from = 0; const float part = rng_range(&r, 0.4f, 0.6f);
+        for (int i = 0; i < ways; i++) {
+            float gap = 7;
+            for (int j = 0; j < ways; j++) if (j != i) gap = minf(gap, fmodf(way[j] - way[i] + 4 * PI_F, 2 * PI_F));
+            if (gap > widest) { widest = gap; from = way[i]; }
+        }
+        if (widest < 1.4f) break;
+        way[ways++] = from + widest * part;
+    }
+    for (int i = 0; i < ways; i++) if (i != 2) { l->bed_c[l->beds] = cosf(way[i]); l->bed_s[l->beds] = sinf(way[i]); l->beds++; }
     return g;
 }
 dry_land plan_land(u64 seed) { return region_of(seed, MAP_DRY).d; }
@@ -196,10 +212,12 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     /* The lake, 1 at its shore, and the plain around it: low, 1 to 6 m above the water */
     const vf lx = x - VF(l->lake_x), lz = z - VF(l->lake_z), la = lx * VF(l->lake_c) + lz * VF(l->lake_s), lb = lz * VF(l->lake_c) - lx * VF(l->lake_s);
     const vf d = _mm256_sqrt_ps(la * la * VF(1 / (l->lake_k * l->lake_k)) + lb * lb * VF(l->lake_k * l->lake_k)) * VF(1 / l->lake_r) * (VF(1) + VF(0.2f) * vnoise(x * VF(1 / 90.f), z * VF(1 / 90.f), s + 91));
-    const vf rise = vsmooth(0, 420, _mm256_sqrt_ps(lx * lx + lz * lz) - VF(l->plain) * (VF(1) + VF(0.26f) * vnoise(x * VF(1 / 640.f), z * VF(1 / 640.f), s + 92) + VF(0.09f) * vnoise(x * VF(1 / 200.f), z * VF(1 / 200.f), s + 93)));
+    const vf far_ = _mm256_sqrt_ps(lx * lx + lz * lz);
+    const vf rise = vsmooth(0, 420, far_ - VF(l->plain) * (VF(1) + VF(0.26f) * vnoise(x * VF(1 / 640.f), z * VF(1 / 640.f), s + 92) + VF(0.09f) * vnoise(x * VF(1 / 200.f), z * VF(1 / 200.f), s + 93)));
     const vf low = VF(1.5f) + VF(4) * vsmooth(-0.7f, 0.7f, vfbm(qx, qz, 520, 2, s + 30)) + VF(0.5f) * vnoise(x * VF(1 / 110.f), z * VF(1 / 110.f), s + 31);
-    /* Beyond it the land rises to 15 to 40 m */
-    const vf mid = VF(17) + VF(19) * vsmooth(-0.8f, 0.8f, vfbm(qx, qz, 900, 2, s + 32)) + VF(4) * vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 300, 3, s + 24);
+    /* Beyond it the land rises to 15 to 40 m, and a little more the further from the lake: water finds its way there */
+    const vf mid = VF(14) + VF(16) * vsmooth(-0.8f, 0.8f, vfbm(qx, qz, 900, 2, s + 32)) + VF(4) * vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 300, 3, s + 24)
+                 + VF(0.007f) * _mm256_max_ps(far_ - VF(l->plain), VF(0));
     /* The range: a long back with crests on it */
     const vf hx = x + wx * VF(0.25f) - VF(l->hill_x), hz = z + wz * VF(0.25f) - VF(l->hill_z);
     const vf along = (hx * VF(l->hill_c) + hz * VF(l->hill_s)) * VF(1 / l->hill_len), across = (hz * VF(l->hill_c) - hx * VF(l->hill_s)) * VF(1 / 430.f);
@@ -369,11 +387,22 @@ static span stroke(strokes *s, const path_point *p, int count, float reach) {
 static void stroke_clear(strokes *s, span q) { for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) s->near[z * TERRAIN_N + x] = 1e9f; }
 
 static void carve_rivers(terrain *t, const world_plan *p, strokes *s, u8 *wet) {
+    const int dry = t->map == MAP_DRY; const float reach = dry ? 80 : 46;
     for (int r = 0; r < p->rivers; r++) {
-        const span q = stroke(s, p->river_points[r], p->river_count[r], 46);
+        const span q = stroke(s, p->river_points[r], p->river_count[r], reach);
         for (int z = q.z0; z <= q.z1; z++) for (int x = q.x0; x <= q.x1; x++) {
             const int c = z * TERRAIN_N + x; const float d = s->near[c];
-            if (d > 46) continue;
+            if (d > reach) continue;
+            if (dry) {
+                /* A bed of the dry country lies in a shallow valley: a low bank, then sides that rise gently. The valley
+                 * knows nothing of the pools in the bed, and takes less and less from the land the further out. */
+                const float v = s->value[c], bank = lerpf(v, maxf(v, 0.4f), smoothf(2, 16, d)) + 0.5f * smoothf(0, 5, d) + 0.14f * minf(d, 10) + 0.06f * maxf(d - 10, 0);
+                /* Sharp in the bed itself: two beds side by side must not dig each other under the water */
+                const float h = t->height[c], k = 0.2f + 1.3f * smoothf(2, 14, d), f = clampf(0.5f + 0.5f * (h - bank) / k, 0, 1);
+                t->height[c] = maxf(lerpf(h, bank, f) - k * f * (1 - f), h - 10 * (1 - smoothf(25, reach, d)));
+                wet[c] = (u8)maxf(wet[c], 255 * (1 - smoothf(1, 9, d)) * f);
+                continue;
+            }
             const float bank = s->value[c] + d * 0.16f + d * d * 0.012f + 0.5f * smoothf(0, 5, d);
             const float h = t->height[c], k = 1.5f, f = clampf(0.5f + 0.5f * (h - bank) / k, 0, 1);
             t->height[c] = lerpf(h, bank, f) - k * f * (1 - f) * 0.5f;       /* smooth minimum */
@@ -400,11 +429,12 @@ static void dig_pans(terrain *t, const world_plan *p) {
         }
     }
 }
-/* How green the dry country is: 255 at open water, 0 from 70 m away. A dry bed keeps a narrow fringe. `far_` is scratch. */
+/* How near water is in the dry country: 255 at open water, 0 from 72 m away. A dry bed counts as water 44 m away, for a
+ * narrow fringe of green. `far_` is scratch. */
 static u8 *moisture(const terrain *t, float *far_, const u8 *wet) {
     const size_t cells = (size_t)TERRAIN_N * TERRAIN_N; u8 *out = malloc(cells);
     if (!out) die("terrain: out of memory");
-    for (size_t i = 0; i < cells; i++) far_[i] = t->height[i] < -0.05f ? 0 : wet[i] > 150 ? 38 : 1e9f;
+    for (size_t i = 0; i < cells; i++) far_[i] = t->height[i] < -0.05f ? 0 : wet[i] > 150 ? 44 : 1e9f;
     const float side = TERRAIN_STEP, across = TERRAIN_STEP * 1.41421356f;
     for (int z = 0; z < TERRAIN_N; z++) for (int x = 0; x < TERRAIN_N; x++) {
         float *d = far_ + z * TERRAIN_N + x;
@@ -416,7 +446,7 @@ static u8 *moisture(const terrain *t, float *far_, const u8 *wet) {
         if (x < TERRAIN_N - 1) *d = minf(*d, d[1] + side);
         if (z < TERRAIN_N - 1) { *d = minf(*d, d[TERRAIN_N] + side); if (x < TERRAIN_N - 1) *d = minf(*d, d[TERRAIN_N + 1] + across); if (x) *d = minf(*d, d[TERRAIN_N - 1] + across); }
     }
-    for (size_t i = 0; i < cells; i++) out[i] = (u8)(255 * (1 - smoothf(4, 72, far_[i])));
+    for (size_t i = 0; i < cells; i++) out[i] = (u8)(255 * (1 - clampf(far_[i] / 72, 0, 1)));
     return out;
 }
 
@@ -587,7 +617,7 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, const u8 *green, u3
                 const vf flat = vsmooth(-0.3f, 0.4f, n3 + n1 * VF(0.3f));
                 const vf tuft = vsmooth(-0.15f, 0.45f, n1 * VF(0.8f) + n2 * VF(0.3f) + n3 * VF(0.3f)) * plain * VF(1.9f) + vsmooth(0.3f, 0.75f, n1 * VF(0.8f) + n3 * VF(0.6f)) * (land[ZONE_BETWEEN] + land[ZONE_MESA]) * VF(0.5f);
                 g[GROUND_GRASS] += belt * VF(1.6f) + bare * tuft;
-                g[GROUND_MUD] += vsmooth(0.8f, 0.95f, ms) * (VF(1) - vsmooth(1.5f, 3.5f, VF(0) - h)) * VF(1.7f);
+                g[GROUND_MUD] += vsmooth(0.88f, 0.96f, ms + n2 * VF(0.02f)) * (VF(1) - vsmooth(1.5f, 3.5f, VF(0) - h)) * VF(2.2f);
                 g[GROUND_DUST] += bare * (VF(0.4f) + flat * VF(0.6f) + patch * VF(0.3f)) * (VF(1) - dune);
                 g[GROUND_SAND] += bare * ((VF(0.95f) - flat * VF(0.7f) - patch * VF(0.2f)) * (VF(1) - hill * VF(0.7f)) + dune * VF(1.6f)) + (VF(1) - dry) * VF(0.8f);
                 g[GROUND_ROCK] += bare * (vsmooth(0.3f, 0.65f, sl) * VF(1.2f) + hill * (VF(0.6f) + patch2 * VF(0.5f)) + land[ZONE_MESA] * vsmooth(44, 52, h) * VF(0.7f));

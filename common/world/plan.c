@@ -147,57 +147,116 @@ static void rivers(world_plan *p, u32 seed) {
 
 /* ---- the dry country: beds that run dry, and waterholes ---- */
 static inline float rand_of(u32 seed, int n) { return (float)(hash_u32(seed + 7919u * (u32)n) >> 8) * (1 / 16777216.f); }
-/* Up to four wadis: each begins where most water comes together on the plain, away from the others, runs down into the
- * lake or into another bed, and is followed up to where it starts. Where one comes to the lake it holds water for
- * 150 to 300 m. Above that its sandy floor lies a little over the water plane as far as the land lets it, and dips
- * under it for a pool every 300 to 500 m. */
-static void wadis(world_plan *p, u32 seed) {
-    const dry_land *l = &p->land;
-    int *up = malloc(sizeof(int) * PLAN_CELLS), *line = malloc(sizeof(int) * (PLAN_RIVER_POINTS + 1024)), tail[1024];
-    float *floor_ = malloc(sizeof(float) * PLAN_CELLS);             /* the bed that runs through a cell */
-    for (int c = 0; c < PLAN_CELLS; c++) up[c] = -1, floor_[c] = 1e9f;
-    for (int i = 0; i < PLAN_CELLS; i++) { const int c = p->order[i], d = p->down[c]; if (d >= 0 && (up[d] < 0 || p->area[c] > p->area[up[d]])) up[d] = c; }
-    for (int r = 0; r < PLAN_MAX_RIVERS; r++) {
-        float best = 250; int from = -1;
-        for (int c = 0; c < PLAN_CELLS; c++) {
-            if (p->sea[c] || p->down[c] < 0 || p->area[c] <= best || hypotf(pos_x(c) - l->lake_x, pos_z(c) - l->lake_z) > l->plain) continue;
-            int apart = 1;
-            for (int k = 0; k < r && apart; k++) for (int i = 0; i < p->river_count[k] && apart; i += 3) apart = hypotf(pos_x(c) - p->river_points[k][i].x, pos_z(c) - p->river_points[k][i].z) > 320;
-            if (apart) { best = p->area[c]; from = c; }
+static float river_distance(const world_plan *p, float x, float z);
+/* The cheapest way from the cell `head` down to one of the `source` cells: fairly straight, by low ground, uphill all the
+ * way when walked from below, around what is steep and around the beds there are (floor_). Its cells from the source up. */
+static int route(const world_plan *p, heap *h, float *cost, int *from, const u8 *source, const float *floor_, int head, u32 seed, int *line, int max) {
+    h->n = 0;
+    for (int c = 0; c < PLAN_CELLS; c++) { cost[c] = 1e9f; from[c] = -1; if (source[c]) { cost[c] = 0; push(h, 0, c); } }
+    while (h->n) {
+        const item e = pop(h); const int c = e.cell;
+        if (e.key > cost[c]) continue;
+        if (c == head) break;
+        if (!inner(c)) continue;
+        for (int k = 0; k < 8; k++) {
+            const int o = c + near8[k];
+            if (source[o] || floor_[o] < 1e8f || rim(p, o)) continue;
+            const float rise = p->h[o] - p->h[c], grade = rise / (PLAN_STEP * len8[k]) * (1 / 0.3f);
+            int beside = 0;         /* not along another bed */
+            for (int j = 0; j < 8 && !beside; j++) beside = (floor_[o + near8[j] * 2] < 1e8f && !source[o + near8[j] * 2]) || (floor_[o + near8[j] * 4] < 1e8f && !source[o + near8[j] * 4]);
+            /* It wanders: over even ground the cheapest way is a ruler's line */
+            const float wander = clampf(1 + 1.4f * noise2(pos_x(o) / 260, pos_z(o) / 260, seed + 5) + 0.7f * noise2(pos_x(o) / 90, pos_z(o) / 90, seed + 6), 0.3f, 3);
+            const float to = e.key + len8[k] * (wander + 0.02f * maxf(p->h[o], 0) + grade * grade + (p->zone[o] == ZONE_DUNES ? 2 : 0) + (p->zone[o] == ZONE_SPARE ? 3 : 0) + (beside ? 4 : 0))
+                           + maxf(-rise, 0) * 2.5f + (p->h[o] < 0.3f ? 40 : 0);
+            if (to < cost[o] && h->n < PLAN_CELLS * 8 - 1) { cost[o] = to; from[o] = c; push(h, to, o); }
         }
-        if (from < 0) break;
-        int m = 0, count = 0, joins = 0;
-        for (int c = p->down[from], in = 0; c >= 0 && m < (int)COUNT(tail); c = p->down[c]) {
-            tail[m++] = c;
-            if (floor_[c] < 1e8f) { joins = 1; break; }
-            if (p->sea[c] && ++in == 3) break;
-        }
-        while (m) line[count++] = tail[--m];
-        for (int c = from; c >= 0 && count < PLAN_RIVER_POINTS && p->area[c] > 200; c = up[c]) line[count++] = c;
-        path_point *v = p->river_points[r]; int n = 0, pool = 0, pools = 0;
-        const float wet = joins ? 0 : 150 + 150 * rand_of(seed, r * 64);
-        float far_ = 0, bed = 0.45f, next = wet + 240 + 160 * rand_of(seed, r * 64 + 1);
-        for (int i = 0; i < count; i++) {
-            const int c = line[i]; const float land = p->h[c];
-            /* It winds: water on the plan's grid runs dead straight down an even slope */
-            const float x = pos_x(c) + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 2);
-            const float z = pos_z(c) + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed + 1) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 3);
-            float w = clampf(0.1f * sqrtf(p->area[c]), 3, 9), y = -1.3f;
-            if (!i && joins) { v[n++] = (path_point){ x, z, 3, floor_[c] }; bed = maxf(bed, minf(floor_[c], 1.4f)); continue; }
-            if (p->sea[c]) { v[n++] = (path_point){ x, z, 7, floor_[c] = -1.6f }; continue; }
-            if (n) far_ += hypotf(x - v[n - 1].x, z - v[n - 1].z);
-            if (far_ >= wet) {
-                bed = maxf(bed, maxf(minf(0.45f + (far_ - wet) * 0.0007f, 1.4f), land - 6));
-                y = maxf(minf(bed, land - 0.9f), 0.35f);                        /* down into a hollow with the ground */
-                if (far_ >= next && bed < 1.5f && land < 7) { pool = 2; next = far_ + 300 + 200 * rand_of(seed, r * 64 + 2 + ++pools); }
-                if (pool) { pool--; y = -1.7f; w = maxf(w, 5) * 1.6f; }
-            }
-            v[n++] = (path_point){ x, z, w, floor_[c] = y };
-        }
-        smooth_line(v, n, 3);
-        p->river_count[r] = n; p->rivers = r + 1;
     }
-    free(up); free(line); free(floor_);
+    int n = 0;
+    if (from[head] < 0) return 0;
+    for (int c = head; c >= 0 && n < max; c = from[c]) line[n++] = c;
+    for (int i = 0; i < n / 2; i++) { const int c = line[i]; line[i] = line[n - 1 - i]; line[n - 1 - i] = c; }
+    return n;
+}
+/* The lowest dry cell near a place that no bed has taken: where a bed begins */
+static int head_at(const world_plan *p, const float *floor_, float x, float z) {
+    const int cx = clampi((int)((x + WORLD_HALF) / PLAN_STEP + 0.5f), 30, PLAN_N - 31), cz = clampi((int)((z + WORLD_HALF) / PLAN_STEP + 0.5f), 30, PLAN_N - 31);
+    int best = -1;
+    for (int j = -5; j <= 5; j++) for (int i = -5; i <= 5; i++) { const int c = (cz + j) * PLAN_N + cx + i; if (p->h[c] > 1 && floor_[c] > 1e8f && !p->sea[c] && (best < 0 || p->h[c] < p->h[best])) best = c; }
+    return best;
+}
+/* A bed along `line`, from the lake or from the bed it joins up to its head. Where it comes to the lake it holds water for
+ * 150 to 300 m. Above that its sandy floor lies a little over the water plane as long as the land is low, and dips under
+ * it for a pool every 300 to 500 m. Higher up it lies a few metres under the land, never deeper than further down, and
+ * comes up to the land at its head. at_x, at_z: where the bed that runs through a cell has its point. */
+static void lay_bed(world_plan *p, const int *line, int count, float *floor_, float *at_x, float *at_z, u32 seed, int joins, float wide, float narrow) {
+    const int r = p->rivers; path_point *v = p->river_points[r]; int n = 0, pool = 0, pools = 0, cell[PLAN_RIVER_POINTS];
+    const float wet = joins ? 0 : 150 + 150 * rand_of(seed, r * 64);
+    float far_ = 0, top = 0.35f, next = wet + 240 + 160 * rand_of(seed, r * 64 + 1);
+    for (int i = 0; i < count && n < PLAN_RIVER_POINTS; i++) {
+        const int c = line[i]; const float land = p->h[c];
+        if (!i && joins) { cell[n] = -1; v[n++] = (path_point){ at_x[c], at_z[c], 3, floor_[c] }; top = maxf(top, floor_[c]); continue; }
+        /* The corners of a way on the plan's grid rounded off, and then it winds */
+        const int wide_ = mini(mini(i, count - 1 - i), 7); float x = 0, z = 0, sum = 0;
+        for (int k = -wide_; k <= wide_; k++) { const float f = (float)(wide_ + 1 - abs(k)); x += f * pos_x(line[i + k]); z += f * pos_z(line[i + k]); sum += f; }
+        x = x / sum + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 2);
+        z = z / sum + 9 * noise2(pos_x(c) / 90, pos_z(c) / 90, seed + 1) + 26 * noise2(pos_x(c) / 230, pos_z(c) / 230, seed + 3);
+        float w = lerpf(wide, narrow, (float)i / (float)count), y = -1.3f;
+        cell[n] = c;
+        if (p->sea[c]) { v[n++] = (path_point){ x, z, 7, floor_[c] = -1.6f }; continue; }
+        if (n) far_ += hypotf(x - v[n - 1].x, z - v[n - 1].z);
+        if (far_ >= wet) {
+            const float want = maxf(minf(0.45f + (far_ - wet) * 0.0007f, 1.4f), land - 6 + 2.5f * smoothf(8, 20, land));
+            y = maxf(minf(maxf(want, top), land - 0.5f), 0.35f); top = maxf(top, y);       /* down into a hollow with the ground */
+            y = maxf(y, lerpf(y, land - 0.3f, smoothf((float)count - 10, (float)count - 1, (float)i)));
+            if (far_ >= next && want < 1.5f && land < 7) { pool = 2; next = far_ + 300 + 200 * rand_of(seed, r * 64 + 2 + ++pools); }
+            if (pool) { pool--; y = -1.7f; w = maxf(w, 5) * 1.6f; }
+        }
+        v[n++] = (path_point){ x, z, w, floor_[c] = y };
+    }
+    smooth_line(v, n, 3);
+    for (int i = 0; i < n; i++) if (cell[i] >= 0) { at_x[cell[i]] = v[i].x; at_z[cell[i]] = v[i].z; }
+    p->river_count[r] = n; p->rivers = r + 1;
+}
+/* Wadis, laid out from chosen heads: three to five main beds, each from its side down to the lake (dry_land), and one to
+ * three side arms to each that come in from further up at a narrow angle, as water does. */
+static void wadis(world_plan *p, heap *h, u32 seed) {
+    const dry_land *l = &p->land;
+    float *cost = malloc(sizeof(float) * PLAN_CELLS * 4), *floor_ = cost + PLAN_CELLS, *at_x = floor_ + PLAN_CELLS, *at_z = at_x + PLAN_CELLS;   /* floor_: the bed that runs through a cell */
+    int *from = malloc(sizeof(int) * PLAN_CELLS), line[PLAN_RIVER_POINTS], trunk[PLAN_RIVER_POINTS];
+    u8 *source = malloc(PLAN_CELLS);
+    for (int c = 0; c < PLAN_CELLS; c++) floor_[c] = 1e9f;
+    for (int k = 0; k < l->beds && p->rivers < PLAN_MAX_RIVERS; k++) {
+        float far_ = k == 0 ? hypotf(l->hill_x - l->lake_x, l->hill_z - l->lake_z) - 90 : k == 1 ? hypotf(l->mesa_x - l->lake_x, l->mesa_z - l->lake_z) : 1150 + 350 * rand_of(seed, 900 + k);
+        far_ = maxf(far_, l->plain * 1.3f);
+        while (far_ > 500 && maxf(fabsf(l->lake_x + l->bed_c[k] * far_), fabsf(l->lake_z + l->bed_s[k] * far_)) > WORLD_HALF - 450) far_ -= 40;
+        const int head = head_at(p, floor_, l->lake_x + l->bed_c[k] * far_, l->lake_z + l->bed_s[k] * far_);
+        if (head < 0) continue;
+        memcpy(source, p->sea, PLAN_CELLS);
+        const int count = route(p, h, cost, from, source, floor_, head, seed, trunk, PLAN_RIVER_POINTS);
+        if (count < 20) continue;
+        lay_bed(p, trunk, count, floor_, at_x, at_z, seed, 0, 7, 3.5f);
+        int dry = 0; while (dry < count && floor_[trunk[dry]] < 0.3f) dry++;
+        const int arms = 1 + (int)(rand_of(seed, 940 + k) * 2.999f);
+        for (int a = 0; a < arms && p->rivers < PLAN_MAX_RIVERS && count - dry > 18; a++) {
+            /* It joins at q, and begins further up and off to one side */
+            const int q = dry + 3 + (int)((float)(count - dry - 16) * ((float)a + 0.8f * rand_of(seed, 960 + k * 8 + a)) / (float)arms);
+            const float tx = pos_x(trunk[mini(q + 5, count - 1)]) - pos_x(trunk[q - 3]), tz = pos_z(trunk[mini(q + 5, count - 1)]) - pos_z(trunk[q - 3]), len = maxf(hypotf(tx, tz), 1);
+            for (int tries = 0; tries < 2; tries++) {
+                const float turn = ((a + k + tries) & 1 ? 1.f : -1.f) * (0.55f + 0.45f * rand_of(seed, 1000 + k * 8 + a)), reach = 450 + 350 * rand_of(seed, 1100 + k * 8 + a);
+                const float x = clampf(pos_x(trunk[q]) + (tx * cosf(turn) - tz * sinf(turn)) / len * reach, 450 - WORLD_HALF, WORLD_HALF - 450);
+                const float z = clampf(pos_z(trunk[q]) + (tx * sinf(turn) + tz * cosf(turn)) / len * reach, 450 - WORLD_HALF, WORLD_HALF - 450);
+                const int arm = river_distance(p, x, z) < 220 ? -1 : head_at(p, floor_, x, z);
+                if (arm < 0) continue;
+                memset(source, 0, PLAN_CELLS);
+                for (int i = q - 1; i <= q + 1; i++) source[trunk[i]] = floor_[trunk[i]] > 0.3f && floor_[trunk[i]] < 1e8f;
+                const int more = route(p, h, cost, from, source, floor_, arm, seed, line, PLAN_RIVER_POINTS);
+                if (more < 12) continue;
+                lay_bed(p, line, more, floor_, at_x, at_z, seed, 1, 4.5f, 2.5f);
+                break;
+            }
+        }
+    }
+    free(cost); free(from); free(source);
 }
 static float river_distance(const world_plan *p, float x, float z);
 static float water_distance(const world_plan *p, float x, float z);
@@ -419,7 +478,7 @@ static void build_roads(world_plan *p, heap *h) {
     /* The dry country: no road through the lake or a waterhole. And where every way is as flat as the next, a road
      * would run dead straight: ground that looks firmer here and softer there makes it wander */
     if (p->map == MAP_DRY) for (int c = 0; c < PLAN_CELLS; c++) {
-        enter[c] *= maxf(1 + 0.6f * noise2(pos_x(c) / 240, pos_z(c) / 240, (u32)p->seed + 77) + 0.3f * noise2(pos_x(c) / 80, pos_z(c) / 80, (u32)p->seed + 78), 0.35f);
+        enter[c] *= clampf(1 + 1.5f * noise2(pos_x(c) / 240, pos_z(c) / 240, (u32)p->seed + 77) + 0.8f * noise2(pos_x(c) / 80, pos_z(c) / 80, (u32)p->seed + 78), 0.35f, 3);
         if (p->h[c] < 0.3f) enter[c] += 200;
         for (int i = 0; i < p->pan_count; i++) if (hypotf(pos_x(c) - p->pans[i].x, pos_z(c) - p->pans[i].z) < p->pans[i].w + 45) enter[c] += 60;
     }
@@ -467,7 +526,7 @@ world_plan *plan_create(u64 seed, world_map map) {
     for (int c = 0; c < PLAN_CELLS; c++) rough[c] = clampf(0.5f + 0.7f * noise2(pos_x(c) / 60, pos_z(c) / 60, s), 0, 1);
     if (map == MAP_DRY) {      /* nothing here is worn down on the plan: its shapes are finer than the plan's cells */
         drain(p, &h, filled);
-        wadis(p, s + 9);
+        wadis(p, &h, s + 9);
         pans(p, &r);
     } else {
         erode(p, &h, filled, rough, 9);

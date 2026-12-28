@@ -65,13 +65,15 @@ static void put(u8 *img, int n, float span, float x, float z, int size, u32 rgb)
         u8 *o = img + ((pz + j) * n + px + i) * 3; o[0] = (u8)(rgb >> 16); o[1] = (u8)(rgb >> 8); o[2] = (u8)rgb; }
 }
 static const u32 poi_rgb[POI_KIND_COUNT] = { 0xffffff, 0x00e0ff, 0x4060ff, 0xffa000, 0x303030, 0xa000c0, 0xff3030, 0xff80c0, 0xffff00, 0x00c000 };
-/* kind 0: heights in colours of an atlas. 1: the ground as painted. 2: the same paler, with roads, beds, waterholes and places */
+/* kind 0: heights in colours of an atlas. 1: the ground as painted. 2: the same paler, with roads, beds, waterholes and places.
+ * 3: 900 m around the start as painted, with every tree and bush that stands there */
 static void picture(const terrain *t, const world_plan *p, const u8 *home, u64 seed, int kind) {
     static const float ground_rgb[GROUND_COUNT][3] = { { 222, 200, 140 }, { 186, 142, 98 }, { 104, 142, 62 }, { 70, 96, 50 }, { 128, 122, 116 }, { 240, 245, 250 }, { 92, 76, 54 }, { 60, 60, 66 } };
     static const float steps[][4] = { { 0, 150, 178, 110 }, { 6, 205, 196, 130 }, { 16, 214, 178, 112 }, { 40, 190, 136, 88 }, { 70, 150, 100, 72 }, { 110, 136, 124, 116 }, { 180, 236, 236, 236 } };
-    enum { N = 1024 }; u8 *img = malloc(N * N * 3); const float span = 2 * WORLD_HALF; const vec3 light = v3_norm(v3(-1, 1.1f, -1));
+    enum { N = 1024 }; u8 *img = malloc(N * N * 3); const float span = kind == 3 ? 900 : 2 * WORLD_HALF; const vec3 light = v3_norm(v3(-1, 1.1f, -1));
+    const float mx = kind == 3 ? p->pois[0].pos.x : 0, mz = kind == 3 ? p->pois[0].pos.z : 0;
     for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
-        const float wx = ((float)x + 0.5f) * span / N - WORLD_HALF, wz = ((float)y + 0.5f) * span / N - WORLD_HALF, h = terrain_height(t, wx, wz); float c[3] = { 0 };
+        const float wx = ((float)x + 0.5f) * span / N - span / 2 + mx, wz = ((float)y + 0.5f) * span / N - span / 2 + mz, h = terrain_height(t, wx, wz); float c[3] = { 0 };
         const u32 s = t->splat[sample_at(wx, wz)];
         if (kind) { for (int k = 0; k < 3; k++) for (int i = 0; i < GROUND_COUNT; i++) c[k] += (float)(s >> 4 * i & 15) / 15 * ground_rgb[i][k]; }
         else { int i = 0; while (i < (int)COUNT(steps) - 2 && h > steps[i + 1][0]) i++;
@@ -80,6 +82,11 @@ static void picture(const terrain *t, const world_plan *p, const u8 *home, u64 s
         static const float water[3] = { 30, 90, 190 };
         for (int k = 0; k < 3; k++) { float v = lerpf(c[k] * shade, water[k], wet); if (kind == 2) v = v * 0.6f + 100; img[(y * N + x) * 3 + k] = (u8)clampf(v, 0, 255); }
         if (kind == 2 && (s >> 28) > 5) put(img, N, span, wx, wz, 0, 0x402010);
+    }
+    if (kind == 3) {
+        static _Thread_local decor list[512];
+        for (float z0 = floorf((mz - span / 2) / DECOR_CELL) * DECOR_CELL; z0 < mz + span / 2; z0 += DECOR_CELL) for (float x0 = floorf((mx - span / 2) / DECOR_CELL) * DECOR_CELL; x0 < mx + span / 2; x0 += DECOR_CELL)
+            for (int set = 0; set < 3; set++) { const int n = world_decor(t, x0, z0, DECOR_CELL, set, list, COUNT(list)); for (int i = 0; i < n; i++) put(img, N, span, list[i].pos.x - mx, list[i].pos.z - mz, set == DECOR_SMALL ? 0 : 1, set == DECOR_TREES ? 0x103008 : set == DECOR_TALL ? 0x3a6a20 : list[i].kind == DECOR_STONES ? 0x707070 : 0x5a8030); }
     }
     if (kind == 2) {
         for (int i = 0; i < WALK_N * WALK_N; i++) if (!home[i] && i % WALK_N > 5 && i / WALK_N > 5 && i % WALK_N < WALK_N - 6 && i / WALK_N < WALK_N - 6) put(img, N, span, (float)(i % WALK_N) * 4 - WORLD_HALF, (float)(i / WALK_N) * 4 - WORLD_HALF, 0, 0xff00ff);    /* pits */
@@ -93,7 +100,7 @@ static void picture(const terrain *t, const world_plan *p, const u8 *home, u64 s
             put(img, N, span, o->pos.x + o->radius * cosf(a), o->pos.z + o->radius * sinf(a), 1, 0x000000); put(img, N, span, o->pos.x, o->pos.z, 4, poi_rgb[o->kind]);
         }
     }
-    char name[600]; snprintf(name, sizeof name, "%s/dry_%llu_%s.ppm", pictures, (unsigned long long)seed, kind == 0 ? "height" : kind == 1 ? "ground" : "places");
+    char name[600]; snprintf(name, sizeof name, "%s/dry_%llu_%s.ppm", pictures, (unsigned long long)seed, kind == 0 ? "height" : kind == 1 ? "ground" : kind == 2 ? "places" : "start");
     FILE *f = fopen(name, "wb"); if (f) { fprintf(f, "P6 %d %d 255\n", N, N); fwrite(img, 3, N * N, f); fclose(f); } else printf("cannot write %s\n", name);
     free(img);
 }
@@ -181,10 +188,10 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
             for (int q = 0; q < p->rivers && !beside; q++) for (int k = 0; k < p->river_count[q] && !beside; k++) { const path_point *o = p->river_points[q] + k; beside = o->y < 0 && hypotf(o->x - v->x, o->z - v->z) < 45; }
             if (!beside) CHECK(terrain_height(t, v->x, v->z) > 0.1f, "seed %llu: the dry bed at %.0f %.0f is under water", id, v->x, v->z);
         }
-        CHECK(all > 350, "seed %llu, bed %d: %.0f m long, %.0f m wet, %.0f m dry and low", id, r, all, wet, dry);
+        CHECK(all > 140, "seed %llu, bed %d: %.0f m long, %.0f m wet, %.0f m dry and low", id, r, all, wet, dry);
         wet_all += wet; dry_all += dry;
     }
-    CHECK(wet_all > 150 && wet_all < 1800 && dry_all > wet_all, "seed %llu: %.0f m of bed hold water, %.0f m are dry and low", id, wet_all, dry_all);
+    CHECK(wet_all > 150 && wet_all < 3000 && dry_all > wet_all, "seed %llu: %.0f m of bed hold water, %.0f m are dry and low", id, wet_all, dry_all);
     /* What lies in a bed that holds water is a pool, or a piece of a wet reach behind a ford */
     for (int r = 0; r < p->rivers; r++) for (int i = 0; i < p->river_count[r]; i++) {
         const path_point *v = p->river_points[r] + i;
@@ -193,7 +200,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     for (int i = 0; i < count; i++) { const water *w = waters + i; strays += !w->kind && w->samples > 2; pools += w->kind == 2; big += w->samples >= 25; }
     for (int i = 0; i < CELLS && strays; i++) if (label[i] >= 0 && !waters[label[i]].kind && waters[label[i]].samples > 2) { printf("seed %llu: a stray water of %d samples at %.0f %.0f\n", id, waters[label[i]].samples, (float)(i % TERRAIN_N) * 2 - WORLD_HALF, (float)(i / TERRAIN_N) * 2 - WORLD_HALF); waters[label[i]].kind = 4; }
     const float lake_ha = lake >= 0 ? (float)waters[lake].samples * 4 / 10000 : 0;
-    CHECK(p->rivers >= 3 && wet_beds >= 1 && pans >= 6 && big >= 12 && !strays, "seed %llu: %d beds, %d waterholes, %d pools, %d waters of 100 m2 and more, %d strays", id, p->rivers, pans, pools, big, strays);
+    CHECK(p->rivers >= 5 && wet_beds >= 3 && pans >= 6 && big >= 12 && !strays, "seed %llu: %d beds, %d waterholes, %d pools, %d waters of 100 m2 and more, %d strays", id, p->rivers, pans, pools, big, strays);
     CHECK(lake_ha > 3 && lake_ha < 14, "seed %llu: the lake with its wet beds has %.1f ha", id, lake_ha);
 
     /* Water within 400 m on the plain; grass is where water is, or was */
@@ -258,7 +265,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
           "seed %llu: from the start the nearest water is %.0f m away, level ground for a house: %d", id, drink, level);
     printf("dry seed %2llu: %4.0f ms, lake %4.1f ha, %d beds, %2d pools, %2d waterholes, %2d waters, low %4.1f %%, hills %5.1f m, mesa tops %4.1f ha, grass %4.1f %% (%2.0f %% by water), furthest water on the plain %3.0f m, %d places, %d pits\n",
            id, took, lake_ha, p->rivers, pools, pans, big, plain, hill, (float)tops * 4 / 10000, grass, near, furthest, n, pits);
-    if (pictures && (seed == 1 || seed == 3 || seed == 7)) for (int k = 0; k < 3; k++) picture(t, p, home, seed, k);
+    if (pictures && (seed == 1 || seed == 3 || seed == 7)) for (int k = 0; k < 4; k++) picture(t, p, home, seed, k);
     free(seen); free(home); free(label); free(stack); free(waters); free(mark); free(beds); free(to_water); free(to_bed); free(p);
 }
 
