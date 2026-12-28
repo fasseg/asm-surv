@@ -33,12 +33,14 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 | `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.55 MB | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
 
 ```
-curl -O ftp://lallafa.objecthunter.net/alpha-0.1/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/PKGBUILD
 makepkg -si        # downloads both packages, checks them against these hashes, installs them
 ```
 
-FTP is not encrypted: trust a download only when its hash is the one on this page. `makepkg` checks that by itself;
-by hand it is `sha256sum asm-surv-*.pkg.tar.zst`, then `sudo pacman -U` with the files.
+FTP is not encrypted: trust a download only when its hash is the one on this page. Take the `PKGBUILD` from here as
+above, not from the FTP server, because it is the file that holds the hashes and says what gets installed; then
+`makepkg` does the check by itself. By hand it is `sha256sum asm-surv-*.pkg.tar.zst`, then `sudo pacman -U` with the
+files.
 
 ## Pictures
 

@@ -34,10 +34,11 @@ world for friends, and the server needs neither the game nor a graphics card.
 ## Install
 
 **Both packages with the PKGBUILD.** It downloads them, checks their hashes and installs them as `asm-surv-bin` and
-`asm-surv-server-bin`:
+`asm-surv-server-bin`. Take it from the project on GitHub, which comes over an encrypted connection; the copy in
+this folder is the same file, but FTP cannot prove that, and the PKGBUILD is what holds the hashes:
 
 ```
-curl -O ftp://lallafa.objecthunter.net/alpha-0.1/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/PKGBUILD
 makepkg -si
 ```
 
@@ -64,7 +65,8 @@ hashes stand in the README of the project on GitHub, which comes over an encrypt
 sha256sum asm-surv-0.3.0-1-x86_64.pkg.tar.zst asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst
 ```
 
-The `PKGBUILD` holds the two hashes as well, and `makepkg` refuses a download that does not match them.
+The `PKGBUILD` holds the two hashes as well, and `makepkg` refuses a download that does not match them. That only
+helps when the `PKGBUILD` itself came from GitHub.
 
 ## Play
 
