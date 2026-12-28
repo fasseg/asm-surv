@@ -260,26 +260,83 @@ static void wadis(world_plan *p, heap *h, u32 seed) {
 }
 static float river_distance(const world_plan *p, float x, float z);
 static float water_distance(const world_plan *p, float x, float z);
-/* Waterholes on the plain, away from the lake, the wadis and each other: where water is furthest, there first. */
-static void pans(world_plan *p, rng *r) {
+/* Metres to the nearest cell that holds 0, along the grid and its diagonals */
+static void spread_plan(float *d) {
+    const float side = PLAN_STEP, across = PLAN_STEP * 1.41421356f;
+    for (int z = 0; z < PLAN_N; z++) for (int x = 0; x < PLAN_N; x++) {
+        float *o = d + z * PLAN_N + x;
+        if (x) *o = minf(*o, o[-1] + side);
+        if (z) { *o = minf(*o, o[-PLAN_N] + side); if (x) *o = minf(*o, o[-PLAN_N - 1] + across); if (x < PLAN_N - 1) *o = minf(*o, o[-PLAN_N + 1] + across); }
+    }
+    for (int z = PLAN_N - 1; z >= 0; z--) for (int x = PLAN_N - 1; x >= 0; x--) {
+        float *o = d + z * PLAN_N + x;
+        if (x < PLAN_N - 1) *o = minf(*o, o[1] + side);
+        if (z < PLAN_N - 1) { *o = minf(*o, o[PLAN_N] + side); if (x < PLAN_N - 1) *o = minf(*o, o[PLAN_N + 1] + across); if (x) *o = minf(*o, o[PLAN_N - 1] + across); }
+    }
+}
+static int cell_xz(float x, float z) { return clampi((int)((z + WORLD_HALF) / PLAN_STEP + 0.5f), 0, PLAN_N - 1) * PLAN_N + clampi((int)((x + WORLD_HALF) / PLAN_STEP + 0.5f), 0, PLAN_N - 1); }
+/* A waterhole of radius w fits here: low level ground all around, off the lake and the beds (`bed`: metres to the nearest) */
+static int pan_fits(const world_plan *p, const float *bed, int c, float w) {
     const dry_land *l = &p->land;
-    while (p->pan_count < PLAN_MAX_PANS) {
-        float best = 0; int at = -1;
-        for (int k = 0; k < 4000; k++) {
-            const int c = (int)rng_below(r, PLAN_CELLS); const float jitter = rng_f(r), x = pos_x(c), z = pos_z(c);
-            if (p->zone[c] != ZONE_PLAIN || border(c) < 400) continue;
-            /* clear: of the lake, the beds and the other waterholes. water: how far it is to water without this one */
-            float top = p->h[c], clear = minf(hypotf(x - l->lake_x, z - l->lake_z) - l->lake_r * 1.45f, river_distance(p, x, z) + 50), water = minf(clear, water_distance(p, x, z));
-            for (int i = 0; i < 8; i++) top = maxf(top, p->h[c + near8[i] * 3]);
-            for (int i = 0; i < p->pan_count; i++) { const float d = hypotf(x - p->pans[i].x, z - p->pans[i].z) - 110; clear = minf(clear, d); water = minf(water, d); }
-            if (top > 5.2f || clear < 150) continue;
-            const float score = minf(water, 900) + jitter * 25;
+    if (p->zone[c] != ZONE_PLAIN || border(c) < 400 || bed[c] < 95 + w || hypotf(pos_x(c) - l->lake_x, pos_z(c) - l->lake_z) - l->lake_r * 1.45f < 150 + w) return 0;
+    float top = p->h[c];
+    for (int i = 0; i < 8; i++) top = maxf(top, maxf(p->h[c + near8[i] * 3], w > 26 ? p->h[c + near8[i] * 6] - 1.3f : 0));
+    return top <= 5.2f;
+}
+static float pan_gap(const world_plan *p, float x, float z, float w) {
+    float best = 1e9f;
+    for (int i = 0; i < p->pan_count; i++) best = minf(best, hypotf(x - p->pans[i].x, z - p->pans[i].z) - p->pans[i].w - w);
+    return best;
+}
+/* No deeper than its width allows: the bank stays under 12 degrees (dig_pans) */
+static void pan_add(world_plan *p, float *water, float x, float z, float w, float deep) {
+    p->pans[p->pan_count++] = (path_point){ x, z, w, -minf(deep, sqrtf(0.64f + 0.04f * w * w) - 0.8f) };
+    for (int c = 0; c < PLAN_CELLS; c++) water[c] = minf(water[c], hypotf(pos_x(c) - x, pos_z(c) - z) - w);
+}
+/* Waterholes on the plain, off the lake and the beds, and no pattern: two or three large ones of 60 to 80 m where water is
+ * furthest, then small ones wherever they fall, half of them in pairs, and then only as many more as it takes that no place
+ * on the plain is further than 330 m from water. Stretches of the plain stay bare. */
+static void pans(world_plan *p, rng *r) {
+    float *bed = malloc(sizeof(float) * PLAN_CELLS * 2), *water = bed + PLAN_CELLS;
+    for (int c = 0; c < PLAN_CELLS; c++) { bed[c] = 1e9f; water[c] = p->sea[c] ? 0 : 1e9f; }
+    for (int k = 0; k < p->rivers; k++) for (int i = 0; i < p->river_count[k]; i++) {
+        const path_point *v = p->river_points[k] + i; const int c = cell_xz(v->x, v->z);
+        bed[c] = 0; if (v->y < 0) water[c] = 0;
+    }
+    spread_plan(bed); spread_plan(water);
+    const int large = 2 + (int)rng_below(r, 2), small = 3 + (int)rng_below(r, 3);
+    for (int n = 0; n < large + small && p->pan_count < PLAN_MAX_PANS - 1; n++) {
+        const u32 round = rng_u32(r); const float size = rng_f(r), deep = rng_f(r), twin = rng_f(r), turn = rng_range(r, 0, 2 * PI_F), size2 = rng_f(r);
+        const int big = n < large; const float w = big ? 30 + 10 * size : 9.5f + 6 * size;
+        float best = -1; int at = -1;
+        for (int c = 0; c < PLAN_CELLS; c++) {
+            if (!pan_fits(p, bed, c, w) || pan_gap(p, pos_x(c), pos_z(c), w) < (big ? 260 : 150)) continue;
+            const float score = big ? minf(water[c], 900) + 60 * rand_of(round, c) : rand_of(round, c);
             if (score > best) { best = score; at = c; }
         }
-        const float size = rng_f(r), deep = rng_f(r);
-        if (at < 0) break;
-        p->pans[p->pan_count++] = (path_point){ pos_x(at), pos_z(at), 11 + 14 * size, -1.2f - 1.3f * size * deep };
+        if (at < 0) continue;
+        pan_add(p, water, pos_x(at), pos_z(at), w, big ? 1.8f + 0.7f * deep : 1.2f + 0.9f * deep);
+        if (big || twin > 0.55f) continue;
+        /* a second small one beside it */
+        const float w2 = 9.5f + 3 * size2, far_ = w + w2 + 24 + 25 * twin, x = pos_x(at) + cosf(turn) * far_, z = pos_z(at) + sinf(turn) * far_;
+        if (pan_fits(p, bed, cell_xz(x, z), w2)) pan_add(p, water, x, z, w2, 1.2f + 0.5f * deep);
     }
+    while (p->pan_count < PLAN_MAX_PANS) {
+        float far_ = 330; int worst = -1;
+        for (int c = 0; c < PLAN_CELLS; c++) if (p->h[c] > 0.3f && p->h[c] < 5.5f && !p->sea[c] && water[c] > far_) { far_ = water[c]; worst = c; }
+        if (worst < 0) break;
+        const float size = rng_f(r), deep = rng_f(r), w = 11 + 11 * size;
+        float best = 1e9f; int at = -1;
+        for (int c = 0; c < PLAN_CELLS; c++) {
+            const float away = hypotf(pos_x(c) - pos_x(worst), pos_z(c) - pos_z(worst));
+            if (away > 290 || !pan_fits(p, bed, c, w) || pan_gap(p, pos_x(c), pos_z(c), w) < 150) continue;
+            const float score = maxf(away, 120) - 0.2f * minf(water[c], 600);      /* near that place, and itself far from water */
+            if (score < best) { best = score; at = c; }
+        }
+        if (at >= 0) pan_add(p, water, pos_x(at), pos_z(at), w, 1.2f + 1.3f * size * deep);
+        else for (int c = 0; c < PLAN_CELLS; c++) if (hypotf(pos_x(c) - pos_x(worst), pos_z(c) - pos_z(worst)) < 200) water[c] = 0;      /* no room there: let it be */
+    }
+    free(bed);
 }
 
 /* ---- points of interest ---- */
@@ -389,6 +446,7 @@ static void place(world_plan *p, rng *r, poi_kind kind, biome b, int zones) {
             case POI_CLIMATE_STATION: score += dry ? h * 0.02f : clampf(h, 0, 230) * 0.006f; break;
             case POI_BUNKER: score += minf(steep, 0.15f) * 7; break;
             case POI_DROWNED_BLOCK: if (dry) score -= minf(lake, 600) * 0.02f; break;
+            case POI_FACTORY: if (dry && p->zone[c] == ZONE_PLAIN && (zones >> ZONE_PLAIN & 1)) score += 0.5f; break;      /* on the plain if one fits there */
             default: break;
             }
             score += minf(gap, 250) * 0.002f;

@@ -89,7 +89,7 @@ static region region_of(u64 seed, world_map map) {
         if (widest < 1.4f) break;
         way[ways++] = from + widest * part;
     }
-    for (int i = 0; i < ways; i++) if (i != 2) { l->bed_c[l->beds] = cosf(way[i]); l->bed_s[l->beds] = sinf(way[i]); l->beds++; }
+    for (int i = 0; i < ways; i++) if (i != 2) { l->bed_c[l->beds] = cosf(way[i]); l->bed_s[l->beds] = sinf(way[i]); l->bed_far[l->beds] = rng_range(&r, 0.45f, 0.8f); l->beds++; }
     return g;
 }
 dry_land plan_land(u64 seed) { return region_of(seed, MAP_DRY).d; }
@@ -200,7 +200,8 @@ static inline vf buttes(const region *g, vf x, vf z, vf h) {
     /* A butte apart, 50 to 90 m off the table's wall */
     const vf ca = (ec * c + es * s) / ra, cb = (es * c - ec * s) / rb, r3 = VF(18) + VF(20) * vbits(k3, 16, 255);
     const vf off = VF(1) / _mm256_sqrt_ps(ca * ca + cb * cb) + VF(50) + VF(40) * vbits(k3, 24, 15) + r3, top3 = _mm256_max_ps(top + VF(2) - VF(12) * vbits(k4, 24, 15), VF(46));
-    const vf ax3 = mx + ec * off, az3 = mz + es * off, far3 = _mm256_sqrt_ps((ax3 - ox) * (ax3 - ox) + (az3 - oz) * (az3 - oz)) + r3 * VF(1.3f);
+    const vf bx3 = mx + ec * off - ox, bz3 = mz + es * off - oz, back = _mm256_blendv_ps(VF(1), VF(-1), _mm256_cmp_ps(_mm256_sqrt_ps(bx3 * bx3 + bz3 * bz3) + r3 * VF(1.3f), VF(BUTTE_GRID / 2 - 40), _CMP_GE_OQ));
+    const vf ax3 = mx + ec * off * back, az3 = mz + es * off * back, far3 = _mm256_sqrt_ps((ax3 - ox) * (ax3 - ox) + (az3 - oz) * (az3 - oz)) + r3 * VF(1.3f);
     const vf has3 = _mm256_and_ps(_mm256_and_ps(there, _mm256_cmp_ps(vbits(k3, 28, 15), VF(0.55f), _CMP_LT_OQ)), _mm256_cmp_ps(far3, VF(BUTTE_GRID / 2 - 40), _CMP_LT_OQ));
     const vf d3 = _mm256_blendv_ps(VF(1e9f), _mm256_max_ps(oval(x, z, ax3, az3, c, s, r3 * ragged, r3 * ragged), edge), has3);
     const vf base = h + _mm256_and_ps(there, VF(1) - vsmooth(0, 40, _mm256_min_ps(d1, _mm256_min_ps(d2, d3)))) * VF(6);
@@ -240,7 +241,11 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     const vf lx = x - VF(l->lake_x), lz = z - VF(l->lake_z), la = lx * VF(l->lake_c) + lz * VF(l->lake_s), lb = lz * VF(l->lake_c) - lx * VF(l->lake_s);
     const vf d = _mm256_sqrt_ps(la * la * VF(1 / (l->lake_k * l->lake_k)) + lb * lb * VF(l->lake_k * l->lake_k)) * VF(1 / l->lake_r) * (VF(1) + VF(0.2f) * vnoise(x * VF(1 / 90.f), z * VF(1 / 90.f), s + 91));
     const vf far_ = _mm256_sqrt_ps(lx * lx + lz * lz);
-    const vf rise = vsmooth(0, 420, far_ - VF(l->plain) * (VF(1) + VF(0.26f) * vnoise(x * VF(1 / 640.f), z * VF(1 / 640.f), s + 92) + VF(0.09f) * vnoise(x * VF(1 / 200.f), z * VF(1 / 200.f), s + 93)));
+    /* It reaches out in a lobe along each main bed, and between them bays of dry ground reach in */
+    vf lobe = VF(0);
+    for (int i = 0; i < l->beds; i++) lobe = _mm256_max_ps(lobe, VF(l->bed_far[i]) * vsmooth(0.76f, 0.985f, (lx * VF(l->bed_c[i]) + lz * VF(l->bed_s[i])) / _mm256_max_ps(far_, VF(1))));
+    const vf reach = VF(l->plain) * (VF(0.62f) + lobe + VF(0.2f) * vnoise(x * VF(1 / 640.f), z * VF(1 / 640.f), s + 92) + VF(0.08f) * vnoise(x * VF(1 / 200.f), z * VF(1 / 200.f), s + 93));
+    const vf rise = vsmooth(0, 380, far_ - _mm256_max_ps(reach, VF(l->lake_r * 1.45f + 190)));
     const vf low = VF(1.5f) + VF(4) * vsmooth(-0.7f, 0.7f, vfbm(qx, qz, 520, 2, s + 30)) + VF(0.5f) * vnoise(x * VF(1 / 110.f), z * VF(1 / 110.f), s + 31);
     /* Beyond it the land rises to 15 to 40 m, and a little more the further from the lake: water finds its way there */
     const vf mid = VF(14) + VF(16) * vsmooth(-0.8f, 0.8f, vfbm(qx, qz, 900, 2, s + 32)) + VF(4) * vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 300, 3, s + 24)
@@ -255,7 +260,8 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     const vf sand = VF(1) - vsmooth(0.62f, 1, _mm256_sqrt_ps(ux * ux + uz * uz) * VF(1 / l->dune_r));
     const vf run = (x * VF(g->dune_c) + z * VF(g->dune_s) + VF(75) * vnoise(x * VF(1 / 230.f), z * VF(1 / 230.f), s + 41)) * VF(1 / 88.f);
     const vf saw = run - _mm256_floor_ps(run), crest = _mm256_min_ps(saw * VF(1 / 0.7f), (VF(1) - saw) * VF(1 / 0.3f));
-    const vf dunes = crest * crest * (VF(3) - VF(2) * crest) * VF(10) * vsmooth(-0.45f, 0.25f, vnoise(x * VF(1 / 480.f), z * VF(1 / 480.f), s + 43)) * sand;
+    /* none at the field's fringe: half a dune out on the plain is a ruler's line */
+    const vf dunes = crest * crest * (VF(3) - VF(2) * crest) * VF(10) * vsmooth(-0.45f, 0.25f, vnoise(x * VF(1 / 480.f), z * VF(1 / 480.f), s + 43)) * sand * vsmooth(0.15f, 0.6f, sand * rise);
     vf h = vmix(low, vmix(mid, VF(14), sand * VF(0.8f)) + hills + dunes, rise);
     /* Mesa country */
     const vf mx = qx - VF(l->mesa_x), mz = qz - VF(l->mesa_z), mesa = VF(1) - vsmooth(0.8f, 1.05f, _mm256_sqrt_ps(mx * mx + mz * mz) * VF(1 / l->mesa_r));

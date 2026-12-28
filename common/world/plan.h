@@ -3,7 +3,7 @@
 #pragma once
 #include "world/world.h"
 
-enum { PLAN_N = 257, PLAN_CELLS = PLAN_N * PLAN_N, PLAN_MAX_POINTS = 8192, PLAN_MAX_ROADS = 80, PLAN_MAX_RIVERS = 20, PLAN_RIVER_POINTS = 1024, PLAN_MAX_PANS = 12 };
+enum { PLAN_N = 257, PLAN_CELLS = PLAN_N * PLAN_N, PLAN_MAX_POINTS = 8192, PLAN_MAX_ROADS = 80, PLAN_MAX_RIVERS = 20, PLAN_RIVER_POINTS = 1024, PLAN_MAX_PANS = 16 };
 #define PLAN_STEP 16.0f
 #define ROAD_HALF 3.5f             /* flat half width of a road */
 #define NO_POI 0xffff
@@ -21,7 +21,8 @@ typedef struct dry_land {
     float plain;                                            /* how far the plain reaches from the lake, give or take a fifth */
     float hill_x, hill_z, hill_c, hill_s, hill_len, hill_top;   /* the range: middle, direction, half length, height of its crests */
     float mesa_x, mesa_z, mesa_r, dune_x, dune_z, dune_r;
-    int beds; float bed_c[5], bed_s[5];                     /* main beds: which way each lies from the lake. 0 the hills, 1 the mesas */
+    int beds; float bed_c[5], bed_s[5], bed_far[5];         /* main beds: which way each lies from the lake, and how far the plain
+                                                               reaches out along it, in parts of `plain`. 0 the hills, 1 the mesas */
 } dry_land;
 
 typedef struct world_plan {

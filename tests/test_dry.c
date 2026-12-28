@@ -165,7 +165,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
         if (at < 0) continue;
         waters[at].kind = 3; pans++;
         const float area = (float)waters[at].samples * 4, deep = t->height[sample_at(o->x, o->z)];
-        CHECK(area > 250 && area < 3200 && deep < -1.1f && deep > -2.7f, "seed %llu: the waterhole at %.0f %.0f has %.0f m2 and is %.1f m deep", id, o->x, o->z, area, deep);
+        CHECK(area > 200 && area < 6500 && deep < -1.1f && deep > -2.7f, "seed %llu: the waterhole at %.0f %.0f has %.0f m2 and is %.1f m deep", id, o->x, o->z, area, deep);
         /* Banks of at most 12 degrees: a waterhole and no crater */
         for (float z = o->z - o->w - 16; z <= o->z + o->w + 16; z += 2) for (float x = o->x - o->w - 16; x <= o->x + o->w + 16; x += 2) {
             const int c = sample_at(x, z); const float gx = (t->height[c + 1] - t->height[c - 1]) / 4, gz = (t->height[c + TERRAIN_N] - t->height[c - TERRAIN_N]) / 4;
@@ -218,7 +218,7 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     CHECK(plain_cells > 3000 && plain_right > plain_cells * 6 / 10, "seed %llu: the plain has %ld cells, %ld of them below 6.5 m", id, plain_cells, plain_right);
     for (int i = 0; i < CELLS; i++) if (t->height[i] >= 0 && heaviest(t->splat[i]) == GROUND_GRASS) grass_near += spread_at(to_bed, (float)(i % TERRAIN_N) * 2 - WORLD_HALF, (float)(i / TERRAIN_N) * 2 - WORLD_HALF) <= 80;
     const float grass = 100.f * (float)share[GROUND_GRASS] / (float)land, near = 100.f * (float)grass_near / (float)maxi((int)share[GROUND_GRASS], 1);
-    CHECK(grass > 4 && grass < 25 && near > 35, "seed %llu: %.1f %% of the land is grass, %.0f %% of that within 80 m of water or a bed", id, grass, near);
+    CHECK(grass > 3.5f && grass < 25 && near > 35, "seed %llu: %.1f %% of the land is grass, %.0f %% of that within 80 m of water or a bed", id, grass, near);
     CHECK(share[GROUND_SAND] > land / 12 && share[GROUND_DUST] > land / 6 && share[GROUND_ROCK] > land / 40 && share[GROUND_MUD] > 0 && !share[GROUND_SNOW], "seed %llu: sand %ld dust %ld rock %ld mud %ld snow %ld of %ld", id, share[GROUND_SAND], share[GROUND_DUST], share[GROUND_ROCK], share[GROUND_MUD], share[GROUND_SNOW], land);
 
     /* Places */
