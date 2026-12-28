@@ -211,14 +211,37 @@ never grows a tree into a house.
 
 ## World
 Right-handed, y up, metres. The region spans -2048..2048 on x and z, sea level is y = 0. Yaw 0 looks down -z and grows to the left.
-A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each.
+A game day lasts 1440 s. Seasons: Thaw, Scorch, Storm, Frost, six days each. Those are the ids (console, `season_names`);
+what is shown comes from `season_name(map, season)`: in the dry basin Bloom, Scorch, Rains, Cool.
+
+The weather knows its map (`weather.map`, `weather_begin`; `weather_init` is the region's) and rolls that map's dice:
+`odds[map][season][kind]` and `lasts[map][kind]` in `weather.c`. The region's are what they always were, and its recorded
+game and hashes hold them to it. The dry basin is fair three quarters of the time, has rain in the Rains (two fifths of
+the time) and a little in the Bloom and Cool, a dust storm of 60 to 110 s about once a season, a heat wave only in the
+Scorch, and never a blizzard, acid rain or a flood. Its water level never moves (`weather.flood` stays 0: no sea, and
+neither rain nor the wet season raise the lake), also when the console calls a flood.
+
+The savanna's climate is made for a bare body (`temperature_tick` in `survival.c`: 15 to 33 degrees at rest, ten less
+when soaked, wind chill only below 20): its air is never below 22 nor above 30.5 (32 in its heat wave), its rain cools by 1.5 degrees where
+the region's cools by 3, and its heat wave adds 1.5 where the forest's adds 7. So nobody takes cold or heat damage
+there, is woken or slowed, in any weather it has, wet or dry, as long as they drink; `tests/test_dry_life.c` runs a
+year of its dice over four bodies and four days of a newcomer in every season to hold it to that.
+
+Creatures have numbers of their own for the savanna (`savanna SHARE DAY` in `creatures.def`): the share of their density
+that lives there and their `from_day` there. Until that day a kind keeps 700 m from the start (`too_early`), and day 100
+is how mutants and heavy scavengers are kept out there until nobody is a newcomer. What does not live in the savanna is never called in
+by scouts and never raids there. A newcomer has a kit that the content names (`start COUNT` on an item): today a water
+bag, four clean water and three jerky beside the torch, which is still found by its rule.
 
 Two maps, both 4096 m and a pure function of seed and map (`world_map`, carried by `terrain.map`): `MAP_REGION`
 ("Five Lands": coast, desert, forest, highland, marsh, the sea in the south and east), which every world was before
 there were others and which must come out bit for bit as it always did (`tests/test_world.c` holds seed 3 to its
 hashes), and `MAP_DRY` ("Dry Basin"), where new games start: one biome, the savanna, no sea, an escarpment on all
 four sides, and a lake in the middle third that all water runs to. Its water is fresh. The basin of today is a
-stand-in made from the desert's formulas (`shape_dry` in `terrain.c`).
+stand-in made from the desert's formulas (`shape_dry` in `terrain.c`). Everything the game has can be got there:
+`tests/test_dry_life.c` takes out of the content what the basin lacks (plants and ores without a savanna density,
+creatures that do not live there, crates no place of it holds) and asks `content_validate` the same as of the whole
+game. Kelp grows in its lake, and ice, which no warm land has, is frozen in a chemistry lab (`frozen_water`).
 
 Whatever looks like a tree is one. The layout's nodes come in two parts: first what the map scatters and sets down
 (`nature` and the steps before `woods` in `populate.c`, 28,600 to 31,200 on ten seeds), then the trees of the woods

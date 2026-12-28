@@ -8,14 +8,16 @@ One game day lasts 24 real minutes, so one game hour is one real minute. The sun
 
 You start at about 08:00. It gets dark roughly ten real minutes later. That is just enough for this list.
 
+New games start in the **Dry Basin**: a warm savanna around a lake, closed in by cliffs. It is a kind place to begin. Nobody freezes or overheats there, in any season, by day or night, dry or soaked, with nothing on; all you must do is drink. You arrive with a Torch, a Water bag, 4 Clean water and 3 Jerky: water for more than a day and food for one. For the first three days nothing that hunts appears within 700 m of the camp. What else is different there stands under *The Dry Basin* below. The older map, the Five Lands (`--map region`), starts in the Dead Forest and is as hard as it always was; this manual describes both.
+
 The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the ground is clean, and for your first ten minutes the weather there does not hurt you either. Shoot at something from there and it runs away.
 
 1. **Search the camp.** Four containers stand around the tents. Open them with E.
 2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre. A small dot marks everything you can take (Settings, Display, Mark things to pick up). You need not aim exactly, and what lies at your feet can always be taken. Bare hands also break sticks off a dead tree with E, until half of it is gone. The start area holds enough for a hatchet, a pickaxe and a fire.
-3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands and a torch in place 1.
+3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands, a torch in place 1 and the rest of your kit behind it.
 4. **Fell two or three trees.** Hold the left mouse button. Everything that looks like a tree can be felled and names itself when you stand before it; what does not is undergrowth. A Dead tree gives about 16 logs, a Pine about 20, an Old pine up to 34, a Young pine 4 to 10, a Young oak 8 to 15, a Karee 4 to 12; a Taaibos or a Quiver tree gives sticks or fibre and a log or two. What you cannot carry lies at the stump as a pile: E takes as much of it as you have room for, so fetch it in loads. Split logs into planks at C (1 log makes 2 planks).
 5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20. A fire that has burned down or is turned off glows for about a minute more and is cold after that; rain puts it out at once unless something is above it.
-6. **First water.** Do not drink from the pond unless you must: it carries toxins and sometimes an infection. Make a Water bag at C (8 plant fibre, 1 stick), take it in your hand and press E at a pond: each bag carries 4 Dirty water. Boil it at the campfire into Clean water. The sea is salt. Without water near, press 4 Wild roots (from ferns) into Dirty water at C. Berries, roots and coconuts also contain water.
+6. **First water.** Your kit has 4 Clean water; drink those first. Do not drink from the pond unless you must: it carries toxins and sometimes an infection, and several gulps in a row are how an infection gets out of hand. Make a Water bag at C (8 plant fibre, 1 stick), take it in your hand and press E at a pond: each bag carries 4 Dirty water. Boil it at the campfire into Clean water. The sea is salt. Without water near, press 4 Wild roots (from ferns) into Dirty water at C. Berries, roots and coconuts also contain water.
 7. **A hut for the night.** The table shows a small one with two modules. No research needed.
 8. **Sleep.** Place a Bedroll (24 plant fibre, 4 sticks) and use it with E after about 17:15. It is also where you come back after death.
 
@@ -29,6 +31,18 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 That is 36 logs with the planks: two grown pines, or five or six young trees. You can carry all of it at once: 36 logs weigh 54 kg and you carry 200 kg (above 120 kg you get slower). Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
 
 The inventory, crafting and building windows do **not** pause the game. The Esc menu does.
+
+## The Dry Basin
+
+What a newcomer needs to know about the map new games start on:
+
+- **Climate.** About 22 to 31 °C all year, 32 in a heat wave. A bare body holds that by itself: no cold or heat damage, nothing wakes you, you can sleep under the open sky, and rain or a swim does no more than cool you. Hard work in the midday sun of the Scorch makes you thirstier, nothing worse. The seasons are called **Bloom**, **Scorch**, **Rains** and **Cool** there.
+- **Weather.** Mostly clear or overcast. Rain falls in the Rains (about two hours in five) and a little in the Bloom, enough for Rain collectors. There are no blizzards, no acid rain and no floods; the lake never rises. A **dust storm** comes about once a season and is over in a minute or two: it costs a bare, fed body about a tenth of its health in the open, nothing under a roof with walls or behind a mask. A **heat wave** in the Scorch is a few warm hours.
+- **Water.** The lake and the waterholes of the dry riverbeds are fresh. Fill the Water bag there and boil it.
+- **Food by hand.** Nests (eggs) and aloe anywhere; Berry bushes, Ferns, Mushrooms, Flax and Red herb where the ground is green or wet; Reeds at the water, whose roots bare hands dig out slowly; Kelp in the lake. With a knife, Cactus fruit: food and a good drink. Palms give coconuts to an axe.
+- **Wood and stone.** Dead trees (break sticks off by hand), Quiver trees and the other trees of its woods, palms, fallen logs; loose stones, flint and rocks everywhere. No pines: resin comes from logs (Tanbark resin at C).
+- **Ore.** Copper with tin, coal with sulfur, iron, quartz, lithium, titanium and uranium all lie in the basin, as do clay, salt, scrap, wrecks and oil barrels. Everything in the game can be made there. Ice does not exist in nature: a Chemistry lab freezes Clean water (Heating and cooling).
+- **Animals.** Deer and boars (boars near the camp from day 2). Few wolves, from day 4. Scavengers from day 5 and Scout drones from day 6, about half as many as elsewhere. Until their day they keep 700 m from the camp. Mutants and Heavy scavengers live only further than 700 m from the camp, for the first hundred days. No bears, no crawlers, no Assault drones, in raids neither.
 
 ## Your body
 
@@ -183,7 +197,8 @@ Raiders go for turrets, closed doors, storage and generators first. Sharpened st
 
 | Region | Worth going for | Watch out for |
 |---|---|---|
-| Dead Forest | Wood, food, resin. You start here | Wolves, bears, scavengers |
+| Dry Savanna (the Dry Basin, the whole of it) | A mild start: fresh water, wood, every ore. New games start here | Dust storms, boars; later wolves, scavengers; far out mutants |
+| Dead Forest | Wood, food, resin. The Five Lands start here | Wolves, bears, scavengers |
 | Drowned Coast | Coconuts, kelp, flooded houses to loot | Marsh crawlers, floods. The water is too salty to drink |
 | Dust Desert | Lithium, copper, iron, cactus fruit | Hot days, cold nights, dust storms, Heavy scavengers, Assault drones |
 | Frozen Highland | Most ore, titanium, the climate station | Down to -30 °C in Frost, bears, mutants, Heavy scavengers, Assault drones |
@@ -195,7 +210,7 @@ Hospitals hold medicine, factories machine parts, bunkers weapons, radio towers 
 
 ## Weather, seasons and night
 
-A season lasts 6 days: Thaw, Scorch, Storm, Frost.
+A season lasts 6 days: Thaw, Scorch, Storm, Frost. In the Dry Basin they are called Bloom, Scorch, Rains and Cool.
 
 | Typical air temperature in °C | Thaw | Scorch | Storm | Frost |
 |---|---|---|---|---|
@@ -204,10 +219,11 @@ A season lasts 6 days: Thaw, Scorch, Storm, Frost.
 | Dust Desert | 20 | 30 | 21 | 2 |
 | Frozen Highland | -5 | 8 | -4 | -22 |
 | Toxic Marsh | 11 | 28 | 15 | -3 |
+| Dry Savanna | 26 | 27 | 25.5 | 25 |
 
-Nights are 3 to 8 degrees colder than this, in the desert 10 to 14. Make fur clothes before day 19, when the first Frost begins.
+Nights are 3 to 8 degrees colder than this, in the desert 10 to 14, in the savanna 2.5 to 3.5. In the Five Lands make fur clothes before day 19, when the first Frost begins; the Dry Basin has no frost.
 
-Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (choke you and poison the lungs) and **blizzards** (9 degrees colder, and driving snow cools you three times as fast). Whoever stays out in one unprotected feels it within a minute or two and is dead after three to five. Any roof stops acid, dust and driving snow. Against a blizzard a fire next to you or a full set of fur also helps, against acid a Rubber raincoat with Rubber boots, against dust a mask and a Duster. A **heat wave** in the desert is as deadly: in the open sun without light clothes you overheat within a minute and are dead after six, and a full bar of water is gone after five. A roof or a shadow stops the sun, woven clothes hold as long as you drink, and a drink or a swim cools you for a while. A **flood** raises the sea by 1.7 m, so do not build at the waterline.
+Bad weather is announced on screen. Go inside for **acid rain** (burns skin, poisons), **dust storms** (choke you and poison the lungs) and **blizzards** (9 degrees colder, and driving snow cools you three times as fast). Whoever stays out in one unprotected feels it within a minute or two and is dead after three to five. Any roof stops acid, dust and driving snow. Against a blizzard a fire next to you or a full set of fur also helps, against acid a Rubber raincoat with Rubber boots, against dust a mask and a Duster. A **heat wave** in the desert is as deadly: in the open sun without light clothes you overheat within a minute and are dead after six, and a full bar of water is gone after five. A roof or a shadow stops the sun, woven clothes hold as long as you drink, and a drink or a swim cools you for a while. A **flood** raises the sea by 1.7 m, so do not build at the waterline. The Dry Basin has none of this but a short dust storm now and then and a mild heat wave, see *The Dry Basin*.
 
 ## Death
 
