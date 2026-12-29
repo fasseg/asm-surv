@@ -275,7 +275,7 @@ void craft_draw(sim *s, rect r) {
         const int away = pass > 1;
         const recipe_def *q = &c->recipes[i];
         const int known = recipe_known(s, g.me, i);
-        if ((known && (bench ? q->station == bench->station : q->station == STATION_HAND)) == away) continue;
+        if ((known && (bench ? q->station == bench->station || (q->station == STATION_HAND && recipe_place(s, i, dev) == dev) : q->station == STATION_HAND)) == away) continue;
         if (tab >= 0 && c->items[q->outputs[0].item].kind != tab) continue;
         const int named = has_text(q->name, filter), part = named ? 0 : uses_text(c, q, filter);
         if (pass & 1 ? !part : !named) continue;
@@ -290,7 +290,7 @@ void craft_draw(sim *s, rect r) {
         if (ly > list.y + list.h || ly < list.y - 46) continue;
         const recipe_def *q = &c->recipes[shown[i]];
         const char *why = "";
-        const u32 at = q->station == STATION_HAND ? NONE32 : dev;
+        const u32 at = recipe_place(s, shown[i], dev);
         const int can = recipe_can(s, g.me, shown[i], at, &why);
         char where[128];
         if (i >= here) { recipe_where(s, shown[i], where, sizeof where); why = where; }
@@ -318,7 +318,7 @@ void craft_draw(sim *s, rect r) {
     const float mx = x + left + 26, mw = r.w - left - 26 - 400;
     if (recipe >= 0 && recipe < c->recipe_count) {
         const recipe_def *q = &c->recipes[recipe];
-        const u32 at = q->station == STATION_HAND ? NONE32 : dev;
+        const u32 at = recipe_place(s, recipe, dev);
         const item_def *out = &c->items[q->outputs[0].item];
         const rect icon = { mx, r.y + 20, 120, 120 };
         ui_box(icon, C_SLOT, 5);

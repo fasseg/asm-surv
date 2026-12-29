@@ -77,9 +77,16 @@ static const piece *device_piece(const sim *s, u32 dev) {
     const u32 p = s->devices[dev].piece;
     return p < MAX_PIECES && s->pieces[p].used && s->pieces[p].def < s->c->piece_count ? &s->pieces[p] : 0;
 }
+static u32 place_of(const sim *s, const recipe_def *r, u32 dev) {
+    if (r->station != STATION_HAND) return dev;
+    const piece *const p = device_piece(s, dev);
+    return p && s->c->pieces[p->def].station == STATION_WORKBENCH ? dev : NONE32;
+}
+u32 recipe_place(const sim *s, int recipe, u32 dev) { return recipe >= 0 && recipe < s->c->recipe_count ? place_of(s, &s->c->recipes[recipe], dev) : NONE32; }
+
 /* The slots of the station the recipe is made at, 0 for what hands make */
 static const container *station_slots(const sim *s, const recipe_def *r, u32 dev) {
-    if (r->station == STATION_HAND || !device_piece(s, dev) || s->devices[dev].kind != DEVICE_STATION) return 0;
+    if (place_of(s, r, dev) == NONE32 || !device_piece(s, dev) || s->devices[dev].kind != DEVICE_STATION) return 0;
     const u16 k = s->devices[dev].container;
     return k < MAX_CONTAINERS && s->containers[k].used ? &s->containers[k] : 0;
 }
@@ -197,12 +204,13 @@ static const char *blocked(const sim *s, u32 who, int recipe, u32 dev) {
     if (!recipe_known(s, who, recipe)) return "Not researched yet";
     if (me->life.dead) return "You are dead";
     const recipe_def *const r = &s->c->recipes[recipe];
-    if (r->station == STATION_HAND) return me->craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
+    const int by_hand = r->station == STATION_HAND;
+    if (by_hand && place_of(s, r, dev) == NONE32) return me->craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
     if (me->cheats.craft_free && dev == NONE32) return me->craft[QUEUE_LEN - 1].count ? "The queue is full" : 0;
     const piece *const p = device_piece(s, dev);
     if (!p) return station_reason[r->station < STATION_COUNT ? r->station : 0];
     const piece_def *const d = &s->c->pieces[p->def];
-    if (d->station != r->station) return station_reason[r->station < STATION_COUNT ? r->station : 0];
+    if (d->station != r->station && !by_hand) return station_reason[r->station < STATION_COUNT ? r->station : 0];
     if (d->station_tier < r->station_tier) return "Needs a better station";
     if (r->temperature > 0 && d->max_temperature < r->temperature) return "This station does not get hot enough";
     if (v3_dist(p->pos, me->body.pos) > STATION_REACH) return "Too far from the station";
@@ -300,7 +308,7 @@ int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 de
     plan p;
     const int ok = plan_make(&p, s, who, r, slots, 1, dev);
     for (int i = 0; i < 6; i++) inputs[i] = ok && i < r->input_count ? plan_stack(&p, i) : EMPTY_STACK;
-    const piece *const station = r->station == STATION_HAND ? 0 : device_piece(s, dev);
+    const piece *const station = device_piece(s, place_of(s, r, dev));
     make_outputs(s->c, r, inputs, expected_quality(s, who, r, station, inputs), made);
     *out = made[0];
     return ok;
@@ -389,7 +397,7 @@ static void start(sim *s, u32 who, const sim_cmd *cmd) {
                 if (!st->count) *st = EMPTY_STACK;
             }
     }
-    if (r->station == STATION_HAND || cmd->b == NONE32) {
+    if (place_of(s, r, cmd->b) == NONE32) {
         for (int i = 0; i < QUEUE_LEN; i++) {
             if (me->craft[i].count) continue;
             me->craft[i].recipe = (u16)recipe;
@@ -457,6 +465,9 @@ void craft_tick(sim *s) {
         /* Whoever set it going lends their skill for as long as they have a slot, in the world or not */
         const u32 worker = d->queue[0].who, who = worker < MAX_PEOPLE && s->people[worker].used ? s->people[worker].slot : NOBODY;
         const int free_work = who < MAX_PLAYERS && s->players[who].cheats.craft_free;
+        if (!at->on) continue;
+        /* Fire has to burn: what is still hot after it went out cooks nothing */
+        if (r->temperature > 0 && d->starved && s->c->pieces[at->def].power >= 0 && !free_work) continue;
         if (r->temperature > 0 && d->temperature < r->temperature * 0.98f && !free_work) continue;
         if (d->starved && s->c->pieces[at->def].water < 0) continue;
         float speed = 1 + 0.25f * (float)maxi(s->c->pieces[at->def].station_tier - r->station_tier, 0);

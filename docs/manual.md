@@ -16,7 +16,7 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 2. **Pick up what lies around** with E: Fallen branches, Loose stones, Flint, Dry bush, Fern, Berry bush. You need sticks, stones and a lot of plant fibre. A small dot marks everything you can take (Settings, Display, Mark things to pick up). You need not aim exactly, and what lies at your feet can always be taken. Bare hands also break sticks off a dead tree with E, until half of it is gone. The start area holds enough for a hatchet, a pickaxe and a fire.
 3. **First tool.** Press C and make a Stone hatchet: 2 stone or flint, 2 sticks, 4 plant fibre. Flint is harder than stone, so take it if you have it. It lands on the hotbar if there is room, else drag it there (Tab), and pick it with 1 to 8. You start with empty hands, a torch in place 1 and the rest of your kit behind it.
 4. **Fell two or three trees.** Hold the left mouse button. Everything that looks like a tree can be felled and names itself when you stand before it; what does not is undergrowth. A Dead tree gives about 16 logs, a Pine about 20, an Old pine up to 34, a Young pine 4 to 10, a Young oak 8 to 15, a Karee 4 to 12; a Taaibos or a Quiver tree gives sticks or fibre and a log or two. What you cannot carry lies at the stump as a pile: E takes as much of it as you have room for, so fetch it in loads. Split logs into planks at C (1 log makes 2 planks).
-5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20. A fire that has burned down or is turned off glows for about a minute more and is cold after that; rain puts it out at once unless something is above it.
+5. **First fire.** Press B, choose Production, place a Campfire (6 sticks, 5 stones). Open it with E and put wood inside. It lights by itself. A log burns for 90 seconds, a stick for 20. A fire that has burned down or is turned off glows for about a minute more and is cold after that, but nothing cooks on it any longer: the queue waits until it burns again; rain puts it out at once unless something is above it.
 6. **First water.** Your kit has 4 Clean water; drink those first. Do not drink from the pond unless you must: it carries toxins and sometimes an infection, and several gulps in a row are how an infection gets out of hand. Make a Water bag at C (8 plant fibre, 1 stick), take it in your hand and press E at a pond: each bag carries 4 Dirty water. Boil it at the campfire into Clean water. The sea is salt. Without water near, press 4 Wild roots (from ferns) into Dirty water at C. Berries, roots and coconuts also contain water.
 7. **A hut for the night.** The table shows a small one with two modules. No research needed.
 8. **Sleep.** Place a Bedroll (24 plant fibre, 4 sticks) and use it with E after about 17:15. It is also where you come back after death.
@@ -98,7 +98,7 @@ C shows what your hands can make. For the rest, build a station and open it with
 | Station | Built from | For |
 |---|---|---|
 | Campfire | 6 sticks, 5 stones | Cooking, water, charcoal |
-| Workbench | 4 logs, 6 planks, 4 stones | Tools, clothes, medicine |
+| Workbench | 4 logs, 6 planks, 4 stones | Tools, clothes, medicine, and all that hands make. So does the Engineer's bench |
 | Tanning rack | 12 sticks, 4 ropes | Leather from hide with salt or fat |
 | Kiln | 12 clay, 16 stones, 6 sticks | Bricks, pots, glass, copper, bronze |
 | Loom | 10 planks, 4 ropes, 6 sticks | Cloth |

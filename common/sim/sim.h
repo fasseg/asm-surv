@@ -485,6 +485,7 @@ void items_tick(sim *s);                                                     /* 
 int recipe_known(const sim *s, u32 who, int recipe);
 int ingredient_matches(const content *c, const ingredient *g, const item_stack *st);
 int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 device);  /* in the bag and in the station the recipe is made at */
+u32 recipe_place(const sim *s, int recipe, u32 device);                      /* where it is made with that device open: a workbench also makes what hands make. NONE32: by hand */
 int recipe_can(const sim *s, u32 who, int recipe, u32 device, const char **why);      /* why: short reason, static text */
 int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, int most);     /* how many units the material is enough for, up to `most` */
 int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, item_stack *out); /* what crafting now would give */

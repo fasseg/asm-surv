@@ -121,6 +121,39 @@ static void test_station(sim *s) {
     s->devices[forge].temperature = 1000;
     run(s, 2.1f);
     CHECK(s->devices[forge].queue[0].count == 0 && s->containers[s->devices[forge].container].slot[0].item == I_STEEL);
+    /* Turned off, or without fuel, it makes nothing however hot it still is */
+    player_give(s, 0, stack_make(&g_c, I_IRON, 4, 50));
+    craft_command(s, 0, &smelt);
+    device *const hot = &s->devices[forge];
+    hot->temperature = 1000;
+    s->pieces[hot->piece].on = 0;
+    run(s, 5);
+    CHECK(hot->queue[0].count == 1 && hot->progress == 0);
+    s->pieces[hot->piece].on = 1; hot->starved = 1;
+    run(s, 5);
+    CHECK(hot->queue[0].count == 1 && hot->progress == 0);
+    hot->starved = 0;
+    run(s, 2.1f);
+    CHECK(hot->queue[0].count == 0);
+
+    /* What hands make a workbench makes too: in its own queue, from what lies in it, and there it stays. A forge does not */
+    container *const top = &s->containers[s->devices[bench].container];
+    clear_bag(s);
+    for (int i = 0; i < top->slots; i++) top->slot[i] = EMPTY_STACK;
+    top->slot[0] = stack_make(&g_c, I_IRON, 2, 50);
+    CHECK(recipe_place(s, R_BLADE, bench) == bench && recipe_place(s, R_BLADE, forge) == NONE32 && recipe_place(s, R_BLADE, NONE32) == NONE32 && recipe_place(s, R_SMELT, forge) == forge);
+    CHECK(recipe_can(s, 0, R_BLADE, bench, &why) && !recipe_can(s, 0, R_BLADE, NONE32, &why));
+    sim_cmd blade_cmd = craft_cmd(R_BLADE, 1, bench);
+    craft_command(s, 0, &blade_cmd);
+    CHECK(s->devices[bench].queue[0].count == 1 && !s->players[0].craft[0].count && stack_empty(&top->slot[0]));
+    run(s, 1.1f);
+    CHECK(top->slot[0].item == I_BLADE && !have(s, I_BLADE) && !s->devices[bench].queue[0].count);
+    player_give(s, 0, stack_make(&g_c, I_IRON, 2, 50));
+    blade_cmd.b = forge;
+    craft_command(s, 0, &blade_cmd);
+    CHECK(s->players[0].craft[0].count == 1 && !s->devices[forge].queue[0].count);
+    craft_command(s, 0, &(sim_cmd){ .kind = CMD_CRAFT_CANCEL, .a = 0, .b = NONE32 });
+
     /* What lies in the station counts for it, and goes first. For the hands and other stations it does not */
     container *const in = &s->containers[s->devices[forge].container];
     clear_bag(s);
