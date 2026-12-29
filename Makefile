@@ -162,14 +162,14 @@ install-client:
 	install -Dm644 assets/CREDITS.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/assets/
 	install -Dm644 docs/*.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/
 	install -Dm644 docs/screenshots/*.jpg -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv/docs/screenshots/
-	install -Dm644 packing/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
+	install -Dm644 packaging/asm-surv.desktop -t $(DESTDIR)$(PREFIX)/share/applications/
 # The server has its own copy of the data, so that it and the game can be installed without each other
 install-server:
 	install -Dm755 $(BUILD)/asm-surv-server $(DESTDIR)$(PREFIX)/bin/asm-surv-server
 	install -Dm644 common/data/*.def -t $(DESTDIR)$(PREFIX)/share/asm-surv-server/data/
 	install -Dm644 README.md docs/manual.md docs/net_protocol.md -t $(DESTDIR)$(PREFIX)/share/doc/asm-surv-server/
-	install -Dm644 packing/asm-surv-server.service -t $(DESTDIR)$(PREFIX)/lib/systemd/system/
-	install -Dm644 packing/server.conf -t $(DESTDIR)/etc/asm-surv/
+	install -Dm644 packaging/asm-surv-server.service -t $(DESTDIR)$(PREFIX)/lib/systemd/system/
+	install -Dm644 packaging/server.conf -t $(DESTDIR)/etc/asm-surv/
 
 clean:
 	rm -rf $(BUILD)

@@ -35,11 +35,11 @@ which comes over an encrypted connection, and they are what holds the hashes:
 
 ```
 mkdir asm-surv-bin && cd asm-surv-bin                    # the game
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-bin/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packaging/arch-bin/asm-surv-bin/PKGBUILD
 makepkg -si
 
 mkdir asm-surv-server-bin && cd asm-surv-server-bin      # the dedicated server
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-server-bin/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packaging/arch-bin/asm-surv-server-bin/PKGBUILD
 makepkg -si
 ```
 

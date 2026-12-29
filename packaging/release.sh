@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A whole release with one command: Arch packages, Flatpak, git tag, upload, the folder on the FTP server, GitHub.
-#   packing/release.sh 0.4.0-1       the version with its package release; the folder on the FTP server has that name
+#   packaging/release.sh 0.4.0-1       the version with its package release; the folder on the FTP server has that name
 # Asks before it publishes and before it pushes; sudo on the server asks for its password here. After an error or a
 # "no" run it again with the same words: what is built or uploaded already is kept.
 #   PAK=/path/to/build/assets        game.pak and sounds/, already built
@@ -15,7 +15,7 @@ ask() { local a; read -rp "$1 [y/N] " a; [[ $a == [yY]* ]]; }
 
 version=${1:-}
 host=${HOST:-lallafa.objecthunter.net} ftp=${FTP_DIR:-/srv/ftp}
-arch=packing/arch/PKGBUILD metainfo=packing/flatpak/io.github.fasseg.asm-surv.metainfo.xml
+arch=packaging/arch/PKGBUILD metainfo=packaging/flatpak/io.github.fasseg.asm-surv.metainfo.xml
 now=$(sed -n 's/^pkgver=//p' $arch)-$(sed -n 's/^pkgrel=//p' $arch)
 [[ $# == 1 && $version =~ ^[0-9]+(\.[0-9]+)*-[0-9]+$ ]] || die "Usage: $0 0.4.0-1        (the last version was $now)"
 pkgver=${version%-*} pkgrel=${version##*-} tag=v$version
@@ -66,17 +66,17 @@ fi
 source=$(git rev-parse HEAD)
 mkdir -p "$out"
 # Built from what is still the source? What this script writes itself doesn't count
-built() { [[ -r $out/.$1 ]] && git diff --quiet "$(<"$out/.$1")" HEAD -- . ':!README.md' ':!packing/arch-bin' ':!packing/release*'; }
+built() { [[ -r $out/.$1 ]] && git diff --quiet "$(<"$out/.$1")" HEAD -- . ':!README.md' ':!packaging/arch-bin' ':!packaging/release*'; }
 
 if built arch && [[ -r $out/$game && -r $out/$server ]]; then say "Arch packages: built already"; else
   say "Arch packages"
   mkdir -p build/makepkg/sources
-  (cd packing/arch && ASSETS=$assets PAK=$pak BUILDDIR=$OLDPWD/build/makepkg SRCDEST=$OLDPWD/build/makepkg/sources PKGDEST=$out makepkg -Cf)
+  (cd packaging/arch && ASSETS=$assets PAK=$pak BUILDDIR=$OLDPWD/build/makepkg SRCDEST=$OLDPWD/build/makepkg/sources PKGDEST=$out makepkg -Cf)
   echo "$source" > "$out/.arch"
 fi
 if built flatpak && [[ -r $out/$flatpak ]]; then say "Flatpak: built already"; else
   say "Flatpak"
-  ASSETS=$assets PAK=$pak OUT=$out packing/flatpak/build.sh
+  ASSETS=$assets PAK=$pak OUT=$out packaging/flatpak/build.sh
   echo "$source" > "$out/.flatpak"
 fi
 [[ $(git rev-parse HEAD) == "$source" ]] || die "Somebody committed while this was building: run it again"
@@ -91,7 +91,7 @@ table() {
   row "$game" "the game"; row "$server" "the dedicated server"; row "$flatpak" "the game as a Flatpak"
 }
 table > "$tmp/table"
-sed -e "/^@TABLE@$/{r $tmp/table" -e 'd}' -e "s/@VERSION@/$version/g" packing/release/README.md > "$out/README.md"
+sed -e "/^@TABLE@$/{r $tmp/table" -e 'd}' -e "s/@VERSION@/$version/g" packaging/release/README.md > "$out/README.md"
 
 echo
 echo "  Everything is in $out"
@@ -100,7 +100,7 @@ ask "Tag it as $tag and publish it in $ftp/$version on $host?" || { echo "Nothin
 # --- tag: with the hashes in it ---
 
 {
-  echo "<!-- release: written by packing/release.sh -->"
+  echo "<!-- release: written by packaging/release.sh -->"
   echo "**Version $version** lies at \`ftp://$host/$version/\`:"
   echo; cat "$tmp/table"
   echo "<!-- /release -->"
@@ -109,7 +109,7 @@ awk -v block="$tmp/block" '/^<!-- release:/ { while ((getline line < block) > 0)
 cat "$tmp/README.md" > README.md
 # The PKGBUILDs that fetch from the FTP server: version and hash. The folder follows from the version
 bin() {
-  local dir=packing/arch-bin/$1 sum info
+  local dir=packaging/arch-bin/$1 sum info
   sum=$(sum_of "$2")
   sed -i "s/^pkgver=.*/pkgver=$pkgver/; s/^pkgrel=.*/pkgrel=$pkgrel/
     s|ftp://[^/]*/|ftp://$host/|; s/^sha256sums=.*/sha256sums=('$sum')/" "$dir/PKGBUILD"
@@ -118,7 +118,7 @@ bin() {
 }
 bin asm-surv-bin "$game"
 bin asm-surv-server-bin "$server"
-git diff --quiet HEAD || git commit -q -m "Release $version" -- README.md packing/arch-bin
+git diff --quiet HEAD || git commit -q -m "Release $version" -- README.md packaging/arch-bin
 git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git tag -a "$tag" -m "Version $version"
 
 # --- upload to the home directory, then with sudo to the FTP server's folder ---

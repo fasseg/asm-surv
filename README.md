@@ -23,7 +23,7 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 
 ## Download
 
-<!-- release: written by packing/release.sh -->
+<!-- release: written by packaging/release.sh -->
 **Alpha 0.1** (version 0.3.0-1) lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`:
 
 | File | Size | SHA-256 |
@@ -38,11 +38,11 @@ packages has a `PKGBUILD` here that downloads it, checks it against its hash and
 
 ```
 mkdir asm-surv-bin && cd asm-surv-bin                    # the game
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-bin/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packaging/arch-bin/asm-surv-bin/PKGBUILD
 makepkg -si
 
 mkdir asm-surv-server-bin && cd asm-surv-server-bin      # the dedicated server
-curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packing/arch-bin/asm-surv-server-bin/PKGBUILD
+curl -O https://raw.githubusercontent.com/fasseg/asm-surv/main/packaging/arch-bin/asm-surv-server-bin/PKGBUILD
 makepkg -si
 ```
 
@@ -107,18 +107,18 @@ make run         # builds engine and game, starts it
 `make assets` needs a lot of memory, because it works on many large textures at once. With 16 GB or less free, let it do
 fewer at a time: `RAYON_NUM_THREADS=4 make assets`. Later runs only rebuild what changed.
 
-**Arch packages:** run `makepkg` in `packing/arch`. It makes two packages, each complete by itself: `asm-surv`, the
+**Arch packages:** run `makepkg` in `packaging/arch`. It makes two packages, each complete by itself: `asm-surv`, the
 game with a menu entry, and `asm-surv-server`, the dedicated server with its systemd service. Set
 `ASSETS=/path/to/assets/download` to use sources you already have, and `PAK=/path/to/build/assets` as well to pack a
-`game.pak` and `sounds/` that are already built. `packing/arch-bin/asm-surv-bin` and
-`packing/arch-bin/asm-surv-server-bin` install the same two packages as they lie on the FTP server, without
+`game.pak` and `sounds/` that are already built. `packaging/arch-bin/asm-surv-bin` and
+`packaging/arch-bin/asm-surv-server-bin` install the same two packages as they lie on the FTP server, without
 building: `makepkg -si` there.
 
-**Flatpak:** `packing/flatpak/build.sh` makes one `.flatpak` file from the committed source and a `game.pak` and
+**Flatpak:** `packaging/flatpak/build.sh` makes one `.flatpak` file from the committed source and a `game.pak` and
 `sounds/` that are already built. It needs `flatpak-builder` and, from Flathub, `org.freedesktop.Platform` and
 `org.freedesktop.Sdk` 26.08.
 
-**A release:** `packing/release.sh 0.4.0-1` builds both, tags the source, uploads everything and pushes.
+**A release:** `packaging/release.sh 0.4.0-1` builds both, tags the source, uploads everything and pushes.
 
 ## Steam Deck
 

@@ -11,13 +11,13 @@ pak=$(realpath "${PAK:-build/assets}") assets=$(realpath "${ASSETS:-assets/downl
 out=${OUT:-build/release/flatpak}
 [[ -r $pak/game.pak && -d $pak/sounds && -d $assets/fonts ]] || { echo "needs game.pak and sounds/ in PAK, and fonts/ in ASSETS"; exit 1; }
 mkdir -p "$out"; out=$(realpath "$out")
-version=$(sed -n 's/^pkgver=//p' packing/arch/PKGBUILD)-$(sed -n 's/^pkgrel=//p' packing/arch/PKGBUILD)
+version=$(sed -n 's/^pkgver=//p' packaging/arch/PKGBUILD)-$(sed -n 's/^pkgrel=//p' packaging/arch/PKGBUILD)
 
 work=$PWD/build/flatpak
 rm -rf "$work/source" "$work/assets"
 mkdir -p "$work/source" "$work/assets/licenses"
 git archive HEAD | tar -x -C "$work/source"
-cp "$work/source/packing/flatpak/$id.yml" "$work/"
+cp "$work/source/packaging/flatpak/$id.yml" "$work/"
 cp --reflink=auto "$pak/game.pak" "$work/assets/"
 cp -R --reflink=auto "$pak/sounds" "$work/assets/"
 cp "$assets"/fonts/*-OFL.txt "$work/assets/licenses/"
