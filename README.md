@@ -19,7 +19,7 @@ still be repaired.
   and sleep in beds
 - **An ending**
 
-The rules are written in C23. The hot loops and the [engine](engine) are x86-64 assembly, drawing with Vulkan 1.3 on Wayland.
+The rules are written in C23. The hot loops and the [engine](engine) are x86-64 assembly, drawing with Vulkan 1.3 on Wayland or X11.
 
 ## Download
 
@@ -75,7 +75,7 @@ over an encrypted connection and hold the hashes, so `makepkg` does the check by
 
 | | |
 |---|---|
-| System | Linux on x86-64 with Wayland and PipeWire |
+| System | Linux on x86-64 with Wayland or X11, and PipeWire |
 | Processor | with AVX2 (x86-64-v3) |
 | Graphics | Vulkan 1.3, **8 GB of video memory** |
 | Disk | about 5.2 GB for the game. Building the assets also needs about 3 GB of downloads and several GB of cache |
@@ -89,7 +89,7 @@ Install these first. The names are those of Arch Linux, other distributions call
 | For | Packages |
 |---|---|
 | Compiling | `base-devel` `nasm` `shaderc` `spirv-tools` `rust` |
-| Graphics and input | `vulkan-headers` `vulkan-icd-loader` `wayland` `libxkbcommon` |
+| Graphics and input | `vulkan-headers` `vulkan-icd-loader` `wayland` `libxkbcommon` `libxkbcommon-x11` `libxcb` |
 | Sound and network | `libpipewire` `libvorbis` `libsodium` |
 | Preparing assets | `ffmpeg` `libarchive` `curl` |
 
@@ -109,6 +109,28 @@ game with a menu entry, and `asm-surv-server`, the dedicated server with its sys
 `game.pak` and `sounds/` that are already built. `packing/arch-bin/asm-surv-bin` and
 `packing/arch-bin/asm-surv-server-bin` install the same two packages as they lie on the FTP server, without
 building: `makepkg -si` there.
+
+**Flatpak:** `packing/flatpak/build.sh` makes one `.flatpak` file from the committed source and a `game.pak` and
+`sounds/` that are already built. It needs `flatpak-builder` and, from Flathub, `org.freedesktop.Platform` and
+`org.freedesktop.Sdk` 26.08.
+
+## Steam Deck
+
+The Flatpak is made for it. In Desktop Mode, with the file on the Deck:
+
+```
+flatpak install --user ./asm-surv-*.flatpak      # fetches the runtime from Flathub, so be online
+```
+
+1. Start ASM Surv once from the menu, under Games.
+2. In Steam choose *Games, Add a Non-Steam Game* and tick ASM Surv. It is then in the library in Game Mode too.
+3. The game knows no gamepads yet. In Game Mode open its controller settings and take the template
+   *Keyboard (WASD) and Mouse*. Then give the keys you need most a button of their own, the ones on the back for
+   example: E use, Tab inventory, C crafting, B building, F eat, Ctrl crouch. Wheel up and down goes through the hotbar.
+4. Steam + X opens the keyboard for names and chat.
+
+It takes the whole screen by itself in Game Mode. Medium, the default, uses about 2 GB of video memory at the Deck's
+1280 x 800, High almost 6 GB. Saves lie in `~/.var/app/io.github.fasseg.asm-surv/data/asm-surv/saves`.
 
 ## Your first hour
 

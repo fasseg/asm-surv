@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b4a5a"/><stop offset="1" stop-color="#e09a55"/></linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a6a4a"/><stop offset="1" stop-color="#16222c"/></linearGradient>
+    <clipPath id="round"><rect x="8" y="8" width="240" height="240" rx="48"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="256" height="164" fill="url(#sky)"/>
+    <circle cx="164" cy="118" r="26" fill="#fff0cf"/>
+    <rect y="160" width="256" height="96" fill="url(#sea)"/>
+    <path d="M36 176V92h14V80h22v12h34v14h18v70z" fill="#1d2329"/>
+    <path d="M50 104h12v12H50zM72 104h12v12H72zM50 128h12v12H50zM94 128h12v12H94z" fill="#e09a55"/>
+    <path d="M206 170l6-104h4l6 104zM204 92h20v4h-20zM202 120h24v4h-24z" fill="#1d2329"/>
+    <path d="M144 176h40M150 190h28M140 204h48M156 218h16" stroke="#ffdca0" stroke-width="6" stroke-linecap="round"/>
+  </g>
+</svg>
