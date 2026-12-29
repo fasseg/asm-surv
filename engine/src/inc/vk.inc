@@ -8394,6 +8394,17 @@
 %define VkWaylandSurfaceCreateInfoKHR.display.sz 8
 %define VkWaylandSurfaceCreateInfoKHR.surface 32
 %define VkWaylandSurfaceCreateInfoKHR.surface.sz 8
+%define VkXcbSurfaceCreateInfoKHR_sizeof 40
+%define VkXcbSurfaceCreateInfoKHR.sType 0
+%define VkXcbSurfaceCreateInfoKHR.sType.sz 4
+%define VkXcbSurfaceCreateInfoKHR.pNext 8
+%define VkXcbSurfaceCreateInfoKHR.pNext.sz 8
+%define VkXcbSurfaceCreateInfoKHR.flags 16
+%define VkXcbSurfaceCreateInfoKHR.flags.sz 4
+%define VkXcbSurfaceCreateInfoKHR.connection 24
+%define VkXcbSurfaceCreateInfoKHR.connection.sz 8
+%define VkXcbSurfaceCreateInfoKHR.window 32
+%define VkXcbSurfaceCreateInfoKHR.window.sz 4
 %define VK_WHOLE_SIZE 0xffffffffffffffff
 %define VK_QUEUE_FAMILY_IGNORED 0xffffffff
 %define VK_REMAINING_MIP_LEVELS 0xffffffff

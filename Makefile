@@ -52,7 +52,7 @@ $(BUILD)/%.o: %.asm
 	$(NASM) $(ASFLAGS) -o $@ $<
 
 $(BUILD)/asm-surv: $(call OBJ,$(CORE_SRC) $(AUDIO_SRC) $(APP_SRC) $(NET_ONLY) $(ONLINE_SRC)) $(call ASM_OBJ,$(CORE_ASM) $(AUDIO_ASM)) $(ENGINE)/build/libengine.a
-	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon $(PW_LIBS) $(SODIUM_LIBS) -lpthread -lm
+	$(CC) -o $@ $^ -lvulkan -lwayland-client -lxkbcommon -lxkbcommon-x11 -lxcb -lxcb-xinput -lxcb-xkb $(PW_LIBS) $(SODIUM_LIBS) -lpthread -lm
 # The world without a window: no Vulkan, Wayland or sound
 $(BUILD)/asm-surv-server: $(call OBJ,$(CORE_SRC) $(NET_ONLY) $(ONLINE_SRC) server/main.c) $(call ASM_OBJ,$(CORE_ASM))
 	$(CC) -o $@ $^ $(SODIUM_LIBS) -lpthread -lm

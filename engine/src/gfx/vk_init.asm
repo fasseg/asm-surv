@@ -35,6 +35,7 @@ s_engine:         db "engine-asm", 0
 s_validation:     db "VK_LAYER_KHRONOS_validation", 0
 s_ext_surface:    db "VK_KHR_surface", 0
 s_ext_wayland:    db "VK_KHR_wayland_surface", 0
+s_ext_xcb:        db "VK_KHR_xcb_surface", 0
 s_ext_headless:   db "VK_EXT_headless_surface", 0
 s_ext_debug:      db "VK_EXT_debug_utils", 0
 s_ext_swapchain:  db "VK_KHR_swapchain", 0
@@ -69,6 +70,9 @@ endvk
 vkstruct headless_ci, VkHeadlessSurfaceCreateInfoEXT, VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT
 endvk
 vkstruct surface_ci, VkWaylandSurfaceCreateInfoKHR, VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR
+endvk
+
+vkstruct xcb_ci, VkXcbSurfaceCreateInfoKHR, VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
 endvk
 
 vkstruct features11, VkPhysicalDeviceVulkan11Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES
@@ -148,6 +152,11 @@ proc vk_init, 0, rbx, r12
   lea rax, [rel messenger_ci]
   mov [rel instance_ci + VkInstanceCreateInfo.pNext], rax
 .create_instance:
+  cmp qword [rel g_x_conn], 0
+  je .not_x11
+  lea rax, [rel s_ext_xcb]
+  mov [rel instance_exts + 8], rax
+.not_x11:
   test dword [rel g_flags], ENG_HEADLESS
   jz .create
   lea rax, [rel s_ext_headless]
@@ -189,6 +198,15 @@ proc vk_init, 0, rbx, r12
   create_surface vkCreateHeadlessSurfaceEXT, headless_ci
   jmp .device
 .wayland:
+  mov rax, [rel g_x_conn]
+  test rax, rax
+  jz .no_x11
+  mov [rel xcb_ci + VkXcbSurfaceCreateInfoKHR.connection], rax
+  mov eax, [rel g_x_window]
+  mov [rel xcb_ci + VkXcbSurfaceCreateInfoKHR.window], eax
+  create_surface vkCreateXcbSurfaceKHR, xcb_ci
+  jmp .device
+.no_x11:
   mov rax, [rel g_wl_display]
   mov [rel surface_ci + VkWaylandSurfaceCreateInfoKHR.display], rax
   mov rax, [rel g_wl_surface]

@@ -23,6 +23,9 @@
 %macro VK_WAYLAND_FNS 1
   %1 vkCreateWaylandSurfaceKHR
 %endmacro
+%macro VK_XCB_FNS 1
+  %1 vkCreateXcbSurfaceKHR
+%endmacro
 %macro VK_HEADLESS_FNS 1
   %1 vkCreateHeadlessSurfaceEXT
 %endmacro
@@ -112,6 +115,7 @@
 %endmacro
 VK_INSTANCE_FNS VKFN_EXTERN
 VK_WAYLAND_FNS VKFN_EXTERN
+VK_XCB_FNS VKFN_EXTERN
 VK_HEADLESS_FNS VKFN_EXTERN
 VK_DEBUG_FNS VKFN_EXTERN
 VK_DEVICE_FNS VKFN_EXTERN

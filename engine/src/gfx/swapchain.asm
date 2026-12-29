@@ -126,9 +126,14 @@ proc swapchain_create, 0, rbx, r12, r13
   vkcall vkGetPhysicalDeviceSurfaceCapabilitiesKHR
   vkcheck "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"
 
-  ; Wayland leaves the size to us
+  ; Wayland leaves the size to us, on X11 it is the window's, which may be ahead of the news of it
+  mov eax, [rel caps + VkSurfaceCapabilitiesKHR.currentExtent]
+  mov ecx, [rel caps + VkSurfaceCapabilitiesKHR.currentExtent + 4]
+  cmp eax, -1
+  jne .sized
   mov eax, [rel g_win_w]
   mov ecx, [rel g_win_h]
+.sized:
   mov [rel g_sc_w], eax
   mov [rel g_sc_h], ecx
   mov [rel swapchain_ci + VkSwapchainCreateInfoKHR.imageExtent], eax

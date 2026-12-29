@@ -7,7 +7,7 @@ pkgrel=2
 arch=('x86_64')
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl' 'libarchive' 'ffmpeg'
-             'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
+             'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libpipewire' 'libvorbis' 'libsodium')
 options=('!lto' '!debug')
 source=("$pkgbase::git+file://$(realpath "$startdir/../..")")
 sha256sums=('SKIP')
@@ -37,7 +37,7 @@ check() {
 
 package_asm-surv() {
   pkgdesc="Survival crafting game after a climate collapse"
-  depends=('glibc' 'libgcc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libpipewire' 'libvorbis' 'libsodium')
+  depends=('glibc' 'libgcc' 'vulkan-icd-loader' 'wayland' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb' 'libpipewire' 'libvorbis' 'libsodium')
   optdepends=('asm-surv-server: a world that runs without the game, as a service')
   cd "$pkgbase"
   make DESTDIR="$pkgdir" ${PAK:+ASSETS_OUT="$PAK"} install-client

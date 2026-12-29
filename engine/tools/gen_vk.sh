@@ -9,6 +9,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 {
   cat <<'C'
 #define VK_USE_PLATFORM_WAYLAND_KHR
+#define VK_USE_PLATFORM_XCB_KHR
 #include <stddef.h>
 #include <stdio.h>
 #include <vulkan/vulkan.h>
@@ -18,10 +19,10 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 #define X(n)    printf("%%define %s 0x%llx\n", #n, (unsigned long long)(n))
 int main(void) {
 C
-  cat "$inc/vulkan/vulkan_core.h" "$inc/vulkan/vulkan_wayland.h" | awk '
+  cat "$inc/vulkan/vulkan_core.h" "$inc/vulkan/vulkan_wayland.h" "$inc/vulkan/vulkan_xcb.h" | awk '
     BEGIN {
       on = 1
-      split("VK_KHR_surface VK_KHR_swapchain VK_KHR_wayland_surface VK_EXT_headless_surface VK_KHR_present_id VK_KHR_present_wait VK_EXT_debug_utils VK_EXT_mesh_shader VK_EXT_memory_budget", w, " ")
+      split("VK_KHR_surface VK_KHR_swapchain VK_KHR_wayland_surface VK_KHR_xcb_surface VK_EXT_headless_surface VK_KHR_present_id VK_KHR_present_wait VK_EXT_debug_utils VK_EXT_mesh_shader VK_EXT_memory_budget", w, " ")
       for (i in w) want[w[i]] = 1
     }
     # Section markers look like "#define VK_KHR_surface 1"

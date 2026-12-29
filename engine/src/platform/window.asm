@@ -1,4 +1,4 @@
-; Wayland window and input.
+; Wayland window and input, and the public API of both. Without a compositor window_x11.asm takes over.
 %include "abi.inc"
 %include "engine.inc"
 
@@ -50,10 +50,11 @@ extern wl_compositor_interface, wl_seat_interface
 %endmacro
 
 extern g_flags
+extern g_x_conn, x11_init, x11_poll, x11_capture, x11_fullscreen, x11_shutdown
 
 section .bss
 alignb 8
-global g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit
+global g_wl_display, g_wl_surface, g_win_w, g_win_h, g_win_quit, g_input, g_xkb_context, g_xkb_state
 g_wl_display:   resq 1
 g_wl_surface:   resq 1
 registry:       resq 1
@@ -76,13 +77,14 @@ g_win_quit:     resd 1
 configured:     resd 1
 pointer_serial: resd 1
 alignb 8
-xkb_context:    resq 1
-xkb_state:      resq 1
+g_xkb_context:  resq 1
+g_xkb_state:    resq 1
 repeat_at:      resq 1                 ; ns, 0 = nothing held
 repeat_delay:   resq 1
 repeat_interval: resq 1
 repeat_key:     resd 1
 alignb 32
+g_input:
 input:          resb eng_input_size
 
 section .rodata
@@ -360,21 +362,21 @@ proc on_keymap, 0, rbx, r12, r13
   syscall3 SYS_close
   cmp rbx, -4096
   ja .done
-  cmp qword [rel xkb_context], 0
+  cmp qword [rel g_xkb_context], 0
   jne .has_context
   xor edi, edi
   ccall xkb_context_new
-  mov [rel xkb_context], rax
+  mov [rel g_xkb_context], rax
   test rax, rax
   jz .unmap
 .has_context:
-  mov rdi, [rel xkb_state]
+  mov rdi, [rel g_xkb_state]
   test rdi, rdi
   jz .no_state
   ccall xkb_state_unref
-  mov qword [rel xkb_state], 0
+  mov qword [rel g_xkb_state], 0
 .no_state:
-  mov rdi, [rel xkb_context]
+  mov rdi, [rel g_xkb_context]
   mov rsi, rbx
   mov edx, 1                           ; XKB_KEYMAP_FORMAT_TEXT_V1
   xor ecx, ecx
@@ -384,7 +386,7 @@ proc on_keymap, 0, rbx, r12, r13
   mov r12, rax
   mov rdi, rax
   ccall xkb_state_new
-  mov [rel xkb_state], rax
+  mov [rel g_xkb_state], rax
   mov rdi, r12
   ccall xkb_keymap_unref               ; the state keeps it
 .unmap:
@@ -397,7 +399,7 @@ endproc
 
 ; (.., serial, depressed, latched, locked, group)
 proc on_modifiers, 16
-  mov rdi, [rel xkb_state]
+  mov rdi, [rel g_xkb_state]
   test rdi, rdi
   jz .done
   mov esi, ecx
@@ -438,7 +440,7 @@ proc type_key, 40, rbx
   mov rax, [rdx + eng_input.keys_typed + rcx * 8]
   bts rax, rbx
   mov [rdx + eng_input.keys_typed + rcx * 8], rax
-  mov rdi, [rel xkb_state]
+  mov rdi, [rel g_xkb_state]
   test rdi, rdi
   jz .done
   lea esi, [rbx + 8]                   ; evdev to xkb
@@ -559,7 +561,17 @@ proc window_init, 16, rbx, r12
   ccall wl_display_connect
   test rax, rax
   jnz .connected
-  panic "cannot connect to a Wayland compositor"
+.x11:
+  mov rdi, rbx
+  mov esi, [rel pending_w]
+  mov edx, [rel pending_h]
+  mov ecx, r12d
+  call x11_init
+  test eax, eax
+  jnz .on_x11
+  panic "no Wayland compositor that takes windows, and no X server"
+.on_x11:
+  return
 .connected:
   mov [rel g_wl_display], rax
   mov rdi, rax
@@ -577,8 +589,11 @@ proc window_init, 16, rbx, r12
   je .unsupported
   cmp qword [rel wm_base], 0
   jne .supported
-.unsupported:
-  panic "compositor lacks wl_compositor or xdg_wm_base"
+.unsupported:                          ; Gamescope, unless told to take Wayland windows
+  mov rdi, [rel g_wl_display]
+  ccall wl_display_disconnect
+  mov qword [rel g_wl_display], 0
+  jmp .x11
 .supported:
   listen wm_base, wm_base_listener
   cmp qword [rel seat], 0
@@ -643,6 +658,10 @@ proc window_poll, 16, rbx
   xor eax, eax
   mov [rel input + eng_input.mouse_dx], rax
   mov [rel input + eng_input.wheel], eax
+  cmp [rel g_x_conn], rax
+  je .prepare
+  call x11_poll
+  return
 .prepare:
   test rbx, rbx
   jz .done                             ; headless
@@ -704,12 +723,18 @@ proc window_poll, 16, rbx
 endproc
 
 proc window_shutdown
-  cmp qword [rel g_wl_display], 0
-  je .done
-  mov rdi, [rel xkb_state]
+  mov rax, [rel g_wl_display]
+  or rax, [rel g_x_conn]
+  jz .done
+  mov rdi, [rel g_xkb_state]
   ccall xkb_state_unref                ; both accept null
-  mov rdi, [rel xkb_context]
+  mov rdi, [rel g_xkb_context]
   ccall xkb_context_unref
+  cmp qword [rel g_x_conn], 0
+  je .wayland
+  call x11_shutdown
+  return
+.wayland:
   wldestroy locked, 0
   wldestroy rel_pointer, 0
   wldestroy toplevel, 0
@@ -736,6 +761,11 @@ endproc
 
 ; void eng_fullscreen(int on)
 proc eng_fullscreen
+  cmp qword [rel g_x_conn], 0
+  je .wayland
+  call x11_fullscreen
+  return
+.wayland:
   cmp qword [rel toplevel], 0
   je .done
   xor r9d, r9d                       ; compositor picks the output
@@ -751,6 +781,14 @@ endproc
 
 ; void eng_mouse_capture(int on). No-op without pointer-constraints.
 proc eng_mouse_capture, 32
+  cmp qword [rel g_x_conn], 0
+  je .wayland
+  test edi, edi
+  setnz dil
+  movzx edi, dil
+  call x11_capture
+  return
+.wayland:
   test edi, edi
   jz .off
   cmp qword [rel locked], 0

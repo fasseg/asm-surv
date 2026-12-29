@@ -18,6 +18,7 @@ section .bss
 alignb 8
 VK_INSTANCE_FNS SLOT
 VK_WAYLAND_FNS SLOT
+VK_XCB_FNS SLOT
 VK_HEADLESS_FNS SLOT
 VK_DEBUG_FNS SLOT
 VK_DEVICE_FNS SLOT
@@ -29,6 +30,9 @@ VK_INSTANCE_FNS ENTRY
   dq 0
 wayland_table:
 VK_WAYLAND_FNS ENTRY
+  dq 0
+xcb_table:
+VK_XCB_FNS ENTRY
   dq 0
 headless_table:
 VK_HEADLESS_FNS ENTRY
@@ -76,6 +80,10 @@ proc vk_load_instance, 0, rbx, r12
   cdata rdx, vkGetInstanceProcAddr
   call load_table
   lea rdi, [rel wayland_table]
+  lea rax, [rel xcb_table]
+  extern g_x_conn
+  cmp qword [rel g_x_conn], 0
+  cmovne rdi, rax
   lea rax, [rel headless_table]
   test r12d, ENG_HEADLESS
   cmovnz rdi, rax

@@ -1,10 +1,11 @@
 NASM    ?= nasm
+SPIRV_VAL ?= spirv-val
 CC      ?= cc
 BUILD   := build
 MAKEFLAGS += -j$(shell nproc)
 ASFLAGS := -f elf64 -g -F dwarf -w+all -w-reloc-rel-dword -w-reloc-abs-qword -Isrc/inc/ -Iinclude/ -I$(BUILD)/shaders/
 CFLAGS  := -O2 -g -Wall -Wextra -Iinclude
-LIBS    := -lvulkan -lwayland-client -lxkbcommon -lc
+LIBS    := -lvulkan -lwayland-client -lxkbcommon -lxkbcommon-x11 -lxcb -lxcb-xinput -lxcb-xkb -lc
 LDFLAGS := -pie -z now -z noexecstack --gc-sections --dynamic-linker /lib64/ld-linux-x86-64.so.2
 
 SRC     := $(sort $(wildcard src/*/*.asm))
@@ -14,7 +15,7 @@ SPV     := $(SHADERS:%=$(BUILD)/%.spv)
 LIB     := $(BUILD)/libengine.a
 
 SUITES  := core math jobs
-.PHONY: all assets test test-window test-render test-fx test-demos test-validate test-pak $(SUITES:%=test-%) bench shaders run run-debug vk clean
+.PHONY: all assets test test-window test-x11 test-render test-fx test-demos test-validate test-pak $(SUITES:%=test-%) bench shaders run run-debug vk clean
 all: $(BUILD)/bin/demo $(BUILD)/bin/demo_c
 
 # Regenerate Vulkan offsets after changing third_party/vulkan-headers
@@ -26,7 +27,7 @@ shaders: $(SPV)
 $(BUILD)/shaders/%.spv: shaders/% $(wildcard shaders/*.glsl)
 	@mkdir -p $(@D)
 	glslc --target-env=vulkan1.3 -Werror -O -o $@ $<
-	spirv-val --target-env vulkan1.3 $@
+	$(SPIRV_VAL) --target-env vulkan1.3 $@
 
 $(BUILD)/%.o: %.asm | $(SPV)
 	@mkdir -p $(@D)
@@ -59,6 +60,10 @@ bench: $(BUILD)/bin/bench
 $(BUILD)/bin/test_window: tests/test_window.c $(LIB) include/engine.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS)
+
+$(BUILD)/bin/test_x11: tests/test_x11.c $(LIB) include/engine.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -o $@ $(filter-out %.h,$^) $(LIBS) -lxcb-xtest -lm
 
 COOKER := $(BUILD)/cooker/release/cooker
 $(COOKER): $(wildcard tools/cooker/src/*.rs) tools/cooker/Cargo.toml
@@ -134,6 +139,11 @@ test-fx: $(BUILD)/bin/test_fx $(BUILD)/bin/test_indoor $(BUILD)/bin/test_skin $(
 # Opens a window on the current Wayland session
 test-window: $(BUILD)/bin/test_window
 	tests/on_display.sh $<
+
+# The same on X11, then input on an X server of its own, in a window of the session
+test-x11: $(BUILD)/bin/test_window $(BUILD)/bin/test_x11
+	WAYLAND_DISPLAY=none tests/on_display.sh $<
+	tests/on_xwayland.sh $(BUILD)/bin/test_x11
 
 run: $(BUILD)/bin/demo $(BUILD)/assets/demo.pak
 	$<
