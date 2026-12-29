@@ -8,7 +8,6 @@ void main() {
     if (id >= TERRAIN_LEVELS * 64u) return;
     Globals g = pc.g;
     Fx fx = fxParams();
-    if (fx.terrainN == 0) return;
     const uint level = id / 64u;
     const uvec2 cell = uvec2(id % 8u, id / 8u % 8u);
     // The next finer level covers the middle, off by at most one of its double blocks

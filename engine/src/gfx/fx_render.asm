@@ -361,7 +361,10 @@ proc render_fx, 8, rbx, r12, r13, r14
   barrier rbx, bar_all
 .posed:
 
+  cmp dword [rel g_terrain_n], 0
+  je .no_ground
   run_pass g_fxp_terrain_cull, 0, TERRAIN_LEVELS, 1, 1
+.no_ground:
   mov eax, [rel g_grass_cells]
   test eax, eax
   jz .no_grass

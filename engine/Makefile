@@ -124,10 +124,11 @@ test-render: $(BUILD)/bin/test_render $(PAK)
 
 # The ENG_FX renderer: every pass and preset under the validation layer, and skinned copies coming and going
 # with its synchronization checks as well
+# test_indoor has no ground: the layer looks at every address its shaders read, a null one loses the device on AMD
 test-fx: $(BUILD)/bin/test_fx $(BUILD)/bin/test_indoor $(BUILD)/bin/test_skin $(PAK)
 	@mkdir -p $(BUILD)/shots
 	$< $(PAK) $(BUILD)/shots --validate
-	$(BUILD)/bin/test_indoor $(PAK) $(BUILD)/shots --validate
+	VK_LAYER_GPUAV_ENABLE=1 $(BUILD)/bin/test_indoor $(PAK) $(BUILD)/shots --validate
 	VK_LAYER_VALIDATE_SYNC=1 VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=1 $(BUILD)/bin/test_skin $(PAK) $(BUILD)/shots --validate
 
 # Opens a window on the current Wayland session

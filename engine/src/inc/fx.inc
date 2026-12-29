@@ -114,7 +114,8 @@ endstruc
 %define FXG_BLOCKS    512
 %define FXG_INDICES   (FXG_BLOCKS + 4 * TERRAIN_BLOCKS * 4)
 %define FXG_BLADES    (FXG_INDICES + BLOCK_QUADS * BLOCK_QUADS * 6 * 4 + 64)
-%define FXG_SIZE      (FXG_BLADES + MAX_BLADES * 16)
+%define FXG_FLAT      (FXG_BLADES + MAX_BLADES * 16)   ; 2 x 2 zeros: heights and splat while there is no ground
+%define FXG_SIZE      (FXG_FLAT + 16)
 %define FX_DRAW_COUNT 6                ; terrain for camera and cascades, blades, tufts
 
 extern g_gi_images, g_fxp_gi, g_fxp_cells

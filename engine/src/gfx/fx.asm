@@ -146,6 +146,11 @@ proc fx_init, 0, rbx, r12
   mov [rel g_fx + fx_params.blocks], rcx
   lea rcx, [rax + FXG_BLADES]
   mov [rel g_fx + fx_params.blades], rcx
+  mov rdi, [rel g_fx_gpu + gpu_buffer.mapped]
+  vxorps xmm0, xmm0, xmm0
+  vmovups [rdi + FXG_FLAT], xmm0
+  sfence
+  call no_ground
   mov dword [rel g_fx + fx_params.reset], 1
   mov dword [rel g_fx + fx_params.grass_tex], -1
   mov dword [rel g_fx + fx_params.noise_tex], -1
@@ -716,6 +721,17 @@ proc eng_gfx_set, 0, rbx
   return
 endproc
 
+; no_ground: shaders read the ground's height even where none is drawn, and a null address loses the
+; device on AMD. They get a flat one.
+no_ground:
+  mov rax, [rel g_fx_gpu + gpu_buffer.address]
+  add rax, FXG_FLAT
+  mov [rel g_fx + fx_params.heights], rax
+  mov [rel g_fx + fx_params.splat], rax
+  mov dword [rel g_fx + fx_params.terrain_n], 2
+  mov dword [rel g_fx + fx_params.terrain_step], 0x3f800000
+  ret
+
 ; void eng_terrain_set(const float *heights, const u32 *splat, u32 n, float step, const eng_ground[10])
 proc eng_terrain_set, 24, rbx, r12, r13, r14
   mov rbx, rdi
@@ -725,7 +741,7 @@ proc eng_terrain_set, 24, rbx, r12, r13, r14
   test edx, edx
   jnz .some
   mov [rel g_terrain_n], edx              ; the buffer stays for the next one
-  mov [rel g_fx + fx_params.terrain_n], edx
+  call no_ground
   return
 .some:
   vmovss [rel g_fx + fx_params.terrain_step], xmm0
