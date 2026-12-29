@@ -24,12 +24,13 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 ## Download
 
 <!-- release: written by packaging/release.sh -->
-**Alpha 0.1** (version 0.3.0-1) lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`:
+**Version 0.4.0-1** lies at `ftp://lallafa.objecthunter.net/0.4.0-1/`:
 
 | File | Size | SHA-256 |
 |---|---|---|
-| `asm-surv-0.3.0-1-x86_64.pkg.tar.zst` (the game) | 3.44 GB | `9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed` |
-| `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.55 MB | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
+| `asm-surv-0.4.0-1-x86_64.pkg.tar.zst` (the game) | 3.78 GB | `ff3dbed14adced9621964cd7a55fbe8b1ffb640974e2b7efb9fe38bf4a77ddba` |
+| `asm-surv-server-0.4.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.64 MB | `3af484a7cf6a704c92f09dbcc17fd811e53e377fd04681afd0d4c600477e2d63` |
+| `asm-surv-0.4.0-1.flatpak` (the game as a Flatpak) | 3.18 GB | `6db26cf7de520d397c813ac9126714ef4d35771e38919c06c72be462f87b32e2` |
 <!-- /release -->
 
 It is an early test version; what it needs stands under [What you need](#what-you-need). On Arch Linux each of the two
