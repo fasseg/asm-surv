@@ -3,7 +3,7 @@
 pkgbase=asm-surv
 pkgname=('asm-surv' 'asm-surv-server')
 pkgver=0.3.0
-pkgrel=1
+pkgrel=2
 arch=('x86_64')
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
 makedepends=('git' 'nasm' 'shaderc' 'spirv-tools' 'cargo' 'curl' 'libarchive' 'ffmpeg'
