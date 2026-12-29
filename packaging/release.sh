@@ -5,7 +5,8 @@
 # "no" run it again with the same words: what is built or uploaded already is kept.
 #   PAK=/path/to/build/assets        game.pak and sounds/, already built
 #   ASSETS=/path/to/assets/download  for the fonts' licences
-#   HOST=lallafa.objecthunter.net  FTP_DIR=/srv/ftp
+#   SSH_HOST=lallafa  FTP_DIR=/srv/ftp    where ssh and scp go, and the FTP server's root there
+#   FTP_HOST=lallafa.objecthunter.net      its public name, for the addresses everybody downloads from
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,7 +15,7 @@ die() { printf '\e[31m%s\e[0m\n' "$*" >&2; exit 1; }
 ask() { local a; read -rp "$1 [y/N] " a; [[ $a == [yY]* ]]; }
 
 version=${1:-}
-host=${HOST:-lallafa.objecthunter.net} ftp=${FTP_DIR:-/srv/ftp}
+host=${SSH_HOST:-lallafa} ftp=${FTP_DIR:-/srv/ftp} site=${FTP_HOST:-lallafa.objecthunter.net}
 arch=packaging/arch/PKGBUILD metainfo=packaging/flatpak/io.github.fasseg.asm-surv.metainfo.xml
 now=$(sed -n 's/^pkgver=//p' $arch)-$(sed -n 's/^pkgrel=//p' $arch)
 [[ $# == 1 && $version =~ ^[0-9]+(\.[0-9]+)*-[0-9]+$ ]] || die "Usage: $0 0.4.0-1        (the last version was $now)"
@@ -51,7 +52,7 @@ cat <<END
   Version    $version, tag $tag
   Source     $(git log -1 --format='%h %s')
   Assets     $pak/game.pak, $(date -r "$pak/game.pak" '+%F %H:%M'), $(du -h --apparent-size "$pak/game.pak" | cut -f1)
-  Goes to    $host:$ftp/$version/
+  Goes to    $host:$ftp/$version/, ftp://$site/$version/
 
 END
 ask "Build this?" || exit 0
@@ -101,7 +102,7 @@ ask "Tag it as $tag and publish it in $ftp/$version on $host?" || { echo "Nothin
 
 {
   echo "<!-- release: written by packaging/release.sh -->"
-  echo "**Version $version** lies at \`ftp://$host/$version/\`:"
+  echo "**Version $version** lies at \`ftp://$site/$version/\`:"
   echo; cat "$tmp/table"
   echo "<!-- /release -->"
 } > "$tmp/block"
@@ -112,9 +113,9 @@ bin() {
   local dir=packaging/arch-bin/$1 sum info
   sum=$(sum_of "$2")
   sed -i "s/^pkgver=.*/pkgver=$pkgver/; s/^pkgrel=.*/pkgrel=$pkgrel/
-    s|ftp://[^/]*/|ftp://$host/|; s/^sha256sums=.*/sha256sums=('$sum')/" "$dir/PKGBUILD"
+    s|ftp://[^/]*/|ftp://$site/|; s/^sha256sums=.*/sha256sums=('$sum')/" "$dir/PKGBUILD"
   info=$(cd "$dir" && makepkg --printsrcinfo)
-  [[ $info == *"source = ftp://$host/$version/$2"$'\n'* && $info == *"sha256sums = $sum"$'\n'* ]] || die "$dir/PKGBUILD does not fetch ftp://$host/$version/$2"
+  [[ $info == *"source = ftp://$site/$version/$2"$'\n'* && $info == *"sha256sums = $sum"$'\n'* ]] || die "$dir/PKGBUILD does not fetch ftp://$site/$version/$2"
 }
 bin asm-surv-bin "$game"
 bin asm-surv-server-bin "$server"
@@ -146,8 +147,8 @@ fi
 
 # What the PKGBUILDs fetch has to be there for everybody
 for file in "$game" "$server" "$flatpak"; do
-  bytes=$(curl -sfI --max-time 30 "ftp://$host/$version/$file" | awk 'tolower($1) == "content-length:" { print $2 + 0 }') || true
-  [[ $bytes == "$(stat -c %s "$out/$file")" ]] || die "ftp://$host/$version/$file cannot be downloaded. Nothing was pushed; run this again when it can"
+  bytes=$(curl -sfI --max-time 30 "ftp://$site/$version/$file" | awk 'tolower($1) == "content-length:" { print $2 + 0 }') || true
+  [[ $bytes == "$(stat -c %s "$out/$file")" ]] || die "ftp://$site/$version/$file cannot be downloaded. Nothing was pushed; run this again when it can"
 done
 
 # --- GitHub: only now, since the PKGBUILDs there fetch what was just published ---
@@ -157,4 +158,4 @@ git --no-pager log --oneline FETCH_HEAD..HEAD
 if ask "Push main and $tag to $(git remote get-url origin)?"; then git push --atomic origin main "$tag"
 else echo "Until this is pushed the PKGBUILDs on GitHub fetch the old release: git push --atomic origin main $tag"; fi
 
-say "Version $version: ftp://$host/$version/"
+say "Version $version: ftp://$site/$version/"
