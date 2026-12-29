@@ -23,14 +23,18 @@ The rules are written in C23. The hot loops and the [engine](engine) are x86-64 
 
 ## Download
 
-**Alpha 0.1** for Arch Linux lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`: the game, the dedicated server and
-a README. It is an early test version; what it needs stands under [What you need](#what-you-need). Each of the two
-has a `PKGBUILD` here that downloads its package, checks it against the hash below and installs it. Take one or both.
+<!-- release: written by packing/release.sh -->
+**Alpha 0.1** (version 0.3.0-1) lies at `ftp://lallafa.objecthunter.net/alpha-0.1/`:
 
 | File | Size | SHA-256 |
 |---|---|---|
 | `asm-surv-0.3.0-1-x86_64.pkg.tar.zst` (the game) | 3.44 GB | `9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed` |
 | `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` (the dedicated server) | 0.55 MB | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
+<!-- /release -->
+
+It is an early test version; what it needs stands under [What you need](#what-you-need). On Arch Linux each of the two
+packages has a `PKGBUILD` here that downloads it, checks it against its hash and installs it. The Flatpak is for
+[Steam Deck](#steam-deck) and every other Linux: `flatpak install --user ./asm-surv-*.flatpak`.
 
 ```
 mkdir asm-surv-bin && cd asm-surv-bin                    # the game
@@ -113,6 +117,8 @@ building: `makepkg -si` there.
 **Flatpak:** `packing/flatpak/build.sh` makes one `.flatpak` file from the committed source and a `game.pak` and
 `sounds/` that are already built. It needs `flatpak-builder` and, from Flathub, `org.freedesktop.Platform` and
 `org.freedesktop.Sdk` 26.08.
+
+**A release:** `packing/release.sh 0.4.0-1` builds both, tags the source, uploads everything and pushes.
 
 ## Steam Deck
 

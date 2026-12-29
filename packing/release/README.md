@@ -1,10 +1,10 @@
-# ASM Surv, alpha 0.1
+# ASM Surv, version @VERSION@
 
 A survival crafting game after a climate collapse, to play alone or with up to 128 others in one world. You wake up
 at an old camp with a torch, a water bag and a little food. Somewhere out there stands a climate station that can
 still be repaired.
 
-This is the first test version, for Arch Linux. Source, manual and pictures:
+This is an early test version, for Arch Linux and as a Flatpak for Steam Deck and every other Linux. Source, manual and pictures:
 
 - Project: https://github.com/fasseg/asm-surv
 - Player manual: https://github.com/fasseg/asm-surv/blob/main/docs/manual.md
@@ -12,20 +12,17 @@ This is the first test version, for Arch Linux. Source, manual and pictures:
 
 ## Files
 
-| File | What | Size | SHA-256 |
-|---|---|---|---|
-| `asm-surv-0.3.0-1-x86_64.pkg.tar.zst` | the game | 3.44 GB (5.2 GB installed) | `9f2ca40e47c81a05f1bc38255315a3613379a5f7307facb44a50c2f705ab23ed` |
-| `asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst` | the dedicated server | 0.55 MB (1.3 MB installed) | `34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53` |
-| `SHA256SUMS` | the hashes of the two packages, for `sha256sum -c` | | |
+@TABLE@
 
-Alpha 0.1 is package version 0.3.0. Each package is complete by itself: the game needs no server package to host a
-world for friends, and the server needs neither the game nor a graphics card.
+`SHA256SUMS` holds the hashes once more, for `sha256sum -c`. Each package is complete by itself: the game needs no
+server package to host a world for friends, and the server needs neither the game nor a graphics card.
 
 ## What you need
 
 | | |
 |---|---|
-| System | Arch Linux on x86-64 with Wayland and PipeWire |
+| System | Linux on x86-64 with Wayland or X11, and PipeWire |
+| Disk | 5.5 GB for the game |
 | Processor | with AVX2 (x86-64-v3) |
 | Graphics | Vulkan 1.3, 8 GB of video memory |
 | Server | any x86-64-v3 machine; UDP port 24642 reachable for the players |
@@ -49,16 +46,26 @@ makepkg -si
 **By hand:**
 
 ```
-curl -O ftp://lallafa.objecthunter.net/alpha-0.1/SHA256SUMS
-curl -O ftp://lallafa.objecthunter.net/alpha-0.1/asm-surv-0.3.0-1-x86_64.pkg.tar.zst
-curl -O ftp://lallafa.objecthunter.net/alpha-0.1/asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst
+curl -O ftp://lallafa.objecthunter.net/@VERSION@/SHA256SUMS
+curl -O ftp://lallafa.objecthunter.net/@VERSION@/asm-surv-@VERSION@-x86_64.pkg.tar.zst
+curl -O ftp://lallafa.objecthunter.net/@VERSION@/asm-surv-server-@VERSION@-x86_64.pkg.tar.zst
 sha256sum -c --ignore-missing SHA256SUMS
-sudo pacman -U asm-surv-0.3.0-1-x86_64.pkg.tar.zst asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U asm-surv-@VERSION@-x86_64.pkg.tar.zst asm-surv-server-@VERSION@-x86_64.pkg.tar.zst
 ```
 
 Give `pacman -U` the downloaded files, not the address: the packages are not signed, and pacman takes unsigned
 packages only from a local file. If an older `asm-surv` (0.1 or 0.2) is installed, install both packages in one
 command, because the server used to be part of the game's package.
+
+**As a Flatpak,** for Steam Deck and every other Linux:
+
+```
+curl -O ftp://lallafa.objecthunter.net/@VERSION@/asm-surv-@VERSION@.flatpak
+flatpak install --user ./asm-surv-@VERSION@.flatpak
+flatpak run io.github.fasseg.asm-surv
+```
+
+How to play it in a Steam Deck's Game Mode: https://github.com/fasseg/asm-surv#steam-deck
 
 ## Check what you downloaded
 
@@ -66,7 +73,7 @@ FTP is not encrypted, so somebody between you and this server could change a fil
 hashes stand in the README of the project on GitHub, which comes over an encrypted connection. Compare with those:
 
 ```
-sha256sum asm-surv-0.3.0-1-x86_64.pkg.tar.zst asm-surv-server-0.3.0-1-x86_64.pkg.tar.zst
+sha256sum asm-surv-*
 ```
 
 Each `PKGBUILD` on GitHub holds its package's hash as well, and `makepkg` refuses a download that does not match it.
@@ -101,7 +108,8 @@ journalctl -u asm-surv-server -f                # who comes, who goes
 - The network code has had no independent security review. Run a server for people you know, not for strangers.
 - Worlds of this version may not load in the next one: the Dry Basin's land is still being worked on.
 - Raids have not been tried on the Dry Basin yet.
-- Tested on one machine so far (Intel Arc graphics); other graphics cards are what this test is for.
+- Few graphics cards were tried so far (Intel Arc for the most part); others are what this test is for.
+- The game knows no gamepads yet.
 
 ## Remove
 

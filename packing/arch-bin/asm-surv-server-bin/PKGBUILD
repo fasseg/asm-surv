@@ -1,5 +1,5 @@
 # Installs the dedicated server's package that ../../arch/PKGBUILD builds, as it lies on the FTP server. Nothing is compiled.
-# After a new upload: set _release, pkgver and pkgrel, then `updpkgsums`.
+# ../../release.sh writes the version and the hash.
 pkgname=asm-surv-server-bin
 pkgver=0.3.0
 pkgrel=1
@@ -13,9 +13,8 @@ provides=("asm-surv-server=$pkgver")
 conflicts=('asm-surv-server' 'asm-surv<0.3.0')  # up to 0.2.0 the game's package held the server
 backup=('etc/asm-surv/server.conf')
 options=('!strip' '!debug')
-_release=alpha-0.1
 _file="asm-surv-server-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
-source=("ftp://lallafa.objecthunter.net/$_release/$_file")
+source=("ftp://lallafa.objecthunter.net/$pkgver-$pkgrel/$_file")
 noextract=("$_file")
 sha256sums=('34f597a4e4fefc3164ad0761e40a467758ebc27dc8c411b37d0538db30a7bb53')
 
