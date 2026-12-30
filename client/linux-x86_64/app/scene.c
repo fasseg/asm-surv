@@ -1609,7 +1609,7 @@ static void lights_frame(const sim *s) {
         if (v3_dist(c->pos, g.eye) > 90) continue;
         const cave_shape *sh = cave_shape_of(c);
         for (int k = 0; k < sh->spot_count; k++)
-            if (sh->spots[k].use == CAVE_LIGHT) light_add(v3_add(c->pos, yaw_rotate(v3_add(sh->spots[k].pos, v3(0, 0.35f, 0)), c->yaw)), 4.5f, 0.5f, 1.5f, 1.1f);
+            if (sh->spots[k].use == CAVE_LIGHT) light_add(v3_add(c->pos, yaw_rotate(v3_add(sh->spots[k].pos, v3(0, 0.35f, 0)), c->yaw)), 4.5f, 0.3f, 0.9f, 0.65f);
     }
     light_count += fx_lights(lights + light_count, (int)COUNT(lights) - light_count);
     if (light_count > 250) { qsort(lights, (size_t)light_count, sizeof *lights, light_order); light_count = 250; }

@@ -319,6 +319,26 @@ static void test_rows(void) {
     CHECK(memcmp(a->height, b->height, sizeof a->height), "gen 1 has the hills of gen 0");
     free(a); free(b); free(l);
 }
+/* The worlds of this version, with more hills and with caves: since 0.5 people play in them, so their ground, what
+ * stands on it and where the caves lie stay as they are too. And the old ones have no caves. */
+static void test_new_worlds(void) {
+    static const struct { int map; u32 height, splat, biomes, layout, caves; int count; } was[] = {
+        { MAP_REGION, 0x782bb018, 0x72174c79, 0x10c2b8cf, 0x8ec148ba, 0xd1c92e79, 14 },
+        { MAP_DRY, 0x030b1ec1, 0x5d506c12, 0x09db4540, 0x7b8083a0, 0x7d878308, 14 },
+    };
+    terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
+    for (size_t i = 0; i < COUNT(was); i++) {
+        terrain_generate(t, 3, was[i].map, 0); world_populate(l, t, &con);
+        CHECK(t->gen == 0 && !t->cave_count && !l->cave_nodes, "an old world of map %d has %d caves", was[i].map, t->cave_count);
+        terrain_generate(t, 3, was[i].map, 1); world_populate(l, t, &con);
+        const u32 height = mix(2166136261u, t->height, sizeof t->height), splat = mix(2166136261u, t->splat, sizeof t->splat), biomes = mix(2166136261u, t->biome, sizeof t->biome), layout = layout_hash(l);
+        u32 caves = 2166136261u;
+        for (int k = 0; k < t->cave_count; k++) { const cave *c = &t->caves[k]; caves = mix(caves, &c->shape, 1); caves = mix(caves, &c->lair, 1); caves = mix(caves, &c->pos, 12); caves = mix(caves, &c->yaw, 4); }
+        CHECK(t->gen == 1 && height == was[i].height && splat == was[i].splat && biomes == was[i].biomes && layout == was[i].layout && caves == was[i].caves && t->cave_count == was[i].count,
+              "gen 1 of seed 3, map %d, is not what it was: { 0x%08x, 0x%08x, 0x%08x, 0x%08x, 0x%08x, %d }", was[i].map, height, splat, biomes, layout, caves, t->cave_count);
+    }
+    free(t); free(l);
+}
 static void test_empty_content(void) {
     static content none; terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
     terrain_generate(t, 3, MAP_REGION, 0); world_populate(l, t, &none);
@@ -394,7 +414,7 @@ int main(int argc, char **argv) {
     else {
         const u32 a = check_world(1, 1), b = check_world(1, 0), c = check_world(2, 0);
         CHECK(a == b, "not deterministic"); CHECK(a != c, "seeds do not matter");
-        test_decor(); test_places(); test_rows(); test_empty_content();
+        test_decor(); test_places(); test_rows(); test_new_worlds(); test_empty_content();
     }
     printf("test_world: %d failures\n", failures);
     return failures != 0;
