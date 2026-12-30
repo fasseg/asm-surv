@@ -209,6 +209,16 @@ In the marsh poison starts to hurt after about 7 minutes without protection. A G
 
 Hospitals hold medicine, factories machine parts, bunkers weapons, radio towers electronics. The map (M) shows them all.
 
+## Caves
+
+Worlds started with a version after 0.4 have 14 caves on either map. A cave is a dark opening in a crag of bare rock on a hillside, to be seen from about 100 m. In the Five Lands one lies 300 to 700 m from the start, in the Dry Basin up to 800 m, and nothing lives in that one. The map shows a cave once you have been inside.
+
+- **Light.** Daylight reaches only a few metres in. Fungus glows faintly here and there, so bring a torch.
+- **Inside** there is more ore than outside, of the kinds of that land, and a stone pick breaks the first pieces of every cave. Somebody often left things behind too, weapons in lairs. Ore grows back while nobody is near.
+- **Lairs.** About every other cave further than 760 m from the start is home to up to three animals or worse, by the land: wolves, boars, crawlers, mutants. Nothing lives there before its first day (see the Dry Basin). Killed, they come back once nobody is within 90 m.
+- **Shelter.** It is dry in there, out of storm, dust and sun, cooler than outside at noon and warmer at night.
+- **Building.** Only a campfire, a bedroll and a wooden chest can be placed in a cave. You wake in a bedroll placed there.
+
 ## Weather, seasons and night
 
 A season lasts 6 days: Thaw, Scorch, Storm, Frost. In the Dry Basin they are called Bloom, Scorch, Rains and Cool.

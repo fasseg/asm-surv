@@ -218,6 +218,7 @@ whom the guard found (`LOAD_TIME=1800` for half an hour).
 - `ui.demo 1` fills the multiplayer screens with made-up people and servers; `ui.demo error 5`, `ui.demo key`, `ui.demo chat`, `ui.demo crowd 40`
 - Looking inside: `inspect net.dump prof mem stat show.model show.boxes show.nets show.ai show.cull freeze`
 - `--gen 0` with `--seed N` starts a world on the ground of versions up to 0.4
+- `cave [number [out side up turn pitch]]` goes to a cave: metres in front of its mouth (less than 0: inside), to the side and above its floor, turned by degrees; without arguments it lists them. `cave.air 0` leaves the ground whole over them, to compare
 - `new [seed] [dry|region]` starts a game on a map, `map` says which map and world this is
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`

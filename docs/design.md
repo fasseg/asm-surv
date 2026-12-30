@@ -255,6 +255,16 @@ four sides, and a lake in the middle third that all water runs to. Its water is 
 never changes, so nobody's base is ever buried by a later version. In gen 1 the Dry Basin's land between carries downs of
 10 to 30 m, koppies in three grids (large ones 14 to 47 m) and, where there is room, a third ridge of 50 to 64 m.
 
+**Caves** (gen 1, `common/world/caves.c`) are air under the ground. A cave shape names boxes of air; where the hill's surface
+runs through one, grown by 0.3 m, there is no ground, for the picture, for rays and for bodies alike. Below the surface
+everything else is rock. The hole is drawn up to 200 m and is gone by 240 m; from further away the ground is whole and
+dark where the mouth is. Light and the sun get in through the mouth only. `terrain_floor` is the ground for whatever may
+be inside a cave: the cave's floor in it, the surface everywhere else, and what gets into the rock comes up to the
+surface. `caves_place` puts 14 on a map, at least 640 m apart, with 1.5 m of ground over their rock and a level court cut
+before each mouth; the one nearest to the start never has a lair. What lies in them comes last in the lists of the layout.
+Lairs (`spawn_in_caves`) keep the first days' rules, and nothing wider than 0.6 m lives in one: a bear gets stuck. Only a
+campfire, a bedroll and a wooden chest are built there. `tests/test_cave_worlds.c` walks every cave of 20 worlds a map.
+
 The height and lean of rocks, logs and outcrops follow from the ground (`node_up`): they lean with the slope up to 20
 degrees and are dug in until no lower edge shows. Saves know nodes by number, type, x and z only, so this holds in worlds
 of any age. `tests/test_rocks.c` holds twenty worlds of each gen to it.

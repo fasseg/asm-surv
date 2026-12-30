@@ -10,6 +10,10 @@ A key may appear once unless marked *repeats*. Name lists (stats, slots, station
 ## model
 `box` cx cy cz hx hy hz, *repeats*. `lies` (no value): scenery of this model lies on the ground as it slopes, like wrecks and barriers, instead of standing upright.
 
+Caves are planned in `tools/assets/src/models/cave_plan.rs`. `assets caves boxes` prints their entries for `models.def`,
+`assets caves shapes` prints `common/world/cave_shapes.c`, `assets caves map` shows the plans. Change the plan and make
+both again; a test compares them.
+
 ## item
 - `name`, `desc`, `kind`, `era`, `model`, `weight` (kg)
 - `material`: fixed material, the stats are then final. Without it the crafter's `role` input decides, and the stats are scaled by that material.

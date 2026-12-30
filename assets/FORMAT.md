@@ -2,7 +2,8 @@
 
 `build/assets/game.pak` is an engine pak (engine-asm/docs/pak_format.md, version 2) without
 instances. Its extra section is the blob below. Written by the `assets` tool in `tools/assets`,
-command `build <out.pak>`, from the pinned sources in `assets/sources.txt`.
+command `build <out.pak>`, from the pinned sources in `assets/sources.txt`. `build <out.pak> [name prefix...]` bakes only
+the models whose names begin so, for a quick look.
 
 The blob is little endian, all fields are 4 bytes wide (names and skin bytes aside), so it can be
 used in place through pointers to C structs. It starts 64-byte aligned, tables are 16-byte aligned.
