@@ -216,7 +216,7 @@ int main(void) {
     /* A world from before the woods were trees: a house may stand where one grows now. The file knows the older nodes
      * only, and what was built where a tree of the woods stands has it cleared away, stump and all, for everybody */
     world_layout *const w = (world_layout *)S->layout;
-    const int older = w->node_count - w->wood_count;
+    const int older = w->node_count - w->wood_count - w->cave_nodes;
     u32 inside = NONE32, crown = NONE32, far_ = NONE32;
     for (int i = older; i < w->node_count && far_ == NONE32; i++) {
         int alone = !S->nodes[i].gone && fabsf(w->nodes[i].pos.x) < 900 && fabsf(w->nodes[i].pos.z) < 900;
@@ -235,7 +235,7 @@ int main(void) {
         snprintf(path, sizeof path, "%s/asm-surv-test-woods-%d.sav", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)(now_ms() * 1000));
         w->node_count = older;
         const int saved = sim_save(S, path);
-        w->node_count = older + w->wood_count;
+        w->node_count = older + w->wood_count + w->cave_nodes;
         L = world_flat(ON_SEED);
         CHECK(saved == 0 && sim_load(L, path, error, sizeof error) == 0, "%s", error);
         for (int i = 0; i < 5; i++) sim_tick(L, in, MAX_PLAYERS, 0, 0);

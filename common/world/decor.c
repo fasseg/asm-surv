@@ -1,6 +1,7 @@
 /* Undergrowth, thickets and debris to look at: nothing collides with them, nothing is saved.
  * A pure function of the terrain and the cell, so every visit finds the same.
  * What has grown above a man's head among them is a tree like any other: the layout takes those as nodes. */
+#include "world/caves.h"
 #include "world/plan.h"
 
 const char *const decor_models[DECOR_COUNT] = { "deco_fir", "deco_oak", "deco_karee_a", "deco_karee_b", "deco_karee_c", "deco_taaibos_a", "deco_taaibos_b", "deco_quiver",
@@ -43,6 +44,7 @@ int world_decor(const terrain *t, float x0, float z0, float size, int set, decor
         const float x = x0 + ((float)(k % side) + rng_f(&r)) * step, z = z0 + ((float)(k / side) + rng_f(&r)) * step;
         const float chance = rng_f(&r), pick = rng_f(&r), grow = rng_f(&r), yaw = rng_f(&r) * 2 * PI_F;
         if (fabsf(x) > WORLD_HALF - 110 || fabsf(z) > WORLD_HALF - 110) continue;
+        if (t->cave_count && cave_mouth(t, x, z) >= 0) continue;
         const biome w = terrain_biome(t, x, z);
         /* Thickets with clearings between them; small things gather below the big ones */
         const float thick = smoothf(-0.25f, 0.45f, noise2(x / 47, z / 47, seed % 6000) + 0.45f * noise2(x / 15, z / 15, seed % 6000 + 1));

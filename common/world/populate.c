@@ -779,6 +779,52 @@ static void woods(builder *b) {
     free(by_node); free(by_thing); free(after); free(feet); free(found); free(links);
 }
 
+/* ---- caves ----
+ * The rock itself, and what makes the way in worth it: ore that the land around has, more of it than anywhere outside,
+ * something left behind, and a glow to find it by. Last of all and at the end of every list, with dice of their own. */
+static int cave_ore(const builder *b, biome w, int easy, rng *r) {
+    int pick = -1; float total = 0;
+    for (int pass = 0; pass < 2 && pick < 0; pass++) for (int i = 0; i < b->c->node_count; i++) {
+        const node_def *d = b->c->nodes + i;
+        if (d->tool != TOOL_MINE || d->pickup || (strncmp(d->id, "ore_", 4) && strncmp(d->id, "crystal_", 8)) || (easy && d->min_power > 1)) continue;
+        /* The rarer kinds gain most: a cave is where one goes for them. Second pass: a land that has none of its own */
+        const float share = pass ? 1 : sqrtf(d->density[w]);
+        if (share <= 0) continue;
+        total += share;
+        if (rng_f(r) * total < share) pick = i;
+    }
+    return pick;
+}
+static void caves(builder *b) {
+    world_layout *o = b->out;
+    rng r = rng_seed(b->t->seed ^ 0xca7e11ull);
+    b->site = 0;
+    const int first = o->node_count;
+    for (int i = 0; i < b->t->cave_count; i++) {
+        const cave *c = &b->t->caves[i]; const cave_shape *sh = cave_shape_of(c);
+        const place f = { c->pos, c->yaw };
+        const biome w = terrain_biome(b->t, c->pos.x, c->pos.z);
+        prop_at(b, sh->model, (place){ cave_model_pos(c), c->yaw }, 1);
+        int ores = 0, loots = 0;
+        for (int k = 0; k < sh->spot_count; k++) {
+            const cave_spot *q = &sh->spots[k];
+            place at = in(f, q->pos.x, q->pos.y, q->pos.z, q->yaw);
+            const float size = rng_f(&r), kind = rng_f(&r);
+            if (q->use == CAVE_ORE) {
+                const int type = cave_ore(b, w, ores++ < 2, &r);         /* the first two for whoever has a pick of stone */
+                if (type < 0 || o->node_count == MAX_NODES) continue;
+                const node_def *d = b->c->nodes + type; const float scale = lerpf(d->min_scale, d->max_scale, 0.4f + 0.6f * size);
+                o->nodes[o->node_count++] = (node_spawn){ (u16)type, v3_add(at.pos, v3(0, -0.12f * (scale > 0 ? scale : 1), 0)), at.yaw, scale > 0 ? scale : 1 };
+            } else if (q->use == CAVE_LOOT) {
+                /* Who came before and did not leave; where something lives, what it kept others from */
+                loot_at(b, !loots++ ? (c->lair ? LOOT_BODY : LOOT_CAMP) : c->lair && loots == 2 ? LOOT_ARMS : kind < 0.5f ? LOOT_CRATE : LOOT_TOOLS, at);
+            } else if (q->use == CAVE_PROP) prop_at(b, kind < 0.6f ? "cave_stalagmite" : "cave_rubble", at, 0.8f + 0.5f * size);
+            else if (q->use == CAVE_LIGHT) prop_at(b, "cave_fungus", at, 0.8f + 0.4f * size);
+        }
+    }
+    o->cave_nodes = o->node_count - first;
+}
+
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
@@ -805,10 +851,10 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
         for (int k = 0; k < 20 && out->loot_count < before + 4; k++) loot_outside(b, LOOT_CRATE, f, some(b, 20), some(b, 20), some(b, 3));  /* every site is worth a visit */
     }
     b->site = 0;
-    for (int i = 0; i < t->cave_count; i++) {                    /* nothing grows in a mouth or stands in the way to it */
-        const cave_shape *sh = cave_shape_of(&t->caves[i]);
-        const vec3 mid = v3_add(t->caves[i].pos, yaw_rotate(v3(0, 0, 3 - sh->depth * 0.5f), t->caves[i].yaw));
-        mark(b, &(solid){ mid.x, mid.z, sh->half + 1, sh->depth * 0.5f + 4, sinf(t->caves[i].yaw), cosf(t->caves[i].yaw) }, 0, MASK_BUILT | MASK_ROAD);
+    for (int i = 0; i < t->cave_count; i++) {                    /* nothing grows where the ground is cut or stands in the way to a mouth */
+        const cave *v = &t->caves[i];
+        const vec3 mid = v3_add(v->pos, yaw_rotate(v3(0, 0, 3), v->yaw));
+        mark(b, &(solid){ mid.x, mid.z, cave_shape_of(v)->mouth_half + 7, CAVE_CRAG + 5, sinf(v->yaw), cosf(v->yaw) }, 0, MASK_BUILT | MASK_ROAD);
     }
     roadside(b);
     landmarks(b);
@@ -817,13 +863,13 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     leftovers(b);
     first_steps(b);
     woods(b);
-    for (int i = 0; i < t->cave_count; i++) prop_at(b, cave_shape_of(&t->caves[i])->model, (place){ cave_model_pos(&t->caves[i]), t->caves[i].yaw }, 1);
+    caves(b);
     free(mask); free(b); free(plan);
 }
 
 vec3 node_up(const terrain *t, const node_spawn *n, const struct content *c) {
     const node_def *d = c->nodes + n->type; const vec3 upright = { 0, 1, 0 };
-    if (d->model >= c->model_count) return upright;
+    if (d->model >= c->model_count || (t->cave_count && cave_in(t, v3_add(n->pos, v3(0, 0.5f, 0))) >= 0)) return upright;    /* a cave's floor is level, whatever the hill over it does */
     const model_def *m = c->models + d->model;
     const int rock = d->tool == TOOL_MINE && !d->pickup && m->box_count;
     if (!rock && !m->lies) return upright;

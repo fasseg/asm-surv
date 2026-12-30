@@ -90,7 +90,7 @@ static u8 *walkable_from_start(const terrain *t, const poi *start) {
 static void check_woods(const terrain *t, const world_layout *l, u64 seed) {
     static const struct { u64 seed; int count; u32 types, places, turns; } was[] = { { 1, 30300, 0x9ce9cf11, 0x76c41f67, 0x12749463 }, { 2, 31244, 0x6f794070, 0x48ecf6de, 0x48dccfd7 },
                                                                                { 7, 29220, 0x3a43f84f, 0xef8d2015, 0xa3922069 } };
-    const int old = l->node_count - l->wood_count;
+    const int old = l->node_count - l->wood_count - l->cave_nodes;
     u64 types = 7, places = 7, turns = 7;
     for (int i = 0; i < old; i++) { const node_spawn *n = l->nodes + i; types = hash_bytes(&n->type, 2, types); places = hash_bytes(&n->pos, 12, places); turns = hash_bytes(&n->yaw, 8, turns); }
     for (size_t k = 0; k < COUNT(was); k++) if (was[k].seed == seed)

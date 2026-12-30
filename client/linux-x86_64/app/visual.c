@@ -604,7 +604,7 @@ void stream_reset(const sim *s) {
     static u16 cells[MAX_NODES];
     const world_layout *l = s->layout;
     for (int i = 0; i < l->node_count; i++) {
-        rings[i] = (u8)(i >= l->node_count - l->wood_count ? RING_WOOD : ring_of(s->c->nodes[l->nodes[i].type].model, l->nodes[i].scale));
+        rings[i] = (u8)(i >= l->node_count - l->cave_nodes - l->wood_count && i < l->node_count - l->cave_nodes ? RING_WOOD : ring_of(s->c->nodes[l->nodes[i].type].model, l->nodes[i].scale));
         cells[i] = (u16)cell_of(l->nodes[i].pos);
         node_ring[i] = rings[i];
     }

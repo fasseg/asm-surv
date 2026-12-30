@@ -178,7 +178,7 @@ static void test_reach(const world_layout *l) {
     dry.node_count = dry.creature_count = 0;
     for (int i = 0; i < C.node_count; i++) if (C.nodes[i].density[BIOME_SAVANNA] > 0) dry.nodes[dry.node_count++] = C.nodes[i];
     /* the trees of its woods are counted where they stand */
-    for (int i = l->node_count - l->wood_count; i < l->node_count; i++) {
+    for (int i = l->node_count - l->wood_count - l->cave_nodes; i < l->node_count - l->cave_nodes; i++) {
         const node_def *d = &C.nodes[l->nodes[i].type]; int known = 0;
         for (int k = 0; k < dry.node_count; k++) known |= !strcmp(dry.nodes[k].id, d->id);
         if (!known) dry.nodes[dry.node_count++] = *d;
@@ -214,7 +214,7 @@ static void test_reach(const world_layout *l) {
 /* What stands in a basin: every kind the data promises where the basin has ground for it, and about as much as the old
  * map has. Ground: hectares of the kind's own grounds at its own heights and slopes, times its density */
 static void test_land(const terrain *t, const world_layout *l) {
-    int count[MAX_NODE_DEFS] = { 0 }, near[MAX_NODE_DEFS] = { 0 }; const int scatter = l->node_count - l->wood_count; float promised = 0;
+    int count[MAX_NODE_DEFS] = { 0 }, near[MAX_NODE_DEFS] = { 0 }; const int scatter = l->node_count - l->wood_count - l->cave_nodes; float promised = 0;
     static float space[MAX_NODE_DEFS]; float ground_ha[GROUND_COUNT] = { 0 };
     const vec3 home = l->pois[0].pos;
     for (int i = 0; i < l->node_count; i++) { count[l->nodes[i].type]++; near[l->nodes[i].type] += hypotf(l->nodes[i].pos.x - home.x, l->nodes[i].pos.z - home.z) < 200; }
