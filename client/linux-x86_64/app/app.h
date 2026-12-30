@@ -48,6 +48,7 @@ void app_follow_opened(void);          /* after every tick: a chest or station t
 /* scene.c */
 void scene_init(void);
 void scene_attach(sim *s);                                 /* a new or loaded world, or 0 for the title screen */
+void scene_hollows(int on);                 /* 0: the ground stays whole over the caves, to compare with */
 void scene_before_tick(const sim *s);
 void scene_after_tick(sim *s);                             /* events to sounds and particles */
 void scene_frame(sim *s, float alpha, float dt);           /* camera, instances, weather, lights */

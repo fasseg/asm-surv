@@ -1503,9 +1503,11 @@ static void roof_frame(const sim *s) {
 }
 
 /* The air of the caves around: there the engine leaves the ground out */
+static int hollows_off;
+void scene_hollows(int on) { hollows_off = !on; }
 static void hollows_frame(const sim *s) {
     static cave_box air[ENG_MAX_HOLLOWS]; static eng_hollow sent[ENG_MAX_HOLLOWS]; static int had;
-    const int n = s ? caves_air(s->ground, g.eye, 300, air, ENG_MAX_HOLLOWS) : 0;
+    const int n = s && !hollows_off ? caves_air(s->ground, g.eye, 300, air, ENG_MAX_HOLLOWS) : 0;
     if (!n && !had) return;
     for (int i = 0; i < n; i++) sent[i] = (eng_hollow){ { air[i].center.x, air[i].center.y, air[i].center.z }, air[i].sin, { air[i].half.x, air[i].half.y, air[i].half.z }, air[i].cos };
     eng_hollows_set(sent, (u32)n);

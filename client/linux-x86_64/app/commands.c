@@ -122,8 +122,10 @@ static void c_cave(int argc, const char **argv) {
     if (argc < 5) at.y = (out < 0 ? c->pos.y : terrain_height(t, at.x, at.z)) + 0.1f;
     me()->body.pos = at;
     me()->body.vel = v3(0, 0, 0);
-    g.yaw = c->yaw + (out > 0 ? atan2f(side, out) : 0) + turn * PI_F / 180; g.pitch = pitch * PI_F / 180;
+    g.yaw = c->yaw + (out > 0 ? atan2f(side, out) : 0) + turn * PI_F / 180;
+    g.pitch = (out > 0 ? atan2f(c->pos.y - at.y - 0.4f, hypotf(side, out)) : 0) + pitch * PI_F / 180;
 }
+static void c_cave_air(int argc, const char **argv) { NUMBER(on, 1, 1); scene_hollows(on > 0); console_print("the ground over the caves is %s", on > 0 ? "open" : "whole"); }
 static void c_time(int argc, const char **argv) {
     NEED_GAME
     if (argc < 2) { console_print("day %d, %.2f h", day_index(g.s->time) + 1, (double)day_fraction(g.s->time) * 24); return; }
@@ -400,6 +402,7 @@ void commands_init(void) {
     cmd_register("weather.freeze", "[0|1]", "weather stays as it is", C, c_no_weather, 0);
     cmd_register("tp", "[place | x z [y]]", "travel, lists the places without arguments", C, c_tp, 0);
     cmd_register("cave", "[number [out side up turn pitch]]", "to a cave: metres in front of its mouth (less than 0: inside), to the side and above its floor, looking at it and turned by degrees; lists them without arguments", C, c_cave, 0);
+    cmd_register("cave.air", "[0|1]", "0 leaves the ground whole over the caves, to compare frame times", C, c_cave_air, 0);
     cmd_register("time", "[hour]", "forward to an hour of the day", C, c_time, 0);
     cmd_register("weather", "[kind] [seconds]", "change the weather", C, c_weather, weather_list);
     cmd_register("season", "[name]", "forward to a season", C, c_season, season_list);
