@@ -7,7 +7,7 @@ use glam::{Affine3A, IVec3, Quat, Vec2, Vec3, ivec3, vec2, vec3};
 use rayon::prelude::*;
 
 use super::cave_plan::{BACK, CAVES, CELL, Cell, Design, FLOOR, Grid, LAYERS, Use};
-use crate::mb::{B, MeshData, planar_uv, t};
+use crate::mb::{B, MeshData, t};
 use crate::noise::{Rng, fbm, hash_bytes};
 use crate::scan::simplify_by;
 
@@ -16,6 +16,10 @@ const STEP: f32 = 0.1;
 const SOFT: f32 = 0.16;
 /// Triangles for the rock of one cave. Everything else stays below the 60,000 of a model.
 const ROCK: f32 = 46_000.0;
+/// Metres one picture of the rock is wide
+const TILE: f32 = 6.0;
+/// The picture from outside reaches this far into the mouth
+const REVEAL: f32 = 0.8;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
@@ -306,6 +310,13 @@ fn along(line: &[(Vec2, f32)], p: Vec2) -> (f32, usize) {
     (best.1, best.2)
 }
 
+/// The way around the crag outside: along its sides and front, and at the mouth into the cave.
+fn around(d: &Design, p: Vec3) -> f32 {
+    let f = ((p.x.abs() - d.mouth[0] - 0.45) / 0.5).clamp(0.0, 1.0);
+    let side = (f * f * (3.0 - 2.0 * f) * 2.0 - 1.0) * (p.x / 0.5).clamp(-1.0, 1.0);
+    p.x + side * (0.5 - p.z)
+}
+
 fn cave(b: &mut B, d: &Design) {
     let g = Grid::new(d);
     let field = Field::new(d, &g);
@@ -322,28 +333,34 @@ fn cave(b: &mut B, d: &Design) {
     // The roof is seen from further away than the walls
     let mesh = simplify_by(&mesh, ROCK as usize, &|p| if p.y > 3.0 && p.z < BACK { 0.55 } else { 1.0 });
     let line = outline(&g);
+    // The picture goes on from outside into the cave: stretched a little, so that it fits on both sides of the mouth
+    let start = around(d, vec3(-d.mouth[0], 0.0, -REVEAL));
+    let length = line[line.len() - 1].1 - 2.0 * (d.mouth[0] + REVEAL);
+    let turns = ((length + 2.0 * start) / TILE).round();
+    let pace = (turns * TILE - 2.0 * start) / length;
     let mut parts: [(&str, MeshData, HashMap<(u32, i32), u32>); 3] = ["cave_rock", "cave_bed", "cave_floor"].map(|n| (n, MeshData::default(), HashMap::new()));
     for t in mesh.idx.as_chunks::<3>().0 {
         let p = t.map(|i| mesh.pos[i as usize]);
         let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
         let middle = (p[0] + p[1] + p[2]) / 3.0;
-        let which = if n.y > 0.75 && middle.y < 0.16 { 2 } else { usize::from(n.y.abs() > 0.72) };
-        let tile = [6.0, 8.0, 2.4][which];
+        let which = if n.y > 0.75 && middle.y < 0.16 { 2 } else { usize::from(n.y.abs() > 0.62) };
+        let tile = [TILE, 8.0, 2.4][which];
         let uv: [Vec2; 3] = if which > 0 {
             // Turned, so that the picture does not run with the axes
             p.map(|p| Vec2::from_angle(0.6).rotate(vec2(p.x, p.z)))
-        } else if middle.z < -0.1 && inside(middle) {
-            let mut s = p.map(|p| along(&line, vec2(p.x, p.z)).0);
+        } else if middle.z < -REVEAL && inside(middle) {
+            let run = |s: f32| start + (s - d.mouth[0] - REVEAL) * pace;
+            let mut s = p.map(|p| run(along(&line, vec2(p.x, p.z)).0));
             let wide = s.iter().fold(f32::MIN, |a, b| a.max(*b)) - s.iter().fold(f32::MAX, |a, b| a.min(*b));
             if wide > 0.8 {
                 // Where the line turns sharply the nearest place jumps
                 let (from, i) = along(&line, vec2(middle.x, middle.z));
                 let way = (line[i + 1].0 - line[i].0).normalize_or(Vec2::X);
-                s = p.map(|p| from + (vec2(p.x, p.z) - vec2(middle.x, middle.z)).dot(way));
+                s = p.map(|p| run(from) + (vec2(p.x, p.z) - vec2(middle.x, middle.z)).dot(way));
             }
             [0, 1, 2].map(|k| vec2(s[k], -p[k].y))
         } else {
-            p.map(|p| planar_uv(p, vec3(n.x, 0.0, n.z)))
+            p.map(|p| vec2(around(d, p), -p.y))
         };
         let (_, mesh_out, known) = &mut parts[which];
         for k in 0..3 {

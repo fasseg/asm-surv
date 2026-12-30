@@ -133,7 +133,7 @@ int main(void) {
         phys_add(p, BODY_PROP, 0, v3(0, 0, 0), 0, 1, &C.boxes[m->box_first], m->box_count);
         /* The floor is level with the mouth, and in front of it is a sill of up to a metre */
         ray_hit hit;
-        for (float z = -0.5f; z < 0.55f; z += 0.1f) CHECK(phys_raycast(p, v3(0, 1, z), v3(0, -1, 0), 3, BODY_SOLID, PHYS_NONE, &hit) && fabsf(hit.pos.y) < 1e-4f, "%s: no floor at z %.1f", s->model, (double)z);
+        for (float z = -0.52f; z < 0.5f; z += 0.1f) CHECK(phys_raycast(p, v3(0.03f, 1, z), v3(0, -1, 0), 3, BODY_SOLID, PHYS_NONE, &hit) && fabsf(hit.pos.y) < 1e-4f, "%s: no floor at z %.1f", s->model, (double)z);
         CHECK(!phys_raycast(p, v3(0, 1, 1.05f), v3(0, -1, 0), 3, BODY_SOLID, PHYS_NONE, &hit), "%s: the sill is too long", s->model);
         flood(s, m);
         closed(s, p);

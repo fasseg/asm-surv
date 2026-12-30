@@ -19,7 +19,7 @@ const ROOF: i32 = 5;
 /// Up to here the first metres stick out of a gentle slope: a crag, closed from outside. Behind it only the inside is seen.
 pub const BACK: f32 = -7.2;
 /// How far the crag stands beyond the opening on each side.
-const BESIDE: f32 = 2.8;
+const BESIDE: f32 = 3.8;
 /// The doorstep: rock in front of the mouth, level with the floor.
 pub const STEP: f32 = 1.0;
 
@@ -171,17 +171,29 @@ impl Design {
         to.x.atan2(to.y)
     }
 
-    /// The crag around the mouth, from outside: how high it is at a place, 0 beyond it.
-    fn crag(&self, p: Vec2) -> f32 {
+    /// How far the crag reaches beyond the opening on the left and on the right, never the same.
+    fn beside(&self, x: f32) -> f32 {
+        let long = (self.seed & 2 == 0) == (x > 0.0);
+        if long { BESIDE } else { 2.3 }
+    }
+
+    /// The crag around the mouth, from outside: whether there is rock. Beds of its own depth lie on each other, broken
+    /// into blocks, higher on one side and running out into the slope.
+    fn crag(&self, p: Vec3) -> bool {
         let beside = p.x.abs() - self.mouth[0];
-        let jut = chance(p + vec2(0.0, 40.0), 1.4, self.seed + 3) * 0.35;
-        let full = self.mouth[1] + 1.7 + chance(p, 1.2, self.seed + 5) * 0.4 - smooth(-3.0, -7.0, p.y) * 0.6;
-        // Leans back as it rises, steps down at the sides
-        let front = (0.75 + jut * smooth(0.2, 0.8, beside) - p.y).max(0.0) * 3.2 + 0.3;
-        let edge = (BESIDE + jut - beside).max(0.0) * 3.0;
-        // The brow over the mouth stands out like a lintel
-        let front = if beside < 0.7 && p.y < 0.5 { front.max(self.mouth[1] + 0.9) } else { front };
-        full.min(front).min(edge)
+        let reach = self.beside(p.x);
+        let long = reach >= BESIDE;
+        let ground = vec2(p.x, p.z);
+        let bed = (p.y * 10.0) as u32;
+        // The top dips to one side and is broken into blocks
+        let dip = p.x * if (self.seed & 2 == 0) == (self.seed & 4 == 0) { 0.16 } else { -0.16 };
+        let top = self.mouth[1] + 1.2 + dip + chance(ground + 0.7, 2.2, self.seed + 5) * 0.4 + 0.5 * fbm(vec3(p.x, p.z, 2.0) * 0.5, 2, 0, self.seed + 6);
+        // Each bed ends somewhere else, the lower ones further out
+        let jut = |along: f32, s: u32| 0.34 * chance(vec2(along + bed as f32 * 0.37, 0.0), 1.3, self.seed + s + bed * 7) + 0.3 * fbm(vec3(along * 0.6, p.y * 0.4, 7.0), 2, 0, self.seed + s);
+        let brow = beside < 0.5 && p.y > self.mouth[1];
+        let front = 0.75 + jut(p.x, 40) * smooth(0.0, 0.6, beside.max(p.y - self.mouth[1])) - p.y * 0.3 - (beside - 0.8).max(0.0) * 0.3 + if brow { p.y * 0.12 } else { 0.0 };
+        let side = reach + jut(p.z, 50) - p.y * if long { 0.62 } else { 0.34 } + (-p.z - 2.0).max(0.0) * if long { 0.12 } else { 0.05 };
+        p.y < top && p.z < front && beside < side
     }
 }
 
@@ -221,6 +233,12 @@ impl Grid {
         // At least 0.6 m of rock around the air where the crag is seen from outside
         let thin: Vec<IVec3> = g.all().into_iter().filter(|&c| g.at(c) == Cell::Out && c.z < 0 && g.close(c, Cell::Air, 3, 1)).collect();
         thin.into_iter().for_each(|c| g.set(c, Cell::Rock));
+        // No trenches between the blocks on top
+        for _ in 0..2 {
+            let narrow = |c: IVec3| [IVec3::X, IVec3::Z].iter().any(|e| [-1, 1].iter().all(|k| (1..=3).any(|i| g.at(c + *e * (i * k)) == Cell::Rock)));
+            let gaps: Vec<IVec3> = g.all().into_iter().filter(|&c| g.at(c) == Cell::Out && c.z < -2 && c.y >= ROOF && g.at(c - IVec3::Y) == Cell::Rock && narrow(c)).collect();
+            gaps.into_iter().for_each(|c| g.set(c, Cell::Rock));
+        }
         for b in d.blocks {
             g.fill(vec3(b[0], b[1], b[2]), vec3(b[3], b[4], b[5]));
         }
@@ -232,15 +250,17 @@ impl Grid {
         let ground = vec2(p.x, p.z);
         let (open, _) = d.plan(ground);
         let y = c.y as usize;
-        let beside = p.x.abs() < d.mouth[0] + BESIDE - 0.2;
-        if c.y < FLOOR {
-            // The sill stands on rock, should the ground fall away in front of it
-            return if p.z > BACK && (!beside || p.z > STEP - 0.2 * (1.0 + chance(vec2(p.x, 0.0), 0.7, d.seed))) { Cell::Out } else { Cell::Rock };
+                if c.y < FLOOR {
+            // The sill stands on rock, should the ground fall away in front of it. It runs back into the slope at the sides
+            let beside = p.x.abs() - d.mouth[0];
+            let front = STEP - 0.12 * (1.0 + chance(vec2(p.x, 0.0), 0.7, d.seed)) - 0.45 * (beside - 0.1).max(0.0) * (1.0 + 0.5 * chance(vec2(p.x, 3.0), 1.1, d.seed + 8));
+            let side = d.beside(p.x) + 0.2 * chance(vec2(0.0, p.z), 0.9, d.seed + 8);
+            return if p.z > BACK && (beside > side || p.z > front) { Cell::Out } else { Cell::Rock };
         }
         // From the mouth outwards there is no cave any more
         if p.z > 0.0 {
             let way = p.x.abs() < d.mouth[0] + p.z * 0.35 && LAYERS[y + 1] <= d.mouth[1] + 0.01;
-            return if !way && d.crag(ground) > (LAYERS[y] + LAYERS[y + 1]) * 0.5 { Cell::Rock } else { Cell::Out };
+            return if !way && d.crag(p) { Cell::Rock } else { Cell::Out };
         }
         let air = match c.y {
             ..ROOF => {
@@ -248,7 +268,10 @@ impl Grid {
                 let wide = smooth(-7.0, -8.0, p.z).min(1.0);
                 let bench = [0.4, 0.2, 0.0][(c.y - FLOOR) as usize] * wide;
                 let here = fbm(vec3(ground.x, ground.y, 9.0) * 0.4, 2, 0, d.seed + 31) > 0.12 && d.rooms.iter().any(|r| ground.distance(Vec2::from(r.at)) < r.half[0].max(r.half[1]) + 0.6);
-                open > if here { bench } else { 0.0 }
+                // The opening is an arch rather than a door: its upper corners are filled, one more than the other
+                let lean = if (d.seed & 2 == 0) == (p.x > 0.0) { 0.5 } else { 0.3 };
+                let arch = if c.y == ROOF - 1 { lean * smooth(-2.6, -1.0, p.z) } else { 0.0 };
+                open > if here { bench.max(arch) } else { arch }
             }
             _ => {
                 // Beds of the roof break along joints
@@ -256,13 +279,13 @@ impl Grid {
                 let (open, high) = d.plan(block);
                 let jitter = if high > 2.85 { chance(block + 0.31 * y as f32, 1.2, d.seed + 17) * 0.3 } else { 0.0 };
                 // The opening is an arch rather than a door
-                let arch = 0.12 + 0.4 * smooth(-3.0, -1.0, p.z) * (1.0 + 0.6 * chance(ground, 0.8, d.seed + 19));
+                let arch = 0.12 + 0.55 * smooth(-3.0, -1.0, p.z) * (1.0 + 0.6 * chance(ground, 0.8, d.seed + 19));
                 open > arch && high + jitter > (LAYERS[y] + LAYERS[y + 1]) * 0.5 && self.at(c - IVec3::Y) == Cell::Air
             }
         };
         if air {
             Cell::Air
-        } else if p.z > BACK && d.crag(ground) < (LAYERS[y] + LAYERS[y + 1]) * 0.5 {
+        } else if p.z > BACK && !d.crag(p) {
             Cell::Out
         } else {
             Cell::Rock
@@ -516,7 +539,7 @@ pub fn print_shapes() -> String {
     }
     let _ = write!(
         out,
-        "\n/* top: of the air. The crag around the mouth is closed from outside down to z = {:.1}, reaches {:.1} m beyond the\n * opening on both sides and up to 2 m above it. */\n",
+        "\n/* top: of the air. The crag around the mouth is closed from outside down to z = {:.1}, reaches up to {:.1} m beyond the\n * opening to the sides and 2 m above it. */\n",
         BACK, BESIDE
     );
     let _ = write!(out, "const cave_shape cave_shapes[] = {{\n{table}}};\nconst int cave_shape_count = COUNT(cave_shapes);\n");
