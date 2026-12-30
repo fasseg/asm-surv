@@ -78,7 +78,7 @@ pub const CAVES: [Design; 4] = [
         rooms: &[Room { at: [0.6, -7.8], half: [3.7, 4.0], turn: 10.0, high: 4.0 }],
         blocks: &[[2.8, 0.0, -6.4, 4.4, 0.6, -5.4], [-3.4, 0.0, -8.6, -2.6, 0.6, -7.6]],
         drips: &[[-1.5, -10.4, 0.9, 0.16], [-1.15, -10.7, 0.4, 0.1], [4.0, -8.2, 0.6, 0.13]],
-        spots: &[Spot(Ore, -2.4, -9.5), Spot(Ore, -2.3, -6.4), Spot(Ore, 3.6, -9.4), Spot(Ore, 2.2, -10.7), Spot(Loot, 0.5, -10.7), Spot(Lair, 1.0, -8.2), Spot(Prop, 3.6, -7.3), Spot(Prop, -0.7, -10.1), Spot(Light, -2.5, -7.3), Spot(Light, 1.3, -11.2)],
+        spots: &[Spot(Ore, -2.1, -9.4), Spot(Ore, -2.3, -6.4), Spot(Ore, 3.3, -9.2), Spot(Ore, 2.2, -10.7), Spot(Loot, 0.5, -10.7), Spot(Lair, 1.0, -8.2), Spot(Prop, 3.6, -7.3), Spot(Prop, -0.7, -10.1), Spot(Light, -2.5, -7.3), Spot(Light, 1.3, -11.2)],
     },
     Design {
         name: "cave_bend",
@@ -88,7 +88,7 @@ pub const CAVES: [Design; 4] = [
         rooms: &[Room { at: [1.2, -15.2], half: [4.4, 3.7], turn: -20.0, high: 4.6 }],
         blocks: &[[4.2, 0.0, -17.0, 5.8, 0.6, -16.2], [-2.6, 0.0, -13.4, -1.8, 0.6, -12.6]],
         drips: &[[2.9, -17.9, 1.1, 0.18], [2.5, -18.2, 0.5, 0.11], [-1.5, -13.4, 0.7, 0.14]],
-        spots: &[Spot(Ore, -3.1, -10.4), Spot(Ore, -2.2, -16.5), Spot(Ore, 5.0, -15.2), Spot(Ore, 2.7, -13.0), Spot(Ore, 3.9, -17.6), Spot(Ore, -2.3, -14.6), Spot(Loot, 1.6, -18.1), Spot(Loot, -1.2, -17.4), Spot(Lair, 1.6, -15.6), Spot(Prop, 0.3, -17.9), Spot(Prop, 3.6, -13.9), Spot(Light, -2.8, -15.6), Spot(Light, 5.2, -14.2), Spot(Light, -1.2, -9.4)],
+        spots: &[Spot(Ore, -3.1, -10.4), Spot(Ore, -2.2, -16.5), Spot(Ore, 5.0, -15.2), Spot(Ore, 2.7, -13.0), Spot(Ore, 3.9, -17.6), Spot(Ore, -2.3, -14.6), Spot(Loot, 1.6, -18.1), Spot(Loot, -1.2, -17.4), Spot(Lair, 1.6, -15.6), Spot(Prop, 0.3, -17.9), Spot(Prop, 3.6, -13.9), Spot(Light, -2.8, -15.6), Spot(Light, 4.9, -14.1), Spot(Light, -1.2, -9.4)],
     },
     Design {
         name: "cave_halls",
@@ -98,7 +98,7 @@ pub const CAVES: [Design; 4] = [
         rooms: &[Room { at: [-1.2, -8.2], half: [4.2, 3.7], turn: 25.0, high: 4.0 }, Room { at: [2.6, -18.8], half: [5.0, 4.3], turn: 0.0, high: 5.1 }],
         blocks: &[[0.0, 0.0, -18.2, 1.4, 0.6, -17.0], [-2.6, 0.0, -18.6, -1.4, 0.6, -17.6], [-2.6, 0.6, -18.6, -2.0, 1.4, -17.8], [-3.6, 0.0, -6.4, -2.4, 0.6, -5.6]],
         drips: &[[0.2, -20.5, 2.3, 0.3], [0.65, -20.9, 0.8, 0.14], [-0.3, -20.95, 0.45, 0.11], [5.4, -17.6, 0.7, 0.14], [-3.6, -10.4, 0.9, 0.16], [-3.25, -10.7, 0.4, 0.1]],
-        spots: &[Spot(Ore, -4.3, -9.2), Spot(Ore, -4.2, -7.0), Spot(Ore, -2.3, -11.3), Spot(Ore, 2.3, -7.2), Spot(Ore, -1.6, -20.0), Spot(Ore, -1.2, -16.7), Spot(Ore, 6.4, -18.9), Spot(Ore, 5.7, -16.6), Spot(Ore, 4.4, -21.7), Spot(Loot, 1.8, -21.8), Spot(Loot, 6.3, -20.7), Spot(Loot, -4.9, -8.1), Spot(Lair, 3.2, -19.4), Spot(Lair, -1.8, -8.0), Spot(Prop, 4.0, -16.2), Spot(Prop, 1.9, -6.0), Spot(Prop, 3.1, -21.9), Spot(Light, -2.2, -19.0), Spot(Light, 6.9, -19.9), Spot(Light, 2.8, -9.0)],
+        spots: &[Spot(Ore, -4.3, -9.2), Spot(Ore, -4.2, -7.0), Spot(Ore, -2.3, -11.3), Spot(Ore, 2.3, -7.2), Spot(Ore, -1.6, -20.0), Spot(Ore, -1.2, -16.7), Spot(Ore, 6.4, -18.9), Spot(Ore, 5.7, -16.6), Spot(Ore, 4.4, -21.7), Spot(Loot, 1.8, -21.8), Spot(Loot, 6.3, -20.7), Spot(Loot, -4.9, -8.1), Spot(Lair, 3.2, -19.4), Spot(Lair, -1.8, -8.0), Spot(Prop, 4.0, -16.2), Spot(Prop, 1.9, -6.0), Spot(Prop, 3.1, -21.9), Spot(Light, -1.8, -18.9), Spot(Light, 6.9, -19.9), Spot(Light, 2.8, -9.0)],
     },
     Design {
         name: "cave_long",
@@ -142,7 +142,7 @@ impl Design {
                 let ([ax, az, aw, ah], [bx, bz, bw, bh]) = (w[0], w[1]);
                 let (a, ab) = (vec2(ax, az), vec2(bx - ax, bz - az));
                 let t = ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0);
-                let d = aw + (bw - aw) * t - p.distance(a + ab * t) + calm * 0.28 * (0.3 + fbm(q * 1.4, 3, 0, self.seed));
+                let d = aw + (bw - aw) * t - p.distance(a + ab * t) + calm * 0.5 * (0.35 + fbm(q * 1.2, 2, 0, self.seed)).max(0.0);
                 open = open.max(d);
                 if d > 0.0 {
                     high = high.max(ah + (bh - ah) * t);
@@ -271,6 +271,9 @@ impl Grid {
                 // The opening is an arch rather than a door: its upper corners are filled, one more than the other
                 let lean = if (d.seed & 2 == 0) == (p.x > 0.0) { 0.5 } else { 0.3 };
                 let arch = if c.y == ROOF - 1 { lean * smooth(-2.6, -1.0, p.z) } else { 0.0 };
+                // Further in one wall leans over, the other one has a foot
+                let uneven = fbm(vec3(ground.x, ground.y, 4.0) * 0.32, 1, 0, d.seed + 23) * if c.y == FLOOR { 1.0 } else { -1.0 };
+                let arch = if c.y != FLOOR + 1 && p.z < -1.6 { arch.max(if uneven > 0.04 { 0.3 } else { 0.0 }) } else { arch };
                 open > if here { bench.max(arch) } else { arch }
             }
             _ => {

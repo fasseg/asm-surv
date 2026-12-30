@@ -1807,3 +1807,39 @@ fn hands_stay_in_the_gauntlets() {
         assert!(on_top[hers].1 > on_top[his].1 - 0.05, "her plates lie in the glove: {on_top:.3?}, him and her in turn");
     }
 }
+
+/// The game's files say what the plan says, and the rock one sees in reach stands where its boxes are.
+#[test]
+fn caves_are_what_the_game_has() {
+    use models::cave_plan::{CAVES, CELL, Cell, Grid, LAYERS, boxes, print_boxes, print_shapes};
+    let read = |p: &str| std::fs::read_to_string(crate::tex::root().join(p)).unwrap();
+    assert!(read("common/data/models.def").contains(&print_boxes()), "take the output of `assets caves boxes`");
+    assert_eq!(read("common/world/cave_shapes.c"), print_shapes(), "take the output of `assets caves shapes`");
+    ready();
+    let caves = models::build_all(&CAVES.map(|d| d.name));
+    for d in &CAVES {
+        let model = caves.models.iter().find(|m| m.name == d.name).unwrap();
+        let (g, boxes) = (Grid::new(d), boxes(d));
+        let off = |p: glam::Vec3, lo: glam::Vec3, hi: glam::Vec3| (lo - p).max(p - hi).max(glam::Vec3::ZERO).length();
+        let mut away: Vec<f32> = Vec::new();
+        for p in model.parts.iter().filter(|p| ["cave_rock", "cave_bed", "cave_floor"].contains(&Mat::get(p.mat).name.as_str())) {
+            for &v in p.mesh.pos.iter().filter(|v| v.y > -0.2 && v.y < 2.2 && v.z < -0.2) {
+                let c = Grid::cell_of(v);
+                let around = (-2..=2).flat_map(|x| (-1..=1).flat_map(move |y| (-2..=2).map(move |z| c + glam::ivec3(x, y, z))));
+                let air = around.filter(|c| g.at(*c) == Cell::Air).map(|c| {
+                    let lo = glam::vec3(c.x as f32 * CELL, LAYERS[c.y as usize], c.z as f32 * CELL);
+                    off(v, lo, glam::vec3(lo.x + CELL, LAYERS[c.y as usize + 1], lo.z + CELL))
+                });
+                // Behind its boxes, or in front of them. What is far from the air is the outside
+                let behind = air.fold(1.0, f32::min);
+                if behind < 0.35 {
+                    away.push(behind.max(boxes.iter().map(|(lo, hi)| off(v, *lo, *hi)).fold(1.0, f32::min)));
+                }
+            }
+        }
+        away.sort_by(f32::total_cmp);
+        let at = |share: f32| away[((away.len() - 1) as f32 * share) as usize];
+        println!("{}: {} triangles, half of the rock within {:.3} m of its boxes, 95 % {:.3}, all {:.3}", d.name, model.triangles(), at(0.5), at(0.95), at(1.0));
+        assert!(at(0.95) < 0.16 && at(1.0) < 0.3 && model.triangles() < 60_000, "{}", d.name);
+    }
+}

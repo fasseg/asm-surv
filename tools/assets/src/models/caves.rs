@@ -7,7 +7,7 @@ use glam::{Affine3A, IVec3, Quat, Vec2, Vec3, ivec3, vec2, vec3};
 use rayon::prelude::*;
 
 use super::cave_plan::{BACK, CAVES, CELL, Cell, Design, FLOOR, Grid, LAYERS, Use};
-use crate::mb::{B, MeshData, t};
+use crate::mb::{B, MeshData, planar_uv, t};
 use crate::noise::{Rng, fbm, hash_bytes};
 use crate::scan::simplify_by;
 
@@ -15,7 +15,7 @@ use crate::scan::simplify_by;
 const STEP: f32 = 0.1;
 const SOFT: f32 = 0.16;
 /// Triangles for the rock of one cave. Everything else stays below the 60,000 of a model.
-const ROCK: f32 = 46_000.0;
+const ROCK: f32 = 38_000.0;
 /// Metres one picture of the rock is wide
 const TILE: f32 = 6.0;
 /// The picture from outside reaches this far into the mouth
@@ -89,6 +89,12 @@ impl Field {
 
     fn value(&self, p: Vec3) -> f32 {
         self.mix(&self.near, p) + relief(p, self.seed)
+    }
+
+    /// Out of the rounded boxes
+    fn slope(&self, p: Vec3, e: f32) -> Vec3 {
+        let side = |d: Vec3| self.mix(&self.near, p - d * e) - self.mix(&self.near, p + d * e);
+        vec3(side(Vec3::X), side(Vec3::Y), side(Vec3::Z)).normalize_or(Vec3::Y)
     }
 
     /// Out of the rock
@@ -295,8 +301,8 @@ fn outline(g: &Grid) -> Vec<(Vec2, f32)> {
         .collect()
 }
 
-/// The way along the walls to the place nearest to `p`, and that stretch of the line.
-fn along(line: &[(Vec2, f32)], p: Vec2) -> (f32, usize) {
+/// The way along the walls to the place nearest to `p`, that stretch of the line and the distance to it.
+fn along(line: &[(Vec2, f32)], p: Vec2) -> (f32, usize, f32) {
     let mut best = (f32::MAX, 0.0, 0);
     for (i, w) in line.windows(2).enumerate() {
         let (a, b) = (w[0], w[1]);
@@ -307,7 +313,7 @@ fn along(line: &[(Vec2, f32)], p: Vec2) -> (f32, usize) {
             best = (away, a.1 + (b.1 - a.1) * f, i);
         }
     }
-    (best.1, best.2)
+    (best.1, best.2, best.0.sqrt())
 }
 
 /// The way around the crag outside: along its sides and front, and at the mouth into the cave.
@@ -343,18 +349,24 @@ fn cave(b: &mut B, d: &Design) {
         let p = t.map(|i| mesh.pos[i as usize]);
         let n = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
         let middle = (p[0] + p[1] + p[2]) / 3.0;
-        let which = if n.y > 0.75 && middle.y < 0.16 { 2 } else { usize::from(n.y.abs() > 0.62) };
+        // From the shape without its grain, or single triangles would show another picture than those around them
+        let plain = field.slope(middle, 0.1);
+        let which = if n.y > 0.75 && middle.y < 0.16 { 2 } else { usize::from(plain.y.abs() > 0.68) };
         let tile = [TILE, 8.0, 2.4][which];
         let uv: [Vec2; 3] = if which > 0 {
             // Turned, so that the picture does not run with the axes
             p.map(|p| Vec2::from_angle(0.6).rotate(vec2(p.x, p.z)))
         } else if middle.z < -REVEAL && inside(middle) {
+            let nearest = along(&line, vec2(middle.x, middle.z));
             let run = |s: f32| start + (s - d.mouth[0] - REVEAL) * pace;
             let mut s = p.map(|p| run(along(&line, vec2(p.x, p.z)).0));
             let wide = s.iter().fold(f32::MIN, |a, b| a.max(*b)) - s.iter().fold(f32::MAX, |a, b| a.min(*b));
-            if wide > 0.8 {
+            if nearest.2 > 0.8 {
+                // Blocks and the beds of the roof stand away from the walls
+                s = p.map(|p| if plain.x.abs() > plain.z.abs() { p.z } else { p.x });
+            } else if wide > 0.8 {
                 // Where the line turns sharply the nearest place jumps
-                let (from, i) = along(&line, vec2(middle.x, middle.z));
+                let (from, i, _) = nearest;
                 let way = (line[i + 1].0 - line[i].0).normalize_or(Vec2::X);
                 s = p.map(|p| run(from) + (vec2(p.x, p.z) - vec2(middle.x, middle.z)).dot(way));
             }
@@ -375,10 +387,55 @@ fn cave(b: &mut B, d: &Design) {
             mesh_out.idx.push(v);
         }
     }
+    hull(&g, &mut parts[0].1);
     for (name, mesh, _) in parts {
         b.mat(name).add_raw(mesh);
     }
     dress(b, d, &g, &field, &line);
+}
+
+/// Plain faces around everything behind the crag: walls that are only seen from inside let the sun through here and
+/// there. They lie in the ground.
+fn hull(g: &Grid, m: &mut MeshData) {
+    // Blocks of 2 by 2 cells, half a metre and more away from the air
+    let full = |c: IVec3| {
+        let near = |x: i32, y: i32, z: i32| g.at(ivec3(x, y, z)) == Cell::Air;
+        c.z as f32 * 2.0 * CELL < BACK
+            && (-2..4).any(|x| (-2..4).any(|z| (-1..=0).any(|y| near(c.x * 2 + x, c.y + y, c.z * 2 + z))))
+    };
+    // The cave goes on where the crag begins
+    let open = |c: IVec3| (-2..4).any(|x| (-2..5).any(|z| (-1..=1).any(|y| g.at(ivec3(c.x * 2 + x, c.y + y, c.z * 2 + z)) == Cell::Air)));
+    let (lo, hi) = (ivec3(g.lo.x.div_euclid(2) - 1, 0, g.lo.z.div_euclid(2) - 1), ivec3((g.lo.x + g.size.x) / 2 + 2, g.size.y, (g.lo.z + g.size.z) / 2 + 2));
+    let place = |c: IVec3| vec3(c.x as f32 * 2.0 * CELL, LAYERS[(c.y as usize).min(LAYERS.len() - 1)], c.z as f32 * 2.0 * CELL);
+    for (axis, way) in [(0, 1), (0, -1), (1, 1), (2, 1), (2, -1)] {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let step = IVec3::from_array(std::array::from_fn(|i| if i == axis { way } else { 0 }));
+        for w in lo[axis]..hi[axis] {
+            let cell = |a: i32, b: i32| {
+                let mut c = IVec3::ZERO;
+                (c[axis], c[u], c[v]) = (w, a, b);
+                c
+            };
+            let mut left: Vec<Vec<bool>> = (lo[v]..hi[v]).map(|b| (lo[u]..hi[u]).map(|a| full(cell(a, b)) && !full(cell(a, b) + step) && !(axis == 2 && way > 0 && open(cell(a, b)))).collect()).collect();
+            for b in 0..left.len() {
+                while let Some(a) = left[b].iter().position(|l| *l) {
+                    let wide = left[b][a..].iter().take_while(|l| **l).count();
+                    let high = left[b..].iter().take_while(|l| l[a..a + wide].iter().all(|l| *l)).count();
+                    left[b..b + high].iter_mut().for_each(|l| l[a..a + wide].fill(false));
+                    let (a0, b0) = (lo[u] + a as i32, lo[v] + b as i32);
+                    let corner = |da: usize, db: usize| place(cell(a0 + da as i32, b0 + db as i32) + if way > 0 { step } else { IVec3::ZERO });
+                    let q = [corner(0, 0), corner(wide, 0), corner(wide, high), corner(0, high)];
+                    let n = step.as_vec3();
+                    let at = q.map(|p| {
+                        m.paint.push(Vec3::ZERO);
+                        m.push(p, n, planar_uv(p, n) / TILE)
+                    });
+                    // Seen from both sides: the shadow map and the indoor light each look at another one
+                    m.idx.extend([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].map(|i: usize| at[i]));
+                }
+            }
+        }
+    }
 }
 
 /// Occlusion, dirt and worn edges from how much rock is around.
@@ -463,20 +520,20 @@ fn chip(b: &mut B, c: Vec3, s: f32) {
 
 /// Dripstone standing on `foot` (up 1) or hanging from it (up -1).
 fn drip(b: &mut B, foot: Vec3, h: f32, r: f32, up: f32) {
-    let (rings, seg) = (((h * 9.0) as i32).clamp(4, 12), if r > 0.09 { 11 } else { 7 });
+    let (rings, seg) = (((h * if up > 0.0 { 14.0 } else { 9.0 }) as i32).clamp(4, 20), if r > 0.09 { 12 } else { 6 });
     let seed = b.rng.next() as u32 & 0xffff;
     let lean = vec2(b.rng.range(-0.05, 0.05), b.rng.range(-0.05, 0.05)) * h;
     let list: Vec<Vec<Vec3>> = (0..=rings)
         .map(|i| {
             let f = i as f32 / rings as f32;
             // Standing ones are blunt, hanging ones run out in a tip
-            let k = if up > 0.0 { (1.0 - f.powf(2.2)).max(0.0).sqrt() * (1.0 - 0.55 * f) + 0.02 } else { (1.0 - f).powf(1.25) + 0.03 };
+            let k = if up > 0.0 { (1.0 - f.powi(5)).max(0.0).sqrt() * (1.0 - 0.62 * f.powf(0.7)) + 0.02 } else { (1.0 - f).powf(1.25) + 0.03 };
             let flare = 1.0 + 0.8 * (1.0 - f * 5.0).max(0.0).powi(2);
             (0..seg)
                 .map(|j| {
                     let a = j as f32 / seg as f32 * TAU * if up > 0.0 { -1.0 } else { 1.0 };
                     let d = vec3(a.cos(), 0.0, a.sin());
-                    let bulge = 1.0 + 0.28 * fbm(d * 0.9 + Vec3::Y * f * h * 5.0, 2, 0, seed) + 0.1 * (f * h * 21.0 + seed as f32).sin();
+                    let bulge = 1.0 + 0.5 * fbm(d * 0.8 + Vec3::Y * f * h * 4.0, 2, 0, seed) + 0.06 * (f * h * 23.0 + seed as f32 + d.x * 1.5).sin();
                     d * r * k * flare * bulge + vec3(lean.x * f, f * h * up, lean.y * f)
                 })
                 .collect()
