@@ -480,5 +480,8 @@ void phys_capsule_move(const phys *p, capsule_state *c, float radius, float heig
     /* In the crease between two steep walls nothing slides any more. */
     if (!c->grounded && c->ground_normal.y < WALK_NORMAL && v3_len(pos) < 0.0005f) { c->grounded = 1; vel = v3(0, 0, 0); }
     c->pos = v3_add(origin, pos); c->vel = vel;
-    c->pos.y = maxf(c->pos.y, terrain_floor(p->t, c->pos));
+    const float under = terrain_floor(p->t, c->pos);
+    /* Out of a cave's air through a gap in its walls: the rock holds, and nobody comes up on the hill above */
+    if (under > c->pos.y + 1 && cave_in(p->t, v3_add(origin, v3(0, 0.3f, 0))) >= 0) { c->pos = origin; c->vel = v3(0, minf(vel.y, 0), 0); return; }
+    c->pos.y = maxf(c->pos.y, under);
 }
