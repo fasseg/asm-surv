@@ -302,8 +302,8 @@ static void elsewhere(void) {
     terrain_generate(plain, 7, MAP_REGION, 0);
     memcpy(with, plain, sizeof *with);
     with->gen = WORLD_GEN;
-    with->caves[with->cave_count++] = (cave){ CAVE_TEST, v3(900, terrain_height(with, 900, -700), -700), 1.1f };
-    with->caves[with->cave_count++] = (cave){ CAVE_TEST, v3(-300, terrain_height(with, -300, 420), 420), 4 };
+    with->caves[with->cave_count++] = (cave){ CAVE_TEST, 0, v3(900, terrain_height(with, 900, -700), -700), 1.1f };
+    with->caves[with->cave_count++] = (cave){ CAVE_TEST, 0, v3(-300, terrain_height(with, -300, 420), 420), 4 };
     phys *a = phys_create(plain), *b = phys_create(with);
     int rays_hit = 0;
     for (int i = 0; i < 60000; i++) {

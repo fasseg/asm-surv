@@ -52,6 +52,8 @@ world_plan *plan_create(u64 seed, world_map map, int gen);  /* free() it */
 void plan_macro(u64 seed, world_map map, int gen, float *height, u8 *biome, u8 *purity, u8 *zone);  /* terrain.c: macro heights on the plan grid */
 dry_land plan_land(u64 seed, int gen);      /* terrain.c: where the lands of MAP_DRY lie */
 extern const float poi_radius[POI_KIND_COUNT];
+/* caves.c: where the caves of gen 1 lie, and the ground in front of their mouths. road, wet: where those are, as terrain_finish has them */
+void caves_place(terrain *t, const world_plan *p, const u8 *road, const u8 *wet);
 
 /* Distance from (x, z) to the segment, `t` where along it. */
 static inline float segment_distance(float x, float z, const path_point *a, const path_point *b, float *t) {

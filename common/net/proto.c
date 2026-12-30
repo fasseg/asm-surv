@@ -1,4 +1,5 @@
 #include "net/proto.h"
+#include "world/caves.h"
 #include <stddef.h>
 
 /* What a doing_arg may be on the wire: every emote has to fit */
@@ -343,6 +344,7 @@ void proto_own_misc_x(bitio *b, own_misc *m) {
     BITS_FLAG(b, m->cheats.god); BITS_FLAG(b, m->cheats.noclip); BITS_FLAG(b, m->cheats.build_free); BITS_FLAG(b, m->cheats.craft_free);
     BITS_VARINT(b, m->stats.kills); BITS_VARINT(b, m->stats.crafted); BITS_VARINT(b, m->stats.built); BITS_VARINT(b, m->stats.harvested);
     BITS_VARINT(b, m->stats.deaths); BITS_VARINT(b, m->stats.raids_survived); F(m->stats.distance);
+    BITS_VARINT(b, m->caves_seen);
 }
 void proto_own_person_x(bitio *b, own_person *m) {
     OPT16(m->person, MAX_PEOPLE); BITS_UINT(b, m->crew, 0, MAX_CREWS); BITS_UINT(b, m->invite, 0, MAX_CREWS); BITS_UINT(b, m->grace_crew, 0, MAX_CREWS); BITS_UINT(b, m->grace_person, 0, MAX_PEOPLE);
@@ -446,7 +448,16 @@ void proto_event_x(bitio *b, sim_event *e) {
 /* --- is it the same game on both sides? --- */
 
 u64 proto_content_hash(const content *c) { return hash_bytes(c, offsetof(content, error), 0x61736d2d73757276ull + PROTO_VERSION); }
-u64 proto_terrain_hash(const terrain *t) { return hash_bytes(t->height, sizeof t->height, t->seed); }
+u64 proto_terrain_hash(const terrain *t) {
+    u64 h = hash_bytes(t->height, sizeof t->height, t->seed);
+    /* Caves are holes in that ground: where they lie and what air they have. None: the hash every older world had */
+    for (int i = 0; i < t->cave_count; i++) {
+        const cave *c = &t->caves[i]; const cave_shape *sh = cave_shape_of(c);
+        h = hash_bytes(&c->shape, 1, h); h = hash_bytes(&c->lair, 1, h); h = hash_bytes(&c->pos, sizeof c->pos, h); h = hash_bytes(&c->yaw, sizeof c->yaw, h);
+        h = hash_bytes(sh->volumes, sizeof *sh->volumes * (size_t)sh->volume_count, h);
+    }
+    return h;
+}
 u64 proto_layout_hash(const world_layout *w) {
     u64 h = (u64)w->node_count << 32 | (u32)w->loot_count;
     /* field by field: the padding between them is nobody's */

@@ -77,7 +77,8 @@ typedef struct world_layout {
     prop props[MAX_PROPS]; int prop_count;
     loot_spawn loot[MAX_LOOT]; int loot_count;
     node_spawn nodes[MAX_NODES]; int node_count;
-    int wood_count;                     /* the last so many nodes are the trees of the woods, which were decoration once */
+    int wood_count;                     /* so many nodes are the trees of the woods, which were decoration once: the last ones, but for */
+    int cave_nodes;                     /* the ore in the caves, which comes behind them */
 } world_layout;
 
 int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed, the map and its gen only */

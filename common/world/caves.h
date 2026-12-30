@@ -22,6 +22,11 @@ extern const int cave_shape_count;
  * and the top, half a wall. Where the surface itself runs through that air there is no ground: the mouth. Rays, bodies and
  * the picture all go by this one rule. */
 #define CAVE_GROW 0.3f
+#define CAVE_CRAG 7.2f                 /* the first metres of every shape stand out of the hill as a crag that is closed from outside. Behind it the hill covers all */
+#define CAVE_APART 200.0f              /* mouths are at least this far from each other */
+#define CAVE_EARLY_NEAR 300.0f         /* one cave lies between this and CAVE_EARLY_FAR from the start, and none nearer */
+#define CAVE_EARLY_FAR 700.0f
+#define CAVE_LAIR_FAR 760.0f           /* nearer to the start nothing lives in a cave: further than what the first days keep away, see too_early */
 enum { CAVE_REACH = 48,                /* no air of a cave is further from the middle of its mouth, seen from above */
        CAVE_TEST = 255 };              /* cave.shape of the one below */
 const cave_shape *cave_shape_of(const cave *c);
@@ -29,7 +34,9 @@ vec3 cave_model_pos(const cave *c);    /* where its model stands, turned like th
 /* A volume as it lies in the world. Inside: |cos dx - sin dz| < half.x, |dy| < half.y, |sin dx + cos dz| < half.z, d from the centre */
 typedef struct cave_box { vec3 center; float sin; vec3 half; float cos; } cave_box;
 int caves_air(const terrain *t, vec3 from, float range, cave_box *out, int max);   /* of the caves whose mouths are within range, the nearest first, whole caves only */
+int cave_mouth(const terrain *t, float x, float z);                                    /* the cave before whose mouth that is, where the ground is cut and the way in leads. -1: none */
 int cave_in(const terrain *t, vec3 pos);                                           /* the cave in whose air pos lies, -1: none */
+int cave_touches(const terrain *t, vec3 center, vec3 half, float yaw);                     /* the cave whose air a box reaches into, turned by yaw about its middle. -1: none */
 /* surface: terrain_height there. See terrain_floor, which is this for whoever has no height yet */
 float cave_floor(const terrain *t, vec3 pos, float surface);
 /* A ray from o along d has met the surface at `at`, or starts below it with at 0. Gives `at` back if that is rock, else

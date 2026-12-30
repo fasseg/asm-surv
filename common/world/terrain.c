@@ -807,6 +807,7 @@ void terrain_finish(terrain *t) {
     flatten_pois(t, p);
     lay_roads(t, p, &s, road);
     raise_rim(t, seed);
+    if (t->gen >= 1) caves_place(t, p, road, wet);
     u8 *green = t->map == MAP_DRY ? moisture(t, s.near, wet) : 0;
     paint(t, road, wet, green, seed);
     free(p); free(s.near); free(s.value); free(road); free(wet); free(green);
