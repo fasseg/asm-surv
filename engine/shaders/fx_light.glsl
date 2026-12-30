@@ -154,7 +154,7 @@ vec3 shade(Globals g, Fx fx, Surface s, vec2 uv, float viewZ, float noise) {
     const float nl = dot(s.n, g.sunDir);
     if (nl > (s.skin > 0.0 ? -0.25 : 0.0) || s.translucent > 0.0) {
         float shadow = sunShadow(g, s.pos, s.geoN, noise, 6);
-        if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time);
+        if (shadow > 0.0) shadow *= cloudShade(fx, s.pos, g.sunDir, g.time) * hollowSun(fx, s.pos + s.geoN * 0.03, g.sunDir);
         if (shadow > 0.0) {
             // The rim of a shadow on skin is red, too
             if (s.skin > 0.0) color += skinBrdf(s, f0, a2, k, nv, g.sunDir) * fx.env.sunColor * (shadow * mix(vec3(1.0), vec3(shadow), vec3(0.0, 0.14, 0.24) * s.skin));

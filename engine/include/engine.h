@@ -235,7 +235,9 @@ void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, fl
  * 240 m: far away the ground is whole, so fill the opening with something that is drawn that far). It still casts
  * its shadow. Indoor light: the air of a hollow is open, the ground around it is rock that gives little light back
  * and lets none through, so a hollow is lit by what gets in at its openings and by lamps. Beyond the indoor light's
- * reach, and with eng_gfx.indoor 0, what lies in a hollow has no light from the sky at all.
+ * reach, and with eng_gfx.indoor 0, what lies in a hollow has no light from the sky at all. The sun reaches into a
+ * hollow through the open air alone, where the ground's surface runs through it: no walls are needed against it.
+ * All of this holds for what is inside the boxes: let them take in every side that is seen from inside.
  * Copied, 64 at most, the nearest ones are enough. 0 for none, the default. */
 typedef struct eng_hollow { float center[3], sin_yaw; float half[3], cos_yaw; } eng_hollow;
 enum { ENG_MAX_HOLLOWS = 64 };

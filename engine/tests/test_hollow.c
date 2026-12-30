@@ -1,8 +1,8 @@
 /* Hollows: a passage of air into a hillside of 30 degrees, and a turned pit in the plain.
  * The ground must be open where its surface runs through a hollow and nowhere else: not above the passage where it
  * lies deep, not beside the pit, and not from far away. What stands in the passage must be dark while the same thing
- * under whole ground is lit as by the open sky, also from further off than the indoor light reaches.
- * (The sun is another matter: ground that faces it casts no shadow on what is below, so a hollow needs walls.) */
+ * under whole ground is lit as by the open sky, also from further off than the indoor light reaches. The sun
+ * does not get there either, though ground that faces it casts no shadow on what is below. */
 #include "engine.h"
 #include <math.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@ enum { N = 513, CUBE = 2, SETTLE = 70 };
 static const char *pak, *dir;
 static float heights[N * N];
 static uint32_t splat[N * N];
-static int failed, seen[16];
+static int failed, seen[32];
 static uint64_t block;
 
 /* The passage runs from its mouth at z = 0 to z = -20, 4 m wide and 3 m high. The pit lies turned by 45 degrees. */
@@ -38,6 +38,8 @@ static const shot shots[] = {
     { 1, 8, { { X0, 1.5f, -8 }, 0, 0, 1.1f, 0.05f } },
     { 1, 8, { { X0, 1.5f, 14 }, 0, 0, 0.3f, 0.05f } },             /* 10: the same from beyond the indoor light's reach */
     { 1, 8, { { X0, 1.5f, 300 }, 0, 0, 0.2f, 0.05f } },           /* 11: and the mouth from 300 m */
+    { 0, 0, { { X0, 1.5f, -8 }, 0, 0, 1.1f, 0.05f } },             /* 12, 13: the block as it is seen, with the sun */
+    { 1, 0, { { X0, 1.5f, -8 }, 0, 0, 1.1f, 0.05f } },
 };
 enum { SHOTS = sizeof shots / sizeof *shots };
 
@@ -109,6 +111,7 @@ static void on_update(void *user, const eng_frame *f) {
         expect(level(8, 0, 0) > 100, "under whole ground a thing has the sky's light", level(8, 0, 0), 0);
         expect(level(9, 0, 0) < 30, "in a hollow it is dark 20 m from the mouth", level(9, 0, 0), 0);
         expect(level(10, 0, 0) < 30, "also seen from beyond the indoor light", level(10, 0, 0), 0);
+        expect(level(12, 0, 0) > 100 && level(13, 0, 0) < 30, "and the sun does not get there", level(12, 0, 0), level(13, 0, 0));
         eng_quit();
         return;
     }

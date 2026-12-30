@@ -46,7 +46,7 @@ void main() {
     }
     vec3 light = vec3(1.0);
     if (glow < 1.0) {
-        light = ambient + fx.env.sunColor * sunShadow(g, worldPos, vec3(0, 1, 0), 0.5, 1) * 0.22;
+        light = ambient + fx.env.sunColor * sunShadow(g, worldPos, vec3(0, 1, 0), 0.5, 1) * hollowSun(fx, worldPos, g.sunDir) * 0.22;
         const uint cluster = clusterAt(gl_FragCoord.xy / fx.renderSize, viewZ), count = min(g.clusters.v[cluster], 16u);
         for (uint i = 1; i <= count; i++) {
             const Light l = g.lights.v[g.clusters.v[cluster + i]];

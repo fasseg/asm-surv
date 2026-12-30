@@ -220,6 +220,31 @@ float hollowAt(Fx fx, vec3 p) {            // negative in a hollow
     for (uint i = 0; i < fx.hollowCount; i++) d = min(d, hollowDistance(hs.v[i], p));
     return d;
 }
+// The sun in a hollow: it comes in by the open air alone, where the ground's surface runs through the hollow. The
+// shadow map cannot say so, the ground that faces the sun casts no shadow on what lies below it. 1 or 0
+float hollowSun(Fx fx, vec3 p, vec3 toSun) {
+    if (fx.hollowCount == 0) return 1.0;
+    Hollows hs = Hollows(fx.roof);
+    if (any(lessThan(p, hs.lo)) || any(greaterThan(p, hs.hi))) return 1.0;
+    float t = 0.0;
+    for (int hop = 0; hop < 6; hop++) {             // from hollow to hollow while the ray is in one
+        const vec3 q = p + toSun * (t + 0.02);
+        float leaves = -1.0;
+        for (uint i = 0; i < fx.hollowCount; i++) {
+            const Hollow h = hs.v[i];
+            const vec3 d = q - h.center, l = vec3(h.c * d.x - h.s * d.z, d.y, h.s * d.x + h.c * d.z);
+            if (any(greaterThanEqual(abs(l), h.half_))) continue;
+            const vec3 ld = vec3(h.c * toSun.x - h.s * toSun.z, toSun.y, h.s * toSun.x + h.c * toSun.z);
+            const vec3 side = (sign(ld) * h.half_ - l) / (abs(ld) + 1e-6) * sign(ld);
+            leaves = max(leaves, min(side.x, min(side.y, side.z)));
+        }
+        if (leaves < 0.0) break;
+        t += leaves + 0.02;
+    }
+    if (t == 0.0) return 1.0;
+    const vec3 e = p + toSun * t;
+    return e.y < terrainHeight(fx, e.xz) ? 0.0 : 1.0;
+}
 // Fog on a segment of the view ray, analytic, for everything beyond the froxels
 float heightFog(Env e, vec3 origin, vec3 dir, float t) {
     const float k = e.fogFalloff, h = origin.y - e.fogBase;
