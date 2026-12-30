@@ -102,25 +102,43 @@ static void picture(const terrain *t, const world_plan *p, const u8 *home, u64 s
             put(img, N, span, o->pos.x + o->radius * cosf(a), o->pos.z + o->radius * sinf(a), 1, 0x000000); put(img, N, span, o->pos.x, o->pos.z, 4, poi_rgb[o->kind]);
         }
     }
-    char name[600]; snprintf(name, sizeof name, "%s/dry_%llu_%s.ppm", pictures, (unsigned long long)seed, kind == 0 ? "height" : kind == 1 ? "ground" : kind == 2 ? "places" : "start");
+    char name[600]; snprintf(name, sizeof name, "%s/dry_%llu_%d_%s.ppm", pictures, (unsigned long long)seed, t->gen, kind == 0 ? "height" : kind == 1 ? "ground" : kind == 2 ? "places" : "start");
     FILE *f = fopen(name, "wb"); if (f) { fprintf(f, "P6 %d %d 255\n", N, N); fwrite(img, 3, N * N, f); fclose(f); } else printf("cannot write %s\n", name);
     free(img);
 }
 
 /* ---- one seed ---- */
+/* Places in a hillside where a cave could open, no two within 80 m: 8 m of rise and more at 22 to 40 degrees, on foot
+ * to be reached, off yards and roads */
+static int hillsides(const terrain *t, const world_plan *p, const u8 *seen) {
+    static _Thread_local vec3 found[4096]; int n = 0;
+    for (float z = -WORLD_HALF + 200; z < WORLD_HALF - 200; z += 8) for (float x = -WORLD_HALF + 200; x < WORLD_HALF - 200 && n < 4096; x += 8) {
+        const vec3 up = terrain_normal(t, x, z);
+        if (up.y > 0.95f || !seen[walk_at(x, z)] || (t->splat[sample_at(x, z)] >> 28) > 1) continue;
+        const float flat = sqrtf(1 - up.y * up.y), dx = -up.x / flat, dz = -up.z / flat, h = terrain_height(t, x, z);
+        int fits = h > 1;
+        for (int k = 1; k <= 5 && fits; k++) { const float rise = terrain_height(t, x + dx * 4 * (float)k, z + dz * 4 * (float)k) - h; fits = rise > 4 * (float)k * 0.3f && rise < 4 * (float)k * 0.95f; }
+        const float rise = terrain_height(t, x + dx * 20, z + dz * 20) - h;
+        fits &= rise > 20 * 0.404f && rise < 20 * 0.839f;
+        for (int i = 0; i < p->poi_count && fits; i++) fits = hypotf(p->pois[i].pos.x - x, p->pois[i].pos.z - z) > p->pois[i].radius + 25;
+        for (int i = 0; i < n && fits; i++) fits = hypotf(found[i].x - x, found[i].z - z) > 80;
+        if (fits) found[n++] = v3(x, h, z);
+    }
+    return n;
+}
 typedef struct water { int samples, kind; float deepest; } water;   /* kind: 0 a stray, 1 the lake with the wet reaches, 2 a pool in a bed, 3 a waterhole */
-static void check_seed(u64 seed, terrain *t, terrain *again) {
+static void check_seed(u64 seed, int gen, terrain *t, terrain *again) {
     const unsigned long long id = seed;
     const double t0 = now();
-    terrain_generate(t, seed, MAP_DRY, 0);
+    terrain_generate(t, seed, MAP_DRY, gen);
     const double took = now() - t0;
     if (seed <= 5) {        /* the same again, in rows from the far end */
-        for (int part = 7; part >= 0; part--) terrain_rows(again, seed, MAP_DRY, 0, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
+        for (int part = 7; part >= 0; part--) terrain_rows(again, seed, MAP_DRY, gen, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
         terrain_finish(again);
         CHECK(!memcmp(t, again, sizeof *t), "seed %llu: a second run in rows from the far end gives another country", id);
     }
     CHECK(t->map == MAP_DRY && t->seed == seed, "seed %llu: map %d", id, t->map);
-    world_plan *p = plan_create(seed, MAP_DRY, 0);
+    world_plan *p = plan_create(seed, MAP_DRY, gen);
     const dry_land *l = &p->land;
 
     /* All one biome; the lands by their heights */
@@ -278,27 +296,30 @@ static void check_seed(u64 seed, terrain *t, terrain *again) {
     }
     CHECK(drink <= 110 && drink > 35 && level && p->zone[(int)((pois[0].pos.z + WORLD_HALF) / PLAN_STEP + 0.5f) * PLAN_N + (int)((pois[0].pos.x + WORLD_HALF) / PLAN_STEP + 0.5f)] == ZONE_PLAIN,
           "seed %llu: from the start the nearest water is %.0f m away, level ground for a house: %d", id, drink, level);
-    printf("dry seed %2llu: %4.0f ms, lake %4.1f ha, %2d beds, %2d pools, %2d waterholes, %2d waters, low %4.1f %%, hills %5.1f m, back %4.1f m, %d sand pans, mesa tops %4.1f ha, grass %4.1f %% (%2.0f %% by water), furthest water on the plain %3.0f m, %d places, %d pits\n",
-           id, took, lake_ha, p->rivers, pools, pans, big, plain, hill, ridge, l->flats, (float)tops * 4 / 10000, grass, near, furthest, n, pits);
+    /* The later way to make it has hills to notice, and sides enough to open caves in */
+    const int sides = hillsides(t, p, seen);
+    CHECK(gen < 1 || sides >= 40, "seed %llu: only %d hillsides for a cave", id, sides);
+    printf("dry seed %2llu, way %d: %3d hillsides, %4.0f ms, lake %4.1f ha, %2d beds, %2d pools, %2d waterholes, %2d waters, low %4.1f %%, hills %5.1f m, back %4.1f m, %d sand pans, mesa tops %4.1f ha, grass %4.1f %% (%2.0f %% by water), furthest water on the plain %3.0f m, %d places, %d pits\n",
+           id, gen, sides, took, lake_ha, p->rivers, pools, pans, big, plain, hill, ridge, l->flats, (float)tops * 4 / 10000, grass, near, furthest, n, pits);
     if (pictures && (seed == 1 || seed == 3 || seed == 7)) for (int k = 0; k < 4; k++) picture(t, p, home, seed, k);
     free(seen); free(home); free(label); free(stack); free(waters); free(mark); free(beds); free(to_water); free(to_bed); free(p);
 }
 
-typedef struct job { atomic_int *next; int last; } job;
+typedef struct job { atomic_int *next; int first, last; } job;     /* every seed in both ways to make it */
 static void *worker(void *arg) {
     const job *j = arg;
     terrain *t = calloc(1, sizeof *t), *again = calloc(1, sizeof *again);
     if (!t || !again) { printf("out of memory\n"); exit(1); }
-    for (int seed; (seed = atomic_fetch_add(j->next, 1)) <= j->last;) check_seed((u64)seed, t, again);
+    for (int k; (k = atomic_fetch_add(j->next, 1)) < (j->last - j->first + 1) * (WORLD_GEN + 1);) check_seed((u64)(j->first + k / (WORLD_GEN + 1)), k % (WORLD_GEN + 1), t, again);
     free(t); free(again);
     return 0;
 }
 
 /* What is set down in the country: enough of everything, nothing in the water, wood and the first tools at the start */
-static void check_layout(u64 seed) {
+static void check_layout(u64 seed, int gen) {
     const unsigned long long id = seed;
     terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l), *twice = calloc(1, sizeof *twice);
-    terrain_generate(t, seed, MAP_DRY, 0); world_populate(l, t, &con); world_populate(twice, t, &con);
+    terrain_generate(t, seed, MAP_DRY, gen); world_populate(l, t, &con); world_populate(twice, t, &con);
     CHECK(!memcmp(l, twice, sizeof *l), "seed %llu: the layout comes out differently the second time", id);
     int trees = 0, wood = 0;
     for (int i = 0; i < l->node_count; i++) {
@@ -360,12 +381,14 @@ int main(int argc, char **argv) {
     pictures = getenv("DRY_PICTURES");
     test_climate();
     const int first = argc > 1 ? atoi(argv[1]) : 1, last = argc > 2 ? atoi(argv[2]) : argc > 1 ? first : SEEDS;
-    atomic_int next = first; job j = { &next, last }; pthread_t threads[WORKERS]; int started[WORKERS] = { 0 };
+    atomic_int next = 0; job j = { &next, first, last }; pthread_t threads[WORKERS]; int started[WORKERS] = { 0 };
     for (int i = 1; i < WORKERS; i++) started[i] = !pthread_create(&threads[i], 0, worker, &j);
     worker(&j);
     for (int i = 1; i < WORKERS; i++) if (started[i]) pthread_join(threads[i], 0);
-    if (argc > 1) for (int seed = first; seed <= last; seed++) check_layout((u64)seed);
-    else { check_layout(1); check_layout(7); }
+    for (int gen = 0; gen <= WORLD_GEN; gen++) {
+        if (argc > 1) for (int seed = first; seed <= last; seed++) check_layout((u64)seed, gen);
+        else { check_layout(1, gen); check_layout(7, gen); }
+    }
     printf("test_dry: %d failures\n", atomic_load(&failures));
     return atomic_load(&failures) != 0;
 }

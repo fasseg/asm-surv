@@ -285,6 +285,8 @@ static int pan_fits(const world_plan *p, const float *bed, int c, float w) {
     if (p->zone[c] != ZONE_PLAIN || border(c) < 400 || bed[c] < 95 + w || hypotf(pos_x(c) - l->lake_x, pos_z(c) - l->lake_z) - l->lake_r * 1.45f < 150 + w) return 0;
     float top = p->h[c];
     for (int i = 0; i < 8; i++) top = maxf(top, maxf(p->h[c + near8[i] * 3], w > 26 ? p->h[c + near8[i] * 6] - 1.3f : 0));
+    /* Gen 1 has hills that may begin right behind it: not in a hollow between them */
+    if (p->gen >= 1 && p->h[c - 5] + p->h[c + 5] + p->h[c - 5 * PLAN_N] + p->h[c + 5 * PLAN_N] > 4 * 6.f) return 0;
     return top <= 5.2f;
 }
 static float pan_gap(const world_plan *p, float x, float z, float w) {

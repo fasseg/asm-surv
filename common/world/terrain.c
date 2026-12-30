@@ -107,6 +107,22 @@ static region region_of(u64 seed, world_map map, int gen) {
         if (!room) continue;
         l->flat_x[l->flats] = x; l->flat_z[l->flats] = z; l->flat_r[l->flats] = size; l->flat_y[l->flats++] = rng_range(&r, 14, 18);
     }
+    if (gen < 1) return g;
+    /* One more back of rock in the widest room that is left. Drawn last, so the lands lie where they lay without it */
+    float room = 0;
+    for (int tries = 0; tries < 400; tries++) {
+        const float x = rng_range(&r, -1500, 1500), z = rng_range(&r, -1500, 1500), a2 = rng_range(&r, 0, PI_F), len = rng_range(&r, 300, 430);
+        const float hx = x - l->hill_x, hz = z - l->hill_z, ha = (hx * l->hill_c + hz * l->hill_s) / (l->hill_len + 300), hb = (hz * l->hill_c - hx * l->hill_s) / (430 + 300);
+        const float rx = x - l->ridge_x, rz = z - l->ridge_z, ra = (rx * l->ridge_c + rz * l->ridge_s) / (l->ridge_len + 300), rb = (rz * l->ridge_c - rx * l->ridge_s) / (190 + 300);
+        float free_ = minf(ha * ha + hb * hb, ra * ra + rb * rb);
+        free_ = minf(free_, hypotf(x - l->lake_x, z - l->lake_z) / (l->plain * 1.3f + 330));
+        free_ = minf(free_, minf(hypotf(x - l->mesa_x, z - l->mesa_z) / (l->mesa_r + 280), hypotf(x - l->dune_x, z - l->dune_z) / (l->dune_r * 0.95f + 280)));
+        for (int i = 0; i < l->flats; i++) free_ = minf(free_, hypotf(x - l->flat_x[i], z - l->flat_z[i]) / (l->flat_r[i] * 1.5f + 300));
+        for (int i = 0; i < l->beds; i++) { const float bx = x - l->lake_x, bz = z - l->lake_z; if (bx * l->bed_c[i] + bz * l->bed_s[i] > 0) free_ = minf(free_, fabsf(bz * l->bed_c[i] - bx * l->bed_s[i]) / 260); }
+        if (free_ < 1 || free_ <= room) continue;
+        room = free_; l->more = 1;
+        l->more_x = x; l->more_z = z; l->more_c = cosf(a2); l->more_s = sinf(a2); l->more_len = len; l->more_top = rng_range(&r, 50, 64);
+    }
     return g;
 }
 dry_land plan_land(u64 seed, int gen) { return region_of(seed, MAP_DRY, gen).d; }
@@ -233,36 +249,47 @@ static inline vf buttes(const region *g, vf x, vf z, vf h) {
     return _mm256_max_ps(out, vmix(base, top3, _mm256_and_ps(has3, vsmooth(0, 13, VF(0) - d3))));
 }
 /* Koppies: heaps of rock a few houses high, two to five in a group, out on the land between: something to steer by.
- * A group to a square at most, well inside it. */
-#define KOPPIE_GRID 640.0f
-static inline vf koppies(const region *g, vf x, vf z, vf h) {
+ * A group to a square at most, well inside it. Gen 1 has three such grids across each other, and larger heaps: 14 to 47 m
+ * the ones in the middle. `offset`: how far this grid is shifted */
+typedef struct koppie_kind { float grid, stray, share, around, spread, big, big_more, small, small_more, steep, steep_more; u32 seed; float offset; } koppie_kind;
+static const koppie_kind koppies_old = { 640, 0.3f, 0.7f, 215, 210, 38, 42, 16, 36, 0.22f, 0.14f, 0, 0 };
+#define KOPPIES_NEW(seed, offset) { 700, 0.2f, 0.95f, 278, 270, 52, 60, 24, 40, 0.28f, 0.14f, seed, offset }
+static const koppie_kind koppies_new[3] = { KOPPIES_NEW(0, 0), KOPPIES_NEW(400, 233), KOPPIES_NEW(800, 467) };
+/* Not inline: four copies of it were too much for the compiler, which then left the noise in all of shape_dry as calls */
+__attribute__((noinline)) static vf koppies(const region *g, vf x0, vf z0, const koppie_kind *kind) {
     const dry_land *l = &g->d;
-    const vf gx = _mm256_floor_ps(x * VF(1 / KOPPIE_GRID)), gz = _mm256_floor_ps(z * VF(1 / KOPPIE_GRID));
-    const vi ci = _mm256_cvtps_epi32(gx), cj = _mm256_cvtps_epi32(gz), k = vhash2(ci, cj, g->s + 37);
-    const vf mx = (gx + VF(0.5f) + (vbits(k, 0, 255) - VF(0.5f)) * VF(0.3f)) * VF(KOPPIE_GRID), mz = (gz + VF(0.5f) + (vbits(k, 8, 255) - VF(0.5f)) * VF(0.3f)) * VF(KOPPIE_GRID);
-    const vf ax = mx - VF(l->mesa_x), az = mz - VF(l->mesa_z), bx = mx - VF(l->lake_x), bz = mz - VF(l->lake_z), ux = mx - VF(l->dune_x), uz = mz - VF(l->dune_z), ex = mx - VF(l->hill_x), ez = mz - VF(l->hill_z);
+    const vf x = x0 + VF(kind->offset), z = z0 + VF(kind->offset);
+    const vf gx = _mm256_floor_ps(x * VF(1 / kind->grid)), gz = _mm256_floor_ps(z * VF(1 / kind->grid));
+    const vi ci = _mm256_cvtps_epi32(gx), cj = _mm256_cvtps_epi32(gz), k = vhash2(ci, cj, g->s + 37 + kind->seed);
+    const vf mx = (gx + VF(0.5f) + (vbits(k, 0, 255) - VF(0.5f)) * VF(kind->stray)) * VF(kind->grid), mz = (gz + VF(0.5f) + (vbits(k, 8, 255) - VF(0.5f)) * VF(kind->stray)) * VF(kind->grid);
+    const vf wx = mx - VF(kind->offset), wz = mz - VF(kind->offset);     /* where that is in the world */
+    const vf ax = wx - VF(l->mesa_x), az = wz - VF(l->mesa_z), bx = wx - VF(l->lake_x), bz = wz - VF(l->lake_z), ux = wx - VF(l->dune_x), uz = wz - VF(l->dune_z), ex = wx - VF(l->hill_x), ez = wz - VF(l->hill_z);
     const vf along = (ex * VF(l->hill_c) + ez * VF(l->hill_s)) * VF(1 / l->hill_len), across = (ez * VF(l->hill_c) - ex * VF(l->hill_s)) * VF(1 / 430.f);
-    const vf rx = mx - VF(l->ridge_x), rz = mz - VF(l->ridge_z), ra = (rx * VF(l->ridge_c) + rz * VF(l->ridge_s)) * VF(1 / l->ridge_len), rb = (rz * VF(l->ridge_c) - rx * VF(l->ridge_s)) * VF(1 / 190.f);
+    const vf rx = wx - VF(l->ridge_x), rz = wz - VF(l->ridge_z), ra = (rx * VF(l->ridge_c) + rz * VF(l->ridge_s)) * VF(1 / l->ridge_len), rb = (rz * VF(l->ridge_c) - rx * VF(l->ridge_s)) * VF(1 / 190.f);
     const vf qx = x - mx, qz = z - mz;
-    vf there = _mm256_and_ps(_mm256_cmp_ps(vbits(k, 28, 15), VF(0.7f), _CMP_LT_OQ), _mm256_cmp_ps(qx * qx + qz * qz, VF(215 * 215), _CMP_LT_OQ));
+    vf there = _mm256_and_ps(_mm256_cmp_ps(vbits(k, 28, 15), VF(kind->share), _CMP_LT_OQ), _mm256_cmp_ps(qx * qx + qz * qz, VF(kind->around * kind->around), _CMP_LT_OQ));
     there = _mm256_and_ps(there, _mm256_cmp_ps(ax * ax + az * az, VF(l->mesa_r * l->mesa_r), _CMP_GT_OQ));
-    there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + 140) * (l->plain * 1.15f + 140)), _CMP_GT_OQ));
+    there = _mm256_and_ps(there, _mm256_cmp_ps(bx * bx + bz * bz, VF((l->plain * 1.15f + kind->around - 75) * (l->plain * 1.15f + kind->around - 75)), _CMP_GT_OQ));
     there = _mm256_and_ps(there, _mm256_cmp_ps(ux * ux + uz * uz, VF(l->dune_r * l->dune_r * 0.75f), _CMP_GT_OQ));
     there = _mm256_and_ps(there, _mm256_cmp_ps(along * along + across * across, VF(1.2f * 1.2f), _CMP_GT_OQ));
     there = _mm256_and_ps(there, _mm256_cmp_ps(ra * ra + rb * rb, VF(1.5f * 1.5f), _CMP_GT_OQ));
-    there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(mx), vabs(mz)), VF(WORLD_HALF - 300), _CMP_LT_OQ));
-    for (int i = 0; i < l->flats; i++) { const vf fx = mx - VF(l->flat_x[i]), fz = mz - VF(l->flat_z[i]); there = _mm256_and_ps(there, _mm256_cmp_ps(fx * fx + fz * fz, VF((l->flat_r[i] * 1.5f + 230) * (l->flat_r[i] * 1.5f + 230)), _CMP_GT_OQ)); }
-    if (!_mm256_movemask_ps(there)) return h;
+    there = _mm256_and_ps(there, _mm256_cmp_ps(_mm256_max_ps(vabs(wx), vabs(wz)), VF(WORLD_HALF - 85 - kind->around), _CMP_LT_OQ));
+    if (l->more) {
+        const vf ox = wx - VF(l->more_x), oz = wz - VF(l->more_z), oa = (ox * VF(l->more_c) + oz * VF(l->more_s)) * VF(1 / (l->more_len + 120)), ob = (oz * VF(l->more_c) - ox * VF(l->more_s)) * VF(1 / 330.f);
+        there = _mm256_and_ps(there, _mm256_cmp_ps(oa * oa + ob * ob, VF(1), _CMP_GT_OQ));
+    }
+    for (int i = 0; i < l->flats; i++) { const vf fx = wx - VF(l->flat_x[i]), fz = wz - VF(l->flat_z[i]); there = _mm256_and_ps(there, _mm256_cmp_ps(fx * fx + fz * fz, VF((l->flat_r[i] * 1.5f + kind->around + 15) * (l->flat_r[i] * 1.5f + kind->around + 15)), _CMP_GT_OQ)); }
+    if (!_mm256_movemask_ps(there)) return VF(0);
     const vf ragged = VF(1) + VF(0.25f) * _mm256_max_ps(_mm256_min_ps(vnoise(x * VF(1 / 60.f), z * VF(1 / 60.f), g->s + 38), VF(1)), VF(-1));
     vf heap = VF(0);
     for (int n = 0; n < 5; n++) {       /* the first is the large one in the middle, the others lie around it */
-        const vi o = vhash2(ci, cj, g->s + 50 + (u32)n); const vf size = vbits(o, 16, 255);
-        const vf r = n ? VF(16) + VF(36) * size * size : VF(38) + VF(42) * size, tall = r * (VF(0.22f) + VF(0.14f) * vbits(o, 24, 15));
-        const vf dx = qx - (vbits(o, 0, 255) - VF(0.5f)) * VF(n ? 210 : 0), dz = qz - (vbits(o, 8, 255) - VF(0.5f)) * VF(n ? 210 : 0);
+        const vi o = vhash2(ci, cj, g->s + 50 + kind->seed + (u32)n); const vf size = vbits(o, 16, 255);
+        const vf r = n ? VF(kind->small) + VF(kind->small_more) * size * size : VF(kind->big) + VF(kind->big_more) * size, tall = r * (VF(kind->steep) + VF(kind->steep_more) * vbits(o, 24, 15));
+        const vf dx = qx - (vbits(o, 0, 255) - VF(0.5f)) * VF(n ? kind->spread : 0), dz = qz - (vbits(o, 8, 255) - VF(0.5f)) * VF(n ? kind->spread : 0);
         const vf dome = tall * vsmooth(0, 1, VF(1) - _mm256_sqrt_ps(dx * dx + dz * dz) / (r * ragged));
         heap = _mm256_max_ps(heap, n < 2 ? dome : _mm256_and_ps(dome, _mm256_cmp_ps(VF((float)n - 1.5f), vbits(k, 16, 3) * VF(3), _CMP_LT_OQ)));
     }
-    return h + _mm256_and_ps(there, heap * (VF(0.8f) + VF(0.2f) * vridge(x, z, 70, 2, g->s + 39)));
+    return _mm256_and_ps(there, heap * (VF(0.8f) + VF(0.2f) * vridge(x, z, 70, 2, g->s + 39)));
 }
 /* Heights of eight samples of the dry country, and in `w` their weights of its lands (ZONE_). See dry_land. */
 static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
@@ -287,6 +314,8 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     /* Beyond it the land rises to 15 to 40 m, and a little more the further from the lake: water finds its way there */
     vf mid = VF(14) + VF(16) * vsmooth(-0.8f, 0.8f, vfbm(qx, qz, 900, 2, s + 32)) + VF(4) * vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 300, 3, s + 24)
            + VF(0.007f) * _mm256_max_ps(far_ - VF(l->plain), VF(0));
+    /* Gen 1: downs of 10 to 30 m on it. They only add, so that all low ground stays the plain's */
+    if (g->gen >= 1) mid += rise * VF(36) * vsmooth(-0.2f, 1.05f, vfbm(x + wx * VF(0.3f), z + wz * VF(0.3f), 400, 3, s + 25));
     /* Shallow dry valleys wind through it, and here and there lies a pan of pale sand, dead level */
     mid -= VF(4.5f) * vsmooth(0.8f, 0.97f, VF(1) - vabs(vnoise(qx * VF(1 / 560.f), qz * VF(1 / 560.f), s + 95)));
     vf pale = VF(0);
@@ -303,8 +332,16 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     /* And the lower back on another side */
     const vf rx = x + wx * VF(0.25f) - VF(l->ridge_x), rz = z + wz * VF(0.25f) - VF(l->ridge_z);
     const vf ra = (rx * VF(l->ridge_c) + rz * VF(l->ridge_s)) * VF(1 / l->ridge_len), rb = (rz * VF(l->ridge_c) - rx * VF(l->ridge_s)) * VF(1 / 190.f);
-    const vf spur = VF(1) - vsmooth(0.1f, 1, _mm256_sqrt_ps(ra * ra + rb * rb)), rocky = _mm256_max_ps(range, spur);
-    const vf ridge = spur * _mm256_max_ps(VF(l->ridge_top) - mid, VF(0)) * (VF(0.45f) + VF(0.55f) * vridge(x + wx * VF(0.4f), z + wz * VF(0.4f), 330, 3, s + 21));
+    const vf spur = VF(1) - vsmooth(0.1f, 1, _mm256_sqrt_ps(ra * ra + rb * rb));
+    vf rocky = _mm256_max_ps(range, spur);
+    vf ridge = spur * _mm256_max_ps(VF(l->ridge_top) - mid, VF(0)) * (VF(0.45f) + VF(0.55f) * vridge(x + wx * VF(0.4f), z + wz * VF(0.4f), 330, 3, s + 21));
+    if (l->more) {
+        const vf ox = x + wx * VF(0.25f) - VF(l->more_x), oz = z + wz * VF(0.25f) - VF(l->more_z);
+        const vf oa = (ox * VF(l->more_c) + oz * VF(l->more_s)) * VF(1 / l->more_len), ob = (oz * VF(l->more_c) - ox * VF(l->more_s)) * VF(1 / 190.f);
+        const vf third = VF(1) - vsmooth(0.1f, 1, _mm256_sqrt_ps(oa * oa + ob * ob));
+        ridge = _mm256_max_ps(ridge, third * _mm256_max_ps(VF(l->more_top) - mid, VF(0)) * (VF(0.45f) + VF(0.55f) * vridge(x + wx * VF(0.4f), z + wz * VF(0.4f), 330, 3, s + 23)));
+        rocky = _mm256_max_ps(rocky, third);
+    }
     /* The dune field lies lower: trains of dunes, a long windward side and a short lee side */
     const vf ux = qx - VF(l->dune_x), uz = qz - VF(l->dune_z);
     const vf sand = VF(1) - vsmooth(0.62f, 1, _mm256_sqrt_ps(ux * ux + uz * uz) * VF(1 / l->dune_r));
@@ -316,7 +353,7 @@ static inline vf shape_dry(const region *g, vf x, vf z, vf w[BIOME_COUNT], int d
     const vf mx = qx - VF(l->mesa_x), mz = qz - VF(l->mesa_z), mesa = VF(1) - vsmooth(0.8f, 1.05f, _mm256_sqrt_ps(mx * mx + mz * mz) * VF(1 / l->mesa_r));
     const vf ox = x - VF(l->mesa_x), oz = z - VF(l->mesa_z);
     if (_mm256_movemask_ps(_mm256_cmp_ps(ox * ox + oz * oz, VF((l->mesa_r + 420) * (l->mesa_r + 420)), _CMP_LT_OQ))) h = buttes(g, x, z, h);
-    h = koppies(g, x, z, h);
+    h += g->gen < 1 ? koppies(g, x, z, &koppies_old) : _mm256_max_ps(_mm256_max_ps(koppies(g, x, z, koppies_new), koppies(g, x, z, koppies_new + 1)), koppies(g, x, z, koppies_new + 2));
     if (detail) h += vfbm(x, z, 46, 4, s + 70) * (VF(0.3f) + VF(1.3f) * rocky * rise) + (vridge(x, z, 90, 4, s + 75) - VF(0.4f)) * rocky * rise * VF(7);
     vf rest = rise;
     w[ZONE_PLAIN] = VF(1) - rise;

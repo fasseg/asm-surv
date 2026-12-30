@@ -22,6 +22,7 @@ typedef struct dry_land {
     float hill_x, hill_z, hill_c, hill_s, hill_len, hill_top;   /* the range: middle, direction, half length, height of its crests */
     float mesa_x, mesa_z, mesa_r, dune_x, dune_z, dune_r;
     float ridge_x, ridge_z, ridge_c, ridge_s, ridge_len, ridge_top;     /* a second, lower back of rock, where bed 2 begins */
+    int more; float more_x, more_z, more_c, more_s, more_len, more_top; /* gen 1: a third back, lower still, where there is room for it */
     int flats; float flat_x[2], flat_z[2], flat_r[2], flat_y[2];        /* dead level pans of pale sand in the land between */
     int beds; float bed_c[5], bed_s[5], bed_far[5];         /* main beds: which way each lies from the lake, and how far the plain
                                                                reaches out along it, in parts of `plain`. 0 the hills, 1 the mesas */

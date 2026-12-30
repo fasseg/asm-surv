@@ -312,6 +312,11 @@ static void test_rows(void) {
     const u32 height = mix(2166136261u, a->height, sizeof a->height), splat = mix(2166136261u, a->splat, sizeof a->splat), biomes = mix(2166136261u, a->biome, sizeof a->biome), layout = layout_hash(l);
     CHECK(height == 0x1934ed4a && splat == 0x21652c19 && biomes == 0x10c2b8cf && layout == 0xd4a47a8d && a->map == MAP_REGION,
           "the old map of seed 3 is not what it was: height %08x splat %08x biome %08x layout %08x", height, splat, biomes, layout);
+    /* So is the first Dry Basin, and the second one is another country */
+    terrain_generate(a, 3, MAP_DRY, 0); terrain_generate(b, 3, MAP_DRY, 1);
+    const u32 dry = mix(2166136261u, a->height, sizeof a->height), dry_splat = mix(2166136261u, a->splat, sizeof a->splat);
+    CHECK(dry == 0x0fc29fc4 && dry_splat == 0x955c1acf, "the old Dry Basin of seed 3 is not what it was: height %08x splat %08x", dry, dry_splat);
+    CHECK(memcmp(a->height, b->height, sizeof a->height), "gen 1 has the hills of gen 0");
     free(a); free(b); free(l);
 }
 static void test_empty_content(void) {
