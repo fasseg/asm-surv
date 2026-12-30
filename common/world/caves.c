@@ -27,19 +27,24 @@ static inline int inside(const cave_volume *v, vec3 l) { return over(v, l.x, l.z
 static inline vec3 local_dir(float s, float c, vec3 d) { return v3(c * d.x - s * d.z, d.y, s * d.x + c * d.z); }
 
 int caves_air(const terrain *t, vec3 from, float range, cave_box *out, int max) {
-    int n = 0;
-    for (int i = 0; i < t->cave_count; i++) {
-        const cave *c = &t->caves[i];
-        if (hypotf(c->pos.x - from.x, c->pos.z - from.z) > range) continue;
+    int n = 0; float last = -1;
+    for (;;) {                                                  /* the nearest first: they matter most if not all fit */
+        const cave *c = 0; float least = range;
+        for (int i = 0; i < t->cave_count; i++) {
+            const float far_ = hypotf(t->caves[i].pos.x - from.x, t->caves[i].pos.z - from.z);
+            if (far_ > last && far_ <= least) { least = far_; c = &t->caves[i]; }
+        }
+        if (!c) return n;
+        last = least;
         const cave_shape *sh = cave_shape_of(c);
+        if (n + sh->volume_count > max) return n;
         const float s = sinf(c->yaw), co = cosf(c->yaw);
-        for (int k = 0; k < sh->volume_count && n < max; k++) {
+        for (int k = 0; k < sh->volume_count; k++) {
             const vec3 lo = v3(sh->volumes[k].lo.x - G, sh->volumes[k].lo.y, sh->volumes[k].lo.z - G), hi = v3_add(sh->volumes[k].hi, v3(G, G, G));
             const vec3 mid = v3_mul(v3_add(lo, hi), 0.5f);
             out[n++] = (cave_box){ v3(c->pos.x + co * mid.x + s * mid.z, c->pos.y + mid.y, c->pos.z - s * mid.x + co * mid.z), s, v3_mul(v3_sub(hi, lo), 0.5f), co };
         }
     }
-    return n;
 }
 
 int cave_in(const terrain *t, vec3 pos) {

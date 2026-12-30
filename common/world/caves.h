@@ -28,7 +28,7 @@ const cave_shape *cave_shape_of(const cave *c);
 vec3 cave_model_pos(const cave *c);    /* where its model stands, turned like the cave */
 /* A volume as it lies in the world. Inside: |cos dx - sin dz| < half.x, |dy| < half.y, |sin dx + cos dz| < half.z, d from the centre */
 typedef struct cave_box { vec3 center; float sin; vec3 half; float cos; } cave_box;
-int caves_air(const terrain *t, vec3 from, float range, cave_box *out, int max);   /* of every cave whose mouth is within range */
+int caves_air(const terrain *t, vec3 from, float range, cave_box *out, int max);   /* of the caves whose mouths are within range, the nearest first, whole caves only */
 int cave_in(const terrain *t, vec3 pos);                                           /* the cave in whose air pos lies, -1: none */
 /* surface: terrain_height there. See terrain_floor, which is this for whoever has no height yet */
 float cave_floor(const terrain *t, vec3 pos, float surface);
