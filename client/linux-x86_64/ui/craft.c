@@ -277,8 +277,8 @@ static int choices(const sim *s, const ingredient *q, choice *out, int max) {
         in[j].stored += k->kind[i].count;
     }
     for (int b = 0; b < BAG_SLOTS; b++) all += !stack_empty(&me()->bag[b]) && ingredient_matches(s->c, q, &me()->bag[b]);
-    const int room = all + kinds > max ? maxi(max - mini(kinds, max / 2), 0) : all;      /* neither crowds the other out */
-    for (int b = 0; b < BAG_SLOTS && n < room; b++) if (!stack_empty(&me()->bag[b]) && ingredient_matches(s->c, q, &me()->bag[b])) out[n++] = (choice){ .wish = (u16)b, .st = &me()->bag[b] };
+    const int space = all + kinds > max ? maxi(max - mini(kinds, max / 2), 0) : all;      /* neither crowds the other out */
+    for (int b = 0; b < BAG_SLOTS && n < space; b++) if (!stack_empty(&me()->bag[b]) && ingredient_matches(s->c, q, &me()->bag[b])) out[n++] = (choice){ .wish = (u16)b, .st = &me()->bag[b] };
     for (int j = 0; j < kinds && n < max; j++) out[n++] = in[j];
     return n;
 }
