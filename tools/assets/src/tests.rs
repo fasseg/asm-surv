@@ -1823,7 +1823,9 @@ fn caves_are_what_the_game_has() {
         let off = |p: glam::Vec3, lo: glam::Vec3, hi: glam::Vec3| (lo - p).max(p - hi).max(glam::Vec3::ZERO).length();
         let mut away: Vec<f32> = Vec::new();
         for p in model.parts.iter().filter(|p| ["cave_rock", "cave_bed", "cave_floor"].contains(&Mat::get(p.mat).name.as_str())) {
-            for &v in p.mesh.pos.iter().filter(|v| v.y > -0.2 && v.y < 2.2 && v.z < -0.2) {
+            // The lining against the sun is plain faces inside of the rock, along the axes to the last bit: nobody sees it
+            let rock = p.mesh.pos.iter().zip(&p.mesh.nrm).filter(|(_, n)| n.abs().max_element() < 1.0).map(|(v, _)| v);
+            for &v in rock.filter(|v| v.y > -0.2 && v.y < 2.2 && v.z < -0.2) {
                 let c = Grid::cell_of(v);
                 let around = (-2..=2).flat_map(|x| (-1..=1).flat_map(move |y| (-2..=2).map(move |z| c + glam::ivec3(x, y, z))));
                 let air = around.filter(|c| g.at(*c) == Cell::Air).map(|c| {
@@ -1840,6 +1842,6 @@ fn caves_are_what_the_game_has() {
         away.sort_by(f32::total_cmp);
         let at = |share: f32| away[((away.len() - 1) as f32 * share) as usize];
         println!("{}: {} triangles, half of the rock within {:.3} m of its boxes, 95 % {:.3}, all {:.3}", d.name, model.triangles(), at(0.5), at(0.95), at(1.0));
-        assert!(at(0.95) < 0.16 && at(1.0) < 0.3 && model.triangles() < 60_000, "{}", d.name);
+        assert!(at(0.95) < 0.16 && at(1.0) < 0.22 && model.triangles() < 60_000, "{}", d.name);
     }
 }
