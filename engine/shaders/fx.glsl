@@ -70,8 +70,8 @@ layout(buffer_reference, scalar) readonly buffer Fx {
     float prevTime;
     uint reset;          // history is useless: first frame, resize or camera cut
     uint grassTex, grassNormalTex;   // tufts, NO_TEXTURE for blades alone
-    uint noiseTex, unused;           // tiling noise, NO_TEXTURE for no weathering
-    Floats roof;   // 32x32 wrapping cells of 0.75 m: height below which it stays dry, then 256x256 bits: no grass
+    uint noiseTex, hollowCount;      // tiling noise, NO_TEXTURE for no weathering. How many hollows there are
+    Floats roof;   // 32x32 wrapping cells of 0.75 m: height below which it stays dry, then 256x256 bits: no grass, then Hollows
     uint giSpare[2];
     ivec3 giOrigin;      // lowest cell of the indoor light's window
     uint giPad;
@@ -202,6 +202,23 @@ float terrainHeight(Fx fx, vec2 xz) {   // same triangles as terrain_height in t
     if (f.x + f.y < 1.0) { const float h = fx.heights.v[k]; return h + (h10 - h) * f.x + (h01 - h) * f.y; }
     const float h = fx.heights.v[k + fx.terrainN + 1];
     return h + (h01 - h) * (1.0 - f.x) + (h10 - h) * (1.0 - f.y);
+}
+// Hollows: boxes of air under the ground's surface, turned about the upright axis, see eng_hollows_set.
+// Where the surface runs through one there is no ground. They lie behind the roof's data, after the box around them all.
+struct Hollow { vec3 center; float s; vec3 half_; float c; };
+layout(buffer_reference, scalar) readonly buffer Hollows { uint before[3072]; vec3 lo; float pad0; vec3 hi; float pad1; Hollow v[64]; };
+float hollowDistance(Hollow h, vec3 p) {   // to its nearest side, negative inside
+    const vec3 d = p - h.center;
+    const vec3 l = abs(vec3(h.c * d.x - h.s * d.z, d.y, h.s * d.x + h.c * d.z)) - h.half_;
+    return max(l.x, max(l.y, l.z));
+}
+float hollowAt(Fx fx, vec3 p) {            // negative in a hollow
+    if (fx.hollowCount == 0) return 1.0;
+    Hollows hs = Hollows(fx.roof);
+    if (any(lessThan(p, hs.lo)) || any(greaterThan(p, hs.hi))) return 1.0;
+    float d = 1.0;
+    for (uint i = 0; i < fx.hollowCount; i++) d = min(d, hollowDistance(hs.v[i], p));
+    return d;
 }
 // Fog on a segment of the view ray, analytic, for everything beyond the froxels
 float heightFog(Env e, vec3 origin, vec3 dir, float t) {

@@ -36,6 +36,7 @@ alignb 32
 g_env:            resb eng_env_size
 roof:             resd 1024
 cover:            resd COVER_WORDS       ; follows roof, uploaded with it
+hollows:          resd HOLLOW_WORDS      ; follows cover likewise: lowest and highest corner of all, then eng_hollow each
 
 section .rodata
 align 4
@@ -68,6 +69,7 @@ one:              dd 1.0
 two:              dd 2.0
 half:             dd 0.5
 min_scale:        dd 0.35
+far_away:         dd 1.0e30
 split_near:       dd 0.07                ; cascade ends as shares of the shadow distance
 split_mid:        dd 0.27
 halton_third:     dd 0.33333334
@@ -555,7 +557,7 @@ proc fx_prepare, 16, rbx, r12, r13, r14
   lea rax, [rel g_skin_bones]
   upload rax, [rel g_skin_bone_count], 48, FXF_BONES
   lea rax, [rel roof]
-  upload rax, 1024 + COVER_WORDS, 4, FXF_ROOF
+  upload rax, 1024 + COVER_WORDS + HOLLOW_WORDS, 4, FXF_ROOF
   mov dword [rel g_skin_bone_count], 0     ; g_skin_job_count is cleared once recorded
   mov dword [rel g_skin_bones_before], -1
 
@@ -668,6 +670,42 @@ endproc
 
 proc eng_gfx_reset_history
   mov dword [rel g_fx + fx_params.reset], 1
+  return
+endproc
+
+; void eng_hollows_set(const eng_hollow *boxes, u32 count)
+; Keeps a copy and the box around all of them, by which shaders tell at once that a place is in none.
+; A box reaches at most half x + half z from its centre, however it is turned.
+proc eng_hollows_set
+  mov eax, MAX_HOLLOWS
+  cmp esi, eax
+  cmova esi, eax
+  mov [rel g_fx + fx_params.hollow_count], esi
+  vbroadcastss xmm0, [rel far_away]      ; lowest corner
+  vxorps xmm1, xmm1, xmm1
+  vsubps xmm1, xmm1, xmm0                ; highest
+  lea rdx, [rel hollows + 32]
+  test esi, esi
+  jz .done
+.next:
+  vmovups xmm2, [rdi]                    ; centre, sine
+  vmovups xmm3, [rdi + 16]               ; half sizes, cosine
+  vmovups [rdx], xmm2
+  vmovups [rdx + 16], xmm3
+  vshufps xmm4, xmm3, xmm3, 0xc6         ; z y x
+  vaddps xmm4, xmm4, xmm3
+  vblendps xmm4, xmm4, xmm3, 0b1010      ; x + z, y, x + z
+  vsubps xmm5, xmm2, xmm4
+  vminps xmm0, xmm0, xmm5
+  vaddps xmm5, xmm2, xmm4
+  vmaxps xmm1, xmm1, xmm5
+  add rdi, 32
+  add rdx, 32
+  dec esi
+  jnz .next
+.done:
+  vmovups [rel hollows], xmm0
+  vmovups [rel hollows + 16], xmm1
   return
 endproc
 

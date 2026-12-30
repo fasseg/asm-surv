@@ -75,13 +75,15 @@ uint clusterAt(vec2 uv, float viewZ) {
 // Indoor light at a surface: rgb from lamps and sun patches, a the share of the sky's light that gets there.
 // Read half a cell out along the normal. A point beyond something that lies between it and its cell's centre
 // belongs to the next cell: the foot of a wall is above the floor even where the cell's centre is below.
+// Where the cells do not reach the sky's light is everywhere, but in a hollow under the ground: none
+vec4 beyondCells(Fx fx, vec3 pos) { return vec4(0.0, 0.0, 0.0, hollowAt(fx, pos) < 0.0 ? 0.0 : 1.0); }
 vec4 indoorLight(Fx fx, vec3 pos, vec3 n) {
-    if (fx.gfx.indoor == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (fx.gfx.indoor == 0) return beyondCells(fx, pos);
     const vec3 size = vec3(GI_SIZE), p = pos / GI_CELL + n * (0.5 / max(max(abs(n.x), abs(n.y)), max(abs(n.z), 1e-4)));
     vec3 cell = floor(p);
     const vec3 edge = min(cell - vec3(fx.giOrigin), vec3(fx.giOrigin) + size - 1.0 - cell);
     const float inside = (min(edge.x, min(edge.y, edge.z)) - 1.0) / 3.0;
-    if (inside <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (inside <= 0.0) return beyondCells(fx, pos);
     #define GI_CELL_AT(c) texelFetch(giCellTex, ivec3((c) - size * floor((c) / size)), 0).r
     uint bits = GI_CELL_AT(cell);
     vec3 off = p - cell - 0.5;
@@ -96,15 +98,16 @@ vec4 indoorLight(Fx fx, vec3 pos, vec3 n) {
     // Blend with the cells around, but not through a closed side
     const vec3 open = vec3(equal(uvec3(bits) >> (uvec3(0, 10, 20) + 5u * uvec3(lessThan(off, vec3(0.0)))) & 31u, uvec3(0)));
     const vec4 v = textureLod(sampler3D(giTex, samplers[1]), (cell + 0.5 + off * open) / size, 0.0);
-    return mix(vec4(0.0, 0.0, 0.0, 1.0), v, min(inside, 1.0));
+    return inside < 1.0 ? mix(beyondCells(fx, pos), v, inside) : v;
 }
 // The same in the air, for fog and smoke
 vec4 indoorAir(Fx fx, vec3 pos) {
-    if (fx.gfx.indoor == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+    if (fx.gfx.indoor == 0) return beyondCells(fx, pos);
     const vec3 p = pos / GI_CELL, edge = min(p - vec3(fx.giOrigin), vec3(fx.giOrigin + GI_SIZE) - p);
     const float inside = (min(edge.x, min(edge.y, edge.z)) - 1.5) / 3.0;
-    if (inside <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
-    return mix(vec4(0.0, 0.0, 0.0, 1.0), textureLod(sampler3D(giTex, samplers[1]), p / vec3(GI_SIZE), 0.0), min(inside, 1.0));
+    if (inside <= 0.0) return beyondCells(fx, pos);
+    const vec4 v = textureLod(sampler3D(giTex, samplers[1]), p / vec3(GI_SIZE), 0.0);
+    return inside < 1.0 ? mix(beyondCells(fx, pos), v, inside) : v;
 }
 
 // The sky's light from all sides as a room has it. What gets in through cracks and off the walls loses the

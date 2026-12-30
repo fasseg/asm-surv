@@ -229,6 +229,17 @@ void eng_gfx_reset_history(void);    /* after a camera cut */
  * (where layers 0 and 1 are painted into the rock), 9 the scree below walls. base UINT32_MAX for none.
  * May be called again with the same n, which waits for the GPU. n 0: no ground until the next call, the rest is ignored. */
 void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, float step, const eng_ground ground[10]);
+/* Hollows: air under the ground, caves and cellars. Boxes turned about the upright axis: a point p is inside where
+ * |cos * dx - sin * dz| < half[0], |dy| < half[1], |sin * dx + cos * dz| < half[2] with d = p - center.
+ * Where the ground's surface runs through one it is not drawn and nothing grows, up to 200 m from the camera (gone by
+ * 240 m: far away the ground is whole, so fill the opening with something that is drawn that far). It still casts
+ * its shadow. Indoor light: the air of a hollow is open, the ground around it is rock that gives little light back
+ * and lets none through, so a hollow is lit by what gets in at its openings and by lamps. Beyond the indoor light's
+ * reach, and with eng_gfx.indoor 0, what lies in a hollow has no light from the sky at all.
+ * Copied, 64 at most, the nearest ones are enough. 0 for none, the default. */
+typedef struct eng_hollow { float center[3], sin_yaw; float half[3], cos_yaw; } eng_hollow;
+enum { ENG_MAX_HOLLOWS = 64 };
+void eng_hollows_set(const eng_hollow *boxes, uint32_t count);
 /* Tufts between the blades of grass, 8 columns of variants in rows: dry, green, undergrowth, wet ground.
  * Alpha masked, roots at the bottom. UINT32_MAX for none, the default. */
 void eng_grass_set(uint32_t texture, uint32_t normal_texture);

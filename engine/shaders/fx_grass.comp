@@ -23,6 +23,7 @@ void main() {
     if (hashf(h + 2u) > cover) return;
     const float y = terrainHeight(fx, xz);
     if (y < fx.env.waterLevel + 0.1) return;
+    if (hollowAt(fx, vec3(xz.x, y, xz.y)) < 0.0) return;   // no ground there
     const float dist = distance(vec3(xz.x, y, xz.y), g.camPos);
     const bool tuft = fx.grassTex != NO_TEXTURE && (h >> 7 & 3u) != 0;
     // Thin out with distance, what stays gets wider. The last of its life a plant spends shrinking.

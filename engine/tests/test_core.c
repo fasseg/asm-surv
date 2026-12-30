@@ -24,7 +24,7 @@ static const uint32_t c_layout[] = {
     sizeof(eng_scene), O(eng_scene, mesh), O(eng_scene, count), O(eng_scene, capacity), O(eng_scene, mesh_count), O(eng_scene, bounds_min), O(eng_scene, bounds_max), O(eng_scene, tint),
     sizeof(eng_env), O(eng_env, fog_color), O(eng_env, wind), O(eng_env, water_level), O(eng_env, wave_height), O(eng_env, tint), O(eng_env, sky_sun),
     sizeof(eng_gfx), O(eng_gfx, shadow_size), O(eng_gfx, ao), O(eng_gfx, grass_density), O(eng_gfx, lod_scale), O(eng_gfx, vsync), O(eng_gfx, debug_view), O(eng_gfx, indoor),
-    sizeof(eng_ground), sizeof(eng_sprite), sizeof(eng_line), sizeof(eng_quad),
+    sizeof(eng_ground), sizeof(eng_sprite), sizeof(eng_line), sizeof(eng_quad), sizeof(eng_hollow),
     sizeof(eng_light), O(eng_light, pos), O(eng_light, radius), O(eng_light, color),
     sizeof(eng_gpu_memory), O(eng_gpu_memory, targets), O(eng_gpu_memory, buffers), O(eng_gpu_memory, budget), O(eng_gpu_memory, usage),
     sizeof(eng_skin_usage), O(eng_skin_usage, cutouts), O(eng_skin_usage, vertices), O(eng_skin_usage, largest_free), O(eng_skin_usage, resting), O(eng_skin_usage, waits), O(eng_skin_usage, unposed), O(eng_skin_usage, bones),

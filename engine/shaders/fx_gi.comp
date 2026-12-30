@@ -19,9 +19,17 @@ layout(set = 1, binding = 15, r8) uniform image3D giSun;
 const float REFLECT = 0.98, RELAX = 1.7, LAMP_GAIN = 0.48, SUN_GAIN = 0.00955;
 // No wall is tight: every closed side lets LEAK of the sky's light through, as cracks and seams do. A room
 // without any opening ends at LEAK / (1 - REFLECT) of the sky's light: dim by day, dark by night.
-const float LEAK = 0.0016;
+const float LEAK = 0.0016, ROCK = 0.9;
 
 bool inWindow(Fx fx, ivec3 cell) { return all(greaterThanEqual(cell, fx.giOrigin)) && all(lessThan(cell, fx.giOrigin + GI_SIZE)); }
+
+// The hollows that reach a column or the ones beside it: in their air nothing is ground
+struct Near { uint count; uint id[4]; };
+float airDistance(Fx fx, Near near, vec3 p) {
+    float d = 1.0;
+    for (uint i = 0; i < near.count; i++) d = min(d, hollowDistance(Hollows(fx.roof).v[near.id[i]], p));
+    return d;
+}
 
 void ground(Fx fx, ivec2 at) {
     if (at.x >= GI_SIZE.x || at.y >= GI_SIZE.z) return;
@@ -31,6 +39,17 @@ void ground(Fx fx, ivec2 at) {
     const float h = terrainHeight(fx, xz);
     const vec4 beside = vec4(terrainHeight(fx, xz + vec2(c, 0)), terrainHeight(fx, xz - vec2(c, 0)), terrainHeight(fx, xz + vec2(0, c)), terrainHeight(fx, xz - vec2(0, c)));
     const bool none = (fx.giFlags & 2u) != 0;
+    Near near;
+    near.count = 0;
+    if (fx.hollowCount != 0) {
+        Hollows hs = Hollows(fx.roof);
+        if (all(greaterThan(xz + c, hs.lo.xz)) && all(lessThan(xz - c, hs.hi.xz)))
+            for (uint i = 0; i < fx.hollowCount && near.count < 4; i++) {
+                const Hollow b = hs.v[i];
+                const vec2 d = xz - b.center.xz, l = abs(vec2(b.c * d.x - b.s * d.y, b.s * d.x + b.c * d.y)) - b.half_.xz;
+                if (max(l.x, l.y) < c * 1.5) near.id[near.count++] = i;
+            }
+    }
     for (int i = 0; i < GI_SIZE.y; i++) {
         const ivec3 cell = ivec3(column.x, fx.giOrigin.y + i, column.y), to = giWrap(cell);
         const float y = (float(cell.y) + 0.5) * c;
@@ -38,9 +57,29 @@ void ground(Fx fx, ivec2 at) {
         // Where the ground runs between this centre and the next: its height is taken as even in between
         uint bits = under ? GI_SOLID : 0u;
         #define GROUND(side, there) if (under != (y < (there))) bits |= giSideBit((y - h) / ((there) - h)) << side * 5
-        GROUND(0, beside.x); GROUND(1, beside.y); GROUND(4, beside.z); GROUND(5, beside.w);
-        if (under != (y + c < h)) bits |= giSideBit((h - y) / c) << 10;
-        if (under != (y - c < h)) bits |= giSideBit((y - h) / c) << 15;
+        if (near.count == 0) {
+            GROUND(0, beside.x); GROUND(1, beside.y); GROUND(4, beside.z); GROUND(5, beside.w);
+            if (under != (y + c < h)) bits |= giSideBit((h - y) / c) << 10;
+            if (under != (y - c < h)) bits |= giSideBit((y - h) / c) << 15;
+        } else {
+            // The same with air under the ground: a side is closed by the ground's surface, or by a hollow's side
+            // where both cells lie below the surface
+            const vec3 p = vec3(xz.x, y, xz.y);
+            const float air = airDistance(fx, near, p);
+            const bool solid = under && air >= 0.0;
+            bits = solid ? GI_SOLID : 0u;
+            for (uint side = 0; side < 6; side++) {
+                vec3 q = p;
+                q[side >> 1] += (side & 1u) == 0 ? c : -c;
+                const float there = side == 0 ? beside.x : side == 1 ? beside.y : side == 4 ? beside.z : side == 5 ? beside.w : h;
+                const bool underThere = q.y < there;
+                const float airThere = airDistance(fx, near, q);
+                if (solid == (underThere && airThere >= 0.0)) continue;
+                float t = air / (air - airThere);
+                if (under != underThere) t = side == 2 ? (h - y) / c : side == 3 ? (y - h) / c : (y - h) / (there - h);
+                bits |= giSideBit(t) << side * 5;
+            }
+        }
         imageStore(giCells, to, uvec4(bits));
         if (none || any(lessThan(cell, fx.giBefore)) || any(greaterThanEqual(cell, fx.giBefore + GI_SIZE))) {
             imageStore(giLight, to, vec4(0.0, 0.0, 0.0, 0.25));
@@ -146,8 +185,10 @@ void sweep(Globals g, Fx fx, ivec3 at, uint colour) {
         const float facing = dot(abs(d), vec3(!giOpen(bits, far.x), !giOpen(bits, far.y), !giOpen(bits, far.z)));
         if (facing > 0.0) sum.rgb += fx.env.sunColor * (facing * imageLoad(giSun, to).r * SUN_GAIN);
     }
-    sum.a += LEAK * closed;
-    vec4 next = sum / (6.0 - REFLECT * closed);
+    // Rock around a hollow gives back less than walls and has no cracks to the sky: caves are dark by day
+    const bool rock = fx.hollowCount != 0 && (float(cell.y) + 0.5) * GI_CELL < terrainHeight(fx, (vec2(cell.xz) + 0.5) * GI_CELL);
+    sum.a += rock ? 0.0 : LEAK * closed;
+    vec4 next = sum / (6.0 - (rock ? ROCK : REFLECT) * closed);
     next = own + (next - own) * RELAX;
     imageStore(giLight, to, clamp(next, vec4(0.0), vec4(vec3(4000.0), 1.0)));
 }

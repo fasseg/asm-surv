@@ -32,6 +32,7 @@
 %define MAX_QUADS       16384
 %define MAX_BONES       16384
 %define MAX_SKIN_JOBS   4096
+%define MAX_HOLLOWS     64
 %define GI_W            96               ; cells of the indoor light, GI_SIZE in shaders/fx.glsl
 %define GI_H            32
 %define GI_BURST        48               ; sweeps after a cut
@@ -76,7 +77,8 @@ struc fx_params                        ; matches Fx in shaders/fx.glsl
   .reset           resd 1
   .grass_tex       resd 1
   .grass_normal    resd 1
-  .noise_tex       resd 2                ; and padding
+  .noise_tex       resd 1
+  .hollow_count    resd 1                ; boxes of air under the ground, behind the roof's data
   .roof            resq 1
   .gi_spare        resd 2                ; keeps the vectors off the 16 byte marks
   .gi_origin       resd 3
@@ -106,7 +108,8 @@ endstruc
 %define FXF_BONES     (FXF_JOBS + MAX_SKIN_JOBS * skin_job_size)
 %define FXF_ROOF      (FXF_BONES + MAX_BONES * 48)
 %define COVER_WORDS   2048             ; 256 x 256 bits behind the roof heights
-%define FXF_SIZE      (FXF_ROOF + 4096 + COVER_WORDS * 4)
+%define HOLLOW_WORDS  ((MAX_HOLLOWS + 1) * 8)   ; behind the cover: the bounds of all of them, then the boxes
+%define FXF_SIZE      (FXF_ROOF + 4096 + COVER_WORDS * 4 + HOLLOW_WORDS * 4)
 
 ; GPU-only buffer. The state goes on behind the draw commands, see ST_SKY_CUBE
 %define FXG_STATE     0

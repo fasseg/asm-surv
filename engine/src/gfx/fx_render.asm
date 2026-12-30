@@ -403,7 +403,16 @@ proc render_fx, 8, rbx, r12, r13, r14
 %endmacro
   depth_begin VK_ATTACHMENT_LOAD_OP_CLEAR
   meshes g_fxp_depth, 0
-  ground g_fxp_terrain_depth, 0, 0
+  ; Hollows open the ground, which takes a fragment shader: only while there are some
+  xor eax, eax
+  cmp dword [rel g_fx + fx_params.hollow_count], 0
+  setne al
+  lea rsi, [rel g_fxp_terrain_depth]
+  mov rdi, rbx
+  mov rsi, [rsi + rax * 8]
+  xor edx, edx
+  xor ecx, ecx
+  call terrain
   end_rendering
   mark 1
 

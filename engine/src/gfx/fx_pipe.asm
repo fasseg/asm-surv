@@ -23,6 +23,7 @@ spv v_cells, "fx_cells.vert.spv"
 spv f_masked, "fx_masked.frag.spv"
 spv f_mesh, "fx_mesh.frag.spv"
 spv f_terrain, "fx_terrain.frag.spv"
+spv f_terrain_cut, "fx_terrain_cut.frag.spv"
 spv f_grass, "fx_grass.frag.spv"
 spv f_tuft_mask, "fx_tuft_mask.frag.spv"
 spv f_tuft, "fx_tuft.frag.spv"
@@ -75,6 +76,7 @@ gfx_row g_fxp_shadow + 8, v_depth, f_masked, VK_CULL_MODE_NONE, P_SHADOW
 gfx_row g_fxp_color, v_mesh, f_mesh, VK_CULL_MODE_BACK_BIT, P_COLOR
 gfx_row g_fxp_color + 8, v_mesh, f_mesh, VK_CULL_MODE_NONE, P_COLOR
 gfx_row g_fxp_terrain_depth, v_terrain, 0, VK_CULL_MODE_BACK_BIT, P_DEPTH
+gfx_row g_fxp_terrain_depth + 8, v_terrain, f_terrain_cut, VK_CULL_MODE_BACK_BIT, P_DEPTH   ; while there are hollows
 gfx_row g_fxp_terrain_shadow, v_terrain, 0, VK_CULL_MODE_BACK_BIT, P_SHADOW
 gfx_row g_fxp_terrain, v_terrain, f_terrain, VK_CULL_MODE_BACK_BIT, P_COLOR
 gfx_row g_fxp_grass_depth, v_grass, 0, VK_CULL_MODE_NONE, P_DEPTH
@@ -190,7 +192,7 @@ pipelines:
 slot g_fxp_depth, 2
 slot g_fxp_shadow, 2
 slot g_fxp_color, 2
-slot g_fxp_terrain_depth
+slot g_fxp_terrain_depth, 2
 slot g_fxp_terrain_shadow
 slot g_fxp_terrain
 slot g_fxp_grass_depth
