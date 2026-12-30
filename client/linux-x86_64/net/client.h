@@ -42,7 +42,8 @@ client_state client_update(client *cl);                            /* takes in w
 client_state client_state_of(const client *cl);
 u64 client_seed(const client *cl);
 world_map client_map(const client *cl);
-void client_attach(client *cl, sim *s);                            /* a world made by sim_create from client_seed and client_map. Stays the caller's */
+int client_gen(const client *cl);
+void client_attach(client *cl, sim *s);                            /* a world made by sim_create from client_seed, client_map and client_gen. Stays the caller's */
 void client_attach_bare(client *cl, u64 terrain, u64 layout);      /* no world: only its hashes, to be let in */
 /* One tick of 1/60 s while playing: the held controls go out and move the own body at once, commands go out,
  * everybody else is put where they were a moment ago, and s->events holds what there is to hear. */

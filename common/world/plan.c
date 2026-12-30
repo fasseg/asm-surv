@@ -578,15 +578,15 @@ static void build_roads(world_plan *p, heap *h) {
     free(cost); free(enter); free(from); free(cells); free(goal); free(slow);
 }
 
-world_plan *plan_create(u64 seed, world_map map) {
+world_plan *plan_create(u64 seed, world_map map, int gen) {
     world_plan *p = calloc(1, sizeof *p);
     heap h = { malloc(sizeof(item) * PLAN_CELLS * 8), 0 };
     float *filled = malloc(sizeof(float) * PLAN_CELLS), *rough = malloc(sizeof(float) * PLAN_CELLS);
     if (!p || !h.v || !filled || !rough) die("world plan: out of memory");
-    p->seed = seed; p->map = map;
+    p->seed = seed; p->map = map; p->gen = gen;
     rng r = rng_seed(seed ^ 0x9a7e5ull); const u32 s = rng_u32(&r);
-    plan_macro(seed, map, p->macro, p->biome, p->purity, p->zone);
-    if (map == MAP_DRY) { p->land = plan_land(seed); p->lake = cell_at(v3(p->land.lake_x, 0, p->land.lake_z)); }
+    plan_macro(seed, map, gen, p->macro, p->biome, p->purity, p->zone);
+    if (map == MAP_DRY) { p->land = plan_land(seed, gen); p->lake = cell_at(v3(p->land.lake_x, 0, p->land.lake_z)); }
     /* The rim (raise_rim) stands in the way of water here already. */
     for (int c = 0; c < PLAN_CELLS; c++) p->macro[c] += 90 * (1 - smoothf(48, 170, (float)rim_cells(p, c) * PLAN_STEP)) * smoothf(-9, -1, p->macro[c]);
     memcpy(p->h, p->macro, sizeof p->h);

@@ -254,7 +254,7 @@ enum { BASIN = 1 };
 static sim *dry_world(u64 seed) {
     terrain *t = malloc(sizeof *t);
     if (!t) exit(1);
-    if (basin && seed == BASIN) memcpy(t, basin, sizeof *t); else { memset(t, 0, sizeof *t); terrain_generate(t, seed, MAP_DRY); }
+    if (basin && seed == BASIN) memcpy(t, basin, sizeof *t); else { memset(t, 0, sizeof *t); terrain_generate(t, seed, MAP_DRY, 0); }
     return sim_create_on(&C, seed, t);
 }
 static driver D;
@@ -475,7 +475,7 @@ int main(void) {
         world_layout *l = calloc(1, sizeof *l);
         basin = calloc(1, sizeof *basin);
         if (!l || !basin) return 1;
-        terrain_generate(basin, BASIN, MAP_DRY); world_populate(l, basin, &C);
+        terrain_generate(basin, BASIN, MAP_DRY, 0); world_populate(l, basin, &C);
         if (wanted("land")) test_land(basin, l);
         if (wanted("reach")) test_reach(l);
         free(l);

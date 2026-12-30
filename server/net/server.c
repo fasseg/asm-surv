@@ -480,7 +480,7 @@ static int message(server *sv, session *x, const host_event *e) {
         u8 buf[64];
         bitio w = bits_writer(buf, sizeof buf);
         u32 t = PM_WELCOME;
-        proto_welcome out = { .seed = sv->s->seed, .version = PROTO_VERSION, .rules = sv->s->rules, .map = sv->s->ground->map };
+        proto_welcome out = { .seed = sv->s->seed, .version = PROTO_VERSION, .rules = sv->s->rules, .map = sv->s->ground->map, .gen = sv->s->ground->gen };
         bits_uint(&w, &t, 0, 255);
         proto_welcome_x(&w, &out);
         say(sv, x, PS_CONTROL, &w);
@@ -1069,7 +1069,7 @@ server *server_create(const server_config *cfg) {
     proto_app_hash(cfg->c, sv->cfg.host.app_hash);
     sv->h = host_create(&sv->cfg.host);
     if (!sv->h) { free(sv); return 0; }
-    sv->s = cfg->world ? cfg->world : sim_create(cfg->c, cfg->seed, cfg->map);
+    sv->s = cfg->world ? cfg->world : sim_create(cfg->c, cfg->seed, cfg->map, cfg->gen);
     sim *const s = sv->s;
     /* Dice that nobody can work out from the seed every client is given */
     u64 secret[2];

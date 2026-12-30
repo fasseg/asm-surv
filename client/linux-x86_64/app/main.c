@@ -24,6 +24,7 @@ char app_data_dir[512];
 char app_shot_dir[560];
 static char save_dir[512], config_path[560], pak_path[560], sound_dir[560];
 static const char *shot_path, *script_path; static int validate, bench, start_seed_given; static u64 start_seed; static const char *start_load;
+static int start_gen = WORLD_GEN;       /* --gen: ground as older versions made it, to compare or for scripts that know their way there */
 static world_map start_map = MAP_DRY;   /* --map: of the world --seed makes or --host opens */
 static int width = 1920, height = 1080, quit_after_script;
 static online_options net;              /* --connect, --host */
@@ -46,16 +47,16 @@ void app_open(window w) {
 }
 
 /* --- worlds are made on another thread --- */
-typedef struct job { pthread_t thread; atomic_int state; u64 seed; world_map map; char path[640]; char error[256]; sim *result; } job;   /* state: 0 idle 1 busy 2 done */
+typedef struct job { pthread_t thread; atomic_int state; u64 seed; world_map map; int gen; char path[640]; char error[256]; sim *result; } job;   /* state: 0 idle 1 busy 2 done */
 static job maker; static float maker_time;
 
 /* --test-cave: every world made here has the cave of the tests in the hillside nearest to the start */
 static int test_cave;
-static sim *create_world(u64 seed, world_map map) {
-    if (!test_cave) return sim_create(&g.c, seed, map);
+static sim *create_world(u64 seed, world_map map, int gen) {
+    if (!test_cave) return sim_create(&g.c, seed, map, gen);
     terrain *t = calloc(1, sizeof *t);
     if (!t) return 0;
-    terrain_generate(t, seed, map);
+    terrain_generate(t, seed, map, gen);
     vec3 at; float yaw;
     if (cave_test_site(t, &at, &yaw)) { t->gen = WORLD_GEN; cave_test_add(t, at.x, at.z, yaw); }
     return sim_create_on(&g.c, seed, t);
@@ -66,13 +67,13 @@ static void *make_world(void *arg) {
     j->result = 0;
     if (j->path[0]) {
         double time;
-        if (save_peek(j->path, &j->seed, &j->map, &time)) snprintf(j->error, sizeof j->error, "The save can't be read");
+        if (save_peek(j->path, &j->seed, &j->map, &j->gen, &time)) snprintf(j->error, sizeof j->error, "The save can't be read");
         else {
-            sim *s = create_world(j->seed, j->map);
+            sim *s = create_world(j->seed, j->map, j->gen);
             if (s && sim_load(s, j->path, j->error, sizeof j->error)) { sim_destroy(s); s = 0; }
             j->result = s;
         }
-    } else if (!(j->result = create_world(j->seed, j->map))) snprintf(j->error, sizeof j->error, "Not enough memory");
+    } else if (!(j->result = create_world(j->seed, j->map, j->gen))) snprintf(j->error, sizeof j->error, "Not enough memory");
     atomic_store(&j->state, 2);
     return 0;
 }
@@ -92,7 +93,7 @@ static void start_job(u64 seed, world_map map, const char *path) {
     g.win = WIN_NONE;
     g.console = g.building = 0;
     g.won = 0;
-    maker.seed = seed; maker.map = map;
+    maker.seed = seed; maker.map = map; maker.gen = start_gen;
     snprintf(maker.path, sizeof maker.path, "%s", path);
     maker.error[0] = 0;
     maker_time = 0;
@@ -171,7 +172,7 @@ int saves_list(save_info *out, int max) {
         char path[840];
         snprintf(path, sizeof path, "%s/%s", save_dir, e->d_name);
         struct stat st;
-        if (stat(path, &st) || save_peek(path, &out[n].seed, &out[n].map, &out[n].time)) continue;
+        if (stat(path, &st) || save_peek(path, &out[n].seed, &out[n].map, 0, &out[n].time)) continue;
         snprintf(out[n].name, sizeof out[n].name, "%.*s", (int)len - 4, e->d_name);
         out[n++].written = st.st_mtime;
     }
@@ -733,6 +734,7 @@ static void usage(void) {
          "  --data DIR       folder holding data/, game.pak and sounds/\n"
          "  --seed N         start a new game right away\n"
          "  --map NAME       with --seed or --host: dry (the default) or region, the five lands of before\n"
+         "  --gen N          with --seed: 0 makes the ground of versions before 0.5, 1 (the default) has more hills and caves\n"
          "  --connect ADDR   join the world on that server (name or address, with :port if it is not the usual one)\n"
          "  --host           open the world of --seed to others and play in it\n"
          "  --port N         with --host or --connect: the UDP port\n"
@@ -761,6 +763,7 @@ int main(int argc, char **argv) {
             if (m == MAP_COUNT) { fprintf(stderr, "asm-surv: --map is dry or region\n"); return 1; }
             start_map = (world_map)m; i++;
         }
+        else if (!strcmp(a, "--gen") && v) start_gen = clampi(atoi(argv[++i]), 0, WORLD_GEN);
         else if (!strcmp(a, "--load") && v) start_load = argv[++i];
         else if (!strcmp(a, "--connect") && v) net.address = argv[++i];
         else if (!strcmp(a, "--host")) net.host = 1;

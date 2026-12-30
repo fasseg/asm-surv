@@ -123,7 +123,7 @@ static void play_stage(int parts);
 static void play_end(void);
 #else
 enum { HALL_FROM = 6 };
-static void play_start(u64 seed) { S = sim_create(C, seed, MAP_REGION); }
+static void play_start(u64 seed) { S = sim_create(C, seed, MAP_REGION, 0); }
 static void play_tick(const sim_cmd *cmds, int n) { sim_tick(S, &IN, 1, cmds, n); }
 static void play_stage(int parts) { (void)parts; }
 static void play_end(void) { sim_destroy(S); }

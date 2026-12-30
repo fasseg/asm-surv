@@ -90,7 +90,7 @@ static void make(rng *r, int kind, any *m) {
     memset(m, 0, sizeof *m);
     switch (kind) {
     case K_HELLO: m->hello = (proto_hello){ .version = rng_u32(r) % 65536, .content = (u64)rng_u32(r) << 32 | rng_u32(r) }; some_name(r, m->hello.name, sizeof m->hello.name); break;
-    case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1, .decay = (u8)rng_u32(r) } }; break;
+    case K_WELCOME: m->welcome = (proto_welcome){ .seed = (u64)rng_u32(r) << 32 | rng_u32(r), .version = PROTO_VERSION, .rules = { .online = 1, .pvp = rng_u32(r) & 1, .raze = rng_u32(r) & 1, .decay = (u8)rng_u32(r) }, .map = (u8)(rng_u32(r) % MAP_COUNT), .gen = (u8)(rng_u32(r) % (WORLD_GEN + 1)) }; break;
     case K_READY: m->ready = (proto_ready){ (u64)rng_u32(r) << 32 | rng_u32(r), (u64)rng_u32(r) << 32 | rng_u32(r) }; break;
     case K_ENTER: m->enter = (proto_enter){ rng_u32(r) % MAX_PLAYERS, some64(r) >> (rng_u32(r) % 64), (double)some(r, 0, 1e7f) }; break;
     case K_ROSTER: m->roster = (proto_roster){ .slot = rng_u32(r) % MAX_PLAYERS, .here = rng_u32(r) & 1, .role = (u8)(rng_u32(r) % 3), .away = rng_u32(r) & 1, .crew = (u16)(rng_u32(r) % (MAX_CREWS + 1)), .ping_ms = (u16)(rng_u32(r) % 4096),

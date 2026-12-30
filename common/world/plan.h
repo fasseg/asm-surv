@@ -1,4 +1,4 @@
-/* Private to common/world: the coarse plan of a region. A pure function of the seed and the map, so the terrain, the POI list
+/* Private to common/world: the coarse plan of a region. A pure function of the seed, the map and its gen, so the terrain, the POI list
  * and the layout can each rebuild it and agree without storing it in `terrain`. */
 #pragma once
 #include "world/world.h"
@@ -29,7 +29,7 @@ typedef struct dry_land {
 
 typedef struct world_plan {
     u64 seed;
-    world_map map;
+    world_map map; int gen;
     dry_land land;                 /* MAP_DRY */
     int lake;                      /* MAP_DRY: the cell all water runs to */
     u8 zone[PLAN_CELLS];           /* MAP_DRY: the heaviest ZONE_ */
@@ -47,9 +47,9 @@ typedef struct world_plan {
     path_point points[PLAN_MAX_POINTS]; int point_count;
 } world_plan;
 
-world_plan *plan_create(u64 seed, world_map map);  /* free() it */
-void plan_macro(u64 seed, world_map map, float *height, u8 *biome, u8 *purity, u8 *zone);  /* terrain.c: macro heights on the plan grid */
-dry_land plan_land(u64 seed);      /* terrain.c: where the lands of MAP_DRY lie */
+world_plan *plan_create(u64 seed, world_map map, int gen);  /* free() it */
+void plan_macro(u64 seed, world_map map, int gen, float *height, u8 *biome, u8 *purity, u8 *zone);  /* terrain.c: macro heights on the plan grid */
+dry_land plan_land(u64 seed, int gen);      /* terrain.c: where the lands of MAP_DRY lie */
 extern const float poi_radius[POI_KIND_COUNT];
 
 /* Distance from (x, z) to the segment, `t` where along it. */

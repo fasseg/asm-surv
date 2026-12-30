@@ -185,7 +185,7 @@ int main(int argc, char **argv) {
     static const char *const files[] = { "key", "world.sav", "bans.txt", "guard.dat", "cases.jsonl", "log" };
     for (int i = 0; i < 6; i++) snprintf(path[i], sizeof path[i], "%s/%s", dir, files[i]);
     snprintf(port, sizeof port, "%d", PORT); snprintf(seed, sizeof seed, "%d", SEED);
-    sim *const model = sim_create(&C, SEED, MAP_REGION);
+    sim *const model = sim_create(&C, SEED, MAP_REGION, WORLD_GEN);
     if (!model) return 1;
     const u64 land = proto_terrain_hash(model->ground), layout = proto_layout_hash(model->layout);
     /* The world they come back to: ten groups around the start, rifles for the hunters and for the snap aim */

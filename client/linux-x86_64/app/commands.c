@@ -385,7 +385,7 @@ static void c_new(int argc, const char **argv) {
     if (map == MAP_COUNT) { console_print("maps: %s, %s", map_ids[MAP_DRY], map_ids[MAP_REGION]); return; }
     snprintf(g.save_name, sizeof g.save_name, "console"); game_new((u64)maxf(seed, 0), (world_map)map);
 }
-static void c_map(int argc, const char **argv) { (void)argc; (void)argv; NEED_GAME console_print("%s (%s), world %llu", map_names[g.s->ground->map], map_ids[g.s->ground->map], (unsigned long long)g.s->seed); }
+static void c_map(int argc, const char **argv) { (void)argc; (void)argv; NEED_GAME console_print("%s (%s), gen %d, world %llu", map_names[g.s->ground->map], map_ids[g.s->ground->map], g.s->ground->gen, (unsigned long long)g.s->seed); }
 static void c_quit(int argc, const char **argv) { (void)argc; (void)argv; eng_quit(); }
 static void c_cheats(int argc, const char **argv) { NUMBER(v, 1, 1); console_cheats(v > 0); console_print("cheats %s", v > 0 ? "on" : "off"); }
 

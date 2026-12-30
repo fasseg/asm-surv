@@ -55,10 +55,10 @@ static inline vf vridge(vf x, vf z, float size, int octaves, u32 seed) {
 }
 
 /* ---- the shape of the region ---- */
-typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; world_map map; dry_land d; } region;
-static region region_of(u64 seed, world_map map) {
+typedef struct region { u32 s; float highland, coast, marsh_x, marsh_z, desert, dune_c, dune_s; world_map map; int gen; dry_land d; } region;
+static region region_of(u64 seed, world_map map, int gen) {
     rng r = rng_seed(seed ^ 0x7e44a14ull);
-    region g = { .s = rng_u32(&r), .map = map };
+    region g = { .s = rng_u32(&r), .map = map, .gen = gen };
     g.highland = rng_range(&r, 780, 1060); g.coast = rng_range(&r, 1020, 1220);
     g.marsh_x = rng_range(&r, 420, 820); g.marsh_z = rng_range(&r, 420, 760); g.desert = rng_range(&r, 560, 900);
     const float a = rng_range(&r, 0.2f, 1.2f); g.dune_c = cosf(a); g.dune_s = sinf(a);
@@ -109,7 +109,7 @@ static region region_of(u64 seed, world_map map) {
     }
     return g;
 }
-dry_land plan_land(u64 seed) { return region_of(seed, MAP_DRY).d; }
+dry_land plan_land(u64 seed, int gen) { return region_of(seed, MAP_DRY, gen).d; }
 
 /* Heights and biome weights of eight samples. The plan leaves out `detail`. */
 static inline vf shape(const region *g, vf x, vf z, vf w[BIOME_COUNT], int detail) {
@@ -338,8 +338,8 @@ static inline vi heaviest(const vf w[BIOME_COUNT], vf *best) {
     return b;
 }
 
-void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purity, u8 *zone) {
-    const region g = region_of(seed, map);
+void plan_macro(u64 seed, world_map map, int gen, float *height, u8 *biome_out, u8 *purity, u8 *zone) {
+    const region g = region_of(seed, map, gen);
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     for (int z = 0; z < PLAN_N; z++) for (int x = 0; x < PLAN_N; x += 8) {
         vf w[BIOME_COUNT], best; float h[8]; int b[8]; float p[8];
@@ -357,9 +357,9 @@ void plan_macro(u64 seed, world_map map, float *height, u8 *biome_out, u8 *purit
  * and it only grows on maps that say so (paint). The dry country is all savanna and keeps its lands' weights there. */
 enum { PACKED_BIOMES = BIOME_SAVANNA };
 static_assert(PACKED_BIOMES * 6 <= 32 && BIOME_COUNT == PACKED_BIOMES + 1);
-void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1) {
-    if (row0 <= 0) { t->seed = seed; t->map = (u8)map; }
-    const region g = region_of(seed, map);
+void terrain_rows(terrain *t, u64 seed, world_map map, int gen, int row0, int row1) {
+    if (row0 <= 0) { t->seed = seed; t->map = (u8)map; t->gen = (u8)gen; }
+    const region g = region_of(seed, map, gen);
     const vf step = _mm256_setr_ps(0, 1, 2, 3, 4, 5, 6, 7);
     for (int z = maxi(row0, 0); z < mini(row1, TERRAIN_N); z++) {
         const vf wz = VF((float)z * TERRAIN_STEP - WORLD_HALF);
@@ -757,7 +757,7 @@ static void paint(terrain *t, const u8 *road, const u8 *wet, const u8 *green, u3
 
 void terrain_finish(terrain *t) {
     const size_t cells = (size_t)TERRAIN_N * TERRAIN_N;
-    world_plan *p = plan_create(t->seed, (world_map)t->map);
+    world_plan *p = plan_create(t->seed, (world_map)t->map, t->gen);
     strokes s = { malloc(cells * 4), malloc(cells * 4) };
     u8 *road = calloc(cells, 1), *wet = calloc(cells, 1);
     if (!s.near || !s.value || !road || !wet) die("terrain: out of memory");
@@ -774,8 +774,8 @@ void terrain_finish(terrain *t) {
     paint(t, road, wet, green, seed);
     free(p); free(s.near); free(s.value); free(road); free(wet); free(green);
 }
-void terrain_generate(terrain *t, u64 seed, world_map map) {
-    terrain_rows(t, seed, map, 0, TERRAIN_N);
+void terrain_generate(terrain *t, u64 seed, world_map map, int gen) {
+    terrain_rows(t, seed, map, gen, 0, TERRAIN_N);
     terrain_finish(t);
 }
 
@@ -806,7 +806,7 @@ ground terrain_ground(const terrain *t, float x, float z) {
     return (ground)best;
 }
 int terrain_pois(const terrain *t, poi out[MAX_POIS]) {
-    world_plan *p = plan_create(t->seed, (world_map)t->map);
+    world_plan *p = plan_create(t->seed, (world_map)t->map, t->gen);
     const int n = p->poi_count;
     memset(out, 0, sizeof(poi) * MAX_POIS); memcpy(out, p->pois, sizeof(poi) * (size_t)n);
     for (int i = 0; i < n; i++) out[i].pos.y = terrain_height(t, out[i].pos.x, out[i].pos.z);

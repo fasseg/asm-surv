@@ -723,7 +723,7 @@ static void woods(builder *b) {
 void world_populate(world_layout *out, const terrain *t, const struct content *c) {
     static void (*const sites[POI_KIND_COUNT])(builder *, place) = { start_site, station_site, block_site, gas_site, bunker_site, factory_site, tower_site, hospital_site, crash_site, camp_site };
     memset(out, 0, sizeof *out);
-    world_plan *plan = plan_create(t->seed, (world_map)t->map);
+    world_plan *plan = plan_create(t->seed, (world_map)t->map, t->gen);
     builder *b = calloc(1, sizeof *b);
     u8 *mask = calloc((size_t)TERRAIN_N * TERRAIN_N, 1);
     if (!b || !mask) die("populate: out of memory");

@@ -107,7 +107,7 @@ static void unhush(const float density[]) { for (int i = 0; i < C.creature_count
 static void test_forest(void) {
     float density[MAX_CREATURE_DEFS];
     hush(density);
-    sim *s = sim_create(&C, 7, MAP_REGION);
+    sim *s = sim_create(&C, 7, MAP_REGION, 0);
     s->time = (11 / 24.0 - 0.33) * DAY_SECONDS;
     s->cheats.no_weather = 1;
     s->players[0].body.pos = v3(0, terrain_height(s->ground, 0, -120) + 0.1f, -120);

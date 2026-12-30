@@ -44,7 +44,7 @@ void proto_hello_x(bitio *b, proto_hello *m) { bits_uint(b, &m->version, 0, 6553
 void proto_welcome_x(bitio *b, proto_welcome *m) {
     u64_x(b, &m->seed); bits_uint(b, &m->version, 0, 65535);
     BITS_FLAG(b, m->rules.online); BITS_FLAG(b, m->rules.pvp); BITS_FLAG(b, m->rules.raze); BITS_UINT(b, m->rules.decay, 0, 255);
-    BITS_UINT(b, m->map, 0, MAP_COUNT - 1);
+    BITS_UINT(b, m->map, 0, MAP_COUNT - 1); BITS_UINT(b, m->gen, 0, WORLD_GEN);
 }
 void proto_ready_x(bitio *b, proto_ready *m) { u64_x(b, &m->terrain); u64_x(b, &m->layout); }
 void proto_enter_x(bitio *b, proto_enter *m) { bits_uint(b, &m->slot, 0, MAX_PLAYERS - 1); bits_varint(b, &m->tick); double_x(b, &m->time); }

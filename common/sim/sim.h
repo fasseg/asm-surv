@@ -336,6 +336,7 @@ typedef struct sim {
     weather weather;
     sim_rules rules;
     sim_cheats cheats;
+    u8 gen;                                /* the ground's. Here too, because a copy to save from has no ground to ask */
     u8 climate_stage;                      /* 0..5 repairs done, 5 wins the game. One station for everybody */
     player players[MAX_PLAYERS]; int player_top;   /* one past the highest used slot */
     base_state bases[MAX_BASES];
@@ -357,8 +358,8 @@ typedef struct sim {
 } sim;
 
 /* --- sim.c --- */
-sim *sim_create(const content *c, u64 seed, world_map map); /* generates the world and a new single-player game with player 0 */
-sim *sim_create_on(const content *c, u64 seed, terrain *t);/* same with a ready terrain, takes ownership. The map is the terrain's */
+sim *sim_create(const content *c, u64 seed, world_map map, int gen); /* generates the world and a new single-player game with player 0 */
+sim *sim_create_on(const content *c, u64 seed, terrain *t);/* same with a ready terrain, takes ownership. The map and its gen are the terrain's */
 void sim_destroy(sim *s);
 /* inputs[i] is what player i holds; players past input_count stand still. Every command names its player in cmd->who.
  * Inputs are cleaned and commands checked on the way in (sim_input_clean, sim_cmd_check); what fails is listed in s->refusals. */
@@ -668,5 +669,5 @@ void noise_by(sim *s, vec3 pos, float loudness, u32 by);
 
 /* --- save.c --- */
 int sim_save(const sim *s, const char *path);                                /* temp file, fsync, rename. 0 ok */
-int sim_load(sim *s, const char *path, char *error, size_t error_size);      /* into a sim created with the save's seed and map. Damaged files are refused */
-int save_peek(const char *path, u64 *seed, world_map *map, double *time);    /* each may be 0. Saves of before there were maps are MAP_REGION */
+int sim_load(sim *s, const char *path, char *error, size_t error_size);      /* into a sim created with the save's seed, map and gen. Damaged files are refused */
+int save_peek(const char *path, u64 *seed, world_map *map, int *gen, double *time);    /* each may be 0. Saves of before there were maps are MAP_REGION, those of before there were gens 0 */

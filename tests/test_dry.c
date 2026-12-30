@@ -112,15 +112,15 @@ typedef struct water { int samples, kind; float deepest; } water;   /* kind: 0 a
 static void check_seed(u64 seed, terrain *t, terrain *again) {
     const unsigned long long id = seed;
     const double t0 = now();
-    terrain_generate(t, seed, MAP_DRY);
+    terrain_generate(t, seed, MAP_DRY, 0);
     const double took = now() - t0;
     if (seed <= 5) {        /* the same again, in rows from the far end */
-        for (int part = 7; part >= 0; part--) terrain_rows(again, seed, MAP_DRY, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
+        for (int part = 7; part >= 0; part--) terrain_rows(again, seed, MAP_DRY, 0, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
         terrain_finish(again);
         CHECK(!memcmp(t, again, sizeof *t), "seed %llu: a second run in rows from the far end gives another country", id);
     }
     CHECK(t->map == MAP_DRY && t->seed == seed, "seed %llu: map %d", id, t->map);
-    world_plan *p = plan_create(seed, MAP_DRY);
+    world_plan *p = plan_create(seed, MAP_DRY, 0);
     const dry_land *l = &p->land;
 
     /* All one biome; the lands by their heights */
@@ -298,7 +298,7 @@ static void *worker(void *arg) {
 static void check_layout(u64 seed) {
     const unsigned long long id = seed;
     terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l), *twice = calloc(1, sizeof *twice);
-    terrain_generate(t, seed, MAP_DRY); world_populate(l, t, &con); world_populate(twice, t, &con);
+    terrain_generate(t, seed, MAP_DRY, 0); world_populate(l, t, &con); world_populate(twice, t, &con);
     CHECK(!memcmp(l, twice, sizeof *l), "seed %llu: the layout comes out differently the second time", id);
     int trees = 0, wood = 0;
     for (int i = 0; i < l->node_count; i++) {

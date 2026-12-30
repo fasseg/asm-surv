@@ -31,8 +31,9 @@ typedef struct terrain {
     struct cave caves[MAX_CAVES]; int cave_count;   /* gen 1, see caves.h */
 } terrain;
 
-void terrain_generate(terrain *t, u64 seed, world_map map); /* under 3 s on one core, or use threads=... via terrain_rows */
-void terrain_rows(terrain *t, u64 seed, world_map map, int row0, int row1); /* thread-safe pure per-sample part; terrain_generate = rows + finish */
+/* gen: 0..WORLD_GEN. A world that is new gets WORLD_GEN, one that was saved or that a server has the one it was made with */
+void terrain_generate(terrain *t, u64 seed, world_map map, int gen); /* under 3 s on one core, or use threads=... via terrain_rows */
+void terrain_rows(terrain *t, u64 seed, world_map map, int gen, int row0, int row1); /* thread-safe pure per-sample part; terrain_generate = rows + finish */
 void terrain_finish(terrain *t);                           /* flattening for roads and POIs, erosion, splat */
 /* Each cell is two triangles split along the (x+1,z)-(x,z+1) diagonal. The renderer uses the same split. */
 float terrain_height(const terrain *t, float x, float z);
@@ -76,7 +77,7 @@ typedef struct world_layout {
     int wood_count;                     /* the last so many nodes are the trees of the woods, which were decoration once */
 } world_layout;
 
-int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed and the map only */
+int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed, the map and its gen only */
 struct content;
 void world_populate(world_layout *out, const terrain *t, const struct content *c);
 

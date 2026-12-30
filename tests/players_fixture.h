@@ -23,7 +23,7 @@ static sim *world_flat(u64 seed) {
 }
 [[maybe_unused]] static sim *world_real(void) {
     if (!g_real) {
-        sim *first = sim_create(&C, REAL_SEED, MAP_REGION);
+        sim *first = sim_create(&C, REAL_SEED, MAP_REGION, 0);
         g_real = malloc(sizeof *g_real);
         memcpy(g_real, first->ground, sizeof *g_real);
         sim_destroy(first);

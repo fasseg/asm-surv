@@ -50,7 +50,7 @@ static void late(sim *s, u64 seed, weather_kind w, double day) {
 
 /* One that is in the camp all the same, from an older file, leaves; one that is shot from there runs; raiders come */
 static void rules(void) {
-    sim *s = sim_create(&C, 7, MAP_REGION);
+    sim *s = sim_create(&C, 7, MAP_REGION, 0);
     const vec3 m = s->layout->pois[0].pos;
     const int wolf = creature_spawn(s, kind_of("wolf"), v3(m.x + 25, terrain_height(s->ground, m.x + 25, m.z) + 0.2f, m.z), 0);
     for (int t = 0; t < 60 * 60; t++) sim_tick(s, 0, 0, 0, 0);
@@ -73,7 +73,7 @@ static void rules(void) {
 
 /* Once the first ten minutes are over the weather is everybody's again */
 static void after(void) {
-    sim *s = sim_create(&C, 1234, MAP_REGION);
+    sim *s = sim_create(&C, 1234, MAP_REGION, 0);
     s->tick = NEWCOMER_TICKS;
     weather_force(&s->weather, WEATHER_ACID_RAIN, 400);
     for (int t = 0; t < 120 * 60; t++) sim_tick(s, 0, 0, 0, 0);
@@ -88,11 +88,11 @@ int main(void) {
     for (int h = 0; h < HANDS; h++) if (!(hand[h] = fork())) {
         if (h == 0) { rules(); after(); }
         for (int k = h; k < (int)COUNT(seeds); k += HANDS) {
-            sim *s = sim_create(&C, seeds[k], MAP_REGION);
+            sim *s = sim_create(&C, seeds[k], MAP_REGION, 0);
             five_minutes(s, 0, 0, seeds[k], "standing");
             sim_destroy(s);
             if (k >= 8) continue;
-            s = sim_create(&C, seeds[k], MAP_REGION);
+            s = sim_create(&C, seeds[k], MAP_REGION, 0);
             five_minutes(s, 0, 1, seeds[k], "walking");
             sim_go_online(s);
             static const struct { weather_kind kind; double day; } worst[] = { { WEATHER_ACID_RAIN, 13.2 }, { WEATHER_BLIZZARD, 19.7 }, { WEATHER_DUST_STORM, 7.2 }, { WEATHER_FLOOD, 13.7 } };

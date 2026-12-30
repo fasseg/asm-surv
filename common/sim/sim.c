@@ -97,21 +97,21 @@ void sim_stir(sim *s, u64 entropy) {
 
 /* --- creation --- */
 
-typedef struct row_job { terrain *t; u64 seed; world_map map; int first, last; } row_job;
+typedef struct row_job { terrain *t; u64 seed; world_map map; int gen, first, last; } row_job;
 static void *row_worker(void *arg) {
     const row_job *const j = arg;
-    terrain_rows(j->t, j->seed, j->map, j->first, j->last);
+    terrain_rows(j->t, j->seed, j->map, j->gen, j->first, j->last);
     return 0;
 }
 
-static void generate(terrain *t, u64 seed, world_map map) {
+static void generate(terrain *t, u64 seed, world_map map, int gen) {
     enum { MAX_WORKERS = 16 };
     const int n = clampi(get_nprocs(), 1, MAX_WORKERS);
     pthread_t threads[MAX_WORKERS];
     row_job jobs[MAX_WORKERS];
     int started[MAX_WORKERS] = { 0 };
     for (int i = 0; i < n; i++) {
-        jobs[i] = (row_job){ t, seed, map, TERRAIN_N * i / n, TERRAIN_N * (i + 1) / n };
+        jobs[i] = (row_job){ t, seed, map, gen, TERRAIN_N * i / n, TERRAIN_N * (i + 1) / n };
         if (i) started[i] = !pthread_create(&threads[i], 0, row_worker, &jobs[i]);
     }
     for (int i = 0; i < n; i++)
@@ -272,6 +272,7 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     s->c = c;
     s->seed = seed;
     s->ground = t;
+    s->gen = t->gen;
     s->layout = w;
     world_populate(w, t, c);
     s->phys = phys_create(t);
@@ -301,11 +302,11 @@ sim *sim_create_on(const content *c, u64 seed, terrain *t) {
     return s;
 }
 
-sim *sim_create(const content *c, u64 seed, world_map map) {
+sim *sim_create(const content *c, u64 seed, world_map map, int gen) {
     terrain *const t = malloc(sizeof *t);
     if (!t) die("out of memory");
     memset(t, 0, sizeof *t);
-    generate(t, seed, map);
+    generate(t, seed, map, gen);
     return sim_create_on(c, seed, t);
 }
 

@@ -137,7 +137,7 @@ static void check_woods(const terrain *t, const world_layout *l, u64 seed) {
 
 static u32 check_world(u64 seed, int pictures) {
     terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
-    const double a = now(); terrain_generate(t, seed, MAP_REGION); const double b = now(); world_populate(l, t, &con); const double c = now();
+    const double a = now(); terrain_generate(t, seed, MAP_REGION, 0); const double b = now(); world_populate(l, t, &con); const double c = now();
     printf("seed %llu: generate %.0f ms, populate %.0f ms, %d pois, %d props, %d loot, %d nodes\n", (unsigned long long)seed, b - a, c - b, l->poi_count, l->prop_count, l->loot_count, l->node_count);
 
     long count[BIOME_COUNT] = { 0 }; float top = -1e9f, bottom = 1e9f; long wet = 0, flat_city = 0, city = 0;
@@ -285,8 +285,8 @@ static u32 layout_hash(const world_layout *l) {
  * these numbers moves the ground under every base there is. */
 static void test_rows(void) {
     terrain *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b); world_layout *l = calloc(1, sizeof *l);
-    terrain_generate(a, 3, MAP_REGION);
-    for (int part = 7; part >= 0; part--) terrain_rows(b, 3, MAP_REGION, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
+    terrain_generate(a, 3, MAP_REGION, 0);
+    for (int part = 7; part >= 0; part--) terrain_rows(b, 3, MAP_REGION, 0, part * TERRAIN_N / 8, (part + 1) * TERRAIN_N / 8);
     terrain_finish(b);
     CHECK(!memcmp(a, b, sizeof *a), "rows in parts differ");
     world_populate(l, a, &con);
@@ -297,7 +297,7 @@ static void test_rows(void) {
 }
 static void test_empty_content(void) {
     static content none; terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
-    terrain_generate(t, 3, MAP_REGION); world_populate(l, t, &none);
+    terrain_generate(t, 3, MAP_REGION, 0); world_populate(l, t, &none);
     CHECK(l->poi_count > 25 && !l->prop_count && !l->node_count && !l->loot_count, "empty content");
     free(t); free(l);
 }
@@ -345,7 +345,7 @@ static void test_weather(void) {
 /* Decoration: the same on every visit, on dry land, off roads and yards */
 static void test_decor(void) {
     static terrain t; static decor a[384], b[384];
-    terrain_generate(&t, 1, MAP_REGION);
+    terrain_generate(&t, 1, MAP_REGION, 0);
     int total = 0;
     for (int near = 0; near < 2; near++) for (float z = -WORLD_HALF; z < WORLD_HALF; z += 64) for (float x = -WORLD_HALF; x < WORLD_HALF; x += 64) {
         const int n = world_decor(&t, x, z, 64, near, a, 384), m = world_decor(&t, x, z, 64, near, b, 384);

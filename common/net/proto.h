@@ -50,7 +50,7 @@ typedef enum proto_msg {
 } proto_msg;
 
 typedef struct proto_hello { u32 version; u64 content; char name[PROTO_NAME]; } proto_hello;
-typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; u8 map; /* world_map */ } proto_welcome;
+typedef struct proto_welcome { u64 seed; u32 version; sim_rules rules; u8 map /* world_map */, gen; } proto_welcome;
 typedef struct proto_ready { u64 terrain, layout; } proto_ready;
 typedef struct proto_enter { u32 slot; u64 tick; double time; } proto_enter;   /* tick: the server's count in full; snapshots carry its low half */
 /* One player of the list. crew: 0 for none, else the crew's number + 1. role: 0 player, 1 admin, 2 warden. person: their record

@@ -65,7 +65,7 @@ static void play_start(u64 seed) {
     host_defaults(&sc.host, 1);
     sc.host.identity = &N.sid; sc.host.sim = N.net; sc.host.sim_addr = ADDRESS;
     /* the world's own character is the bot's: test_play.c plays player 0. A record without a key is handed to nobody */
-    sc.world = sim_create(C, seed, MAP_REGION);
+    sc.world = sim_create(C, seed, MAP_REGION, 0);
     memcpy(sc.world->players[0].id, N.cid.pk, sizeof N.cid.pk);
     N.sv = server_create(&sc);
     host_defaults(&cc.host, 0);
@@ -74,7 +74,7 @@ static void play_start(u64 seed) {
     if (!N.sv || !N.cl) { printf("no server or no client\n"); exit(1); }
     S = server_sim(N.sv);
     for (int i = 0; i < 20 * SIM_HZ && !(client_state_of(N.cl) == CL_PLAYING && client_settled(N.cl)); i++) {
-        if (client_update(N.cl) == CL_MAKING) { N.copy = sim_create(C, client_seed(N.cl), client_map(N.cl)); client_attach(N.cl, N.copy); }
+        if (client_update(N.cl) == CL_MAKING) { N.copy = sim_create(C, client_seed(N.cl), client_map(N.cl), client_gen(N.cl)); client_attach(N.cl, N.copy); }
         if (client_state_of(N.cl) == CL_PLAYING) client_tick(N.cl, &IN, 0, 0);
         net_sim_advance(N.net, 16667);
         server_tick(N.sv);
