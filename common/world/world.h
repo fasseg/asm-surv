@@ -19,7 +19,7 @@ typedef enum ground { GROUND_SAND, GROUND_DUST, GROUND_GRASS, GROUND_FOREST, GRO
 
 /* A cave in a hillside. pos: the middle of the mouth, on the floor. As with buildings the way out is local +z, the cave lies towards -z. */
 enum { MAX_CAVES = 24, WORLD_GEN = 1 };                /* WORLD_GEN: what new worlds are made as */
-typedef struct cave { u8 shape; vec3 pos; float yaw; } cave;
+typedef struct cave { u8 shape, lair; vec3 pos; float yaw; } cave;      /* lair: something lives in it */
 
 typedef struct terrain {
     u64 seed;

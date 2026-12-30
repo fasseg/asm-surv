@@ -55,7 +55,7 @@ int cave_in(const terrain *t, vec3 pos) {
 }
 
 float cave_floor(const terrain *t, vec3 pos, float surface) {
-    enum { MOST = 8 };
+    enum { MOST = 32 };                                         /* the real shapes have 13 over one place at most, see test_caves */
     for (int i = 0; i < t->cave_count; i++) {
         const cave *c = &t->caves[i];
         if (!reaches(c, pos.x, pos.z)) continue;
@@ -96,20 +96,24 @@ float cave_through(const terrain *t, vec3 o, vec3 d, float at, float max_t, vec3
         const vec3 lo3 = local_dir(s, co, v3_sub(o, c->pos)), ld = local_dir(s, co, d);       /* the ray in the cave's frame */
         const float *const from = &lo3.x, *const dir = &ld.x;
         float now = at; int axis = -1;
-        /* From volume to volume while the ray is in one of them */
-        for (int step = 0; step < 16; step++) {
+        /* From volume to volume while the ray is in one of them: on through the one it stays in longest */
+        for (int step = 0; step < 48; step++) {
             const vec3 q = v3_mad(lo3, ld, now + EDGE);
-            int k = 0;
-            while (k < sh->volume_count && !inside(sh->volumes + k, q)) k++;
-            if (k == sh->volume_count) break;
-            const float low[3] = { sh->volumes[k].lo.x - G, sh->volumes[k].lo.y, sh->volumes[k].lo.z - G }, high[3] = { sh->volumes[k].hi.x + G, sh->volumes[k].hi.y + G, sh->volumes[k].hi.z + G };
-            float out = 1e30f;
-            for (int a = 0; a < 3; a++) {
-                if (fabsf(dir[a]) < 1e-9f) continue;
-                const float side = ((dir[a] > 0 ? high[a] : low[a]) - from[a]) / dir[a];
-                if (side < out) { out = side; axis = a; }
+            float far_ = -1; int side_ = -1;
+            for (int k = 0; k < sh->volume_count; k++) {
+                if (!inside(sh->volumes + k, q)) continue;
+                const float low[3] = { sh->volumes[k].lo.x - G, sh->volumes[k].lo.y, sh->volumes[k].lo.z - G }, high[3] = { sh->volumes[k].hi.x + G, sh->volumes[k].hi.y + G, sh->volumes[k].hi.z + G };
+                float out = 1e30f; int a_ = -1;
+                for (int a = 0; a < 3; a++) {
+                    if (fabsf(dir[a]) < 1e-9f) continue;
+                    const float side = ((dir[a] > 0 ? high[a] : low[a]) - from[a]) / dir[a];
+                    if (side < out) { out = side; a_ = a; }
+                }
+                if (out > far_) { far_ = out; side_ = a_; }
             }
-            now = maxf(now + EDGE, out);
+            if (far_ < 0) break;
+            axis = side_;
+            now = maxf(now + EDGE, far_);
             if (now >= max_t) return max_t;
         }
         if (axis < 0) continue;
@@ -124,7 +128,7 @@ float cave_through(const terrain *t, vec3 o, vec3 d, float at, float max_t, vec3
 /* ---- the cave of the tests ---- */
 int cave_test_add(terrain *t, float x, float z, float yaw) {
     if (t->cave_count == MAX_CAVES) return -1;
-    const cave c = { CAVE_TEST, v3(x, terrain_height(t, x, z), z), yaw };
+    const cave c = { CAVE_TEST, 0, v3(x, terrain_height(t, x, z), z), yaw };
     /* A level place in front of the door, a little below the floor so that the floor is what shows. It ends just
      * behind the door: the hill over the room stays as it is. */
     const float s = sinf(yaw), co = cosf(yaw), wide = test_shape.mouth_half + 1.5f, deep = 1.75f, skirt = 5;
