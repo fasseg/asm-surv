@@ -339,7 +339,7 @@ static void living(sim *s, int k, const char *name) {
     }
     CHECK(open[0] >= 0, "%s: cave %d has no open floor", name, k);
     if (open[0] < 0) return;
-    memset(p->known, 1, sizeof p->known);
+    for (int i = 0; i < con.research_count; i++) p->known[i] = 1;
     p->cheats.build_free = 1;
     const vec3 floor0 = v3(stood[open[0]].x, c->pos.y, stood[open[0]].z);
     put_player(s, v3_add(floor0, yaw_rotate(v3(0, 0, 1.2f), c->yaw)));
@@ -446,6 +446,23 @@ static void check_world(u64 seed, world_map map, terrain *t) {
         walk(s, one, 0, name);
         living(s, one, name);
         if (lair >= 0) dwellers(s, lair, name);
+    }
+    /* Saved and loaded it is the same world: ore that was mined in a cave, the caves one has seen */
+    if (seed == first_seed && t->cave_count && s->layout->cave_nodes) {
+        char file[96], error[128] = "";
+        snprintf(file, sizeof file, "build/tests/cave_world_%d.sav", (int)map);
+        const int ore = s->layout->node_count - 1;
+        s->nodes[ore].hp = 0; s->nodes[ore].gone = 1; s->nodes[ore].respawn = 500;
+        if (s->nodes[ore].body != PHYS_NONE) { phys_remove(s->phys, s->nodes[ore].body); s->nodes[ore].body = PHYS_NONE; }
+        s->players[0].caves_seen = 0x1005;
+        const u64 before = sim_hash(s);
+        sim *again = sim_create(&con, seed, map, WORLD_GEN);
+        CHECK(!sim_save(s, file) && !sim_load(again, file, error, sizeof error), "%s: saving and loading: %s", name, error);
+        CHECK(sim_hash(again) == before && again->players[0].caves_seen == 0x1005 && again->nodes[ore].gone && again->gen == WORLD_GEN && again->ground->cave_count == t->cave_count, "%s: the loaded world is another: seen %x, the ore gone %d", name, again->players[0].caves_seen, again->nodes[ore].gone);
+        again->players[0].caves_seen = 0x1004;
+        CHECK(sim_hash(again) != before, "%s: the caves one has seen are not in the hash", name);
+        sim_destroy(again);
+        remove(file);
     }
     if (getenv("TIMES")) printf("%s: world %.0f ms, walks %.0f ms, the rest %.0f ms\n", name, took, t2 - t1, now() - t2);
     sim_destroy(s);
