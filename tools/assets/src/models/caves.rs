@@ -250,9 +250,10 @@ fn relief(p: Vec3, seed: u32) -> f32 {
     out -= 0.05 * (1.0 - seam / 0.05).max(0.0) + 0.05 * (1.0 - crack / 0.07).max(0.0) + 0.012 * (1.0 - thin / 0.03).max(0.0);
     out += 0.06 * fbm(p * 1.3, 3, 0, seed + 63) + 0.022 * fbm(p * 5.5, 2, 0, seed + 64);
     let out = out.clamp(-0.12, 0.12);
-    let floor = 0.03 * fbm(vec3(p.x, p.z, 3.0) * 1.1, 3, 0, seed + 65);
+    // The air begins at 0: what lies lower would be lit like the hillside
+    let floor = 0.03 + 0.022 * fbm(vec3(p.x, p.z, 3.0) * 1.1, 3, 0, seed + 65).clamp(-1.0, 1.0);
     // Outside the sill dips a little, so that the ground closes over it
-    let floor = floor - 0.05 * ((p.z - 0.3) / 0.6).clamp(0.0, 1.0);
+    let floor = floor - 0.08 * ((p.z - 0.3) / 0.6).clamp(0.0, 1.0);
     let up = ((p.y - 0.1) / 0.3).clamp(0.0, 1.0).max(((-0.1 - p.y) / 0.3).clamp(0.0, 1.0));
     floor + (out - floor) * up
 }
@@ -387,26 +388,34 @@ fn cave(b: &mut B, d: &Design) {
             mesh_out.idx.push(v);
         }
     }
-    hull(&g, &mut parts[0].1);
+    hull(&g, &mut parts[0].1, false);
+    hull(&g, &mut parts[0].1, true);
     for (name, mesh, _) in parts {
         b.mat(name).add_raw(mesh);
     }
     dress(b, d, &g, &field, &line);
 }
 
-/// Plain faces around everything behind the crag: walls that are only seen from inside let the sun through here and
-/// there. They lie in the ground.
-fn hull(g: &Grid, m: &mut MeshData) {
-    // Blocks of 2 by 2 cells, half a metre and more away from the air
-    let full = |c: IVec3| {
-        let near = |x: i32, y: i32, z: i32| g.at(ivec3(x, y, z)) == Cell::Air;
-        c.z as f32 * 2.0 * CELL < BACK
-            && (-2..4).any(|x| (-2..4).any(|z| (-1..=0).any(|y| near(c.x * 2 + x, c.y + y, c.z * 2 + z))))
+/// Plain faces in the rock around the air. Shadows are cast by the sides turned away from the sun, but not onto what
+/// lies right behind them: without these the sun would shine through the walls onto ledges. In the crag only seen from
+/// inside, behind it from both sides, half a metre and more from the air.
+fn hull(g: &Grid, m: &mut MeshData, crag: bool) {
+    // In blocks of so many cells
+    let n = if crag { 1 } else { 2 };
+    let air = |x: i32, y: i32, z: i32| g.at(ivec3(x, y, z)) == Cell::Air;
+    let part = |c: IVec3| {
+        let z = (c.z * n) as f32 * CELL;
+        if crag { z > BACK - 0.5 && z < -0.3 } else { z < BACK }
     };
-    // The cave goes on where the crag begins
-    let open = |c: IVec3| (-2..4).any(|x| (-2..5).any(|z| (-1..=1).any(|y| g.at(ivec3(c.x * 2 + x, c.y + y, c.z * 2 + z)) == Cell::Air)));
-    let (lo, hi) = (ivec3(g.lo.x.div_euclid(2) - 1, 0, g.lo.z.div_euclid(2) - 1), ivec3((g.lo.x + g.size.x) / 2 + 2, g.size.y, (g.lo.z + g.size.z) / 2 + 2));
-    let place = |c: IVec3| vec3(c.x as f32 * 2.0 * CELL, LAYERS[(c.y as usize).min(LAYERS.len() - 1)], c.z as f32 * 2.0 * CELL);
+    let full = |c: IVec3| part(c) && (-2..n + 2).any(|x| (-2..n + 2).any(|z| (-1..=0).any(|y| air(c.x * n + x, c.y + y, c.z * n + z))));
+    // The cave goes on where the crag begins, and out of the mouth
+    let open = |c: IVec3| (-2..4).any(|x| (-2..5).any(|z| (-1..=1).any(|y| air(c.x * 2 + x, c.y + y, c.z * 2 + z))));
+    let (lo, hi) = (ivec3(g.lo.x.div_euclid(n) - 1, 0, g.lo.z.div_euclid(n) - 1), ivec3((g.lo.x + g.size.x) / n + 2, g.size.y, (g.lo.z + g.size.z) / n + 2));
+    let place = |c: IVec3| {
+        let i = (c.y as usize).min(LAYERS.len() - 1);
+        let y = if crag { (LAYERS[i] + LAYERS[i.max(1) - 1]) * 0.5 } else { LAYERS[i] };
+        vec3((c.x * n) as f32 * CELL, y, (c.z * n) as f32 * CELL)
+    };
     for (axis, way) in [(0, 1), (0, -1), (1, 1), (2, 1), (2, -1)] {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         let step = IVec3::from_array(std::array::from_fn(|i| if i == axis { way } else { 0 }));
@@ -416,7 +425,7 @@ fn hull(g: &Grid, m: &mut MeshData) {
                 (c[axis], c[u], c[v]) = (w, a, b);
                 c
             };
-            let mut left: Vec<Vec<bool>> = (lo[v]..hi[v]).map(|b| (lo[u]..hi[u]).map(|a| full(cell(a, b)) && !full(cell(a, b) + step) && !(axis == 2 && way > 0 && open(cell(a, b)))).collect()).collect();
+            let mut left: Vec<Vec<bool>> = (lo[v]..hi[v]).map(|b| (lo[u]..hi[u]).map(|a| full(cell(a, b)) && !full(cell(a, b) + step) && (part(cell(a, b) + step) || !crag && !open(cell(a, b)))).collect()).collect();
             for b in 0..left.len() {
                 while let Some(a) = left[b].iter().position(|l| *l) {
                     let wide = left[b][a..].iter().take_while(|l| **l).count();
@@ -425,13 +434,16 @@ fn hull(g: &Grid, m: &mut MeshData) {
                     let (a0, b0) = (lo[u] + a as i32, lo[v] + b as i32);
                     let corner = |da: usize, db: usize| place(cell(a0 + da as i32, b0 + db as i32) + if way > 0 { step } else { IVec3::ZERO });
                     let q = [corner(0, 0), corner(wide, 0), corner(wide, high), corner(0, high)];
-                    let n = step.as_vec3();
+                    let out = step.as_vec3();
                     let at = q.map(|p| {
                         m.paint.push(Vec3::ZERO);
-                        m.push(p, n, planar_uv(p, n) / TILE)
+                        m.push(p, out, planar_uv(p, out) / TILE)
                     });
-                    // Seen from both sides: the shadow map and the indoor light each look at another one
-                    m.idx.extend([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].map(|i: usize| at[i]));
+                    let outwards = [0, 1, 2, 0, 2, 3].map(|i: usize| at[if way > 0 { i } else { (4 - i) % 4 }]);
+                    m.idx.extend(outwards.iter().rev());
+                    if !crag {
+                        m.idx.extend(outwards);
+                    }
                 }
             }
         }

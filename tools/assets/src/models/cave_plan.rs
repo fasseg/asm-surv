@@ -17,7 +17,7 @@ pub const LAYERS: [f32; 12] = [-1.8, -0.6, 0.0, 0.6, 1.4, 2.4, 2.8, 3.3, 3.9, 4.
 pub const FLOOR: i32 = 2;
 const ROOF: i32 = 5;
 /// Up to here the first metres stick out of a gentle slope: a crag, closed from outside. Behind it only the inside is seen.
-pub const BACK: f32 = -7.2;
+pub const BACK: f32 = -8.8;
 /// How far the crag stands beyond the opening on each side.
 const BESIDE: f32 = 3.8;
 /// The doorstep: rock in front of the mouth, level with the floor.
@@ -230,8 +230,15 @@ impl Grid {
                 g.settle(y);
             }
         }
-        // At least 0.6 m of rock around the air where the crag is seen from outside
-        let thin: Vec<IVec3> = g.all().into_iter().filter(|&c| g.at(c) == Cell::Out && c.z < 0 && g.close(c, Cell::Air, 3, 1)).collect();
+        // No pillars on top: what is narrower than a metre goes
+        for y in ROOF..g.size.y {
+            let rock = |c: IVec3| g.at(c) == Cell::Rock || c.z as f32 * CELL < BACK;
+            let broad = |c: IVec3| (-4..=0).any(|x| (-4..=0).any(|z| (0..5).all(|i| (0..5).all(|k| rock(c + ivec3(x + i, 0, z + k))))));
+            let gone: Vec<IVec3> = g.all().into_iter().filter(|&c| c.y == y && c.z as f32 * CELL >= BACK && (g.at(c) == Cell::Rock) && (!broad(c) || g.at(c - IVec3::Y) == Cell::Out)).collect();
+            gone.into_iter().for_each(|c| g.set(c, Cell::Out));
+        }
+        // At least 0.8 m of rock around the air where the crag is seen from outside
+        let thin: Vec<IVec3> = g.all().into_iter().filter(|&c| g.at(c) == Cell::Out && c.z < 0 && g.close(c, Cell::Air, 4, 1)).collect();
         thin.into_iter().for_each(|c| g.set(c, Cell::Rock));
         // No trenches between the blocks on top
         for _ in 0..2 {
