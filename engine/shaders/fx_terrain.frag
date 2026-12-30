@@ -248,6 +248,8 @@ void main() {
     const vec2 screen = gl_FragCoord.xy / fx.renderSize;
     s.ao = aoAt(fx, screen) * mix(1.0, rock.ao, steep);
     outColor = vec4(shade(g, fx, s, screen, viewZ, ign(gl_FragCoord.xy, fx.frame)), 1.0);
+    // Ground in a hollow is drawn from far away alone, where the opening is closed: then it is the dark of the mouth
+    if (hollowAt(fx, worldPos) < 0.0) outColor.rgb *= 0.03;
     outVelocity = velocityOf(clipNow, clipBefore);
     outNormal = packNormal(s.n, s.roughness, 0.0);
 }

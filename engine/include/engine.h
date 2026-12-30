@@ -232,7 +232,7 @@ void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, fl
 /* Hollows: air under the ground, caves and cellars. Boxes turned about the upright axis: a point p is inside where
  * |cos * dx - sin * dz| < half[0], |dy| < half[1], |sin * dx + cos * dz| < half[2] with d = p - center.
  * Where the ground's surface runs through one it is not drawn and nothing grows, up to 200 m from the camera (gone by
- * 240 m: far away the ground is whole, so fill the opening with something that is drawn that far). It still casts
+ * 240 m: far away the ground is whole and dark where it lies in a hollow, the dark of the mouth). It still casts
  * its shadow. Indoor light: the air of a hollow is open, the ground around it is rock that gives little light back
  * and lets none through, so a hollow is lit by what gets in at its openings and by lamps. Beyond the indoor light's
  * reach, and with eng_gfx.indoor 0, what lies in a hollow has no light from the sky at all. The sun reaches into a

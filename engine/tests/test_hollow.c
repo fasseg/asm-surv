@@ -40,6 +40,8 @@ static const shot shots[] = {
     { 1, 8, { { X0, 1.5f, 300 }, 0, 0, 0.2f, 0.05f } },           /* 11: and the mouth from 300 m */
     { 0, 0, { { X0, 1.5f, -8 }, 0, 0, 1.1f, 0.05f } },             /* 12, 13: the block as it is seen, with the sun */
     { 1, 0, { { X0, 1.5f, -8 }, 0, 0, 1.1f, 0.05f } },
+    { 0, 0, { { X0, 1.5f, 300 }, 0, 0, 0.2f, 0.05f } },           /* 14, 15: the mouth from 300 m as it is seen */
+    { 1, 0, { { X0, 1.5f, 300 }, 0, 0, 0.2f, 0.05f } },
 };
 enum { SHOTS = sizeof shots / sizeof *shots };
 
@@ -103,7 +105,7 @@ static void on_update(void *user, const eng_frame *f) {
         expect(!seen[0] && seen[1], "the block in the passage is seen through it", seen[0], seen[1]);
         /* The hill's normal has much green, the block's none */
         expect(channel(2, 0, 0, 1) > 200 && abs(channel(3, 0, 0, 1) - channel(2, 0, 0, 1)) < 6, "but not from 300 m: there the ground is whole", channel(2, 0, 0, 1), channel(3, 0, 0, 1));
-        expect(level(11, 0, 0) < 30, "and dark where the mouth is", level(11, 0, 0), 0);
+        expect(level(11, 0, 0) < 30 && level(14, 0, 0) > 2 * level(15, 0, 0) + 20, "and dark where the mouth is, in the sun too", level(14, 0, 0), level(15, 0, 0));
         expect(abs(level(5, 0, 0) - level(4, 0, 0)) < 6, "the hill above the passage is whole", level(4, 0, 0), level(5, 0, 0));
         expect(abs(level(7, 0, 0) - level(6, 0, 0)) > 25, "the pit is open", level(6, 0, 0), level(7, 0, 0));
         expect(abs(level(7, 20, 20) - level(6, 20, 20)) > 25, "along its turn as well", level(6, 20, 20), level(7, 20, 20));
