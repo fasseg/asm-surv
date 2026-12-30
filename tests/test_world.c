@@ -88,8 +88,8 @@ static u8 *walkable_from_start(const terrain *t, const poi *start) {
  * world somebody plays in keeps every node it had, with its number. They are what the decoration of their kind and
  * size was, no two in one place, none on a road, and the list has room to spare. */
 static void check_woods(const terrain *t, const world_layout *l, u64 seed) {
-    static const struct { u64 seed; int count; u32 types, places, turns; } was[] = { { 1, 30300, 0x9ce9cf11, 0x25be88d5, 0x12749463 }, { 2, 31244, 0x6f794070, 0xb307c3b0, 0x48dccfd7 },
-                                                                               { 7, 29220, 0x3a43f84f, 0xe60f1891, 0xa3922069 } };
+    static const struct { u64 seed; int count; u32 types, places, turns; } was[] = { { 1, 30300, 0x9ce9cf11, 0x76c41f67, 0x12749463 }, { 2, 31244, 0x6f794070, 0x48ecf6de, 0x48dccfd7 },
+                                                                               { 7, 29220, 0x3a43f84f, 0xef8d2015, 0xa3922069 } };
     const int old = l->node_count - l->wood_count;
     u64 types = 7, places = 7, turns = 7;
     for (int i = 0; i < old; i++) { const node_spawn *n = l->nodes + i; types = hash_bytes(&n->type, 2, types); places = hash_bytes(&n->pos, 12, places); turns = hash_bytes(&n->yaw, 8, turns); }
@@ -199,16 +199,16 @@ static u32 check_world(u64 seed, int pictures) {
 
     /* Everything together in the physics: loot lies free and on a floor, nodes grow outside of buildings. */
     phys *p = phys_create(t);
-    int lying = 0, leaning = 0;
+    int lying = 0, leaning = 0, step_count = 0;
     for (int i = 0; i < l->prop_count; i++) {
         const prop *q = l->props + i; const model_def *m = con.models + q->model;
         CHECK(q->model < con.model_count && fabsf(q->pos.x) < WORLD_HALF && fabsf(q->pos.z) < WORLD_HALF && q->scale > 0, "prop %d", i);
         /* What lies on a slope lies on it with all four corners, and its physics follows in steps */
-        static box steps[16384]; static int step_count;
+        static box steps[1 << 17];
         const int cut = prop_boxes(q, con.boxes + m->box_first, m->box_count, steps + step_count, (int)COUNT(steps) - step_count);
         CHECK(phys_add(p, BODY_PROP, (u32)i, q->pos, q->yaw, q->scale, cut ? steps + step_count : con.boxes + m->box_first, cut ? cut : m->box_count) != PHYS_NONE, "physics full");
         step_count += cut;
-        CHECK(fabsf(v3_len(q->up) - 1) < 1e-3f && q->up.y > 0.9f && (m->lies || q->up.y == 1), "%s leans by %f %f %f", m->id, q->up.x, q->up.y, q->up.z);
+        CHECK(fabsf(v3_len(q->up) - 1) < 1e-3f && q->up.y > 0.9f && (m->lies || q->up.y == 1 || !strcmp(m->id, "boulder") || !strncmp(m->id, "outcrop", 7)), "%s leans by %f %f %f", m->id, q->up.x, q->up.y, q->up.z);
         if (m->lies) {
             float hx = 0, hz = 0, top = 0; lying++;
             for (int k = 0; k < m->box_count; k++) { const box *o = con.boxes + m->box_first + k; hx = maxf(hx, fabsf(o->center.x) + o->half.x); hz = maxf(hz, fabsf(o->center.z) + o->half.z); top = maxf(top, o->center.y + o->half.y); }
@@ -223,9 +223,9 @@ static u32 check_world(u64 seed, int pictures) {
                       "the roof of %s at %.0f %.0f is not where it shows", m->id, q->pos.x, q->pos.z);
             }
         }
-        CHECK(fabsf(q->pos.y - terrain_height(t, q->pos.x, q->pos.z)) < 3, "%s floats by %f", m->id, q->pos.y - terrain_height(t, q->pos.x, q->pos.z));
+        CHECK(fabsf(q->pos.y - terrain_height(t, q->pos.x, q->pos.z)) < 4.5f, "%s floats by %f", m->id, q->pos.y - terrain_height(t, q->pos.x, q->pos.z));
     }
-    printf("  %d things lie on the ground, the roofs of %d leaning ones were looked for\n", lying, leaning / 2);
+    printf("  %d things lie on the ground, the roofs of %d leaning ones were looked for; %d boxes in steps\n", lying, leaning / 2, step_count);
     CHECK(lying > 300 && leaning > 100, "nothing lies on a slope");
     for (int i = 0; i < l->loot_count; i++) {
         const loot_spawn *s = l->loot + i; const model_def *m = con.models + con.loot[s->table].model; u32 hit;
@@ -280,6 +280,25 @@ static u32 layout_hash(const world_layout *l) {
     for (int i = 0; i < l->node_count; i++) { const node_spawn *p = l->nodes + i; h = mix(h, &p->type, 2); h = mix(h, &p->pos, 12); h = mix(h, &p->yaw, 4); h = mix(h, &p->scale, 4); }
     return h;
 }
+/* The places without what follows from the ground, height and lean: saves know their nodes and stations by these. Whoever
+ * changes how things sit on slopes must not change them */
+static u32 places_hash(const world_layout *l) {
+    u32 h = 2166136261u;
+    h = mix(h, &l->prop_count, 4); h = mix(h, &l->node_count, 4); h = mix(h, &l->wood_count, 4);
+    for (int i = 0; i < l->prop_count; i++) { const prop *p = l->props + i; h = mix(h, &p->model, 2); h = mix(h, &p->poi, 2); h = mix(h, &p->pos.x, 4); h = mix(h, &p->pos.z, 4); h = mix(h, &p->yaw, 4); h = mix(h, &p->scale, 4); }
+    for (int i = 0; i < l->node_count; i++) { const node_spawn *p = l->nodes + i; h = mix(h, &p->type, 2); h = mix(h, &p->pos.x, 4); h = mix(h, &p->pos.z, 4); h = mix(h, &p->yaw, 4); h = mix(h, &p->scale, 4); }
+    return h;
+}
+static void test_places(void) {
+    static const struct { u64 seed; int map; u32 places; } was[] = { { 1, MAP_REGION, 0xc54f66cc }, { 3, MAP_REGION, 0x6bdeafc1 }, { 7, MAP_REGION, 0x5533be6b }, { 1, MAP_DRY, 0x0e56caa8 }, { 3, MAP_DRY, 0x26b3543f }, { 7, MAP_DRY, 0x3d6dadf0 } };
+    terrain *t = calloc(1, sizeof *t); world_layout *l = calloc(1, sizeof *l);
+    for (size_t i = 0; i < COUNT(was); i++) {
+        terrain_generate(t, was[i].seed, was[i].map, 0); world_populate(l, t, &con);
+        const u32 places = places_hash(l);
+        CHECK(places == was[i].places, "seed %llu of map %d: things are not where they were: %08x", (unsigned long long)was[i].seed, was[i].map, places);
+    }
+    free(t); free(l);
+}
 /* Rows in any order and split give the same terrain. And the region of seed 3 is what it was before there were other
  * maps and a sixth biome: a world somebody plays in is made again from its seed on every start, so whoever changes
  * these numbers moves the ground under every base there is. */
@@ -291,7 +310,7 @@ static void test_rows(void) {
     CHECK(!memcmp(a, b, sizeof *a), "rows in parts differ");
     world_populate(l, a, &con);
     const u32 height = mix(2166136261u, a->height, sizeof a->height), splat = mix(2166136261u, a->splat, sizeof a->splat), biomes = mix(2166136261u, a->biome, sizeof a->biome), layout = layout_hash(l);
-    CHECK(height == 0x1934ed4a && splat == 0x21652c19 && biomes == 0x10c2b8cf && layout == 0x8501356f && a->map == MAP_REGION,
+    CHECK(height == 0x1934ed4a && splat == 0x21652c19 && biomes == 0x10c2b8cf && layout == 0xd4a47a8d && a->map == MAP_REGION,
           "the old map of seed 3 is not what it was: height %08x splat %08x biome %08x layout %08x", height, splat, biomes, layout);
     free(a); free(b); free(l);
 }
@@ -370,7 +389,7 @@ int main(int argc, char **argv) {
     else {
         const u32 a = check_world(1, 1), b = check_world(1, 0), c = check_world(2, 0);
         CHECK(a == b, "not deterministic"); CHECK(a != c, "seeds do not matter");
-        test_decor(); test_rows(); test_empty_content();
+        test_decor(); test_places(); test_rows(); test_empty_content();
     }
     printf("test_world: %d failures\n", failures);
     return failures != 0;

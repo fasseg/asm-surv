@@ -59,12 +59,15 @@ static inline quat prop_turn(const prop *p) {
     const float l = v3_len(axis);
     return l < 1e-5f ? quat_yaw(p->yaw) : quat_mul(quat_axis(v3_mul(axis, 1 / l), atan2f(l, p->up.y)), quat_yaw(p->yaw));
 }
-struct box;
+struct box; struct content;
 /* Physics boxes only turn about the upright axis, so a leaning prop gets its model's boxes cut into upright steps that follow
  * the lean. Returns how many that makes, 0 if it stands upright and the model's own boxes do. out 0 only counts. */
 int prop_boxes(const prop *p, const struct box *model, int count, struct box *out, int max);
 typedef struct loot_spawn { u16 table; u16 poi; vec3 pos; float yaw; } loot_spawn;        /* table = index into content.loot */
 typedef struct node_spawn { u16 type; vec3 pos; float yaw, scale; } node_spawn;           /* type = index into content.nodes */
+/* The `up` of a node, worked out from the ground: rocks and what lies lean with their slope, all else is upright. Not stored,
+ * so that a node is still what a save knows it by */
+vec3 node_up(const terrain *t, const node_spawn *n, const struct content *c);
 
 /* MAX_NODES: ten seeds have 28,600 to 31,200 nodes of the scatter and 31,000 to 36,000 trees of the woods. OLD_NODES is
  * what the scatter was thinned to before the woods came: it stays, or every node of an old world would move. */
@@ -78,7 +81,6 @@ typedef struct world_layout {
 } world_layout;
 
 int terrain_pois(const terrain *t, poi out[MAX_POIS]);     /* positions depend on the seed, the map and its gen only */
-struct content;
 void world_populate(world_layout *out, const terrain *t, const struct content *c);
 
 /* Decoration, made up on the fly around the camera: no collision, not part of the layout. */

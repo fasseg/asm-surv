@@ -434,6 +434,7 @@ model stump_mangrove {
   box 0 0.18 0 0.15 0.18 0.15
 }
 model log_fallen {
+  lies
   box 0 0.25 0 1.6 0.25 0.25
 }
 model rock_a {
@@ -473,6 +474,7 @@ model cactus {
   box 0 1 0 0.25 1 0.25
 }
 model scrap_heap {
+  lies
   box 0 0.5 0 1.1 0.5 1
 }
 model car_wreck {
@@ -480,9 +482,11 @@ model car_wreck {
   box 0 0.7 0 1 0.7 2.2
 }
 model clay_mound {
+  lies
   box 0 0.3 0 0.7 0.3 0.7
 }
 model salt_deposit {
+  lies
   box 0 0.25 0 0.7 0.25 0.7
 }
 model ice_block {
@@ -492,6 +496,7 @@ model barrel_oil {
   box 0 0.45 0 0.32 0.45 0.32
 }
 model e_waste {
+  lies
   box 0 0.35 0 0.7 0.35 0.6
 }
 model bush_berry {}
@@ -506,11 +511,21 @@ model kelp {}
 model stick_pile {}
 model stone_small {}
 model flint_small {}
-model pick_sticks {}
-model pick_stones {}
-model pick_flint {}
-model bone_pile {}
-model nest {}
+model pick_sticks {
+  lies
+}
+model pick_stones {
+  lies
+}
+model pick_flint {
+  lies
+}
+model bone_pile {
+  lies
+}
+model nest {
+  lies
+}
 
 # ruins and points of interest
 model ruin_wall {

@@ -299,7 +299,7 @@ static void creature_walks(float yaw, const char *kind, int wide) {
 static void elsewhere(void) {
     terrain *plain = calloc(1, sizeof *plain), *with = malloc(sizeof *with);
     if (!plain || !with) die("out of memory");
-    terrain_generate(plain, 7, MAP_REGION);
+    terrain_generate(plain, 7, MAP_REGION, 0);
     memcpy(with, plain, sizeof *with);
     with->gen = WORLD_GEN;
     with->caves[with->cave_count++] = (cave){ CAVE_TEST, v3(900, terrain_height(with, 900, -700), -700), 1.1f };

@@ -6,8 +6,9 @@ use std::f32::consts::{PI, TAU};
 use glam::{Affine3A, Quat, Vec2, Vec3, vec2, vec3};
 
 use crate::mats::Mat;
-use crate::mb::{B, MeshData, Model, rx, ry, rz, spline, t};
+use crate::mb::{B, MeshData, Model, Soup, planar_uv, rx, ry, rz, spline, t};
 use crate::noise::fbm;
+use crate::scan::parts;
 
 pub fn build(b: &mut B, name: &str) -> bool {
     match name {
@@ -50,13 +51,13 @@ pub fn build(b: &mut B, name: &str) -> bool {
             }
         }
         "outcrop_a" => {
-            b.scan("namaqualand_cliff_01", &[], 7000, t(0.0, 0.0, 1.4));
+            outcrop(b, "namaqualand_cliff_01", 7000, vec3(0.0, 0.0, 1.4));
         }
         "outcrop_b" => {
-            b.scan("namaqualand_cliff_02", &[], 11000, t(0.0, 0.0, 1.1));
+            outcrop(b, "namaqualand_cliff_02", 11000, vec3(0.0, 0.0, 1.1));
         }
         "outcrop_c" => {
-            b.scan("rock_face_01", &[], 4200, t(-0.35, 0.0, 1.55));
+            outcrop(b, "rock_face_01", 4200, vec3(-0.35, 0.0, 1.55));
         }
         "log_fallen" => {
             b.scan_fit("dead_tree_trunk_02", &[], 4500, long_to_x("dead_tree_trunk_02"), vec3(0.0, 0.27, 0.0), vec3(1.7, 0.29, 0.38));
@@ -789,6 +790,43 @@ fn shelf_fungus(b: &mut B, r: f32) {
 fn stone(b: &mut B, id: &str, filter: &[&str], tris: usize, h: Vec3) {
     // Reaches a little below the ground, so it sits well on slopes.
     b.scan_fit(id, filter, tris, ry(0.0), vec3(0.0, h.y * 0.88, 0.0), h);
+}
+
+/// A scan of a rock face has nothing behind it: from its open edge a wall of plain rock goes down into the ground,
+/// so that it is a rock from uphill too.
+fn outcrop(b: &mut B, id: &str, tris: usize, at: Vec3) {
+    const DEPTH: f32 = 1.6;
+    const ROWS: usize = 4;
+    let key = |p: Vec3| (p * 2000.0).round().as_ivec3();
+    let mut edges = HashMap::new();
+    for (mat, mesh) in parts(id, &[], tris) {
+        for t in mesh.idx.as_chunks::<3>().0 {
+            for k in 0..3 {
+                let (p, q) = (mesh.pos[t[k] as usize], mesh.pos[t[(k + 1) % 3] as usize]);
+                edges.insert((key(p), key(q)), (p, q));
+            }
+        }
+        b.at(Affine3A::from_translation(at), |b| {
+            b.mat_id(mat).add_raw(mesh);
+        });
+    }
+    let mut open: Vec<_> = edges.iter().filter(|((p, q), _)| !edges.contains_key(&(*q, *p))).map(|(k, e)| ((k.0.to_array(), k.1.to_array()), *e)).collect();
+    open.sort_by_key(|e| e.0);
+    // Lumps by place alone, so neighbours meet. None at the edge itself
+    let down = |p: Vec3, row: usize| {
+        let q = p.with_y(p.y + (-DEPTH - p.y) * row as f32 / ROWS as f32);
+        let lump = |seed| fbm(q * 0.8, 3, 64, seed) * 0.7 * (row as f32).min(2.0) * 0.5;
+        if row == 0 { p } else { q + vec3(lump(5), 0.0, lump(6)) }
+    };
+    let mut wall = Soup::default();
+    for (_, (p, q)) in open {
+        for row in 0..ROWS {
+            let corners = [down(q, row), down(p, row), down(p, row + 1), down(q, row + 1)];
+            let n = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+            wall.quad(corners, corners.map(|c| planar_uv(c, n)));
+        }
+    }
+    b.mat("rock_brown").at(Affine3A::from_translation(at), |b| b.add(wall.smooth(50.0)));
 }
 
 /// Places a scanned rock and returns random points on its upper side.

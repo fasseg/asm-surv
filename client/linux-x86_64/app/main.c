@@ -734,7 +734,7 @@ static void usage(void) {
          "  --data DIR       folder holding data/, game.pak and sounds/\n"
          "  --seed N         start a new game right away\n"
          "  --map NAME       with --seed or --host: dry (the default) or region, the five lands of before\n"
-         "  --gen N          with --seed: 0 makes the ground of versions before 0.5, 1 (the default) has more hills and caves\n"
+         "  --gen N          with --seed: 0 makes the ground of versions up to 0.4, 1 (the default) has more hills and caves\n"
          "  --connect ADDR   join the world on that server (name or address, with :port if it is not the usual one)\n"
          "  --host           open the world of --seed to others and play in it\n"
          "  --port N         with --host or --connect: the UDP port\n"

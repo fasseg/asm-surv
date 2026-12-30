@@ -562,7 +562,10 @@ static vis node_create(u32 i) {
     const node_def *d = &world->c->nodes[n->type];
     const int gone = world->nodes[i].gone || node_down[i];
     if (gone && (d->stump_model == NONE16 || world->nodes[i].gone == NODE_CLEARED)) return (vis){ 0 };
-    return vis_create_content(gone ? d->stump_model : d->model, n->pos, n->yaw, n->scale, node_tint(i, gone));
+    const u16 model = gone ? d->stump_model : d->model;
+    if (model >= MAX_MODELS || g_assets.model_of[model] == NONE16) return (vis){ 0 };
+    const prop lies = { .yaw = n->yaw, .up = model == d->model ? node_up(world->ground, n, world->c) : v3(0, 1, 0) };
+    return vis_create(g_assets.model_of[model], n->pos, prop_turn(&lies), n->scale, node_tint(i, gone));
 }
 
 static void bucket(static_kind kind, int ring, u32 count, const u8 *rings, const u16 *cells) {

@@ -300,7 +300,8 @@ typedef struct sim {
     terrain *ground;
     world_layout *layout;
     phys *phys;
-    box *lean_boxes;                       /* of the props that lie on slopes, see prop_boxes. Made with the physics */
+    box *lean_boxes;                       /* of the props and nodes that lie on slopes, see prop_boxes. Made with the physics */
+    struct node_lean *node_leans;          /* which of them are a node's: nodes.c */
     sim_event events[MAX_EVENTS]; int event_count;
     sim_refusal refusals[MAX_REFUSALS]; int refusal_count;   /* of this tick, like events */
     u32 refusals_lost;                     /* beyond REFUSALS_EACH for one player in one tick: counted here, never reset */
@@ -640,6 +641,7 @@ void near_forget(sim *s);
 /* --- nodes.c --- */
 void nodes_tick(sim *s);
 void node_add_body(sim *s, u32 node);                                        /* tree or stump, for sim_rebuild */
+int node_lean_boxes(sim *s, box *out, int first);                              /* the boxes of those that lean, for sim_rebuild. With out 0 it only counts */
 int node_soft_hit(const sim *s, vec3 origin, vec3 dir, float max_t, float *t); /* plants, which have no boxes. -1 when none */
 int node_branches(const sim *s, u32 node);                                   /* are there sticks to break off by hand? */
 void nodes_cover(sim *s, u32 piece);                                         /* a piece was placed: what lay there is gone */

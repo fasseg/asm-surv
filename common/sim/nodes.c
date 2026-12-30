@@ -1,11 +1,50 @@
 /* Trees, ore, plants: harvesting, stumps and growing back. */
 #include "sim/sim.h"
+#include <stdlib.h>
 
 enum { SWEEP = 64 }; /* ticks to look at every node once */
 #define HOUR_SECONDS (DAY_SECONDS / 24)
 
 static const node_def *def_of(const sim *s, u32 node) { return &s->c->nodes[s->layout->nodes[node].type]; }
 static float full_hp(const sim *s, u32 node) { return maxf(def_of(s, node)->hp * s->layout->nodes[node].scale, 0.1f); }
+
+/* Rocks and logs that lean with their slope: physics boxes only turn about the upright axis, so theirs are cut into steps
+ * once, when the bodies are made, and kept for as long as the bodies may come and go */
+struct node_lean { u32 first; u16 count; };
+#define STEP_LEAST 0.2f                 /* metres the edge of an upright box may be off. Less is not worth more boxes */
+
+static int lean_boxes_of(const sim *s, int i, box *out, int max) {
+    const node_spawn *const at = &s->layout->nodes[i];
+    const node_def *const d = &s->c->nodes[at->type];
+    if (d->model >= s->c->model_count || !s->c->models[d->model].box_count) return 0;
+    const vec3 up = node_up(s->ground, at, s->c);
+    if (up.y == 1) return 0;
+    const model_def *const m = &s->c->models[d->model];
+    float reach = 0;
+    for (int k = 0; k < m->box_count; k++) { const box *const b = &s->c->boxes[m->box_first + k]; reach = maxf(reach, maxf(b->half.x, b->half.z)); }
+    if (reach * at->scale * sqrtf(1 - up.y * up.y) < STEP_LEAST) return 0;
+    return prop_boxes(&(prop){ .yaw = at->yaw, .scale = at->scale, .up = up }, &s->c->boxes[m->box_first], m->box_count, out, max);
+}
+/* Without `out` it counts them, with it they are written there. `first`: the place of out[0] in s->lean_boxes */
+int node_lean_boxes(sim *s, box *out, int first) {
+    int n = 0;
+    if (!out) {
+        free(s->node_leans); s->node_leans = 0;
+        for (int i = 0; i < s->layout->node_count; i++) {
+            const int count = lean_boxes_of(s, i, 0, 0);
+            if (!count) continue;
+            if (!s->node_leans && !(s->node_leans = calloc((size_t)s->layout->node_count, sizeof *s->node_leans))) die("out of memory");
+            s->node_leans[i].count = (u16)count; n += count;
+        }
+        return n;
+    }
+    if (s->node_leans) for (int i = 0; i < s->layout->node_count; i++) {
+        if (!s->node_leans[i].count) continue;
+        s->node_leans[i].first = (u32)(first + n);
+        n += lean_boxes_of(s, i, out + n, s->node_leans[i].count);
+    }
+    return n;
+}
 
 void node_add_body(sim *s, u32 node) {
     node_state *const n = &s->nodes[node];
@@ -15,7 +54,8 @@ void node_add_body(sim *s, u32 node) {
     n->body = PHYS_NONE;
     if (model >= s->c->model_count || n->gone == NODE_CLEARED) return;
     const model_def *const m = &s->c->models[model];
-    n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, &s->c->boxes[m->box_first], m->box_count);
+    const struct node_lean lean = s->node_leans && model == d->model ? s->node_leans[node] : (struct node_lean){ 0 };
+    n->body = phys_add(s->phys, BODY_NODE, node, at->pos, at->yaw, at->scale, lean.count ? s->lean_boxes + lean.first : &s->c->boxes[m->box_first], lean.count ? lean.count : m->box_count);
 }
 
 /* Plants and pebbles are bodies without boxes: they block nothing, but can be looked at and hit. The first one on the ray or -1 */

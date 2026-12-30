@@ -131,7 +131,7 @@ static void add_model(sim *s, body_kind kind, u32 owner, int model, vec3 pos, fl
 static void add_bodies(sim *s) {
     const world_layout *const w = s->layout;
     static const box corpse_box = { { 0, 0.2f, 0 }, { 0.45f, 0.2f, 0.3f } };
-    int leaning = 0, next = 0;
+    int leaning = node_lean_boxes(s, 0, 0), next = 0;
     for (int i = 0; i < w->prop_count; i++) { const model_def *m = &s->c->models[w->props[i].model]; leaning += prop_boxes(&w->props[i], &s->c->boxes[m->box_first], m->box_count, 0, 0); }
     free(s->lean_boxes);
     s->lean_boxes = leaning ? malloc((size_t)leaning * sizeof(box)) : 0;
@@ -144,6 +144,7 @@ static void add_bodies(sim *s) {
     }
     for (int i = 0; i < w->loot_count; i++)
         if (w->loot[i].table < s->c->loot_count) add_model(s, BODY_LOOT, (u32)i, s->c->loot[w->loot[i].table].model, w->loot[i].pos, w->loot[i].yaw, 1);
+    if (s->lean_boxes) node_lean_boxes(s, s->lean_boxes + next, next);
     for (int i = 0; i < w->node_count; i++) node_add_body(s, (u32)i);
     for (int i = w->loot_count; i < s->container_top; i++) {
         container *const c = &s->containers[i];
@@ -314,6 +315,7 @@ void sim_destroy(sim *s) {
     if (!s) return;
     phys_destroy(s->phys);
     free(s->lean_boxes);
+    free(s->node_leans);
     free(s->base_cells);
     build_forget(s);
     rooms_forget(s);
@@ -442,7 +444,7 @@ void sim_copy_state(const sim *s, sim *into) {
     /* ... and the records of everybody who was ever here are the last thing in it. Nothing is asked of `into`: what
      * lies above people_top there is read by nobody either */
     memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)s->people_top - after_containers);
-    into->phys = 0; into->ground = 0; into->base_cells = 0; into->lean_boxes = 0;
+    into->phys = 0; into->ground = 0; into->base_cells = 0; into->lean_boxes = 0; into->node_leans = 0;
     into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stock_work = 0; into->stock_told = 0; into->stamps = 0;
 }
 
