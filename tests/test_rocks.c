@@ -64,7 +64,7 @@ static void *worker(void *arg) {
         seen s = { .least = 1, .worst = -1e9f };
         terrain_generate(t, (u64)(k / (int)COUNT(all) + 1), kind / (WORLD_GEN + 1), kind % (WORLD_GEN + 1));
         world_populate(l, t, &con);
-        for (int i = 0; i < l->node_count; i++) {
+        for (int i = 0; i < l->node_count - l->cave_nodes; i++) {     /* not the ore in the caves: that is under the hill, where it belongs */
             const node_spawn *n = l->nodes + i; const node_def *d = con.nodes + n->type;
             if (!con.models[d->model].box_count) continue;
             look(t, &(prop){ .pos = n->pos, .yaw = n->yaw, .scale = n->scale, .model = d->model, .up = node_up(t, n, &con) }, d->tool == TOOL_MINE, &s);
