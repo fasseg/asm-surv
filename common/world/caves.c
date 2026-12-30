@@ -3,10 +3,6 @@
 #include "world/plan.h"
 #include <stdlib.h>
 
-/* Until cave_shapes.c is there */
-__attribute__((weak)) const cave_shape cave_shapes[1];
-__attribute__((weak)) const int cave_shape_count = 0;
-
 /* ---- the cave of the tests: bunker_shell, 10.2 m square with its door in the +z wall, moved back so that the door is the mouth ---- */
 #define TEST_BACK 5.1f
 /* Grown by CAVE_GROW they end just inside the outer faces of the walls and the roof: all that is seen from inside is in them */
