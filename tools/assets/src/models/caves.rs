@@ -32,7 +32,7 @@ pub fn build(b: &mut B, name: &str) -> bool {
             for _ in 0..34 {
                 let (a, r) = (b.rng.range(0.0, TAU), 0.75 * b.rng.f().sqrt());
                 let s = b.rng.range(0.05, 0.2) * (1.15 - r);
-                chip(b, vec3(a.cos() * r, s * 0.35, a.sin() * r), s);
+                chip(b, vec3(a.cos() * r, s * 0.05, a.sin() * r), s);
             }
         }
         "cave_fungus" => fungus(b, Vec3::ZERO, 11, 0.3),
@@ -481,7 +481,7 @@ fn dress(b: &mut B, d: &Design, g: &Grid, field: &Field, line: &[(Vec2, f32)]) {
         }
         let s = rng.range(0.25, 1.0f32).powi(2) * 0.17 + 0.02;
         if let Some(y) = hit(c, 0.5, -1.0) {
-            chip(b, vec3(c.x, y + s * 0.3, c.y), s);
+            chip(b, vec3(c.x, y, c.y), s);
         }
     }
     for &[x, z, h, r] in d.drips {
@@ -508,11 +508,12 @@ fn dress(b: &mut B, d: &Design, g: &Grid, field: &Field, line: &[(Vec2, f32)]) {
     }
 }
 
-/// A broken stone, few faces and no two alike.
+/// A broken stone, few faces and no two alike. Half of it belongs in the ground, and it widens down to
+/// there: a side that looks down would have its light from below the floor, where the cave's air ends.
 fn chip(b: &mut B, c: Vec3, s: f32) {
     let h = vec3(s, s * b.rng.range(0.45, 0.75), s * b.rng.range(0.6, 0.95));
-    let turn = Quat::from_rotation_y(b.rng.range(0.0, TAU)) * Quat::from_rotation_x(b.rng.range(-0.3, 0.3));
-    let rings: Vec<Vec<Vec3>> = [(-1.0f32, 0.75f32), (0.0, 1.0), (1.0, 0.55)]
+    let turn = Quat::from_rotation_y(b.rng.range(0.0, TAU)) * Quat::from_rotation_x(b.rng.range(-0.2, 0.2));
+    let rings: Vec<Vec<Vec3>> = [(-1.0f32, 1.75f32), (0.0, 1.0), (1.0, 0.55)]
         .iter()
         .map(|&(y, r)| {
             (0..6)
@@ -540,12 +541,12 @@ fn drip(b: &mut B, foot: Vec3, h: f32, r: f32, up: f32) {
             let f = i as f32 / rings as f32;
             // Standing ones are blunt, hanging ones run out in a tip
             let k = if up > 0.0 { (1.0 - f.powi(5)).max(0.0).sqrt() * (1.0 - 0.62 * f.powf(0.7)) + 0.02 } else { (1.0 - f).powf(1.25) + 0.03 };
-            let flare = 1.0 + 0.8 * (1.0 - f * 5.0).max(0.0).powi(2);
+            let flare = 1.0 + (1.0 - f * 5.0).max(0.0).powi(2);
             (0..seg)
                 .map(|j| {
                     let a = j as f32 / seg as f32 * TAU * if up > 0.0 { -1.0 } else { 1.0 };
                     let d = vec3(a.cos(), 0.0, a.sin());
-                    let bulge = 1.0 + 0.5 * fbm(d * 0.8 + Vec3::Y * f * h * 4.0, 2, 0, seed) + 0.06 * (f * h * 23.0 + seed as f32 + d.x * 1.5).sin();
+                    let bulge = 1.0 + (f * 8.0).min(1.0) * 0.5 * fbm(d * 0.8 + Vec3::Y * f * h * 4.0, 2, 0, seed) + 0.06 * (f * h * 23.0 + seed as f32 + d.x * 1.5).sin();
                     d * r * k * flare * bulge + vec3(lean.x * f, f * h * up, lean.y * f)
                 })
                 .collect()
