@@ -382,9 +382,19 @@ static void test_chests(float loss) {
         k[i] = S->devices[S->pieces[chest[i]].device].container;
     }
     ada->cheats.build_free = 0;
-    /* Full to the brim, in one tick: more than one message holds */
+    /* Full to the brim, in one tick, of things put together from others: more than one message holds */
     long all = 0;
-    for (int i = 0; i < MANY; i++) for (int q = 0; q < S->containers[k[i]].slots; q++) { S->containers[k[i]].slot[q] = stack_make(&C, q % 2 ? log : plank, 1 + q, 20 + q); S->containers[k[i]].slot[q].charge = (u16)(q % 3 ? 0 : 7); all += q % 2 ? 1 + q : 0; }
+    for (int i = 0; i < MANY; i++) {
+        container *const full = &S->containers[k[i]];
+        full->slots = CONTAINER_SLOTS;
+        for (int q = 0; q < CONTAINER_SLOTS; q++) {
+            item_stack *const st = &full->slot[q];
+            *st = stack_make(&C, q % 2 ? log : plank, 1 + q, 20 + q);
+            st->durability = (u16)(40000 + i * 100 + q); st->charge = (u16)(50000 + i * 100 + q);
+            for (int part = 0; part < STACK_PARTS; part++) st->parts[part] = (typeof(st->parts[part])){ .item = (u16)plank, .material = st->material, .quality = (u8)(q + part) };
+            all += q % 2 ? 1 + q : 0;
+        }
+    }
     /* and one thing in it that is found again on the wire */
     item_stack mark = stack_make(&C, plank, 9, 61);
     mark.durability = 51234; mark.charge = 43210;
@@ -394,15 +404,16 @@ static void test_chests(float loss) {
     memset(wire, 0, sizeof wire);
     proto_stack_x(&w, &mark, 0);
     tapes_clear();
+    server_stats was, before, after;
+    server_get_stats(O.sv, &was);
     online_run(&O, wait);
     CHECK(log_stock(S, pa, log) == all && log_stock(wa, pa, log) == all && !log_stock(wb, pb, log), "%ld logs: %d on the server, %d at hers, %d at his", all, log_stock(S, pa, log), log_stock(wa, pa, log), log_stock(wb, pb, log));
     CHECK(!online_differs(S, wa, pa, 5) && tape_has(&g_tape[pa], wire, 8) && !tape_has(&g_tape[pb], wire, 8), "told to her, and to nobody else");
     /* Nothing changes: nothing is told */
-    server_stats before, after;
     server_get_stats(O.sv, &before);
     online_run(&O, 3 * SIM_HZ);
     server_get_stats(O.sv, &after);
-    CHECK(before.own_parts[12] > 1 && after.own_parts[12] == before.own_parts[12], "%llu messages, then %llu", (unsigned long long)before.own_parts[12], (unsigned long long)(after.own_parts[12] - before.own_parts[12]));
+    CHECK(before.own_parts[12] >= was.own_parts[12] + 2 && after.own_parts[12] == before.own_parts[12], "%llu messages, then %llu", (unsigned long long)(before.own_parts[12] - was.own_parts[12]), (unsigned long long)(after.own_parts[12] - before.own_parts[12]));
 
     /* She makes planks and a wall with nothing in her bag and every chest shut */
     for (int i = 0; i < BAG_SLOTS; i++) ada->bag[i] = EMPTY_STACK;
@@ -438,7 +449,7 @@ static void test_chests(float loss) {
     for (int i = 0; i < 20 * SIM_HZ && online_playing(&O) < 2; i++) online_step(&O);
     online_run(&O, 2 * SIM_HZ);
     CHECK(O.world[A]->stock_told->count == MANY - 1 && log_stock(O.world[A], pa, log) == log_stock(S, pa, log) && !online_differs(S, O.world[A], pa, 5), "told anew");
-    printf("  chests around at %.0f%% loss: hers and her crew's are known from afar, to nobody else; %.1f kB for a full base\n", (double)loss * 100, (double)before.own_bytes / 1000);
+    printf("  chests around at %.0f%% loss: hers and her crew's are known from afar, to nobody else; %.1f kB for five full chests of the dearest things, in %d messages\n", (double)loss * 100, (double)(before.own_bytes - was.own_bytes) / 1000, (int)(before.own_parts[12] - was.own_parts[12]));
     stop();
 }
 
