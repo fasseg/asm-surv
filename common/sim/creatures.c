@@ -383,6 +383,7 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from, u32 who) {
 /* What hunts or holds its ground has made itself at home in some caves: a few of a kind of that land, deep inside. Killed
  * or gone they are there again when nobody is near enough to see them come. */
 #define LAIR_QUIET 90.0f
+#define LAIR_WIDE 0.6f
 static void spawn_in_caves(sim *s, const tick_ctx *t, vec3 from, u32 who) {
     const terrain *g = s->ground;
     for (int k = 0; k < g->cave_count; k++) {
@@ -401,6 +402,7 @@ static void spawn_in_caves(sim *s, const tick_ctx *t, vec3 from, u32 who) {
             const creature_def *def = &s->c->creatures[d];
             const float many = density_in(def, terrain_biome(g, c->pos.x, c->pos.z));
             if ((def->mind != MIND_PREDATOR && def->mind != MIND_TERRITORIAL) || def->flying || many <= 0 || too_early(s, def, c->pos, who)) continue;
+            if (def->radius > LAIR_WIDE) continue;               /* a bear does not get through the ways in */
             total += many;
             if (rng_f(&s->rng) * total < many) pick = d;
         }
@@ -740,8 +742,23 @@ static int nav_path(const sim *s, const creature *c, vec3 to, float water, vec3 
     n.heap_n = 0;
     const creature_def *d = cdef(s, c);
     const vec3 at = c->body.pos;
-    const float ox = at.x - NAV_N / 2, oz = at.z - NAV_N / 2;
-    const float gx = clampf(to.x - ox, 0, NAV_N - 1), gz = clampf(to.z - oz, 0, NAV_N - 1);
+    float ox = at.x - NAV_N / 2, oz = at.z - NAV_N / 2;
+    float gx = clampf(to.x - ox, 0, NAV_N - 1), gz = clampf(to.z - oz, 0, NAV_N - 1);
+    /* Into a cave or out of one: on the hill over the one it is after it has not arrived, and is no nearer either */
+    const terrain *const land = s->ground;
+    const int in = land->cave_count ? cave_in(land, v3_add(to, v3(0, 0.5f, 0))) : -1, from = land->cave_count && in < 0 ? cave_in(land, v3_add(at, v3(0, 0.5f, 0))) : -1;
+    const int deep = in >= 0 || from >= 0;
+    /* And there the cells lie as the cave does, one row down the middle of its mouth: its ways are narrow, and run as it does */
+    float turn_c = 1, turn_s = 0;
+    if (deep) {
+        const cave *const v = &land->caves[in >= 0 ? in : from];
+        turn_c = cosf(v->yaw); turn_s = sinf(v->yaw);
+        const float ux = at.x - v->pos.x, uz = at.z - v->pos.z, lx = roundf(turn_c * ux - turn_s * uz), lz = roundf(turn_s * ux + turn_c * uz);
+        ox = v->pos.x + turn_c * lx + turn_s * lz; oz = v->pos.z - turn_s * lx + turn_c * lz;      /* the middle of the cells here, not their corner */
+        gx = clampf(turn_c * (to.x - ox) - turn_s * (to.z - oz) + NAV_N / 2, 0, NAV_N - 1); gz = clampf(turn_s * (to.x - ox) + turn_c * (to.z - oz) + NAV_N / 2, 0, NAV_N - 1);
+    }
+#define CELL_X(x, z) (deep ? ox + turn_c * (float)((x) - NAV_N / 2) + turn_s * (float)((z) - NAV_N / 2) : ox + (float)(x))
+#define CELL_Z(x, z) (deep ? oz - turn_s * (float)((x) - NAV_N / 2) + turn_c * (float)((z) - NAV_N / 2) : oz + (float)(z))
     const u16 start = (NAV_N / 2) * NAV_N + NAV_N / 2;
     n.g[start] = 0;
     n.f[start] = hypotf(gx - NAV_N / 2, gz - NAV_N / 2);
@@ -752,8 +769,6 @@ static int nav_path(const sim *s, const creature *c, vec3 to, float water, vec3 
     u16 best = start;
     float best_left = n.f[start];
     int arrived = 0;
-    /* Into a cave or out of one: on the hill over the one it is after it has not arrived, and is no nearer either */
-    const int deep = s->ground->cave_count && (cave_in(s->ground, v3_add(to, v3(0, 0.5f, 0))) >= 0 || cave_in(s->ground, v3_add(at, v3(0, 0.5f, 0))) >= 0);
     if (deep) best_left += fabsf(to.y - at.y);
     for (int spent = 0; n.heap_n && spent < NAV_BUDGET && !arrived; spent++) {
         const u16 cell = heap_pop(&n);
@@ -774,7 +789,7 @@ static int nav_path(const sim *s, const creature *c, vec3 to, float water, vec3 
             if (k >= 4 && (n.state[cz * NAV_N + nx] == 3 || n.state[nz * NAV_N + cx] == 3)) continue;
             if (!n.state[next]) {
                 float y;
-                if (!nav_stand(s, ox + (float)nx, oz + (float)nz, n.y[cell], d, water, &y)) { n.state[next] = 3; continue; }
+                if (!nav_stand(s, CELL_X(nx, nz), CELL_Z(nx, nz), n.y[cell], d, water, &y)) { n.state[next] = 3; continue; }
                 n.y[next] = y;
                 n.g[next] = 1e9f;
                 n.state[next] = 1;
@@ -788,10 +803,12 @@ static int nav_path(const sim *s, const creature *c, vec3 to, float water, vec3 
         }
     }
     for (u16 cell = best; ; cell = n.parent[cell]) {
-        const vec3 p = v3(ox + (float)(cell % NAV_N), n.y[cell], oz + (float)(cell / NAV_N));
+        const vec3 p = v3(CELL_X(cell % NAV_N, cell / NAV_N), n.y[cell], CELL_Z(cell % NAV_N, cell / NAV_N));
         *way = p;
         if (cell == start || n.parent[cell] == start || walk_clear(s, at, p, d->radius)) break;
     }
+#undef CELL_X
+#undef CELL_Z
     return arrived;
 }
 
