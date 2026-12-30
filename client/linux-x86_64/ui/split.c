@@ -64,7 +64,7 @@ void split_draw(sim *s) {
     const int can_split = part.n > 0 && part.n < part.most && empty >= 0, can_move = part.n > 0 && fits == part.n;
     char why[80] = "";
     if (!part.n) snprintf(why, sizeof why, "How many?");
-    else if (part.n == part.most) snprintf(why, sizeof why, "That is all of it, nothing would stay to split");
+    else if (part.n == part.most) snprintf(why, sizeof why, "That is the whole stack");
     else if (empty < 0) snprintf(why, sizeof why, in_bag ? "No free slot in the bag to split it into" : "No free slot in there to split it into");
     if (there && part.n && !can_move) snprintf(why, sizeof why, fits ? in_bag ? "There is room for %d in there" : "There is room for %d in the bag" : in_bag ? "No room in there" : "No room in the bag", fits);
     ui_fit(r.x + 18, r.y + 118, w - 36, 14, C_DIM, why);

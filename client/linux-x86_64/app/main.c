@@ -387,20 +387,32 @@ static void walk_keys(const eng_input *in, sim_input *held) {
 }
 
 /* What is asked for in this frame needs him to stand: the order and the next step would reach the world together, and the step wins */
-static int asks_to_stand(void) {
-    for (int i = 0; i < g.cmd_count; i++) if (g.cmds[i].kind == CMD_INTERACT || g.cmds[i].kind == CMD_SLEEP || (g.cmds[i].kind == CMD_EMOTE && g.cmds[i].a < EMOTE_COUNT && emote_seconds[g.cmds[i].a] <= 0)) return 1;
-    return 0;
+static int asks_to_stand(const sim_cmd *c) { return c->kind == CMD_INTERACT || c->kind == CMD_SLEEP || (c->kind == CMD_EMOTE && c->a < EMOTE_COUNT && emote_seconds[c->a] <= 0); }
+/* On a server the last steps wait in a queue when the order arrives, and would wake or raise him at once: there it follows a moment later */
+static sim_cmd stand_cmds[4]; static int stand_count; static float stand_at;
+static int stand_orders(void) {
+    int found = 0, kept = 0;
+    if (g.run.on) stand_count = 0;                        /* he was sent on again meanwhile */
+    for (int i = 0; i < g.cmd_count; i++) {
+        const int stand = asks_to_stand(&g.cmds[i]);
+        found |= stand;
+        if (stand && g.run.on && online_active() && stand_count < (int)COUNT(stand_cmds)) { stand_cmds[stand_count++] = g.cmds[i]; stand_at = g.time + 0.15f; }
+        else g.cmds[kept++] = g.cmds[i];
+    }
+    g.cmd_count = kept;
+    if (stand_count && g.time >= stand_at) { for (int i = 0; i < stand_count; i++) app_command(&stand_cmds[i]); stand_count = 0; }
+    return found;
 }
 static void auto_run(const eng_input *in, sim_input *held) {
     static u32 had_focus;
-    const int lost = had_focus && !in->focused, menu = g.win >= WIN_PAUSE, keys = !ui.typing && !g.console && !online_chatting() && !menu, asked = g.run_key;
+    const int lost = had_focus && !in->focused, menu = g.win >= WIN_PAUSE, stands = stand_orders(), keys = !ui.typing && !g.console && !online_chatting() && !menu, asked = g.run_key;
     const survival *const l = &me()->life;
     had_focus = in->focused;
     g.run_key = 0;
     const autorun_in now = {
         .toggle = (keys && ui_key(K_T) && !console_bound(K_T)) || asked == 3 || (asked && (asked == 1) != g.run.on),      /* a key of the player's own goes first */
         .forward = keys && ui_key(K_W), .back = keys && ui_key(K_S), .pace = keys && !g.win && ui_key(K_LSHIFT),          /* in a window Shift-click moves things over */
-        .stop = lost || l->dead || l->sleeping || g.won > 0 || (keys && ui_key(K_E)) || asks_to_stand() || SEA_LEVEL + g.s->weather.flood - me()->body.pos.y > 1.25f,
+        .stop = lost || l->dead || l->sleeping || g.won > 0 || (keys && ui_key(K_E)) || stands || SEA_LEVEL + g.s->weather.flood - me()->body.pos.y > 1.25f,
         .sprinting = me()->sprinting, .stamina = l->stamina };
     const int pace = autorun_step(&g.run, &now);
     if (!pace || menu) return;                            /* a menu holds him, and he goes on after it */
@@ -607,7 +619,7 @@ static void on_update(void *user, const eng_frame *f) {
         }
     }
     float alpha = 1;
-    if (g.mode != MODE_GAME) { g.run = (autorun){ 0 }; g.run_key = 0; }
+    if (g.mode != MODE_GAME) { g.run = (autorun){ 0 }; g.run_key = stand_count = 0; }
     if (g.mode == MODE_GAME) {
         sim_input held = { 0 };
         if (!g.console) game_keys(in, &held); else emote_keys(in, 0);
