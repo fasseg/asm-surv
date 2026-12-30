@@ -41,13 +41,14 @@ use std::time::Instant;
 
 pub use cooker::error::{Error, Result};
 
-const USAGE: &str = "usage: assets build <out.pak>
+const USAGE: &str = "usage: assets build <out.pak> [name prefix...]
        assets preview <model|prefix*|model@clip:seconds/bone=pitch,yaw,roll>... <out.pak>
                [--yaw DEGREES] [--tilt DEGREES] [--real] [--origin] [--close BONE[:RADIUS]]
        assets texture <key|icons0|icons1|font_ui|font_mono> <out.ppm>
        assets sounds <out dir> [name prefix...]
        assets clips [<file.glb> [clip]]
        assets stats
+       assets caves <boxes|shapes|map>
        assets ingest <from.glb> <group> <id> [side 1024] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
        assets ingest-body <from.glb with a skeleton> <group> <id> [side 2048] [note]
        assets ingest-animal <from.glb with skeleton and movements> <id> [side 2048] [note] [gain=R,G,B] [gamma=G] [mono] [quality=1..100]
@@ -74,9 +75,11 @@ fn run() -> Result<()> {
     }
     let start = Instant::now();
     match args.as_slice() {
-        ["build", out] => {
+        // With names only those models: such a pak starts the game to look at them, much is missing
+        ["build", out, only @ ..] => {
             init()?;
-            let defs = defs::load()?;
+            let mut defs = defs::load()?;
+            defs.retain(|d| only.is_empty() || only.iter().any(|o| d.name.starts_with(o)));
             let set = models::build_all(&defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>());
             defs::check_bounds(&defs, &set.models).iter().for_each(|w| eprintln!("warning: {w}"));
             println!("models built in {:.1?}", start.elapsed());
@@ -154,6 +157,19 @@ fn run() -> Result<()> {
         ["base", tier, out, rest @ ..] if rest.iter().all(|a| a.starts_with("--")) => {
             init()?;
             write(Path::new(out), &models::kit::base(tier, rest)?)
+        }
+        // Boxes and shapes of the caves as the game's files have them, or how one looks from above
+        ["caves", "boxes"] => {
+            print!("{}", models::cave_plan::print_boxes());
+            Ok(())
+        }
+        ["caves", "shapes"] => {
+            print!("{}", models::cave_plan::print_shapes());
+            Ok(())
+        }
+        ["caves", "map"] => {
+            models::cave_plan::CAVES.iter().for_each(|d| print!("{}", models::cave_plan::map(d)));
+            Ok(())
         }
         ["stats"] => {
             init()?;

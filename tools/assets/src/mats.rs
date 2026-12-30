@@ -379,6 +379,13 @@ fn library() -> Vec<Mat> {
         ph("rock_dark", "rock_boulder_dry", "#d100#m.07,.07,.072", 1.6, w, 1.0),
         ph("rock_brown", "rock_face_03", "#d30", 1.8, w, 1.0),
         ph("rock_red", "rock_face_03", "#m.26,.11,.055", 1.6, w, 1.0),
+        // Caves, in the pictures the ground has already: bedded rock, bedding planes from above and below, scree
+        ph("cave_rock", "cliff_side", "#d55#m.25,.185,.13", 6.0, w, 1.0),
+        ph("cave_bed", "marble_cliff_06", "#d70#m.2,.195,.185", 8.0, [1.12, 0.87, 0.64], 1.0),
+        ph("cave_floor", "rocks_ground_01", "#d20#m.21,.195,.17", 2.4, [1.0, 0.82, 0.65], 1.0),
+        ph("cave_stone", "rock_boulder_dry", "#d50#m.34,.325,.295", 0.9, [0.72, 0.56, 0.42], 1.0),
+        ph("cave_drip", "rock_boulder_dry", "#d50#m.34,.325,.295", 0.8, [1.0, 0.84, 0.64], 0.8),
+        Mat { tint: [0.35, 0.5, 0.42], rough: 0.6, ..glow("cave_glow", [0.12, 0.62, 0.45], 0.5) },
         ph("clay", "mud_cracked_dry_riverbed_002", "#m.3,.15,.085", 1.5, w, 1.0),
         ph("soil", "brown_mud_03", "", 1.4, [0.7, 0.62, 0.55], 1.0),
         ph("snow", "snow_02", "", 2.0, [1.1, 1.1, 1.1], 1.0),
