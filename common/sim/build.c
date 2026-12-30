@@ -1,5 +1,6 @@
 /* Base building: snapping, placement rules, building commands, stability, collapse and weather wear. */
 #include "sim/sim.h"
+#include "world/caves.h"
 #include <stdlib.h>
 
 #define REACH 6.0f
@@ -380,6 +381,18 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
     const piece_def *d = p->d;
     *stability = 0;
     if (!isfinite(p->pos.x + p->pos.y + p->pos.z + p->yaw) || fabsf(p->pos.x) > WORLD_HALF - 8 || fabsf(p->pos.z) > WORLD_HALF - 8 || fabsf(p->pos.y) > 2000) return "Outside the region";
+    int n;
+    const box *boxes = model_boxes(s->c, d, &n);
+    piece planned = { .pos = p->pos, .yaw = p->yaw };
+    vec3 pos; float yaw;
+    piece_pose(&planned, d, &pos, &yaw);
+    /* A cave is nobody's house: a fire, a bed on the floor and a box are what one keeps there. Nor does anything reach
+     * into it from the hill */
+    if (s->ground->cave_count && strcmp(d->id, "campfire") && strcmp(d->id, "bed_roll") && strcmp(d->id, "chest_wood")) {
+        int in = cave_in(s->ground, v3_add(p->pos, v3(0, 0.3f, 0))) >= 0;
+        for (int i = 0; i < n && !in; i++) in = cave_touches(s->ground, v3_add(pos, yaw_rotate(boxes[i].center, yaw)), boxes[i].half, yaw) >= 0;
+        if (in) return "Not in a cave";
+    }
     const float land = terrain_floor(s->ground, p->pos);
     if (is_plate(d)) {
         float lo, hi;
@@ -390,11 +403,6 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
         if (land > p->pos.y + 0.35f) return "Below the ground";
         if (d->needs_ground && fabsf(p->pos.y - land) > 0.35f) return "Must stand on the ground";
     }
-    int n;
-    const box *boxes = model_boxes(s->c, d, &n);
-    piece planned = { .pos = p->pos, .yaw = p->yaw };
-    vec3 pos; float yaw;
-    piece_pose(&planned, d, &pos, &yaw);
     u32 bodies[64];
     const u32 kinds = BODY_BIT(BODY_PIECE) | BODY_BIT(BODY_PROP) | BODY_BIT(BODY_NODE) | BODY_BIT(BODY_LOOT);
     const int hits = n ? phys_overlap(s->phys, pos, yaw, boxes, n, kinds, 0.03f, bodies, COUNT(bodies)) : 0;

@@ -31,6 +31,7 @@ enum { TURN = 128 };                /* creatures take turns at going first withi
 #define RAID_WEAK 12.0f              /* below this strength it is a raid for beginners */
 #define RAID_FIRST_DAY 2
 #define EARLY_FAR 700.0f            /* how far from the start the worst keeps in the first days, see too_early */
+static_assert(CAVE_LAIR_FAR > EARLY_FAR, "a lair where the first days keep its dwellers away would stand empty");
 #define STEADY 1.8f                 /* seconds after a stagger in which nothing staggers it again: time for a blow of its own */
 #define BITE_STOP 0.8f              /* the part of its reach at which an attacker stands still */
 #define OBSTACLES (BODY_SOLID & ~BODY_BIT(BODY_TERRAIN))
@@ -299,6 +300,7 @@ static int place_ok(const sim *s, vec3 *pos, const creature_def *d, float water)
     *pos = ground_at(s, pos->x, pos->z);
     if (pos->y < water + 0.3f && !d->flying) return 0;
     if (terrain_normal(s->ground, pos->x, pos->z).y < 0.75f) return 0;
+    if (s->ground->cave_count && cave_in(s->ground, v3_add(*pos, v3(0, 0.3f, 0))) >= 0) return 0;      /* the ground of a mouth is not there */
     if (d->flying) pos->y = maxf(pos->y, water) + 5;
     u32 hit;
     return !phys_sphere(s->phys, v3_add(*pos, v3(0, d->height * 0.5f + 0.6f, 0)), maxf(d->radius, d->height * 0.5f), OBSTACLES, &hit, 1);
@@ -378,6 +380,49 @@ static void spawn_at_pois(sim *s, const tick_ctx *t, vec3 from, u32 who) {
     }
 }
 
+/* What hunts or holds its ground has made itself at home in some caves: a few of a kind of that land, deep inside. Killed
+ * or gone they are there again when nobody is near enough to see them come. */
+#define LAIR_QUIET 90.0f
+static void spawn_in_caves(sim *s, const tick_ctx *t, vec3 from, u32 who) {
+    const terrain *g = s->ground;
+    for (int k = 0; k < g->cave_count; k++) {
+        const cave *c = &g->caves[k];
+        if (!c->lair || flat_dist(c->pos, from) > SPAWN_MAX || anyone_within(t, c->pos, LAIR_QUIET) || rng_f(&s->rng) > 0.4f) continue;
+        const cave_shape *sh = cave_shape_of(c);
+        const cave_spot *spot = 0;
+        for (int i = 0; i < sh->spot_count && !spot; i++) if (sh->spots[i].use == CAVE_LAIR) spot = &sh->spots[i];
+        if (!spot) continue;
+        const vec3 den = v3_add(c->pos, yaw_rotate(spot->pos, c->yaw));
+        int held = 0, pick = -1;
+        for (int i = 0; i < s->creature_top && !held; i++) held = alive(&s->creatures[i]) && !s->creatures[i].raid && v3_dist(s->creatures[i].home, den) < 1;
+        if (held) continue;
+        float total = 0;
+        for (int d = 0; d < s->c->creature_count; d++) {
+            const creature_def *def = &s->c->creatures[d];
+            const float many = density_in(def, terrain_biome(g, c->pos.x, c->pos.z));
+            if ((def->mind != MIND_PREDATOR && def->mind != MIND_TERRITORIAL) || def->flying || many <= 0 || too_early(s, def, c->pos, who)) continue;
+            total += many;
+            if (rng_f(&s->rng) * total < many) pick = d;
+        }
+        if (pick < 0) continue;
+        const creature_def *def = &s->c->creatures[pick];
+        int first = -1;
+        for (int n = mini(group_size(s, def), 3), tries = 0; n > 0 && tries < 12; tries++) {
+            /* place_ok looks at the hill: here it is the floor of the cave, and its air */
+            const vec3 p = tries ? v3_add(den, v3(rng_range(&s->rng, -2, 2), 0, rng_range(&s->rng, -2, 2))) : den;
+            u32 hit;
+            if (cave_in(g, v3_add(p, v3(0, 0.1f, 0))) != k || cave_in(g, v3_add(p, v3(0, def->height, 0))) != k) continue;
+            if (phys_sphere(s->phys, v3_add(p, v3(0, def->height * 0.5f + 0.6f, 0)), maxf(def->radius, def->height * 0.5f), OBSTACLES, &hit, 1) || in_view(s, t, p)) continue;
+            const int i = creature_spawn(s, pick, p, 0);
+            if (i < 0) return;
+            if (first < 0) first = i;
+            s->creatures[i].group = (u16)first;
+            s->creatures[i].home = den;
+            n--;
+        }
+    }
+}
+
 /* The base with the most advanced raid that is on around here. A game of one's own has the one base, wherever one is. */
 const base_state *raid_at(const sim *s, vec3 pos) {
     if (!s->rules.online) return s->bases[0].raid ? &s->bases[0] : 0;
@@ -437,6 +482,7 @@ static void spawn_ambient(sim *s, tick_ctx *t, int centre, const i16 *area) {
     const int share = s->rules.online ? clampi(AMBIENT_ONLINE / maxi(t->areas, 1), AMBIENT_LEAST, MAX_AMBIENT) : MAX_AMBIENT;
     if (live >= share || raid_level(s, from) >= RAID_FIRST_WAVE) return;
     spawn_at_pois(s, t, from, t->who[centre]);
+    spawn_in_caves(s, t, from, t->who[centre]);
 
     const float area_km2 = PI_F * (SPAWN_MAX * SPAWN_MAX - SPAWN_MIN * SPAWN_MIN) * 1e-6f;
     const float a = rng_range(&s->rng, 0, 2 * PI_F), r = rng_range(&s->rng, SPAWN_MIN + 10, SPAWN_MAX);

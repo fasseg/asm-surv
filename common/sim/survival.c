@@ -1,5 +1,6 @@
 /* The body: hunger, thirst, temperature, poison, radiation, wounds, sleep, death. */
 #include "sim/sim.h"
+#include "world/caves.h"
 #include <stdio.h>
 
 #define FOOD_PER_S (100 / (2 * DAY_SECONDS))   /* a full bar lasts two idle days, water one */
@@ -299,7 +300,10 @@ static int walled(const sim *s, vec3 pos) {
 
 /* The air at a place and time, with what a room and a fire add */
 static float air_around(const sim *s, vec3 pos, double when, const room *r, float fire) {
-    const float outside = air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), when, pos.y);
+    float outside = air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), when, pos.y);
+    /* Rock keeps the air of a cave as the whole day has it: cooler than the noon outside, warmer than the night */
+    if (s->ground->cave_count && cave_in(s->ground, v3_add(pos, v3(0, 1, 0))) >= 0)
+        outside = (outside + air_temperature(&s->weather, terrain_biome(s->ground, pos.x, pos.z), when + 0.5 * DAY_SECONDS, pos.y)) * 0.5f;
     if (!r) return outside + fire;
     const int own = r->airtight || r->heated;                    /* it has a temperature of its own */
     float air = own ? r->temperature : outside;
@@ -432,6 +436,10 @@ static void body_tick(sim *s, u32 who, const fires *hot) {
     l->armor = g.armor * 100;
     l->insulation_cold = g.cold;
     l->insulation_heat = g.heat;
+    if (s->ground->cave_count) {                /* their map knows a cave from when they first stand in it */
+        const int in = cave_in(s->ground, v3_add(p->body.pos, v3(0, 1, 0)));
+        if (in >= 0) p->caves_seen |= 1u << in;
+    }
     const room *const r = room_at(s, p->body.pos);
     /* Sheltered is who has a closed room around them, or a roof and walls on three of four sides. A roof alone keeps off
      * the sun and most of the rain, not wind and dust. The walls are looked at four times a second */
