@@ -2,7 +2,7 @@
 # Each is complete by itself, and both can be installed together.
 pkgbase=asm-surv
 pkgname=('asm-surv' 'asm-surv-server')
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 arch=('x86_64')
 license=('LicenseRef-asm-surv')  # all rights reserved, assets see CREDITS.md
