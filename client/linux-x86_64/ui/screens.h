@@ -33,7 +33,12 @@ void emote_draw(void);
 void inventory_draw(sim *s, rect r);
 void slot_draw(sim *s, rect r, u32 slot, int hotkey);   /* a live slot: drag, drop, tooltip */
 void slots_forget(void);                                /* the window went: nothing is dragged any more */
-void slots_end(sim *s);                                 /* the dragged stack, call after all slots */
+void slots_end(sim *s);                                 /* the dragged stack and the box that splits one, call after all slots */
+/* split.c */
+void split_open(sim *s, u32 slot);                      /* nothing happens for less than two */
+void split_draw(sim *s);
+void split_close(void);
+int split_escape(void);                                 /* 1: Esc closed it */
 void item_tooltip(const sim *s, const item_stack *st);
 void stack_icon(const sim *s, rect r, const item_stack *st);
 color quality_color(int quality);

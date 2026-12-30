@@ -35,12 +35,12 @@ void app_command(const sim_cmd *cmd) { if (g.s && g.cmd_count < (int)COUNT(g.cmd
 void app_cmd(cmd_kind kind, u32 a, u32 b, u32 n) { const sim_cmd c = { .kind = kind, .a = a, .b = b, .n = n, .slots = { NONE16, NONE16, NONE16, NONE16, NONE16, NONE16 } }; app_command(&c); }
 
 static u32 box_seen = NONE32, dev_seen = NONE32; static int unseen;
-static int shows_box;                                  /* the window was opened by app_follow_opened */
+static int shows_box, shows_bench;                     /* the window was opened by app_follow_opened: at all, at a station */
 void app_open(window w) {
     if (g.win == w) return;
     if (g.win == WIN_NONE || w == WIN_NONE) ui_beep(w ? 3 : 4);
     if (w == WIN_NONE && g.s && (me()->open_container != NONE32 || me()->open_device != NONE32)) app_cmd(CMD_CLOSE, 0, 0, 0);
-    if (w == WIN_NONE) shows_box = 0;
+    if (w == WIN_NONE) shows_box = shows_bench = 0;
     g.win = w;
 }
 
@@ -169,9 +169,9 @@ int saves_list(save_info *out, int max) {
 
 /* --- script: console lines, plus
  *   wait <frames>, ready (until the world is loaded)
- *   key <code> [frames], type <text>, mouse <x> <y> (0..1 of the window), button <mask> [frames], turn <dx> <dy>, wheel <n> --- */
+ *   key <code> [frames], type <text>, mouse <x> <y> (0..1 of the window), button <mask> [frames], turn <dx> <dy>, wheel <n>, focus <0|1> --- */
 static FILE *script; static int script_wait, script_ready;
-static eng_input fake; static int fake_on, key_left[256], button_left; static u32 button_mask;
+static eng_input fake = { .focused = 1 }; static int fake_on, key_left[256], button_left; static u32 button_mask;
 
 static const eng_input *input_get(float w, float h) {
     static eng_input out;
@@ -201,6 +201,7 @@ static int script_input(const char *line) {
     else if (sscanf(line, "mouse %f %f", &x, &y) == 2) { fake.mouse_x = x; fake.mouse_y = y; }
     else if (sscanf(line, "turn %f %f", &x, &y) == 2) { fake.mouse_dx = x; fake.mouse_dy = y; }
     else if (sscanf(line, "wheel %f", &x) == 1) fake.wheel = x;
+    else if (sscanf(line, "focus %d", &a) == 1) fake.focused = a != 0;
     else if (!strncmp(line, "type ", 5)) snprintf(fake.text, sizeof fake.text, "%.31s", line + 5);
     else return 0;
     fake_on = 1;
@@ -374,9 +375,41 @@ static void build_click(void) {
     }
 }
 
+#define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
+
+/* In these windows the feet stay free. Ctrl is not among the keys: there it takes half a stack */
+static int walks_in(window w) { return w == WIN_INVENTORY || w == WIN_CRAFT || w == WIN_STATION || w == WIN_RESEARCH; }
+static void walk_keys(const eng_input *in, sim_input *held) {
+    held->move_x = (float)DOWN(K_D) - (float)DOWN(K_A);
+    held->move_z = (float)DOWN(K_S) - (float)DOWN(K_W);   /* -z is forward */
+    held->jump = (u8)DOWN(K_SPACE);
+    held->sprint = (u8)DOWN(K_LSHIFT);
+}
+
+/* What is asked for in this frame needs him to stand: the order and the next step would reach the world together, and the step wins */
+static int asks_to_stand(void) {
+    for (int i = 0; i < g.cmd_count; i++) if (g.cmds[i].kind == CMD_INTERACT || g.cmds[i].kind == CMD_SLEEP || (g.cmds[i].kind == CMD_EMOTE && g.cmds[i].a < EMOTE_COUNT && emote_seconds[g.cmds[i].a] <= 0)) return 1;
+    return 0;
+}
+static void auto_run(const eng_input *in, sim_input *held) {
+    static u32 had_focus;
+    const int lost = had_focus && !in->focused, menu = g.win >= WIN_PAUSE, keys = !ui.typing && !g.console && !online_chatting() && !menu, asked = g.run_key;
+    const survival *const l = &me()->life;
+    had_focus = in->focused;
+    g.run_key = 0;
+    const autorun_in now = {
+        .toggle = (keys && ui_key(K_T) && !console_bound(K_T)) || asked == 3 || (asked && (asked == 1) != g.run.on),      /* a key of the player's own goes first */
+        .forward = keys && ui_key(K_W), .back = keys && ui_key(K_S), .pace = keys && !g.win && ui_key(K_LSHIFT),          /* in a window Shift-click moves things over */
+        .stop = lost || l->dead || l->sleeping || g.won > 0 || (keys && ui_key(K_E)) || asks_to_stand() || SEA_LEVEL + g.s->weather.flood - me()->body.pos.y > 1.25f,
+        .sprinting = me()->sprinting, .stamina = l->stamina };
+    const int pace = autorun_step(&g.run, &now);
+    if (!pace || menu) return;                            /* a menu holds him, and he goes on after it */
+    held->move_z = -1;
+    held->sprint = pace == 2;
+}
+
 static void game_keys(const eng_input *in, sim_input *held) {
     sim *s = g.s;
-    #define DOWN(k) (in->keys_down[(k) >> 6] >> ((k) & 63) & 1)
     const int wheel = emote_keys(in, !g.win && !online_chatting() && !me()->life.sleeping && !me()->life.dead && g.won <= 0);
     if (online_keys(in)) return;
     if (me()->life.sleeping) { if (ui_key(K_E) || ui_key(K_SPACE) || ui_key(K_ESC)) app_cmd(CMD_SLEEP, 0, 0, 0); return; }
@@ -387,21 +420,18 @@ static void game_keys(const eng_input *in, sim_input *held) {
         for (size_t i = 0; i < COUNT(keys); i++) if (ui_key(keys[i].key) && g.win < WIN_PAUSE && (keys[i].win != WIN_CREW || s->rules.online) && !(online_now.on && keys[i].key == K_TAB && !g.win)) { app_open(g.win == keys[i].win ? WIN_NONE : keys[i].win); break; }
         if (g.win && g.win < WIN_PAUSE && ui_key(K_E)) { app_open(WIN_NONE); used_e = 1; }
     }
-    if (ui_key(K_ESC) && !wheel && !online_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
+    if (ui_key(K_ESC) && !wheel && !online_escape() && !split_escape() && !(g.win == WIN_CREW && crew_escape()) && !ui.typing) {     /* in a text field Esc only leaves the field */
         if (g.building && !g.win) g.building = 0;
         else if (g.win == WIN_SETTINGS || g.win == WIN_LOAD || g.win == WIN_HELP || g.win == WIN_PLAYERS) g.win = WIN_PAUSE;
         else app_open(g.win ? WIN_NONE : WIN_PAUSE);
     }
-    if (g.win) return;
+    if (g.win) { if (walks_in(g.win) && !ui.typing) walk_keys(in, held); return; }
     const float speed = wheel ? 0 : 0.0022f * set.sensitivity * g.fov / maxf(set.fov, 1);
     g.yaw -= in->mouse_dx * speed;
     g.pitch = clampf(g.pitch - in->mouse_dy * speed * (set.invert_y > 0 ? -1 : 1), -1.55f, 1.55f);
     if (g.yaw > PI_F) g.yaw -= 2 * PI_F;
     if (g.yaw < -PI_F) g.yaw += 2 * PI_F;
-    held->move_x = (float)DOWN(K_D) - (float)DOWN(K_A);
-    held->move_z = (float)DOWN(K_S) - (float)DOWN(K_W);   /* -z is forward */
-    held->jump = (u8)DOWN(K_SPACE);
-    held->sprint = (u8)DOWN(K_LSHIFT);
+    walk_keys(in, held);
     held->crouch = (u8)DOWN(K_LCTRL);
     if (wheel) return;                                    /* walking goes on, the mouse is busy */
     for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_SELECT_HOTBAR, (u32)i, 0, 0);
@@ -460,7 +490,7 @@ void app_enter_world(sim *s, u32 who) {
     left_over = 0;
     save_timer = 0;
     hud_reset();
-    box_seen = dev_seen = NONE32; unseen = shows_box = 0;
+    box_seen = dev_seen = NONE32; unseen = shows_box = shows_bench = 0;
     scene_attach(g.s);
 }
 void app_leave_world(void) {
@@ -472,7 +502,7 @@ void app_leave_world(void) {
  * after the key; so a window closed meanwhile stays closed, and one opened by hand is not taken away */
 void app_follow_opened(void) {
     static int was_dead;                                   /* the world keeps a box open for the dead, and tells them so */
-    if (me()->life.dead) { was_dead = 1; box_seen = me()->open_container; dev_seen = me()->open_device; unseen = shows_box = 0; return; }
+    if (me()->life.dead) { was_dead = 1; box_seen = me()->open_container; dev_seen = me()->open_device; unseen = shows_box = shows_bench = 0; return; }
     if (was_dead) { was_dead = 0; if (me()->open_container != NONE32 || me()->open_device != NONE32) app_cmd(CMD_CLOSE, 0, 0, 0); }
     const u32 crate = me()->open_container, dev = me()->open_device, box_before = box_seen, dev_before = dev_seen;
     box_seen = crate; dev_seen = dev;
@@ -481,8 +511,9 @@ void app_follow_opened(void) {
     if (unseen > SIM_HZ || (dev != dev_before && dev != NONE32) || (crate != box_before && crate != NONE32)) {
         const int bench_open = dev != NONE32 && dev < MAX_DEVICES && g.s->devices[dev].kind == DEVICE_STATION;
         const int study = bench_open && g.s->c->pieces[g.s->pieces[g.s->devices[dev].piece].def].station == STATION_RESEARCH;
-        if (!g.win) { app_open(study ? WIN_RESEARCH : bench_open ? WIN_CRAFT : WIN_INVENTORY); shows_box = 1; }
+        if (!g.win) { app_open(study ? WIN_RESEARCH : bench_open ? WIN_CRAFT : WIN_INVENTORY); shows_box = 1; shows_bench = bench_open; }
     } else if (box_before != NONE32 && crate == NONE32 && dev == NONE32 && g.win == WIN_INVENTORY && shows_box) app_open(WIN_NONE);   /* walked away */
+    else if (dev_before != NONE32 && dev == NONE32 && (g.win == WIN_CRAFT || g.win == WIN_STATION || g.win == WIN_RESEARCH) && shows_bench) app_open(WIN_NONE);   /* else it would go on as crafting by hand */
 }
 
 static void run_ticks(sim_input *held, double dt) {
@@ -576,9 +607,11 @@ static void on_update(void *user, const eng_frame *f) {
         }
     }
     float alpha = 1;
+    if (g.mode != MODE_GAME) { g.run = (autorun){ 0 }; g.run_key = 0; }
     if (g.mode == MODE_GAME) {
         sim_input held = { 0 };
         if (!g.console) game_keys(in, &held); else emote_keys(in, 0);
+        auto_run(in, &held);
         if (online_active()) {
             alpha = online_ticks(&held, dt);
             save_timer += dt;

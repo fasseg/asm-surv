@@ -61,6 +61,13 @@ static void cut(text_edit *e, char *buf, int from, int to) {
     e->cursor = e->anchor = from;
 }
 
+int text_digits(char *out, int size, const char *text) {
+    int n = 0;
+    for (; *text && n < size - 1; text++) if (*text >= '0' && *text <= '9') out[n++] = *text;
+    out[n] = 0;
+    return n;
+}
+
 int te_insert(text_edit *e, char *buf, int size, const char *text) {
     char add[512];
     int n = 0, from, to;

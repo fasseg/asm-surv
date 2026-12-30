@@ -380,7 +380,14 @@ static int field_byte(const char *s, float x, float size, int mask) {
     return (int)strlen(s);
 }
 
-static void field_keys(char *buffer, int size, int mask) {
+static void field_insert(char *buffer, int size, const char *text, u32 flags) {
+    char digits[64];
+    if (flags & FIELD_DIGITS) { if (!text_digits(digits, sizeof digits, text)) return; text = digits; }
+    te_insert(&field.e, buffer, size, text);
+}
+
+static void field_keys(char *buffer, int size, u32 flags) {
+    const int mask = !!(flags & FIELD_MASKED);
     static const struct { u8 key, plain, word; } keys[] = { { 105, TE_LEFT, TE_WORD_LEFT }, { 106, TE_RIGHT, TE_WORD_RIGHT }, { 102, TE_HOME, TE_HOME }, { 107, TE_END, TE_END },
         { 14, TE_BACKSPACE, TE_WORD_BACKSPACE }, { 111, TE_DELETE, TE_WORD_DELETE } };
     text_edit *const e = &field.e;
@@ -393,20 +400,22 @@ static void field_keys(char *buffer, int size, int mask) {
             snprintf(clip, sizeof clip, "%.*s", mini(to - from, (int)sizeof clip - 1), buffer + from);
             if (ui_key(45)) te_apply(e, buffer, TE_BACKSPACE, 0);
         }
-        if (ui_key(47)) te_insert(e, buffer, size, clip);
+        if (ui_key(47)) field_insert(buffer, size, clip, flags);
         if (ui_key(22)) { buffer[0] = 0; te_fix(e, buffer); }
         return;
     }
-    if (ui.in->text[0]) { te_insert(e, buffer, size, ui.in->text); field.touched = ui.now; }
+    if (ui.in->text[0]) { field_insert(buffer, size, ui.in->text, flags); field.touched = ui.now; }
 }
 
 int ui_field_as(rect r, char *buffer, int size, int *focus, const char *placeholder, u32 flags) {
     const int h = ui_hover(r), mask = !!(flags & FIELD_MASKED);
     const float ts = minf(18, r.h * 0.55f), y = r.y + (r.h - ts * 1.25f) * 0.5f, x = r.x + 10, room = r.w - 20;
     if (ui.pressed & 1) *focus = h;
+    if (modal_before && !modal_layer) *focus = 0;             /* a box lies over it, and that may have a field of its own */
     if (*focus && field.of != buffer) {
         field.of = buffer; field.shift = 0; field.touched = ui.now; field.clicked = -1; field.drag = 0;
         field.e.cursor = field.e.anchor = (int)strlen(buffer);
+        if (flags & FIELD_ALL) field.e.anchor = 0;
     }
     if (!*focus && field.of == buffer) field.of = 0;
     ui_box(r, *focus ? RGBA(28, 31, 34, 240) : C_SLOT, 3);
@@ -425,7 +434,7 @@ int ui_field_as(rect r, char *buffer, int size, int *focus, const char *placehol
             field.clicked = field.touched = ui.now;
         } else if (field.drag && ui.down & 1) e->cursor = field_byte(buffer, ui.mx - x + field.shift, ts, mask);
         else field.drag = 0;
-        field_keys(buffer, size, mask);
+        field_keys(buffer, size, flags);
         const float at = field_at(buffer, e->cursor, ts, mask), full = field_at(buffer, (int)strlen(buffer), ts, mask);
         field.shift = clampf(clampf(field.shift, at - room, at), 0, maxf(full - room, 0));
         shift = field.shift;

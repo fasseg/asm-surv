@@ -1,5 +1,6 @@
 /* State shared by the main loop, the world view and the UI screens. */
 #pragma once
+#include "app/autorun.h"
 #include "app/visual.h"
 #include "app/fx.h"
 #include "app/settings.h"
@@ -24,6 +25,7 @@ typedef struct app {
     int building, build_def; build_tool build_tool; float build_yaw; placement ghost; u32 link_from;
     /* Commands for the next tick */
     sim_cmd cmds[64]; int cmd_count;
+    autorun run; int run_key;                              /* run_key: `autorun` was typed or T pressed, for the next look at it. 1 on, 2 off, 3 the other way */
     float yaw, pitch;                                      /* the live view, sampled by each tick */
     /* View */
     vec3 eye; float eye_yaw, eye_pitch, fov;

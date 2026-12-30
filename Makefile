@@ -72,6 +72,11 @@ UI_PLAIN := $(addprefix $(CLIENT)/ui/,textedit.c online_data.c)
 $(BUILD)/tests/test_online_ui: $(BUILD)/san/tests/test_online_ui.o $(call SAN_OBJ,$(UI_PLAIN) common/core/base.c)
 	@mkdir -p $(@D)
 	$(CC) $(SAN) -o $@ $^ -lm
+# The rest of what the screens work out without graphics
+$(BUILD)/tests/test_autorun: $(BUILD)/san/tests/test_autorun.o $(call SAN_OBJ,$(CLIENT)/app/autorun.c)
+	@mkdir -p $(@D)
+	$(CC) $(SAN) -o $@ $^
+$(BUILD)/tests/test_split: $(call SAN_OBJ,$(addprefix $(CLIENT)/ui/,split_math.c textedit.c))
 # This one hears chat as the screens do
 $(BUILD)/tests/test_online_doing: $(call SAN_OBJ,$(UI_PLAIN))
 # tests/test_online_X.c link the simulation and the whole network code

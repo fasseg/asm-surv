@@ -201,6 +201,7 @@ static void vitals(void) {
     STATE(l->food <= 25, l->food > 0 ? C_ACCENT : C_BAD, l->food > 0 ? "Hungry" : "Starving")
     STATE(l->water <= 25, l->water > 0 ? C_ACCENT : C_BAD, l->water > 0 ? "Thirsty" : "Dying of thirst")
     STATE(l->sheltered, C_GOOD, "Sheltered")
+    STATE(g.run.on, C_ACCENT, g.run.walk ? "Auto run: walking" : g.run.winded ? "Auto run: catching breath" : "Auto run")
     #undef STATE
 }
 
@@ -709,7 +710,7 @@ static void hints(sim *s) {
     int all = 1, logs = 0;
     if (hint_step == 0) {
         const int r = content_find_recipe(c, "hatchet_stone");
-        snprintf(find, sizeof find, "WASD to walk, Shift to run. A dot marks what can be picked up: go there and press E. For a stone hatchet:");
+        snprintf(find, sizeof find, "WASD to walk, Shift to run, T to run on by itself. A dot marks what can be picked up: go there and press E. For a stone hatchet:");
         for (int i = 0; r >= 0 && i < c->recipes[r].input_count; i++) {
             const ingredient *q = &c->recipes[r].inputs[i];
             all &= need_line(s, find, sizeof find, q->item != NONE16 ? c->items[q->item].name : "Stone", q);

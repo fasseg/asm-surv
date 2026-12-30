@@ -77,7 +77,7 @@ int ui_tab(rect r, const char *label, int selected);
 int ui_check(rect r, const char *label, int *value);
 int ui_slider(rect r, float *value, float lo, float hi);
 int ui_field(rect r, char *buffer, int size, int *focus, const char *placeholder); /* 1 on enter */
-enum { FIELD_MASKED = 1 /* a password: shows dots and can't be copied */, FIELD_WRONG = 2 };
+enum { FIELD_MASKED = 1 /* a password: shows dots and can't be copied */, FIELD_WRONG = 2, FIELD_DIGITS = 4 /* takes nothing else */, FIELD_ALL = 8 /* all of it is selected when it gets the keyboard */ };
 int ui_field_as(rect r, char *buffer, int size, int *focus, const char *placeholder, u32 flags);
 void ui_typing(void);                                 /* whoever takes the keyboard says so in every frame */
 /* Scroll area: offset is moved by the wheel, content is the full height. Clips until ui_scroll_end. Returns the y to draw at. */

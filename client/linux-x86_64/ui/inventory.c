@@ -117,12 +117,14 @@ void slot_draw(sim *s, rect r, u32 slot, int hotkey) {
         if (ui.pressed & 2 && is_bag(slot)) app_cmd(CMD_USE_ITEM, slot, 0, 0);
         else if (ui.pressed & 2 && slot >= 200) take_out(s, (int)slot - 200);
         else if (ui.pressed & 2) app_cmd(CMD_QUICK_MOVE, slot, 0, 0);
+        if (ui.pressed & 4) split_open(s, slot);
+        if (ui.typing) return;                             /* a search field has the keyboard */
         if (ui_key(K_G)) app_cmd(CMD_DROP_STACK, slot, 0, ui.ctrl ? 1 : 0);
         for (int i = 0; i < HOTBAR; i++) if (ui_key(K_1 + i)) app_cmd(CMD_MOVE_STACK, slot, (u32)i, 0);
     }
 }
 
-void slots_forget(void) { drag = NONE32; stayed_at = -100; }
+void slots_forget(void) { split_close(); drag = NONE32; stayed_at = -100; }
 
 void slots_end(sim *s) {
     if (drag != NONE32) {
@@ -141,6 +143,7 @@ void slots_end(sim *s) {
         }
     }
     over = NONE32;
+    split_draw(s);
 }
 
 /* The same question as dismantle() in the simulation asks: is there anything to gain */
@@ -155,7 +158,7 @@ static int can_dismantle(const item_stack *st) {
 
 static void details(sim *s, rect r) {
     const item_stack *st = selected == NONE32 ? 0 : slot_ptr(s, g.me, selected);
-    if (!st || stack_empty(st)) { selected = NONE32; ui_wrap(r.x, r.y, r.w, 15, C_DIM, "Click an item to work on it. Drag to move, Ctrl-drag takes half, Shift-click moves it over, right click uses or wears it. G drops, 1 to 8 puts it on the hotbar."); return; }
+    if (!st || stack_empty(st)) { selected = NONE32; ui_wrap(r.x, r.y, r.w, 15, C_DIM, "Click an item to work on it. Drag to move, Ctrl-drag takes half, a middle click splits it as you like, Shift-click moves it over, right click uses or wears it. G drops, 1 to 8 puts it on the hotbar."); return; }
     const content *c = s->c;
     const item_def *d = &c->items[st->item];
     ui_text(r.x, r.y, 20, quality_color(st->quality), LEFT, d->name);

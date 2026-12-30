@@ -303,6 +303,7 @@ static void c_third(int argc, const char **argv) {
 static void c_cull(int argc, const char **argv) { NUMBER(v, 1, 1); eng_debug_set((u32)v); console_print("engine debug bits %u: 1 no occlusion, 2 no culling", (u32)v); }
 
 static void c_open(int argc, const char **argv) { const int w = argc > 1 ? one_of(window_ids, COUNT(window_ids), argv[1]) : 0; if (w < 0) console_print("no such window"); else app_open((window)w); }
+static void c_autorun(int argc, const char **argv) { NEED_GAME NUMBER(v, 1, -1); g.run_key = v < 0 ? 3 : v > 0 ? 1 : 2; }
 static void c_look(int argc, const char **argv) { NUMBER(y, 1, 0); NUMBER(p, 2, 0); g.yaw = y * PI_F / 180; g.pitch = clampf(p, -89, 89) * PI_F / 180; }
 static void c_looks(int argc, const char **argv) {
     NEED_GAME
@@ -412,6 +413,7 @@ void commands_init(void) {
     cmd_register("show.cull", "<bits>", "1 no occlusion culling, 2 no culling", 0, c_cull, 0);
     cmd_register("freeze", "[0|1]", "stop the simulation", 0, c_freeze, 0);
     cmd_register("thirdperson", "[0|1] [degrees]", "camera behind you or around you", 0, c_third, 0);
+    cmd_register("autorun", "[0|1]", "run on by itself, as T does", 0, c_autorun, 0);
     cmd_register("look", "<yaw> [pitch]", "turn the view, degrees", 0, c_look, 0);
     cmd_register("emote", "<name>", "wave, point and so on, lists them without a name", 0, c_emote, emotes_list);
     cmd_register("face", "", "turn to the nearest other player", 0, c_face, 0);

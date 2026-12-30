@@ -12,5 +12,6 @@ u32 text_next(const char **s);                                     /* one letter
 
 void te_fix(text_edit *e, const char *buf);                        /* back into the text and onto a letter */
 int te_selection(const text_edit *e, int *from, int *to);          /* bytes selected */
+int text_digits(char *out, int size, const char *text);              /* only the digits of it. How many */
 int te_insert(text_edit *e, char *buf, int size, const char *text);/* replaces the selection. Unprintable letters are left out, what doesn't fit too. Bytes added */
 int te_apply(text_edit *e, char *buf, text_op op, int select);     /* 1 when the text changed */
