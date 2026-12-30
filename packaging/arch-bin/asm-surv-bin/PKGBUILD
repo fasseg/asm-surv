@@ -1,7 +1,7 @@
 # Installs the game's package that ../../arch/PKGBUILD builds, as it lies on the FTP server. Nothing is compiled.
 # ../../release.sh writes the version and the hash.
 pkgname=asm-surv-bin
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="Survival crafting game after a climate collapse (as built, from the FTP server)"
 arch=('x86_64')
@@ -16,7 +16,7 @@ options=('!strip' '!debug')
 _file="asm-surv-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
 source=("ftp://lallafa.objecthunter.net/$pkgver-$pkgrel/$_file")
 noextract=("$_file")
-sha256sums=('ff3dbed14adced9621964cd7a55fbe8b1ffb640974e2b7efb9fe38bf4a77ddba')
+sha256sums=('1236852830127be762a232ee39e94bf551baa96f4a33b346cbabff35eabb474d')
 
 package() {
   # the package's files without its own records

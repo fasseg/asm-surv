@@ -1,7 +1,7 @@
 # Installs the dedicated server's package that ../../arch/PKGBUILD builds, as it lies on the FTP server. Nothing is compiled.
 # ../../release.sh writes the version and the hash.
 pkgname=asm-surv-server-bin
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="Dedicated server of the survival crafting game asm-surv (as built, from the FTP server)"
 arch=('x86_64')
@@ -16,7 +16,7 @@ options=('!strip' '!debug')
 _file="asm-surv-server-$pkgver-$pkgrel-x86_64.pkg.tar.zst"
 source=("ftp://lallafa.objecthunter.net/$pkgver-$pkgrel/$_file")
 noextract=("$_file")
-sha256sums=('3af484a7cf6a704c92f09dbcc17fd811e53e377fd04681afd0d4c600477e2d63')
+sha256sums=('76a482dc430606610f135e1b5fd64283f346f3c558f0273b5d1be29cbecc54e7')
 
 package() {
   # the package's files without its own records
