@@ -20,8 +20,8 @@ arch=packaging/arch/PKGBUILD metainfo=packaging/flatpak/io.github.fasseg.asm-sur
 now=$(sed -n 's/^pkgver=//p' $arch)-$(sed -n 's/^pkgrel=//p' $arch)
 [[ $# == 1 && $version =~ ^[0-9]+(\.[0-9]+)*-[0-9]+$ ]] || die "Usage: $0 0.4.0-1        (the last version was $now)"
 pkgver=${version%-*} pkgrel=${version##*-} tag=v$version
-stage=build/wt/stage/build/assets
-pak=$(realpath "${PAK:-$([[ -r $stage/game.pak ]] && echo $stage || echo build/assets)}")
+made=build/pak
+pak=$(realpath "${PAK:-$([[ -r $made/game.pak ]] && echo $made || echo build/assets)}")
 assets=$(realpath "${ASSETS:-assets/download}")
 out=$PWD/build/release/$version
 game=asm-surv-$version-x86_64.pkg.tar.zst server=asm-surv-server-$version-x86_64.pkg.tar.zst flatpak=asm-surv-$version.flatpak
