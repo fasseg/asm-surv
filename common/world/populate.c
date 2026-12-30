@@ -1,6 +1,7 @@
 /* Fills the region: each POI is built from props with loot inside, then nature is scattered around them. */
 #include "sim/content.h"
 #include "world/plan.h"
+#include "world/caves.h"
 #include <stdlib.h>
 
 /* A mask over the region, one cell per 2 m sample square. */
@@ -745,6 +746,11 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
         for (int k = 0; k < 20 && out->loot_count < before + 4; k++) loot_outside(b, LOOT_CRATE, f, some(b, 20), some(b, 20), some(b, 3));  /* every site is worth a visit */
     }
     b->site = 0;
+    for (int i = 0; i < t->cave_count; i++) {                    /* nothing grows in a mouth or stands in the way to it */
+        const cave_shape *sh = cave_shape_of(&t->caves[i]);
+        const vec3 mid = v3_add(t->caves[i].pos, yaw_rotate(v3(0, 0, 3 - sh->depth * 0.5f), t->caves[i].yaw));
+        mark(b, &(solid){ mid.x, mid.z, sh->half + 1, sh->depth * 0.5f + 4, sinf(t->caves[i].yaw), cosf(t->caves[i].yaw) }, 0, MASK_BUILT | MASK_ROAD);
+    }
     roadside(b);
     landmarks(b);
     nature(b);
@@ -752,6 +758,7 @@ void world_populate(world_layout *out, const terrain *t, const struct content *c
     leftovers(b);
     first_steps(b);
     woods(b);
+    for (int i = 0; i < t->cave_count; i++) prop_at(b, cave_shape_of(&t->caves[i])->model, (place){ cave_model_pos(&t->caves[i]), t->caves[i].yaw }, 1);
     free(mask); free(b); free(plan);
 }
 

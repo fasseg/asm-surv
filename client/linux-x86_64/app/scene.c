@@ -6,6 +6,7 @@
 #include "app/online.h"
 #include "app/steps.h"
 #include "app/links.h"
+#include "world/caves.h"
 #include <stdlib.h>
 
 #define DISTANT 90.0f
@@ -828,7 +829,7 @@ static quat creature_motion(const sim *s, const creature *k, const creature_def 
     m->fight = lerpf(m->fight, !dead && !d->flying && (d->attack_range < 4 || m->armed) && (k->mode == CM_CHASE || k->mode == CM_ATTACK || k->mode == CM_RAID) && k->target_piece == NONE32 && reach < 2.5f, slow);
     /* Four legs and the dead lie along the slope, people stand upright. Not on floors. */
     vec3 up = v3(0, 1, 0);
-    if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f)
+    if (!d->flying && (dead || skeleton_bone(g_assets.models[v->body.v.model].skeleton, "root") >= 0) && fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f && cave_in(s->ground, pos) < 0)
         up = terrain_normal(s->ground, pos.x, pos.z);
     v->slope = v3_norm(v3_lerp(v->slope.y > 0 ? v->slope : up, up, ease));
     /* Runners lean into the curve, drones towards where they drift */
@@ -1054,7 +1055,7 @@ static vis drop_shown(const content *c, u16 item, vec3 pos, float yaw) {
 static void drop_lay(const sim *s, int i) {
     const drop *d = &s->drops[i];
     const pak_model *m = &g_assets.models[drops[i].model];
-    const vec3 up = d->pos.y < terrain_height(s->ground, d->pos.x, d->pos.z) + 0.1f ? terrain_normal(s->ground, d->pos.x, d->pos.z) : v3(0, 1, 0);
+    const vec3 up = d->pos.y < terrain_height(s->ground, d->pos.x, d->pos.z) + 0.1f && cave_in(s->ground, d->pos) < 0 ? terrain_normal(s->ground, d->pos.x, d->pos.z) : v3(0, 1, 0);
     quat q = quat_mul(quat_between(v3(0, 1, 0), up), quat_yaw((float)i));
     /* Weapons and tools lie on their side, everything else as it is made */
     if (!strncmp(m->name, "tool_", 5) || !strncmp(m->name, "wpn_", 4)) q = quat_mul(q, quat_axis(v3(0, 0, 1), 1.45f));
@@ -1501,6 +1502,16 @@ static void roof_frame(const sim *s) {
     }
 }
 
+/* The air of the caves around: there the engine leaves the ground out */
+static void hollows_frame(const sim *s) {
+    static cave_box air[ENG_MAX_HOLLOWS]; static eng_hollow sent[ENG_MAX_HOLLOWS]; static int had;
+    const int n = s ? caves_air(s->ground, g.eye, 300, air, ENG_MAX_HOLLOWS) : 0;
+    if (!n && !had) return;
+    for (int i = 0; i < n; i++) sent[i] = (eng_hollow){ { air[i].center.x, air[i].center.y, air[i].center.z }, air[i].sin, { air[i].half.x, air[i].half.y, air[i].half.z }, air[i].cos };
+    eng_hollows_set(sent, (u32)n);
+    had = n;
+}
+
 /* Where something is built close to the ground, no grass may stick through. Twice a second, for 90 m around. */
 static void cover_frame(const sim *s, float dt) {
     enum { CELLS = 256, REACH = 90 };
@@ -1626,7 +1637,7 @@ static void dead_view(const sim *s, vec3 head, float yaw, float *turn, float *pi
         float d = distances[k];
         if (phys_raycast(s->phys, head, back, d + 0.3f, BODY_SOLID, PHYS_NONE, &hit)) d = maxf(hit.t - 0.3f, 0.3f);
         const vec3 eye = v3_mad(head, back, d);
-        if (eye.y < terrain_height(s->ground, eye.x, eye.z) + 0.4f) continue;
+        if (eye.y < terrain_floor(s->ground, eye) + 0.4f) continue;
         const float cost = 3 * leaves_between(s, head, eye, bodies, n) + 1.5f * (4.4f - d) + 0.35f * fabsf(t) + (float)j * 0.4f;
         if (cost < best) { best = cost; *turn = t; *pitch = pitches[j]; *far_ = distances[k]; }
     }
@@ -1684,7 +1695,7 @@ void scene_frame(sim *s, float alpha, float dt) {
             const vec3 from = v3_add(dead ? v3_add(feet, v3(0, 1.7f, 0)) : g.eye, v3(cosf(g.yaw) * aside, 0.15f - (0.35f - aside), -sinf(g.yaw) * aside));
             if (phys_raycast(s->phys, from, back, d, BODY_SOLID, p->seat && p->seat <= (u32)s->piece_top ? s->pieces[p->seat - 1].body : PHYS_NONE, &hit)) d = maxf(hit.t - 0.25f, 0.3f);
             g.eye = v3_mad(from, back, d);
-            g.eye.y = maxf(g.eye.y, terrain_height(s->ground, g.eye.x, g.eye.z) + 0.2f);
+            g.eye.y = maxf(g.eye.y, terrain_floor(s->ground, g.eye) + 0.2f);
         }
         const item_stack *h = &p->bag[p->hotbar];
         float want = 1;
@@ -1710,6 +1721,7 @@ void scene_frame(sim *s, float alpha, float dt) {
         cover_frame(s, dt);
         overlays(s);
     }
+    hollows_frame(s);
     const eng_env *e = eng_env_get();
     fx_open(s ? sky_seen(s, dt) : 1);
     fx_frame(g.eye, v3(e->wind[0] * e->wind_strength, 0, e->wind[1] * e->wind_strength), g.freeze ? 0 : dt);

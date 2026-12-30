@@ -2,6 +2,7 @@
 #include "app/commands.h"
 #include "ui/online.h"
 #include "ui/screens.h"
+#include "world/caves.h"
 #include <malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,7 +75,7 @@ static void c_spawn(int argc, const char **argv) {
     NUMBER(n, 2, 1); NUMBER(raid, 3, 0);
     for (int i = 0; i < clampi((int)n, 1, 60); i++) {
         vec3 at = v3_mad(me()->body.pos, look_dir(g.yaw + ((float)i - n * 0.5f) * 0.15f, 0), 8);
-        at.y = terrain_height(g.s->ground, at.x, at.z);
+        at.y = terrain_floor(g.s->ground, at);
         if (creature_spawn(g.s, def, at, raid > 0) < 0) { console_print("too many creatures"); return; }
     }
 }
@@ -106,6 +107,22 @@ static void c_tp(int argc, const char **argv) {
     }
     move_to(v3(clampf(a, -WORLD_HALF + 5, WORLD_HALF - 5), 0, clampf(b, -WORLD_HALF + 5, WORLD_HALF - 5)));
     if (argc > 3) { NUMBER(y, 3, 0); me()->body.pos.y = y; }      /* under a roof */
+}
+static void c_cave(int argc, const char **argv) {
+    NEED_GAME
+    const terrain *t = g.s->ground;
+    NUMBER(i, 1, -1); NUMBER(out, 2, 3); NUMBER(side, 3, 0); NUMBER(up, 4, 0); NUMBER(turn, 5, 0); NUMBER(pitch, 6, 0);
+    if (argc < 2 || i < 0 || (int)i >= t->cave_count) {
+        for (int k = 0; k < t->cave_count; k++) console_print("%2d  %-18s %6.0f %6.0f %6.1f", k, cave_shape_of(&t->caves[k])->model, (double)t->caves[k].pos.x, (double)t->caves[k].pos.z, (double)t->caves[k].pos.y);
+        if (!t->cave_count) console_print("no caves here");
+        return;
+    }
+    const cave *c = &t->caves[(int)i];
+    vec3 at = v3_add(c->pos, yaw_rotate(v3(side, up, out), c->yaw));
+    if (argc < 5) at.y = (out < 0 ? c->pos.y : terrain_height(t, at.x, at.z)) + 0.1f;
+    me()->body.pos = at;
+    me()->body.vel = v3(0, 0, 0);
+    g.yaw = c->yaw + (out > 0 ? atan2f(side, out) : 0) + turn * PI_F / 180; g.pitch = pitch * PI_F / 180;
 }
 static void c_time(int argc, const char **argv) {
     NEED_GAME
@@ -183,7 +200,7 @@ static void c_show_model(int argc, const char **argv) {
     const int m = content_find_model(&g.c, argv[1]);
     if (m < 0 || count == COUNT(shown)) { console_print("show.model <model> [x y z] [degrees], relative to the player"); return; }
     NUMBER(x, 2, 0); NUMBER(y, 3, 0); NUMBER(z, 4, -4); NUMBER(deg, 5, 0);
-    vec3 at = v3_add(me()->body.pos, v3(x, 0, z)); at.y = terrain_height(g.s->ground, at.x, at.z) + y;
+    vec3 at = v3_add(me()->body.pos, v3(x, 0, z)); at.y = terrain_floor(g.s->ground, at) + y;
     shown[count++] = vis_create_content(m, at, deg * PI_F / 180, 1, 0x80ffffffu);
 }
 
@@ -382,6 +399,7 @@ void commands_init(void) {
     cmd_register("ai.freeze", "[0|1]", "creatures stand still", C, c_no_ai, 0);
     cmd_register("weather.freeze", "[0|1]", "weather stays as it is", C, c_no_weather, 0);
     cmd_register("tp", "[place | x z [y]]", "travel, lists the places without arguments", C, c_tp, 0);
+    cmd_register("cave", "[number [out side up turn pitch]]", "to a cave: metres in front of its mouth (less than 0: inside), to the side and above its floor, looking at it and turned by degrees; lists them without arguments", C, c_cave, 0);
     cmd_register("time", "[hour]", "forward to an hour of the day", C, c_time, 0);
     cmd_register("weather", "[kind] [seconds]", "change the weather", C, c_weather, weather_list);
     cmd_register("season", "[name]", "forward to a season", C, c_season, season_list);

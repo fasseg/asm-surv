@@ -37,6 +37,9 @@ void terrain_finish(terrain *t);                           /* flattening for roa
 /* Each cell is two triangles split along the (x+1,z)-(x,z+1) diagonal. The renderer uses the same split. */
 float terrain_height(const terrain *t, float x, float z);
 vec3 terrain_normal(const terrain *t, float x, float z);
+/* The ground a thing at pos stands on, falls to or is stuck in. terrain_height wherever there is no cave: in a cave's
+ * air it is the cave's floor, under that floor too, and in the rock beside or above a cave it is the surface again. */
+float terrain_floor(const terrain *t, vec3 pos);
 biome terrain_biome(const terrain *t, float x, float z);
 ground terrain_ground(const terrain *t, float x, float z); /* heaviest layer */
 

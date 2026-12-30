@@ -510,7 +510,7 @@ static void drop_move(sim *s, drop *d) {
     } else {
         d->pos = v3_mad(d->pos, dir, step);
     }
-    const float floor_y = terrain_height(s->ground, d->pos.x, d->pos.z) + 0.05f;
+    const float floor_y = terrain_floor(s->ground, d->pos) + 0.05f;
     if (d->pos.y < floor_y) { d->pos.y = floor_y; d->vel = v3(0, 0, 0); }
 }
 

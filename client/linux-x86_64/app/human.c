@@ -503,7 +503,7 @@ static void bedside(human *h, const human_state *st, xform lain, const pak_clip 
     }
     /* The clips stand him beside the bed on its own level. On a slope the ground there is higher or lower */
     ray_hit hit;
-    float under = terrain_height(s->ground, h->edge.p.x, h->edge.p.z);
+    float under = terrain_floor(s->ground, v3_add(h->edge.p, v3(0, 0.9f, 0)));
     if (phys_raycast(s->phys, v3_add(h->edge.p, v3(0, 0.9f, 0)), v3(0, -1, 0), 1.5f, BODY_SOLID, q->body, &hit)) under = maxf(under, h->edge.p.y + 0.9f - hit.t);
     h->drop = h->bed ? clampf(h->edge.p.y - under, -0.6f, 0.8f) : 0;
 }

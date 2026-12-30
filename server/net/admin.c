@@ -95,7 +95,7 @@ int admin_run(sim *s, u32 who, const char *text, char *reply, size_t size, sim_c
         const int count = clampi((int)n[0], 1, 60);
         for (int i = 0; i < count; i++) {
             vec3 at = v3_mad(p->body.pos, look_dir(p->yaw + ((float)i - (float)count * 0.5f) * 0.15f, 0), 8);
-            at.y = terrain_height(s->ground, at.x, at.z);
+            at.y = terrain_floor(s->ground, at);
             if (creature_spawn(s, def, at, n[1] > 0) < 0) return SAY("too many creatures");
         }
         return SAY("%d %s", count, c->creatures[def].id);

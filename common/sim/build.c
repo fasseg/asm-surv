@@ -138,7 +138,7 @@ static float carry(const piece_def *a, float stability, const piece_def *b, int 
 static int stands_on_ground(const sim *s, const piece_def *d, vec3 pos) {
     if (d->shape == SHAPE_FOUNDATION) return 1;
     if (d->shape == SHAPE_DOOR || (d->shape != SHAPE_PROP && d->needs_support)) return 0;
-    return fabsf(pos.y - terrain_height(s->ground, pos.x, pos.z)) < 0.35f;
+    return fabsf(pos.y - terrain_floor(s->ground, pos)) < 0.35f;
 }
 /* Props may also stand on or hang from ruins. */
 static int touches_ruin(const sim *s, const piece_def *d, vec3 pos) {
@@ -380,7 +380,7 @@ static const char *placement_problem(const sim *s, u32 who, const part *p, float
     const piece_def *d = p->d;
     *stability = 0;
     if (!isfinite(p->pos.x + p->pos.y + p->pos.z + p->yaw) || fabsf(p->pos.x) > WORLD_HALF - 8 || fabsf(p->pos.z) > WORLD_HALF - 8 || fabsf(p->pos.y) > 2000) return "Outside the region";
-    const float land = terrain_height(s->ground, p->pos.x, p->pos.z);
+    const float land = terrain_floor(s->ground, p->pos);
     if (is_plate(d)) {
         float lo, hi;
         ground_range(s, p, &lo, &hi);

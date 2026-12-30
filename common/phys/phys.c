@@ -1,5 +1,6 @@
 /* Broadphase grid, queries and the character controller. */
 #include "phys/phys.h"
+#include "world/caves.h"
 #include <stdlib.h>
 
 /* Grids of growing cell size. A body goes into the finest one whose cells are at least as big as the body, so it
@@ -192,6 +193,28 @@ static float terrain_ray(const phys *p, vec3 o, vec3 d, float max_t, vec3 *norma
     return -1;
 }
 
+/* The same with caves: where the surface runs through a cave's air there is none, and a ray that starts in a cave
+ * goes on to where the air ends. Without a cave near the hit this is terrain_ray to the bit. */
+static float ground_ray(const phys *p, vec3 o, vec3 d, float max_t, vec3 *normal) {
+    float t = terrain_ray(p, o, d, max_t, normal);
+    if (!p->t->cave_count) return t;
+    /* From under the ground terrain_ray may get out into the open unseen: nothing started there before */
+    if (t != 0 && cave_in(p->t, o) >= 0 && o.y < terrain_height(p->t, o.x, o.z)) t = 0;
+    if (t < 0) return t;
+    for (int pass = 0; pass < 8; pass++) {
+        vec3 side;
+        const float out = cave_through(p->t, o, d, t, max_t, &side);
+        if (out <= t) return t;                        /* rock */
+        if (out >= max_t) return -1;
+        const vec3 at = v3_mad(o, d, out);
+        if (at.y < terrain_height(p->t, at.x, at.z)) { *normal = side; return out; }   /* a wall of the cave */
+        const float more = terrain_ray(p, at, d, max_t - out, normal);
+        if (more < 0) return -1;
+        t = out + more;
+    }
+    return t;
+}
+
 typedef struct ray { vec3 o, d; float inv[3]; } ray;
 static inline int hits_bounds(const ray *r, const bounds *e, float max_t) {
     float t0 = 0, t1 = max_t;
@@ -223,7 +246,7 @@ static void body_ray(const phys *p, const ray *r, u32 id, ray_hit *best) {
 int phys_raycast(const phys *p, vec3 origin, vec3 dir, float max_t, u32 kinds, u32 ignore_body, ray_hit *out) {
     ray_hit best = { .t = max_t, .body = PHYS_NONE, .owner = PHYS_NONE, .kind = BODY_NONE };
     if (kinds & BODY_BIT(BODY_TERRAIN)) {
-        const float t = terrain_ray(p, origin, dir, max_t, &best.normal);
+        const float t = ground_ray(p, origin, dir, max_t, &best.normal);
         if (t >= 0) best.t = t, best.kind = BODY_TERRAIN;
     }
     if (kinds & ~BODY_BIT(BODY_TERRAIN) && p->used) {
@@ -351,7 +374,10 @@ static int push_out(const mover *m, float *x, float *z, float feet, float step, 
 typedef struct footing { float ground, ceiling; vec3 normal; u32 body; int steep; } footing;
 static footing look_down(const mover *m, float x, float z, float feet, float step) {
     const float wx = m->origin.x + x, wz = m->origin.z + z;
-    footing f = { terrain_height(m->p->t, wx, wz) - m->origin.y, 1e9f, terrain_normal(m->p->t, wx, wz), PHYS_NONE, 0 };
+    const terrain *t = m->p->t;
+    /* In a cave the ground is its floor, and level */
+    const float surface = terrain_height(t, wx, wz), land = t->cave_count ? cave_floor(t, v3(wx, m->origin.y + feet, wz), surface) : surface;
+    footing f = { land - m->origin.y, 1e9f, land == surface ? terrain_normal(t, wx, wz) : v3(0, 1, 0), PHYS_NONE, 0 };
     f.steep = f.normal.y < WALK_NORMAL;
     for (int i = 0; i < m->n; i++) {
         const obb *o = m->v + i;
@@ -454,5 +480,5 @@ void phys_capsule_move(const phys *p, capsule_state *c, float radius, float heig
     /* In the crease between two steep walls nothing slides any more. */
     if (!c->grounded && c->ground_normal.y < WALK_NORMAL && v3_len(pos) < 0.0005f) { c->grounded = 1; vel = v3(0, 0, 0); }
     c->pos = v3_add(origin, pos); c->vel = vel;
-    c->pos.y = maxf(c->pos.y, terrain_height(p->t, c->pos.x, c->pos.z));
+    c->pos.y = maxf(c->pos.y, terrain_floor(p->t, c->pos));
 }

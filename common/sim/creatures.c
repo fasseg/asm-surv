@@ -3,6 +3,7 @@
  * With many players a creature is busy with one of them at a time (creature.target), wildlife gathers around groups of
  * players rather than around each of them, and a raid is a matter between one base and whoever built it. */
 #include "sim/sim.h"
+#include "world/caves.h"
 
 /* A game of one's own has room for MAX_LIVE creatures, MAX_AMBIENT of them wildlife, and MAX_CORPSES bodies. A server has
  * the _ONLINE numbers for everybody together, and each area with people its share of the wildlife: raids find room. */
@@ -57,6 +58,8 @@ static int is_heavy_drone(const sim *s, const creature *c) { return alive(c) && 
 static float flat_dist(vec3 a, vec3 b) { const float x = a.x - b.x, z = a.z - b.z; return sqrtf(x * x + z * z); }
 static float yaw_to(vec3 from, vec3 to) { return atan2f(from.x - to.x, from.z - to.z); }
 static vec3 ground_at(const sim *s, float x, float z) { return v3(x, terrain_height(s->ground, x, z), z); }
+/* The same for one who is at height y: in a cave its floor */
+static vec3 floor_at(const sim *s, float x, float y, float z) { return v3(x, terrain_floor(s->ground, v3(x, y, z)), z); }
 static vec3 chest_of(const player *p) { return v3_add(p->body.pos, v3(0, p->crouching ? 0.7f : 1.2f, 0)); }
 /* What kills a newcomer in seconds has a from_day. Before that day it is met only in its own regions, well away from where
  * everybody begins. The day is that of whoever would meet it: on a server that has run for weeks newcomers get their first days too */
@@ -703,12 +706,16 @@ static int nav_path(const sim *s, const creature *c, vec3 to, float water, vec3 
     u16 best = start;
     float best_left = n.f[start];
     int arrived = 0;
+    /* Into a cave or out of one: on the hill over the one it is after it has not arrived, and is no nearer either */
+    const int deep = s->ground->cave_count && (cave_in(s->ground, v3_add(to, v3(0, 0.5f, 0))) >= 0 || cave_in(s->ground, v3_add(at, v3(0, 0.5f, 0))) >= 0);
+    if (deep) best_left += fabsf(to.y - at.y);
     for (int spent = 0; n.heap_n && spent < NAV_BUDGET && !arrived; spent++) {
         const u16 cell = heap_pop(&n);
         if (n.state[cell] == 2) continue;
         n.state[cell] = 2;
         const int cx = cell % NAV_N, cz = cell / NAV_N;
-        const float left = hypotf((float)cx - gx, (float)cz - gz);
+        float left = hypotf((float)cx - gx, (float)cz - gz);
+        if (deep) left += maxf(fabsf(n.y[cell] - to.y) - 1, 0) * 3;
         if (left < best_left - 0.01f) { best_left = left; best = cell; }
         if (left < 1.1f) { arrived = 1; best = cell; break; }
         for (int k = 0; k < 8; k++) {
@@ -782,7 +789,7 @@ static void steer(const sim *s, creature *c, u32 index, const tick_ctx *t) {
     for (size_t k = 0; k < COUNT(turns); k++) {
         const float yaw = base + turns[k] * side;
         const vec3 dir = look_dir(yaw, 0), ahead = v3_mad(at, dir, look);
-        const float land = terrain_height(s->ground, ahead.x, ahead.z);
+        const float land = terrain_floor(s->ground, v3(ahead.x, at.y, ahead.z));
         if (!d->flying && (land < t->water - 1 || land - at.y > look * 1.4f)) continue;
         if (!walk_clear(s, at, v3(ahead.x, d->flying ? at.y : maxf(land, at.y), ahead.z), d->radius * 0.8f)) continue;
         c->target_yaw = yaw;
@@ -924,7 +931,7 @@ static void land_blow(sim *s, u32 i) {
 static vec3 around(sim *s, vec3 center, float lo, float hi) {
     const float a = rng_range(&s->rng, 0, 2 * PI_F), r = rng_range(&s->rng, lo, hi);
     const vec3 p = v3(clampf(center.x + r * cosf(a), -WORLD_HALF + 10, WORLD_HALF - 10), 0, clampf(center.z + r * sinf(a), -WORLD_HALF + 10, WORLD_HALF - 10));
-    return ground_at(s, p.x, p.z);
+    return floor_at(s, p.x, center.y, p.z);
 }
 
 static void idle_about(sim *s, creature *c, float radius) {
@@ -1039,7 +1046,7 @@ static int find_cover(sim *s, const creature *c, const creature_def *d, const ti
     const float turn = rng_range(&s->rng, 0, 0.5f);
     for (int k = 0; k < 14; k++) {
         const float a = turn + (float)k * 2 * PI_F / 14, r = 4 + 3.2f * (float)(k % 3);
-        vec3 p = ground_at(s, c->body.pos.x + r * cosf(a), c->body.pos.z + r * sinf(a));
+        vec3 p = floor_at(s, c->body.pos.x + r * cosf(a), c->body.pos.y, c->body.pos.z + r * sinf(a));
         if (fabsf(p.y - c->body.pos.y) > 3 || flat_dist(p, w->player) < 6) continue;
         if (line_clear(s, v3_add(p, v3(0, d->height * 0.7f, 0)), eye, BODY_SOLID)) continue;
         const float score = r + (walk_clear(s, c->body.pos, p, d->radius) ? 0 : 8);
@@ -1461,7 +1468,7 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
     c->body.vel.x = lerpf(c->body.vel.x, dir.x * speed, grip);
     c->body.vel.z = lerpf(c->body.vel.z, dir.z * speed, grip);
     if (d->flying) {
-        const float land = maxf(terrain_height(s->ground, c->body.pos.x, c->body.pos.z), t->water);
+        const float land = maxf(terrain_floor(s->ground, c->body.pos), t->water);
         float height = (c->mode == CM_ATTACK || c->mode == CM_CHASE) && is_scout(s, d) ? 2.1f : c->mode == CM_ATTACK || c->mode == CM_CHASE || c->mode == CM_RAID ? 4.5f : 7;
         if (c->body.touching_wall) height += 6;                 /* up and over */
         const float bob = 0.3f * sinf((float)(s->tick % 377) * 0.01667f + (float)c->group);
@@ -1476,7 +1483,7 @@ static void move(sim *s, creature *c, const creature_def *d, float dt, const tic
     /* Never lost under the ground or over the edge */
     c->body.pos.x = clampf(c->body.pos.x, -WORLD_HALF + 2, WORLD_HALF - 2);
     c->body.pos.z = clampf(c->body.pos.z, -WORLD_HALF + 2, WORLD_HALF - 2);
-    const float floor_y = terrain_height(s->ground, c->body.pos.x, c->body.pos.z);
+    const float floor_y = terrain_floor(s->ground, c->body.pos);
     if (c->body.pos.y < floor_y - 1) { c->body.pos.y = floor_y; c->body.vel.y = 0; }
 
     if ((c->anim == ANIM_ATTACK && c->anim_time < minf(0.8f, 1 / d->attack_rate)) || (c->anim == ANIM_HIT && c->stun > 0)) return;

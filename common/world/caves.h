@@ -16,3 +16,28 @@ typedef struct cave_shape {
 } cave_shape;
 extern const cave_shape cave_shapes[];
 extern const int cave_shape_count;
+
+/* ---- where they lie in the world (caves.c) ---- */
+/* Under the ground's surface there is rock, but for the air of caves: their volumes, CAVE_GROW wider to the sides, the back
+ * and the top, half a wall. Where the surface itself runs through that air there is no ground: the mouth. Rays, bodies and
+ * the picture all go by this one rule. */
+#define CAVE_GROW 0.3f
+enum { CAVE_REACH = 48,                /* no air of a cave is further from the middle of its mouth, seen from above */
+       CAVE_TEST = 255 };              /* cave.shape of the one below */
+const cave_shape *cave_shape_of(const cave *c);
+vec3 cave_model_pos(const cave *c);    /* where its model stands, turned like the cave */
+/* A volume as it lies in the world. Inside: |cos dx - sin dz| < half.x, |dy| < half.y, |sin dx + cos dz| < half.z, d from the centre */
+typedef struct cave_box { vec3 center; float sin; vec3 half; float cos; } cave_box;
+int caves_air(const terrain *t, vec3 from, float range, cave_box *out, int max);   /* of every cave whose mouth is within range */
+int cave_in(const terrain *t, vec3 pos);                                           /* the cave in whose air pos lies, -1: none */
+/* surface: terrain_height there. See terrain_floor, which is this for whoever has no height yet */
+float cave_floor(const terrain *t, vec3 pos, float surface);
+/* A ray from o along d has met the surface at `at`, or starts below it with at 0. Gives `at` back if that is rock, else
+ * where the ray leaves the air again, with the normal of the side it leaves through; max_t if it does not that soon. */
+float cave_through(const terrain *t, vec3 o, vec3 d, float at, float max_t, vec3 *normal);
+
+/* A cave to try things on until the real shapes are there: the bunker's shell let into a hillside, its door the mouth.
+ * cave_test_add puts one with its mouth at x, z looking along yaw and levels the ground in front; -1 if there is no room.
+ * cave_test_site finds a hillside of about 30 degrees for it, the nearest to the start. Not for worlds that are played. */
+int cave_test_add(terrain *t, float x, float z, float yaw);
+int cave_test_site(const terrain *t, vec3 *pos, float *yaw);

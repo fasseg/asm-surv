@@ -380,7 +380,7 @@ int sim_player_return(sim *s, u32 who) {
     for (int i = 0; i < 400; i++) {
         const float r = 0.5f * sqrtf((float)i), a = (float)i * 2.399963f;
         vec3 at = v3(left.x + r * cosf(a), left.y, left.z + r * sinf(a));
-        at.y = maxf(at.y, terrain_height(s->ground, at.x, at.z));
+        at.y = maxf(at.y, terrain_floor(s->ground, at));
         u32 body[1];
         if (phys_sphere(s->phys, v3_add(at, v3(0, 1, 0)), 0.7f, BODY_SOLID & ~BODY_BIT(BODY_TERRAIN), body, 1)) continue;
         int taken = 0;

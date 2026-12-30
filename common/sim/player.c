@@ -100,7 +100,7 @@ static void move(sim *s, u32 who, const sim_input *in) {
     phys_capsule_move(s->phys, b, RADIUS, p->crouching ? 1.2f : 1.8f, 0.45f, SIM_DT, BODY_SOLID, PHYS_NONE);
     b->pos.x = clampf(b->pos.x, -WORLD_HALF + 4, WORLD_HALF - 4);
     b->pos.z = clampf(b->pos.z, -WORLD_HALF + 4, WORLD_HALF - 4);
-    const float floor_y = terrain_height(s->ground, b->pos.x, b->pos.z);
+    const float floor_y = terrain_floor(s->ground, b->pos);
     if (b->pos.y < floor_y - 0.5f) { b->pos.y = floor_y; b->vel.y = 0; b->grounded = 1; }
 
     if (b->grounded) {
@@ -179,7 +179,7 @@ static int lying(const sim *s, u32 index, int i, vec3 *at, float *r) {
     const int n = 1 + (int)ceilf((to - from) / *r);
     *at = v3_add(c->body.pos, yaw_rotate(v3(0, 0, lerpf(from, to, (float)i / (float)(n - 1))), c->yaw));
     /* Along a slope, but flat on a floor */
-    if (fabsf(terrain_height(s->ground, c->body.pos.x, c->body.pos.z) - at->y) < 0.3f) at->y = clampf(terrain_height(s->ground, at->x, at->z), at->y - 1.5f, at->y + 1.5f);
+    if (fabsf(terrain_floor(s->ground, c->body.pos) - at->y) < 0.3f) at->y = clampf(terrain_floor(s->ground, *at), at->y - 1.5f, at->y + 1.5f);
     at->y += 0.12f;
     return n;
 }
