@@ -1,4 +1,5 @@
 #include "ui/online.h"
+#include "world/caves.h"
 #include "ui/crew.h"
 #include "ui/screens.h"
 #include <stdio.h>
@@ -835,6 +836,11 @@ static void hud_all(sim *s) {
         const float dx = q->pos.x - p.x, dz = q->pos.z - p.z;
         place_seen[i] = maxf(0, place_seen[i] - ui.dt);
         if (dx * dx + dz * dz < q->radius * q->radius) { if (place_seen[i] <= 0) show_banner(poi_name((world_map)s->ground->map, (poi_kind)q->kind), biome_names[q->biome]); place_seen[i] = 300; }
+    }
+    if (s->ground->cave_count) {                                 /* and when one steps into a cave */
+        static float told;
+        told = maxf(0, told - ui.dt);
+        if (cave_in(s->ground, v3_add(p, v3(0, 1, 0))) >= 0) { if (told <= 0) show_banner("Cave", biome_names[terrain_biome(s->ground, p.x, p.z)]); told = 300; }
     }
     banner_t = maxf(0, banner_t - ui.dt);
     if (banner_t > 0 && !covered) {

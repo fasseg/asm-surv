@@ -31,6 +31,18 @@ void map_draw(sim *s, rect r) {
         }
         if (i == 1) { const float lw = ui_width(poi_name((world_map)g.s->ground->map, (poi_kind)p->kind), 15); ui_box((rect){ x - lw / 2 - 6, y + 9, lw + 12, 20 }, RGBA(0, 0, 0, 225), 3); ui_text(x, y + 9, 15, k, CENTER, poi_name((world_map)g.s->ground->map, (poi_kind)p->kind)); }
     }
+    for (int i = 0; i < s->ground->cave_count; i++) {            /* the caves one has been in */
+        if (!(me()->caves_seen >> i & 1)) continue;
+        const vec3 at = s->ground->caves[i].pos;
+        const float x = MX(at.x), y = MY(at.z);
+        ui_box((rect){ x - 5, y - 5, 10, 10 }, RGBA(0, 0, 0, 190), 5);
+        ui_box((rect){ x - 3, y - 3, 6, 6 }, C_DIM, 3);
+        if (ui_hover((rect){ x - 12, y - 12, 24, 24 })) {
+            char t[128];
+            snprintf(t, sizeof t, "%s\n%.0f m away", biome_names[terrain_biome(s->ground, at.x, at.z)], (double)v3_dist(at, me()->body.pos));
+            ui_tooltip("Cave", C_TEXT, t);
+        }
+    }
     online_map(x0, y0, size);
     const float px = MX(me()->body.pos.x), py = MY(me()->body.pos.z);
     const float hx = -sinf(g.yaw), hy = -cosf(g.yaw);

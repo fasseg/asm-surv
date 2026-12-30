@@ -125,10 +125,10 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
         if (!seen->any || skill_step(skill[i]) != seen->skill[i]) { parts |= OWN_SKILL; next->skill[i] = skill_step(skill[i]); }
     }
 
-    own_misc misc = { .bed_piece = p->bed_piece, .open_container = p->open_container, .open_device = p->open_device, .cheats = p->cheats, .stats = p->stats };
+    own_misc misc = { .bed_piece = p->bed_piece, .open_container = p->open_container, .open_device = p->open_device, .caves_seen = p->caves_seen, .cheats = p->cheats, .stats = p->stats };
     misc.stats.distance = floorf(misc.stats.distance / 10) * 10;        /* walking alone is no news */
     const own_misc *const m0 = &seen->misc;
-    if (!seen->any || misc.bed_piece != m0->bed_piece || misc.open_container != m0->open_container || misc.open_device != m0->open_device
+    if (!seen->any || misc.bed_piece != m0->bed_piece || misc.open_container != m0->open_container || misc.open_device != m0->open_device || misc.caves_seen != m0->caves_seen
         || misc.cheats.god != m0->cheats.god || misc.cheats.noclip != m0->cheats.noclip || misc.cheats.build_free != m0->cheats.build_free || misc.cheats.craft_free != m0->cheats.craft_free
         || misc.stats.kills != m0->stats.kills || misc.stats.crafted != m0->stats.crafted || misc.stats.built != m0->stats.built || misc.stats.harvested != m0->stats.harvested
         || misc.stats.deaths != m0->stats.deaths || misc.stats.raids_survived != m0->stats.raids_survived || misc.stats.distance != m0->stats.distance) { parts |= OWN_MISC; next->misc = misc; }

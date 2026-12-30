@@ -478,6 +478,7 @@ static u64 hash_player(const player *p, u64 h) {
     h = hash_stacks(p->worn, WEAR_COUNT, h);
     MIX(p->hotbar); MIX(p->crouching); MIX(p->swing); MIX(p->reload); MIX(p->draw); MIX(p->recoil_pitch); MIX(p->recoil_yaw);
     MIX(p->skill); MIX(p->spawn); MIX(p->bed_piece); MIX(p->fall_speed);
+    if (p->caves_seen) MIX(p->caves_seen);              /* none: the digest every older game had */
     for (int i = 0; i < QUEUE_LEN && p->craft[i].count; i++) {
         MIX(p->craft[i].recipe); MIX(p->craft[i].count); MIX(p->craft[i].progress);
         h = hash_stacks(p->craft[i].inputs, 6, h);

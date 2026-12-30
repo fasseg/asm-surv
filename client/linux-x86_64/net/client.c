@@ -588,7 +588,7 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_SKILL) memcpy(p->skill, m.skill, sizeof p->skill);
     if (parts & OWN_MISC) {
         const u32 was = p->open_device;
-        p->bed_piece = m.misc.bed_piece; p->open_container = m.misc.open_container; p->open_device = m.misc.open_device; p->stats = m.misc.stats;
+        p->bed_piece = m.misc.bed_piece; p->open_container = m.misc.open_container; p->open_device = m.misc.open_device; p->stats = m.misc.stats; p->caves_seen = m.misc.caves_seen;
         if (was != p->open_device && was < MAX_DEVICES) device_outside(cl, was);
         /* god stays on here whatever the server allows: what hurts is the server's to say */
         p->cheats.noclip = m.misc.cheats.noclip; p->cheats.build_free = m.misc.cheats.build_free; p->cheats.craft_free = m.misc.cheats.craft_free;

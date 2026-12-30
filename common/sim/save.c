@@ -223,6 +223,7 @@ static void xfer_person(io *f, sim *s, u32 *index) {
     xfer_whole_player(f, p);
     X(p->leaving); below(f, p->leaving, 2); X(p->vanish_at); X(p->fight_until); X(p->since); X(p->unstuck_at); position(f, &p->unstuck_pos); F(p->unstuck_health);
     if (f->version >= 4) xfer_show(f, p);
+    if (f->writing || f->at < f->size) X(p->caves_seen);         /* new with version 6: files of before end here, and know no caves */
 }
 
 static void xfer_crew(io *f, crew *c) {
@@ -423,7 +424,7 @@ static void read_nodes(io *f, sim *s) {
     }
     if (lost) log_msg("save: %d changed trees and rocks are not in this world any more", lost);
     /* Files from before the woods were trees end here: they knew the nodes in front of those */
-    u32 known = (u32)(w->node_count - w->wood_count);
+    u32 known = (u32)(w->node_count - w->wood_count - w->cave_nodes);
     if (f->version >= 4 && f->at < f->size) { X(known); below(f, known, MAX_NODES + 1); }
     s->nodes_known = mini((int)known, w->node_count);
 }

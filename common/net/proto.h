@@ -154,7 +154,7 @@ enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what 
 typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
 typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
 typedef struct own_know { u8 known[MAX_RESEARCH], studied[MAX_ITEMS]; u32 insight; } own_know;
-typedef struct own_misc { u32 bed_piece, open_container, open_device; player_cheats cheats; sim_stats stats; } own_misc;
+typedef struct own_misc { u32 bed_piece, open_container, open_device, caves_seen; player_cheats cheats; sim_stats stats; } own_misc;
 /* Who one is among the people, and what of that is nobody else's business: who asked one into a crew, whose doors still
  * open after parting, how much one has built, when one may leave a trap. founder_seen: when the crew's founder was last here. */
 typedef struct own_person {

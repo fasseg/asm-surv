@@ -27,6 +27,7 @@ enum { BAG_SLOTS = 40, HOTBAR = 8, MAX_PIECES = 65536, MAX_DEVICES = 16384, MAX_
  * mine or fire does, and for somebody who is away. The rules are asked as for that person; credit goes to nobody. */
 #define BY_PERSON 0x10000u
 
+static_assert((int)MAX_CAVES <= 32, "player.caves_seen has a bit for each cave");
 typedef struct part_ref { u16 item; u8 material, quality; } part_ref;
 /* item == NONE16 or count == 0 means empty. Quality 0..100. Durability counts down from item_stats durability. */
 typedef struct item_stack {
@@ -94,6 +95,7 @@ typedef struct player {
     float skill[SKILL_COUNT];              /* 0..100 */
     vec3 spawn;
     u32 bed_piece;                         /* NONE32 without one */
+    u32 caves_seen;                        /* bit n: has been in cave n of the ground. Their map shows those */
     /* Hand crafting queue */
     struct { u16 recipe, count; item_stack inputs[6]; float progress; } craft[QUEUE_LEN];
     float carry_weight, carry_max;
