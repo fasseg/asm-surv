@@ -257,7 +257,7 @@ impl Grid {
         let ground = vec2(p.x, p.z);
         let (open, _) = d.plan(ground);
         let y = c.y as usize;
-                if c.y < FLOOR {
+        if c.y < FLOOR {
             // The sill stands on rock, should the ground fall away in front of it. It runs back into the slope at the sides
             let beside = p.x.abs() - d.mouth[0];
             let front = STEP - 0.12 * (1.0 + chance(vec2(p.x, 0.0), 0.7, d.seed)) - 0.45 * (beside - 0.1).max(0.0) * (1.0 + 0.5 * chance(vec2(p.x, 3.0), 1.1, d.seed + 8));
