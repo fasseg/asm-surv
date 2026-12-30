@@ -244,3 +244,47 @@ u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *se
     if (parts & OWN_PIPES) proto_own_pipes_x(&b, &pipes);
     return b.bad ? 0 : (u32)bits_size(&b);
 }
+
+/* What a slot takes on the wire at most, in bits (proto_stack_x), and a chest beside its slots */
+static u32 stack_bits(const item_stack *st) { u32 n = 112; for (int i = 0; i < STACK_PARTS; i++) if (st->parts[i].item != NONE16) n += 26; return stack_empty(st) ? 1 : n; }
+enum { CHEST_BITS = 56 };
+u32 own_stock_make(const sim *s, u32 who, const stock_told *seen, stock_told *next, u8 *buf, u32 cap, int *more) {
+    static own_stock m;
+    static const item_stack nothing = EMPTY_STACK;
+    u16 near[STOCK_CHESTS];
+    const int count = stock_chests(s, who, s->players[who].body.pos, near);
+    int news = count != seen->count;             /* in which order they come is no news: the client knows where it stands */
+    u32 type = PM_OWN, parts = OWN_STOCK, bits = 64 + (u32)count * CHEST_BITS;
+    m.count = 0;
+    *more = 0;
+    for (int i = 0; i < count; i++) {
+        const container *const k = &s->containers[near[i]];
+        int was = 0;
+        while (was < seen->count && seen->box[was] != near[i]) was++;
+        const int known = was < seen->count;
+        int slots = mini(k->slots, CONTAINER_SLOTS);
+        u32 mask = 0, cost = 0;
+        for (int q = 0; q < slots; q++) {
+            if (same_stack(&k->slot[q], known ? &seen->slot[was][q] : &nothing)) continue;
+            mask |= 1u << q; cost += stack_bits(&k->slot[q]);
+        }
+        if (bits + cost > cap * 8) {             /* the next message has room: until then it is as it was, or not there */
+            *more = 1;
+            if (!known) continue;
+            mask = 0; cost = 0; slots = seen->slots[was];
+        }
+        bits += cost;
+        news |= mask || !known || slots != seen->slots[was];
+        const u32 at = m.count++;
+        m.at[at].box = near[i]; m.at[at].slots = (u8)slots; m.at[at].mask = mask;
+        for (int q = 0; q < slots; q++) if (mask >> q & 1) m.slot[at][q] = k->slot[q];
+    }
+    if (!news) return 0;
+    *next = *seen;
+    proto_stock_apply(next, &m);
+    bitio b = bits_writer(buf, cap);
+    bits_uint(&b, &type, 0, 255);
+    bits_uint(&b, &parts, 1, OWN_ALL);
+    proto_own_stock_x(&b, &m, s->c);
+    return b.bad ? 0 : (u32)bits_size(&b);
+}

@@ -251,6 +251,8 @@ static void test_own(void) {
     S->containers[k].slot[3] = stack_make(&C, plank, 37, 77);
     online_run(&O, SIM_HZ);
     CHECK(wa->containers[k].used && wb->containers[k].used && wa->containers[k].slots == S->containers[k].slots && stack_empty(&wa->containers[k].slot[3]) && stack_empty(&wb->containers[k].slot[3]), "a shut chest");
+    /* ... but for her whose chest it is, who draws on it from where she stands: kept apart from the containers */
+    CHECK(wa->stock_told->count == 1 && wa->stock_told->box[0] == k && wa->stock_told->slot[0][3].item == plank && wa->stock_told->slot[0][3].count == 37 && wa->stock_told->slot[0][3].quality == 77 && !wb->stock_told->count, "what the chests hold: hers to know, not his");
     /* She opens it: she sees it, he does not */
     use(A, pa, chest);
     CHECK(ada->open_container == k || ada->open_device == S->pieces[chest].device, "the chest is open on the server");
@@ -270,6 +272,7 @@ static void test_own(void) {
     S->containers[k].slot[6] = stack_make(&C, torch, 2, 50);
     online_run(&O, SIM_HZ);
     CHECK(ada->open_container == NONE32 && wa->players[pa].open_container == NONE32 && wa->players[pa].open_device == NONE32 && stack_empty(&wa->containers[k].slot[6]), "shut again");
+    CHECK(wa->stock_told->count == 1 && wa->stock_told->slot[0][6].count == 2 && !wb->stock_told->count, "her stock goes on");
     /* What she built is hers and her crew's. He walks over, and his own copy of the rules says no before the server must:
      * whose it is and how it is locked came with the piece, who she is with the people */
     put_player(S, pb, ada->body.pos.x + 1, ada->body.pos.z);
@@ -286,6 +289,7 @@ static void test_own(void) {
     CHECK(S->pieces[chest].lock == LOCK_ALL && wb->pieces[chest].lock == LOCK_ALL && sim_may(wb, pb, chest, RIGHT_USE) && !sim_may(wb, pb, chest, RIGHT_LOCK), "open to all, the lock still hers");
     use(B, pb, chest);
     CHECK(wb->containers[k].slot[6].item == torch && wb->containers[k].slot[6].count == 2 && !online_differs(S, wb, pb, 5), "his turn at the chest");
+    CHECK(!wb->stock_told->count, "open to him, but not his to draw on");
     send(B, (sim_cmd){ .kind = CMD_CLOSE, .slots = NO_SLOTS });
 
     /* Crafting by hand: the queue shows, then the planks */
@@ -356,6 +360,85 @@ static void test_own(void) {
     }
     online_run(&O, 30);
     CHECK(!online_differs(S, wa, pa, 5) && !online_differs(S, wb, pb, 5), "both copies at the end");
+    stop();
+}
+
+/* --- the chests around: what a client is told of them, and what it makes of it --- */
+static int log_stock(const sim *w, u32 who, int item) { static stock_list k; stock_open(w, who, &k); return stock_count(&k, item); }
+
+static void test_chests(float loss) {
+    start(60, loss, (server_config){ 0 });
+    sim *const wa = O.world[A], *const wb = O.world[B];
+    player *const ada = &S->players[pa], *const bob = &S->players[pb];
+    const int log = item_of("log"), plank = item_of("plank");
+    const int wait = loss > 0 ? 3 * SIM_HZ : 40;
+    ada->cheats.build_free = 1;
+    enum { MANY = 5 };
+    u32 chest[MANY], k[MANY];
+    for (int i = 0; i < MANY; i++) {
+        chest[i] = built_by(A, pa, i ? "chest_wood" : "locker", v3_add(ada->body.pos, v3(1.1f * (float)i - 2, 0.1f, -3)));
+        CHECK(chest[i] != NONE32, "chest %d", i);
+        if (chest[i] == NONE32) { stop(); return; }
+        k[i] = S->devices[S->pieces[chest[i]].device].container;
+    }
+    ada->cheats.build_free = 0;
+    /* Full to the brim, in one tick: more than one message holds */
+    long all = 0;
+    for (int i = 0; i < MANY; i++) for (int q = 0; q < S->containers[k[i]].slots; q++) { S->containers[k[i]].slot[q] = stack_make(&C, q % 2 ? log : plank, 1 + q, 20 + q); S->containers[k[i]].slot[q].charge = (u16)(q % 3 ? 0 : 7); all += q % 2 ? 1 + q : 0; }
+    /* and one thing in it that is found again on the wire */
+    item_stack mark = stack_make(&C, plank, 9, 61);
+    mark.durability = 51234; mark.charge = 43210;
+    S->containers[k[0]].slot[8] = mark;
+    u8 wire[32];
+    bitio w = bits_writer(wire, sizeof wire);
+    memset(wire, 0, sizeof wire);
+    proto_stack_x(&w, &mark, 0);
+    tapes_clear();
+    online_run(&O, wait);
+    CHECK(log_stock(S, pa, log) == all && log_stock(wa, pa, log) == all && !log_stock(wb, pb, log), "%ld logs: %d on the server, %d at hers, %d at his", all, log_stock(S, pa, log), log_stock(wa, pa, log), log_stock(wb, pb, log));
+    CHECK(!online_differs(S, wa, pa, 5) && tape_has(&g_tape[pa], wire, 8) && !tape_has(&g_tape[pb], wire, 8), "told to her, and to nobody else");
+    /* Nothing changes: nothing is told */
+    server_stats before, after;
+    server_get_stats(O.sv, &before);
+    online_run(&O, 3 * SIM_HZ);
+    server_get_stats(O.sv, &after);
+    CHECK(before.own_parts[12] > 1 && after.own_parts[12] == before.own_parts[12], "%llu messages, then %llu", (unsigned long long)before.own_parts[12], (unsigned long long)(after.own_parts[12] - before.own_parts[12]));
+
+    /* She makes planks and a wall with nothing in her bag and every chest shut */
+    for (int i = 0; i < BAG_SLOTS; i++) ada->bag[i] = EMPTY_STACK;
+    online_run(&O, wait);
+    const int saw = content_find_recipe(&C, "plank");
+    const char *why;
+    CHECK(recipe_can(wa, pa, saw, NONE32, 0, &why), "%s", why);
+    send(A, (sim_cmd){ .kind = CMD_CRAFT, .a = (u32)saw, .n = 3, .b = NONE32, .slots = NO_SLOTS });
+    online_run(&O, wait);
+    const int used = 3 * C.recipes[saw].inputs[0].count;
+    CHECK(ada->craft[0].count > 0 && log_stock(S, pa, log) == all - used && log_stock(wa, pa, log) == all - used, "%d of %ld logs left there, %d here", log_stock(S, pa, log), all, log_stock(wa, pa, log));
+    CHECK(!online_differs(S, wa, pa, 5), "after that");
+    /* The two become a crew: he is told. She makes one private: he forgets it. He walks off: he forgets the rest */
+    crew_up(S, &(driver){ 0 }, "Two", (const u32[]){ pa, pb }, 2);
+    online_run(&O, wait + 30);
+    CHECK(log_stock(wb, pb, log) == all - used && wb->stock_told->count == MANY && !online_differs(S, wb, pb, 5), "his as well: %d", log_stock(wb, pb, log));
+    S->pieces[chest[0]].lock = LOCK_PRIVATE;
+    online_run(&O, wait + 30);
+    CHECK(wb->stock_told->count == MANY - 1 && wa->stock_told->count == MANY && log_stock(wb, pb, log) == log_stock(S, pb, log) && log_stock(wb, pb, log) < log_stock(wa, pa, log), "private");
+    put_player(S, pb, bob->body.pos.x + 45, bob->body.pos.z);
+    online_run(&O, wait);
+    CHECK(!wb->stock_told->count && !log_stock(wb, pb, log), "out of reach");
+    put_player(S, pb, ada->body.pos.x + 3, ada->body.pos.z);
+    S->containers[k[1]].slot[1] = stack_make(&C, log, 40, 50);
+    online_run(&O, wait);
+    CHECK(wb->stock_told->count == MANY - 1 && log_stock(wb, pb, log) == log_stock(S, pb, log) && !online_differs(S, wb, pb, 5), "and back");
+    /* One is taken apart: its number may be another's in a moment */
+    piece_destroy(S, chest[1], NOBODY);
+    online_run(&O, wait);
+    CHECK(wa->stock_told->count == MANY - 1 && log_stock(wa, pa, log) == log_stock(S, pa, log), "one less");
+    /* She comes again: the same is told anew */
+    online_again(&O, A);
+    for (int i = 0; i < 20 * SIM_HZ && online_playing(&O) < 2; i++) online_step(&O);
+    online_run(&O, 2 * SIM_HZ);
+    CHECK(O.world[A]->stock_told->count == MANY - 1 && log_stock(O.world[A], pa, log) == log_stock(S, pa, log) && !online_differs(S, O.world[A], pa, 5), "told anew");
+    printf("  chests around at %.0f%% loss: hers and her crew's are known from afar, to nobody else; %.1f kB for a full base\n", (double)loss * 100, (double)before.own_bytes / 1000);
     stop();
 }
 
@@ -834,6 +917,8 @@ int main(void) {
     if (content_load(&C, "common/data")) { printf("%s\n", C.error); return 1; }
     test_copies();
     test_own();
+    test_chests(0);
+    test_chests(0.05f);
     test_hidden();
     test_secrets();
     test_corrections();

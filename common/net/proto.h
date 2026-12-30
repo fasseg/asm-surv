@@ -6,7 +6,7 @@
 #include "sim/sim.h"
 
 enum {
-    PROTO_VERSION = 6,
+    PROTO_VERSION = 7,
     PROTO_PORT = 24642,             /* UDP, unless the server's owner says otherwise */
     PROTO_NAME = 24,
     PROTO_CHAT = 200,               /* bytes of one line, with its end */
@@ -149,7 +149,7 @@ typedef struct proto_shots { u32 tick, all, count; net_shot shot[PROTO_SHOTS]; }
 
 /* --- what is one's own: PM_OWN is a row of sections, each present or not --- */
 enum { OWN_BAG = 1, OWN_CRAFT = 2, OWN_KNOW = 4, OWN_SKILL = 8, OWN_MISC = 16, OWN_BOX = 32, OWN_PANEL = 64, OWN_PERSON = 128, OWN_SHOW = 256, OWN_LEFT = 512, OWN_RAID = 1024,
-       OWN_PIPES = 2048, OWN_ALL = 4095, OWN_PARTS = 12 };
+       OWN_PIPES = 2048, OWN_STOCK = 4096, OWN_ALL = 8191, OWN_PARTS = 13 };
 enum { OWN_SLOTS = BAG_SLOTS + WEAR_COUNT };            /* bag first, then what is worn */
 typedef struct own_bag { u64 mask; item_stack slot[OWN_SLOTS]; } own_bag;                       /* the slots that changed */
 typedef struct own_craft { struct { u16 recipe, count; item_stack inputs[6]; float progress; } q[QUEUE_LEN]; } own_craft;
@@ -176,6 +176,10 @@ typedef struct own_raid { u32 count; struct { u32 base; u8 raid /* raid_state */
  * dev NONE32: one looks at no device on pipes */
 typedef struct own_pipes { u32 dev, made, used, stored, capacity, dirty; } own_pipes;
 typedef struct own_box { u32 index, slots, mask; item_stack slot[CONTAINER_SLOTS]; } own_box;   /* the open container, or the open device's */
+/* What lies in the chests one draws on from afar (sim/stock.c): those that count now, and of each the slots that changed. A
+ * chest that was not on the list before is told in full, one that is not on it any more is forgotten. A chest is on the
+ * list only once its contents are told, so a full base comes in several messages. Never a chest that does not count. */
+typedef struct own_stock { u32 count; struct { u16 box; u8 slots; u32 mask; } at[STOCK_CHESTS]; item_stack slot[STOCK_CHESTS][CONTAINER_SLOTS]; } own_stock;
 typedef struct own_panel {                                                                      /* the open device, inside */
     u32 index;
     float stored, water_stored, temperature, fuel, satisfied, progress, timer;
@@ -223,6 +227,8 @@ void proto_own_left_x(bitio *b, own_left *m);
 void proto_own_raid_x(bitio *b, own_raid *m);
 void proto_own_pipes_x(bitio *b, own_pipes *m);
 void proto_own_box_x(bitio *b, own_box *m, const content *c);
+void proto_own_stock_x(bitio *b, own_stock *m, const content *c);
+void proto_stock_apply(stock_told *t, const own_stock *m);    /* what is known once that was told: both sides keep it so */
 void proto_own_panel_x(bitio *b, own_panel *m, const content *c);
 
 /* The values the other side will see, so that both sides compute with the same numbers */

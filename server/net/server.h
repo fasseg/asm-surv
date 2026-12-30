@@ -37,7 +37,7 @@ typedef struct server_config {
 typedef struct server_stats {
     u64 ticks, inputs, inputs_late, inputs_idle, commands, commands_refused, snapshots, snapshot_bytes, event_bytes, thing_bytes, own_bytes, shot_bytes, rewinds, rays;
     u64 chat, admin, admin_refused, cases, bans, newcomers_refused;
-    u64 own_parts[OWN_PARTS];       /* messages with: bag, craft queue, research, skills, the rest, open container, open device, one's person, one's looks, one's remains, the raids that concern one */
+    u64 own_parts[OWN_PARTS];       /* messages with: bag, craft queue, research, skills, the rest, open container, open device, one's person, one's looks, one's remains, the raids that concern one, pipes, the chests one draws on */
     u64 folk_bytes;
     int players;
     float rewind_ms_max;

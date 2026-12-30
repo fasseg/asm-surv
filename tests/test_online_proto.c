@@ -8,15 +8,15 @@ typedef union any {
     proto_self self; proto_body body; proto_world world; net_actor actor; sim_cmd cmd; sim_event event;
     proto_chat chat; proto_info info; proto_pings pings; proto_admin admin;
     item_stack stack; proto_things things; net_thing thing; proto_shots shots;
-    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person; own_show show; own_left left; own_raid raid; own_pipes pipes;
+    own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box_; own_panel panel; own_person person; own_show show; own_left left; own_raid raid; own_pipes pipes; own_stock stock;
     proto_hush hush; proto_mates mates; proto_folk folk; net_person who; net_crew crew_; net_base base; proto_bans bans; proto_case case_;
 } any;
 enum { K_HELLO, K_WELCOME, K_READY, K_ENTER, K_ROSTER, K_INPUT, K_SELF, K_BODY, K_WORLD, K_PLAYER, K_CREATURE, K_CMD, K_EVENT, K_CHAT, K_INFO, K_PINGS, K_ADMIN,
        K_STACK, K_THINGS, K_THING, K_THING_LAST = K_THING + TK_COUNT - 1, K_BAG, K_CRAFT, K_KNOW, K_SKILL, K_MISC, K_BOX, K_PANEL, K_SHOTS,
-       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, K_SHOW, K_VITAL, K_LEFT, K_RAID, K_PIPES, KINDS };
+       K_PERSON, K_HUSH, K_MATES, K_FOLK, K_WHO, K_CREW, K_BASE, K_BANS, K_CASE, K_SHOW, K_VITAL, K_LEFT, K_RAID, K_PIPES, K_STOCK, KINDS };
 static const char *const kind_names[KINDS] = { "hello", "welcome", "ready", "enter", "roster", "input", "self", "body", "world", "player", "creature", "command", "event", "chat", "info", "pings", "admin",
                                                  "stack", "things", "piece", "device", "link", "container", "drop", "node", "bag", "craft queue", "research", "skills", "own rest", "open container", "open device", "shots",
-                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case", "own looks", "creature with its health", "own remains", "own raids", "own pipes" };
+                                                 "own person", "hush", "mates", "folk", "person", "crew", "base", "bans", "case", "own looks", "creature with its health", "own remains", "own raids", "own pipes", "chests around" };
 
 static void code(bitio *b, int kind, any *m, const content *c) {
     switch (kind) {
@@ -52,6 +52,7 @@ static void code(bitio *b, int kind, any *m, const content *c) {
     case K_LEFT: proto_own_left_x(b, &m->left); break;
     case K_RAID: proto_own_raid_x(b, &m->raid); break;
     case K_PIPES: proto_own_pipes_x(b, &m->pipes); break;
+    case K_STOCK: proto_own_stock_x(b, &m->stock, c); break;
     case K_HUSH: proto_hush_x(b, &m->hush); break;
     case K_MATES: proto_mates_x(b, &m->mates); break;
     case K_FOLK: proto_folk_x(b, &m->folk); break;
@@ -199,6 +200,16 @@ static void make(rng *r, int kind, any *m) {
     case K_PIPES:
         m->pipes = rng_u32(r) % 4 ? (own_pipes){ rng_u32(r) % MAX_DEVICES, rng_u32(r) % 5000, rng_u32(r) % 5000, rng_u32(r) % 100000, rng_u32(r) % 100000, rng_u32(r) % 2 } : (own_pipes){ .dev = NONE32 };
         break;
+    case K_STOCK: {
+        memset(&m->stock, 0, sizeof m->stock);
+        m->stock.count = rng_u32(r) % (STOCK_CHESTS + 1);
+        const u32 first = rng_u32(r) % 1000, step = 1 + rng_u32(r) % 400;
+        for (u32 i = 0, full = 0; i < m->stock.count; i++) {
+            m->stock.at[i].box = (u16)(first + i * step); m->stock.at[i].slots = (u8)(rng_u32(r) % (CONTAINER_SLOTS + 1));
+            for (u32 q = 0; q < m->stock.at[i].slots && full < 150; q++) if (rng_u32(r) % 4 == 0) { m->stock.at[i].mask |= 1u << q; m->stock.slot[i][q] = some_stack(r); full++; }
+        }
+        break;
+    }
     case K_RAID:
         m->raid = (own_raid){ .count = rng_u32(r) % (OWN_RAIDS + 1) };
         for (u32 i = 0; i < m->raid.count; i++) { m->raid.at[i].base = rng_u32(r) % MAX_BASES; m->raid.at[i].raid = (u8)(1 + rng_u32(r) % OWN_RAID_MAX); m->raid.at[i].until = some64(r) >> (rng_u32(r) % 64); m->raid.at[i].pos = somewhere(r); }
@@ -301,6 +312,13 @@ static void test_values(void) {
         make(&r, K_PIPES, &m);
         get(K_PIPES, &back, buf, put(K_PIPES, &m, buf, sizeof buf), &C);
         CHECK(!memcmp(&back.pipes, &m.pipes, sizeof m.pipes), "the pipes of device %u came as those of %u", m.pipes.dev, back.pipes.dev);
+        make(&r, K_STOCK, &m);
+        get(K_STOCK, &back, buf, put(K_STOCK, &m, buf, sizeof buf), &C);
+        CHECK(back.stock.count == m.stock.count);
+        for (u32 i = 0; i < m.stock.count; i++) {
+            CHECK(back.stock.at[i].box == m.stock.at[i].box && back.stock.at[i].slots == m.stock.at[i].slots && back.stock.at[i].mask == m.stock.at[i].mask, "chest %u", i);
+            for (u32 q = 0; q < CONTAINER_SLOTS; q++) if (m.stock.at[i].mask >> q & 1) CHECK(stack_empty(&m.stock.slot[i][q]) ? stack_empty(&back.stock.slot[i][q]) : stack_same(&m.stock.slot[i][q], &back.stock.slot[i][q]) && m.stock.slot[i][q].count == back.stock.slot[i][q].count, "slot %u of chest %u", q, i);
+        }
         make(&r, K_LEFT, &m);
         get(K_LEFT, &back, buf, put(K_LEFT, &m, buf, sizeof buf), &C);
         CHECK(back.left.count == m.left.count);
@@ -477,6 +495,14 @@ static void test_fuzz(int rounds) {
         if (kind == K_MISC) CHECK((back.misc.bed_piece == NONE32 || back.misc.bed_piece < MAX_PIECES) && (back.misc.open_container == NONE32 || back.misc.open_container < MAX_CONTAINERS) && (back.misc.open_device == NONE32 || back.misc.open_device < MAX_DEVICES) && isfinite(back.misc.stats.distance));
         if (kind == K_BOX) { CHECK(back.box_.index < MAX_CONTAINERS && back.box_.slots <= CONTAINER_SLOTS); for (u32 i = 0; i < CONTAINER_SLOTS; i++) CHECK(!(back.box_.mask >> i & 1) || i < back.box_.slots); }
         if (kind == K_PANEL) { CHECK(back.panel.index < MAX_DEVICES && isfinite(back.panel.stored + back.panel.fuel + back.panel.temperature + back.panel.progress)); for (int i = 0; i < QUEUE_LEN; i++) CHECK(!back.panel.q[i].count || (back.panel.q[i].recipe < C.recipe_count && (back.panel.q[i].who == NOBODY || back.panel.q[i].who < MAX_PEOPLE))); }
+        if (kind == K_STOCK) {
+            CHECK(back.stock.count <= STOCK_CHESTS);
+            for (u32 i = 0; i < back.stock.count; i++) {
+                CHECK(back.stock.at[i].box < MAX_CONTAINERS && back.stock.at[i].slots <= CONTAINER_SLOTS && (back.stock.at[i].slots == CONTAINER_SLOTS || !(back.stock.at[i].mask >> back.stock.at[i].slots)));
+                for (u32 k = 0; k < i; k++) CHECK(back.stock.at[k].box != back.stock.at[i].box, "a chest is on the list once");
+                for (int q = 0; q < CONTAINER_SLOTS; q++) CHECK(stack_empty(&back.stock.slot[i][q]) || back.stock.slot[i][q].item < C.item_count);
+            }
+        }
         if (kind == K_PIPES) CHECK(back.pipes.dev == NONE32 || back.pipes.dev < MAX_DEVICES);
         if (kind == K_RAID) { CHECK(back.raid.count <= OWN_RAIDS); for (u32 i = 0; i < back.raid.count; i++) CHECK(back.raid.at[i].base < MAX_BASES && back.raid.at[i].raid >= 1 && back.raid.at[i].raid <= OWN_RAID_MAX && fabsf(back.raid.at[i].pos.x) <= WORLD_HALF); }
         if (kind == K_LEFT) { CHECK(back.left.count <= OWN_PLACES); for (u32 i = 0; i < back.left.count; i++) CHECK(fabsf(back.left.pos[i].x) <= WORLD_HALF && fabsf(back.left.pos[i].z) <= WORLD_HALF); }

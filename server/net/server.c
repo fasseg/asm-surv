@@ -31,6 +31,7 @@ typedef struct session {
     folk_seen folk;                 /* and whom it knows */
     u16 crew_told; u8 thrown;       /* thrown: the server put it out, the body does not stay */
     own_seen own;                   /* what it was told of its own bag and the like */
+    stock_told stock; u8 stock_due; /* and of the chests it draws on. due: it gave an order, or there is more to tell */
     u8 catching, settled;           /* a square new to it is on its way; it was told once that all is there */
     u8 shots_after; u32 shots_turn;
     u8 fought[MAX_CREATURES / 8], vital[MAX_CREATURES / 8];   /* creatures it hit and still knows of; those whose health it is told */
@@ -540,6 +541,7 @@ static int message(server *sv, session *x, const host_event *e) {
         /* more than hands can do is dropped here; what the order asks for is judged by the simulation (sim_cmd_check) */
         if (!guard_take_command(sv->g, x->slot, class_of(m.kind)) || sv->cmd_count >= SV_CMDS) { sv->n.commands_refused++; return 1; }
         sv->cmds[sv->cmd_count++] = m;
+        x->stock_due = 1;
         sv->n.commands++;
         return 1;
     }
@@ -961,6 +963,14 @@ static void tell(server *sv) {
             const u32 len = own_make(s, x->slot, sv->graves, &x->own, &next, msg, sizeof msg);
             if (len && !out(sv, x, PS_STATE, msg, len, 0)) { x->own = next; sv->n.own_bytes += len; for (int k = 0; k < OWN_PARTS; k++) sv->n.own_parts[k] += (((msg[1] | (u32)msg[2] << 8) & OWN_ALL) + 1) >> k & 1; }
             else if (!len) x->own = next;
+            /* Five times a second is enough for what others do to the chests, one's own orders show at once */
+            if (x->stock_due || (now + x->slot) % 12 == 1) {
+                static stock_told stock;
+                int more = 0;
+                const u32 n = own_stock_make(s, x->slot, &x->stock, &stock, msg, 4096, &more);
+                if (n && !out(sv, x, PS_STATE, msg, n, 0)) { x->stock = stock; sv->n.own_bytes += n; sv->n.own_parts[12]++; } else if (n) more = 1;
+                x->stock_due = (u8)more;
+            }
         }
         if ((now + x->slot) % 20 == 3) {
             /* who is who, and the list's line of whoever changed crew */

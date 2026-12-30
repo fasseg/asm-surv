@@ -380,6 +380,27 @@ void proto_own_box_x(bitio *b, own_box *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_CONTAINERS - 1); bits_uint(b, &m->slots, 0, CONTAINER_SLOTS); bits_uint(b, &m->mask, 0, ~0u);
     for (u32 i = 0; i < CONTAINER_SLOTS && !b->bad; i++) if (m->mask >> i & 1) { if (i >= m->slots) b->bad = 1; else proto_stack_x(b, &m->slot[i], c); }
 }
+void proto_own_stock_x(bitio *b, own_stock *m, const content *c) {
+    bits_uint(b, &m->count, 0, STOCK_CHESTS);
+    for (u32 i = 0; i < m->count && !b->bad; i++) {
+        BITS_UINT(b, m->at[i].box, 0, MAX_CONTAINERS - 1); BITS_UINT(b, m->at[i].slots, 0, CONTAINER_SLOTS);
+        if (!b->writing) for (u32 k = 0; k < i; k++) if (m->at[k].box == m->at[i].box) b->bad = 1;
+        u32 news = m->at[i].mask != 0;
+        bits_flag(b, &news);
+        if (news) bits_uint(b, &m->at[i].mask, 1, ~0u); else m->at[i].mask = 0;
+        for (u32 q = 0; q < CONTAINER_SLOTS && news && !b->bad; q++) if (m->at[i].mask >> q & 1) { if (q >= m->at[i].slots) b->bad = 1; else proto_stack_x(b, &m->slot[i][q], c); }
+    }
+}
+void proto_stock_apply(stock_told *t, const own_stock *m) {
+    const stock_told old = *t;
+    t->count = (int)m->count;
+    for (u32 i = 0; i < m->count; i++) {
+        int was = 0;
+        while (was < old.count && old.box[was] != m->at[i].box) was++;
+        t->box[i] = m->at[i].box; t->slots[i] = m->at[i].slots;
+        for (u32 q = 0; q < CONTAINER_SLOTS; q++) t->slot[i][q] = q >= m->at[i].slots ? EMPTY_STACK : m->at[i].mask >> q & 1 ? m->slot[i][q] : was < old.count ? old.slot[was][q] : EMPTY_STACK;
+    }
+}
 void proto_own_panel_x(bitio *b, own_panel *m, const content *c) {
     bits_uint(b, &m->index, 0, MAX_DEVICES - 1);
     F(m->stored); F(m->water_stored); F(m->temperature); F(m->fuel); F(m->satisfied); F(m->progress); F(m->timer);

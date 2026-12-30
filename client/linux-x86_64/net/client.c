@@ -165,6 +165,7 @@ static void ready(client *cl) {
 void client_attach_bare(client *cl, u64 land, u64 layout) { cl->terrain = land; cl->layout = layout; cl->attached = 1; if (cl->state == CL_MAKING) ready(cl); }
 void client_attach(client *cl, sim *s) {
     cl->s = s;
+    if (!s->stock_told && !(s->stock_told = calloc(1, sizeof *s->stock_told))) die("out of memory");
     sim_go_online(s);
     s->rules.pvp = cl->rules.pvp; s->rules.raze = cl->rules.raze; s->rules.decay = cl->rules.decay;
     /* who is who is the server's to say: the world was made with somebody in it, and that is nobody here */
@@ -544,7 +545,7 @@ static int folk_in(client *cl, bitio *b) {
 }
 
 static int own_in(client *cl, bitio *b) {
-    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; own_raid raid; own_pipes pipes; } m;
+    static _Thread_local struct { own_bag bag; own_craft craft; own_know know; float skill[SKILL_COUNT]; own_misc misc; own_box box; own_panel panel; own_person self; own_show show; own_left left; own_raid raid; own_pipes pipes; own_stock stock; } m;
     const content *const c = cl->cfg.c;
     sim *const s = cl->s;
     u32 parts = 0;
@@ -562,6 +563,7 @@ static int own_in(client *cl, bitio *b) {
     if (parts & OWN_LEFT) proto_own_left_x(b, &m.left);
     if (parts & OWN_RAID) proto_own_raid_x(b, &m.raid);
     if (parts & OWN_PIPES) proto_own_pipes_x(b, &m.pipes);
+    if (parts & OWN_STOCK) proto_own_stock_x(b, &m.stock, c);
     /* of what one died: a kind of creature there is, or a person, or nobody */
     if ((parts & OWN_SHOW) && m.show.harm == HARM_CREATURE && m.show.harm_what > (u32)c->creature_count) b->bad = 1;
     if (b->bad || bits_left(b) >= 1) return -1;
@@ -574,6 +576,7 @@ static int own_in(client *cl, bitio *b) {
         cl->raid = m.raid;
     }
     if (!s) return 0;
+    if (parts & OWN_STOCK) proto_stock_apply(s->stock_told, &m.stock);
     player *const p = &s->players[cl->me];
     if (parts & OWN_BAG) for (int i = 0; i < OWN_SLOTS; i++) if (m.bag.mask >> i & 1) *(i < BAG_SLOTS ? &p->bag[i] : &p->worn[i - BAG_SLOTS]) = m.bag.slot[i];
     if (parts & OWN_CRAFT) for (int i = 0; i < QUEUE_LEN; i++) {

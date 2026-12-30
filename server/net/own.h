@@ -29,6 +29,11 @@ own_graves *own_graves_create(void);
 void own_graves_destroy(own_graves *g);
 void own_graves_tick(own_graves *g, const sim *s);
 
+/* Writes a PM_OWN message with what is new in the chests `who` draws on, compared with `seen`, which is what the client's
+ * sim.stock_told is by now; `next` is what it becomes once this is on its way. Returns its length, 0 when there is nothing
+ * new. *more: not all of it fitted, ask again soon. */
+u32 own_stock_make(const sim *s, u32 who, const stock_told *seen, stock_told *next, u8 *buf, u32 cap, int *more);
+
 /* Writes a PM_OWN message with what is new for `who`. Returns its length, 0 when there is nothing. `next` is what
  * `seen` has to become once the message is on its way: own_seen is only changed by the caller. graves: 0 tells no places. */
 u32 own_make(const sim *s, u32 who, const own_graves *graves, const own_seen *seen, own_seen *next, u8 *buf, u32 cap);

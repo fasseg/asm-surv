@@ -95,6 +95,16 @@ static int cmp_stack(const item_stack *a, const item_stack *b) {
     if (tp->hotbar != cp->hotbar || tp->life.dead != cp->life.dead || tp->life.sleeping != cp->life.sleeping) CMP_DIFF("hotbar %d/%d, dead %d/%d, asleep %d/%d", tp->hotbar, cp->hotbar, tp->life.dead, cp->life.dead, tp->life.sleeping, cp->life.sleeping);
     if (fabsf(tp->life.health - cp->life.health) > 0.6f || fabsf(tp->life.food - cp->life.food) > 0.6f || fabsf(tp->life.water - cp->life.water) > 0.6f) CMP_DIFF("health %g/%g, food %g/%g, water %g/%g", (double)tp->life.health, (double)cp->life.health, (double)tp->life.food, (double)cp->life.food, (double)tp->life.water, (double)cp->life.water);
     if (t->climate_stage != c->climate_stage || t->weather.kind != c->weather.kind || fabs(t->time - c->time) > 1.0) CMP_DIFF("stage %d/%d, weather %d/%d, time %.2f/%.2f", t->climate_stage, c->climate_stage, t->weather.kind, c->weather.kind, t->time, c->time);
+    /* the chests it draws on: the same as the server would let it, and what is in them */
+    static stock_list there, here;
+    stock_open(t, me, &there); stock_open(c, me, &here);
+    if (there.chests != here.chests) CMP_DIFF("it draws on %d chests, and thinks %d", there.chests, here.chests);
+    for (int i = 0; i < there.chests && i < here.chests; i++) {
+        int k = 0;
+        while (k < here.chests && here.box[k] != there.box[i]) k++;
+        if (k == here.chests) { CMP_DIFF("it draws on chest %d and does not know", there.box[i]); continue; }
+        for (int q = 0; q < there.slots[i]; q++) if (cmp_stack(&there.in[i][q], &here.in[k][q])) CMP_DIFF("slot %d of chest %d around", q, there.box[i]);
+    }
     /* what it looks into */
     const device *const dev = tp->open_device < MAX_DEVICES && t->devices[tp->open_device].used ? &t->devices[tp->open_device] : 0;
     const u32 box_ = tp->open_container < MAX_CONTAINERS ? tp->open_container : dev && dev->container < MAX_CONTAINERS ? dev->container : NONE32;
