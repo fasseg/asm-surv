@@ -818,8 +818,8 @@ static void caves(builder *b) {
             } else if (q->use == CAVE_LOOT) {
                 /* Who came before and did not leave; where something lives, what it kept others from */
                 loot_at(b, !loots++ ? (c->lair ? LOOT_BODY : LOOT_CAMP) : c->lair && loots == 2 ? LOOT_ARMS : kind < 0.5f ? LOOT_CRATE : LOOT_TOOLS, at);
-            } else if (q->use == CAVE_PROP) prop_at(b, kind < 0.6f ? "cave_stalagmite" : "cave_rubble", at, 0.8f + 0.5f * size);
-            else if (q->use == CAVE_LIGHT) prop_at(b, "cave_fungus", at, 0.8f + 0.4f * size);
+            } else if (q->use == CAVE_PROP) prop_at(b, kind < 0.5f ? "cave_stalagmite" : kind < 0.85f ? "cave_rubble" : "cave_fungus", at, 0.8f + 0.5f * size);
+            /* CAVE_LIGHT: the fungus that glows there is part of the cave's own rock */
         }
     }
     o->cave_nodes = o->node_count - first;

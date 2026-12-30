@@ -80,9 +80,10 @@ static void contents(const terrain *t, const world_layout *l, const char *name) 
             const prop *q = &l->props[k]; const char *id = con.models[q->model].id;
             if (v3_dist(q->pos, c->pos) < 0.01f && !strcmp(id, sh->model)) { model++; continue; }
             const int in = cave_in(t, v3_add(q->pos, v3(0, 0.3f, 0))) == i;
-            glow += in && !strcmp(id, "cave_fungus"); things += in && strcmp(id, "cave_fungus");
+            things += in;
             CHECK(in ? !strncmp(id, "cave_", 5) : cave_mouth(t, q->pos.x, q->pos.z) != i, "%s: cave %d: a %s %s", name, i, id, in ? "inside" : "before the mouth");
         }
+        for (int k = 0; k < sh->spot_count; k++) glow += sh->spots[k].use == CAVE_LIGHT;
         CHECK(model == 1, "%s: cave %d has %d models", name, i, model);
         for (int k = 0; k < sh->spot_count; k++) {
             const cave_spot *q = &sh->spots[k]; const vec3 at = out_of(c, q->pos.x, q->pos.y, q->pos.z);
@@ -195,7 +196,7 @@ static void walk(const sim *s, int k, int dense, const char *name) {
     }
     if (lair < 0 || deep <= 40) return;
     vec3 at = stood[lair];
-    for (int next = came_from[lair], lost = 0; next >= 0 && !lost; next = came_from[next]) {
+    for (int next = came_from[lair], lost = 0; next >= 0 && !lost && into(c, at).z < 4; next = came_from[next]) {      /* to before the mouth: down the slope one slides */
         for (int tries = 0; tries < 6 && hypotf(stood[next].x - at.x, stood[next].z - at.z) > 0.2f; tries++) {
             const vec3 to = v3_sub(stood[next], at); const float far_ = hypotf(to.x, to.z);
             at = pace(s->phys, at, v3(to.x / far_, 0, to.z / far_), far_ > 0.3f ? 2 : 1);
@@ -204,7 +205,7 @@ static void walk(const sim *s, int k, int dense, const char *name) {
         CHECK(!lost, "%s: cave %d: on the way out one is stuck at %.2f %.2f %.2f of it", name, k, (double)into(c, at).x, (double)into(c, at).y, (double)into(c, at).z);
     }
     const vec3 l = into(c, at);
-    CHECK(l.z > BEFORE - 4 && at.y > terrain_height(t, at.x, at.z) - 0.1f && at.y < terrain_height(t, at.x, at.z) + 2, "%s: cave %d: the way out ends at %.2f %.2f %.2f of it", name, k, (double)l.x, (double)l.y, (double)l.z);
+    CHECK(l.z > 3.4f && at.y > terrain_height(t, at.x, at.z) - 0.1f && at.y < terrain_height(t, at.x, at.z) + 2, "%s: cave %d: the way out ends at %.2f %.2f %.2f of it", name, k, (double)l.x, (double)l.y, (double)l.z);
     /* What falls on the hill over it stays on the hill, but for the mouth, where the ground is open */
     for (float lz = -sh->depth - 2; lz < 2; lz += 3.1f) for (float lx = -sh->half - 2; lx < sh->half + 2; lx += 3.3f) {
         capsule_state b = { .pos = out_of(c, lx, 0, lz) };
@@ -214,6 +215,15 @@ static void walk(const sim *s, int k, int dense, const char *name) {
         const int fell_in = cave_in(t, v3_add(b.pos, v3(0, 0.3f, 0))) >= 0 && b.pos.y < terrain_height(t, b.pos.x, b.pos.z) - 0.3f;
         CHECK(in_air(t, v3_add(b.pos, v3(0, 0.1f, 0))) && b.pos.y >= terrain_floor(t, b.pos) - 0.02f && (!fell_in || e.z > -CAVE_CRAG - 0.5f), "%s: cave %d: dropped at %.1f %.1f of it, a body ends at %.2f %.2f %.2f", name, k, (double)lx, (double)lz, (double)e.x, (double)e.y, (double)e.z);
     }
+}
+
+/* Out of the world, body and all */
+static void gone(sim *s, int i) {
+    creature *it = &s->creatures[i];
+    if (!it->used) return;
+    if (it->body_id < PHYS_MAX_BODIES) phys_remove(s->phys, it->body_id);
+    memset(it, 0, sizeof *it);
+    it->body_id = PHYS_NONE; it->target_piece = NONE32; it->target = it->base = NOBODY;
 }
 
 /* A hunter finds the way in to the one inside, and out again after the one who left */
@@ -252,9 +262,13 @@ static void hunter(sim *s, int k, const char *kind, const char *name) {
         rock += !in_air(t, v3_add(it->body.pos, v3(0, 0.3f, 0)));
     }
     CHECK(out, "%s: cave %d: a %s did not come out within 45 s, it is at %.1f %.1f %.1f of it", name, k, kind, (double)l.x, (double)l.y, (double)l.z);
+    if (!out && getenv("TRACE")) {
+        for (int i = 0; i < s->piece_top; i++) if (s->pieces[i].used) printf("  a %s at %.1f %.1f %.1f of it\n", con.pieces[s->pieces[i].def].id, (double)into(c, s->pieces[i].pos).x, (double)into(c, s->pieces[i].pos).y, (double)into(c, s->pieces[i].pos).z);
+        printf("  it: mode %d, goal %.1f %.1f %.1f, hp %.0f; the player at %.1f %.1f %.1f, dead %d\n", it->mode, (double)into(c, it->goal).x, (double)into(c, it->goal).y, (double)into(c, it->goal).z, (double)it->hp, (double)into(c, s->players[0].body.pos).x, (double)into(c, s->players[0].body.pos).y, (double)into(c, s->players[0].body.pos).z, s->players[0].life.dead);
+    }
     CHECK(!rock, "%s: cave %d: a %s was in the rock for %d ticks", name, k, kind, rock);
     if (getenv("TRACE")) printf("%s: cave %d, %s: a %s is in after %.1f s, out after %.1f s\n", name, k, cave_shape_of(c)->model, kind, (double)took, (double)ticks / SIM_HZ);
-    it->hp = 0; it->used = 0;
+    gone(s, n);
 }
 
 /* What lives in a cave is there when one comes, inside and on its floor. Nothing that roams the hill is in the rock */
@@ -282,15 +296,21 @@ static void dwellers(sim *s, int k, const char *name) {
         CHECK((d->mind == MIND_PREDATOR || d->mind == MIND_TERRITORIAL) && d->radius <= 0.6f, "%s: cave %d: a %s lives in it", name, k, d->id);
     }
     /* With somebody near nothing comes back */
-    for (int i = 0; i < s->creature_top; i++) s->creatures[i].used = 0;
+    for (int i = 0; i < s->creature_top; i++) gone(s, i);
     put_player(s, on_ground(s, c, 0, 40));
     for (int i = 0; i < 8 * SIM_HZ; i++) { sim_tick(s, &still, 1, 0, 0); if (i % 30 == 0) put_player(s, on_ground(s, c, 0, 40)); }
     home = 0;
     for (int i = 0; i < s->creature_top; i++) home += s->creatures[i].used && v3_dist(s->creatures[i].home, den) < 1;
     CHECK(!home, "%s: cave %d: %d came to live in it with somebody 40 m from its mouth", name, k, home);
-    for (int i = 0; i < s->creature_top; i++) s->creatures[i].used = 0;
+    for (int i = 0; i < s->creature_top; i++) gone(s, i);
 }
 
+static int sees(const sim *s, vec3 from, vec3 to) {         /* as server/net/interest.c looks */
+    ray_hit hit;
+    const vec3 d = v3_sub(to, from);
+    const float len = v3_len(d);
+    return !phys_raycast(s->phys, from, v3_mul(d, 1 / len), len - 0.3f, BODY_SOLID, PHYS_NONE, &hit);
+}
 static int pieces(const sim *s) { int n = 0; for (int i = 0; i < s->piece_top; i++) n += s->pieces[i].used; return n; }
 static const char *build(sim *s, const char *id, vec3 at, float yaw) {
     static char why[64];
@@ -368,6 +388,14 @@ static void living(sim *s, int k, const char *name) {
         sky[half] = air_temperature(&s->weather, terrain_biome(t, in.x, in.z), s->time, in.y);
     }
     CHECK(fabsf(sky[0] - sky[1]) > 2 && air[0] > minf(sky[0], sky[1]) + 0.8f && air[0] < maxf(sky[0], sky[1]) - 0.8f && fabsf(air[0] - air[1]) < 0.3f, "%s: cave %d: air under the sky %.1f and %.1f, inside %.1f and %.1f", name, k, (double)sky[0], (double)sky[1], (double)air[0], (double)air[1]);
+    /* Who is inside is not seen from the hill above, nor through its flank, but from before the mouth: so the server tells of them */
+    {
+        const vec3 eye_in = out_of(c, 0, 1.6f, -3), deep_in = v3_add(lair_of(c), v3(0, 1.1f, 0));
+        vec3 above = lair_of(c), before = out_of(c, 0, 0, 7), beside = out_of(c, sh->half + 6, 0, -sh->depth * 0.5f);
+        above.y = terrain_height(t, above.x, above.z) + 1.6f; before.y = terrain_height(t, before.x, before.z) + 1.6f; beside.y = terrain_height(t, beside.x, beside.z) + 1.6f;
+        CHECK(!sees(s, above, deep_in) && !sees(s, deep_in, above) && !sees(s, beside, deep_in) && !sees(s, above, eye_in), "%s: cave %d: seen through the rock: %d %d %d %d", name, k, sees(s, above, deep_in), sees(s, deep_in, above), sees(s, beside, deep_in), sees(s, above, eye_in));
+        CHECK(sees(s, before, eye_in) && sees(s, eye_in, before), "%s: cave %d: from before the mouth one does not see in, or not out: %d %d", name, k, sees(s, before, eye_in), sees(s, eye_in, before));
+    }
     /* What one drops stays, and who dies here leaves their things here and wakes in their bedroll */
     p->cheats.god = 1;
     put_player(s, in);
@@ -412,10 +440,11 @@ static void check_world(u64 seed, world_map map, terrain *t) {
     int one = (int)(seed % (u64)maxi(t->cave_count, 1)), lair = -1;
     for (int k = 0; k < t->cave_count; k++) if (t->caves[(one + k) % t->cave_count].lair && lair < 0) lair = (one + k) % t->cave_count;
     if (t->cave_count) {
+        /* The hunt first: what one builds in its ways bars them, as it should */
+        if (getenv("HUNT")) for (int k = 0; k < t->cave_count; k++) hunter(s, k, getenv("HUNT"), name);       /* all of them, to look into it */
+        else hunter(s, one, seed % 3 == 2 ? "boar" : seed % 3 ? "mutant" : "wolf", name);   /* one with a gun stops where it can shoot */
         walk(s, one, 0, name);
         living(s, one, name);
-        if (getenv("HUNT")) for (int k = 0; k < t->cave_count; k++) hunter(s, k, getenv("HUNT"), name);       /* all of them, to look into it */
-        else hunter(s, one, seed % 3 == 2 ? "scavenger" : seed % 3 ? "mutant" : "wolf", name);
         if (lair >= 0) dwellers(s, lair, name);
     }
     if (getenv("TIMES")) printf("%s: world %.0f ms, walks %.0f ms, the rest %.0f ms\n", name, took, t2 - t1, now() - t2);

@@ -5,7 +5,6 @@
 #include "ui/crew.h"
 #include "ui/online.h"
 #include "ui/screens.h"
-#include "world/caves.h"
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
@@ -50,18 +49,6 @@ void app_open(window w) {
 typedef struct job { pthread_t thread; atomic_int state; u64 seed; world_map map; int gen; char path[640]; char error[256]; sim *result; } job;   /* state: 0 idle 1 busy 2 done */
 static job maker; static float maker_time;
 
-/* --test-cave: every world made here has the cave of the tests in the hillside nearest to the start */
-static int test_cave;
-static sim *create_world(u64 seed, world_map map, int gen) {
-    if (!test_cave) return sim_create(&g.c, seed, map, gen);
-    terrain *t = calloc(1, sizeof *t);
-    if (!t) return 0;
-    terrain_generate(t, seed, map, gen);
-    vec3 at; float yaw;
-    if (cave_test_site(t, &at, &yaw)) { t->gen = WORLD_GEN; cave_test_add(t, at.x, at.z, yaw); }
-    return sim_create_on(&g.c, seed, t);
-}
-
 static void *make_world(void *arg) {
     job *j = arg;
     j->result = 0;
@@ -69,11 +56,11 @@ static void *make_world(void *arg) {
         double time;
         if (save_peek(j->path, &j->seed, &j->map, &j->gen, &time)) snprintf(j->error, sizeof j->error, "The save can't be read");
         else {
-            sim *s = create_world(j->seed, j->map, j->gen);
+            sim *s = sim_create(&g.c, j->seed, j->map, j->gen);
             if (s && sim_load(s, j->path, j->error, sizeof j->error)) { sim_destroy(s); s = 0; }
             j->result = s;
         }
-    } else if (!(j->result = create_world(j->seed, j->map, j->gen))) snprintf(j->error, sizeof j->error, "Not enough memory");
+    } else if (!(j->result = sim_create(&g.c, j->seed, j->map, j->gen))) snprintf(j->error, sizeof j->error, "Not enough memory");
     atomic_store(&j->state, 2);
     return 0;
 }
@@ -745,7 +732,6 @@ static void usage(void) {
          "  --shot FILE      with --exec: save the last frame, then quit\n"
          "  --bench          measure every preset, then quit\n"
          "  --headless       no window, sound or saves\n"
-         "  --test-cave      new worlds get a cave to try things on, see the cave command\n"
          "  --record FILE    with --headless: write the sound to a WAV file\n"
          "  --size W H       window or headless size\n"
          "  --validate       Vulkan validation layer");
@@ -776,7 +762,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--record") && v) record_path = argv[++i];
         else if (!strcmp(a, "--bench")) bench = 1;
         else if (!strcmp(a, "--headless")) g.headless = settings_headless = 1;
-        else if (!strcmp(a, "--test-cave")) test_cave = 1;
         else if (!strcmp(a, "--validate")) validate = 1;
         else { usage(); return strcmp(a, "--help") != 0; }
     }

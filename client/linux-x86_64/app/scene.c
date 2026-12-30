@@ -1510,7 +1510,8 @@ static void hollows_frame(const sim *s) {
     /* As far as their models are drawn: a mouth without its rock around it is a dark patch on the hill */
     const int n = s && !hollows_off ? caves_air(s->ground, g.eye, clampf(set.view_distance, 300, 600), air, ENG_MAX_HOLLOWS) : 0;
     if (!n && !had) return;
-    for (int i = 0; i < n; i++) sent[i] = (eng_hollow){ { air[i].center.x, air[i].center.y, air[i].center.z }, air[i].sin, { air[i].half.x, air[i].half.y, air[i].half.z }, air[i].cos };
+    /* Half a metre deeper than the air: what lies on the floor takes the light of its underside from below it */
+    for (int i = 0; i < n; i++) sent[i] = (eng_hollow){ { air[i].center.x, air[i].center.y - 0.25f, air[i].center.z }, air[i].sin, { air[i].half.x, air[i].half.y + 0.25f, air[i].half.z }, air[i].cos };
     eng_hollows_set(sent, (u32)n);
     had = n;
 }

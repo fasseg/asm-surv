@@ -45,6 +45,7 @@ float cave_through(const terrain *t, vec3 o, vec3 d, float at, float max_t, vec3
 
 /* A cave to try things on until the real shapes are there: the bunker's shell let into a hillside, its door the mouth.
  * cave_test_add puts one with its mouth at x, z looking along yaw and levels the ground in front; -1 if there is no room.
- * cave_test_site finds a hillside of about 30 degrees for it, the nearest to the start. Not for worlds that are played. */
+ * cave_test_site finds a hillside of about 30 degrees for it, the nearest to the start. For tests/test_caves.c only: worlds
+ * that are played have the shapes of cave_shapes.c where caves_place puts them. */
 int cave_test_add(terrain *t, float x, float z, float yaw);
 int cave_test_site(const terrain *t, vec3 *pos, float *yaw);
