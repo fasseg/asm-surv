@@ -633,7 +633,7 @@ bench: 77.4 bytes per packet in for 40 of payload, 440 out for 400 (325 on avera
 # Part two: the game on top
 
 `common/net/proto`, `interest`, `snapshot`, `server`, `client`, `predict`, with `server/main.c` (the dedicated server)
-and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 6. What
+and `client/linux-x86_64/app/online.c` (the game's side), `server/net/things`, `own`, `folk`, `admin`. `PROTO_VERSION` is 7. What
 is still open is listed in section 24. Single player does not pass through any of this: `sim_tick` is called
 directly, the replay digest of `tests/test_replay.c` is unchanged.
 
@@ -650,7 +650,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | Type | Direction | Stream | Content | Largest, bytes |
 |---|---|---|---|---|
 | `PM_HELLO` | c → s | control | protocol version, content hash, name | 33 |
-| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze, decay), map (`world_map`: 0 the region of five lands, 1 the dry basin; since version 6) | 12 |
+| `PM_WELCOME` | s → c | control | seed, version, rules (online, pvp, raze, decay), map (`world_map`: 0 the region of five lands, 1 the dry basin; since version 6), which making of that map (`gen`; since version 7) | 12 |
 | `PM_READY` | c → s | control | hash of the generated terrain, hash of the layout | 16 |
 | `PM_ENTER` | s → c | control | player slot, the server's tick in full (64 bits), time of day | 19 |
 | `PM_ROSTER` | s → c | control | one line of the list: slot, here, away (the body stands, its owner left), role, crew, person, the player's permanent number, ping, name | 37 |
@@ -667,7 +667,7 @@ cannot drift apart; a reader checks every number against its range and, where a 
 | `PM_SHOTS` | s → c | unreliable | what flies, burns or lies armed near you: up to 48, with every snapshot while there is any | 863 |
 | `PM_MATES` | s → c | unreliable | where the people of your crew are, to the metre, once a second, wherever they are | 83 |
 | `PM_EVENTS` | s → c | events | up to 48 `sim_event`s | 53 each, 11 to 15 typically |
-| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing, and while dead of what one died: kind 5 bits, then whose or what 13 bits), where one's remains lie (up to 6 places to the metre: count 3 bits, 34 bits each), the raids that concern one (up to 3: base 14 bits, state 4, the tick the warning or the raid runs out as a varint, the place to the metre 34), the water network of the device one looks at (1 bit whether there is one, then the device 14 bits, 1 bit not drinkable, and as varints tenths of a litre a minute made and used, litres stored and held: about 7 bytes). The sections' mask is 12 bits | 313, 494, 109, 14, 22, 263, 456, 60, 44, 26, 48 (about 12 a raid in practice), 14 (about 7 in practice) |
+| `PM_OWN` | s → c | state | one's own, a row of sections each there or not: bag, crafting queue, research, skills, the rest (bed, what is open, counts), the open container, the open device's panel, one's person (crew, invitation, rights, counts), one's looks (look, blows taken, what one is seen doing, and while dead of what one died: kind 5 bits, then whose or what 13 bits), where one's remains lie (up to 6 places to the metre: count 3 bits, 34 bits each), the raids that concern one (up to 3: base 14 bits, state 4, the tick the warning or the raid runs out as a varint, the place to the metre 34), the water network of the device one looks at (1 bit whether there is one, then the device 14 bits, 1 bit not drinkable, and as varints tenths of a litre a minute made and used, litres stored and held: about 7 bytes). The chests one may craft from (`stock_chests`, since version 7): how many, then of each its container, its slots, a mask of the changed slots and those stacks; what does not fit follows in the next message. Looked at 5 times a second and after an accepted order. The sections' mask is 13 bits | 313, 494, 109, 14, 22, 263, 456, 60, 44, 26, 48 (about 12 a raid in practice), 14 (about 7 in practice), 4096 (chests, a message of their own) |
 | `PM_FOLK` | s → c | state | who is who: up to 96 people (index, name, crew, slot while in the world), crews (members, founder, name) or bases (holder, size) | 22, 55, 4 each |
 | `PM_THINGS` | s → c | bulk | what stands and lies in one 256 m square: pieces (with owner, lock, base), devices (with their user), links, containers from outside, drops, changed nodes; or "gone" | 32, 18, 6, 19, 40, 7 each; 30,000 a message |
 | `PM_SETTLED` | s → c | bulk | all that is near you has been told: after joining and after every larger load | 1 |
@@ -682,8 +682,8 @@ means raising `PROTO_VERSION`.
 ```
 client                                   server
   HELLO  version, content, name    →     refused with NET_VERSION / NET_CONTENT if different
-                                   ←     WELCOME  seed, map, rules
-  makes the world from the seed and the map (terrain, layout: seconds)
+                                   ←     WELCOME  seed, map, gen, rules
+  makes the world from the seed, the map and gen (terrain, layout: seconds)
   READY  terrain hash, layout hash →     refused with NET_CONTENT if the world came out differently
                                    ←     ENTER  slot, tick, time; ROSTER for everybody present
   first INPUT                      →     from here on snapshots, events, pieces
@@ -793,6 +793,7 @@ groups:  MOVE position 3 x (8 mm, 16 mm in height), velocity 3 x 9 bits      LOO
 | pieces, devices, links, containers from outside, drops, felled trees and mined rocks | by 256 m squares of the map around the player (`things.c`); health and stability included |
 | whose a piece is, how it is locked, which base it belongs to; who works at a station | with the piece and the device |
 | container contents, a device's numbers | only while one has it open, and only to who has it open (`own.c`) |
+| contents of the chests around | only of those one may craft from: storage in a base of one's own or one's crew, within 40 m, that its lock lets one use (`own_stock_make`) |
 | one's own bag, queue, research, skills, bed, counts; one's person: crew, invitation, rights | to oneself (`PM_OWN`) |
 | where one's remains lie that still hold something | to oneself, wherever one is: on coming in and when the list changes (`own_graves`, kept from the containers' stamps, not by looking through all of them). Nobody else is told; who is near sees the bag itself like any other thing |
 | a raid on a base: that it is announced, how long until it comes or gives up, which wave, where its middle is | to the base's holder and their crew wherever they are, and to anybody within 200 m of it (the client shows it within 150 m, as the simulation does: `raid_at`), in `PM_OWN`, only when the state changes: the countdown is counted by the client from the tick it ends at. A raid of one wave is 3 messages to its owner. Everybody else knows neither of the raid nor where the base is |

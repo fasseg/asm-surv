@@ -185,6 +185,14 @@ A server takes inputs and commands from programs it does not know. `common/sim/c
   saves have secret = seed. The secret is in the save file and in nothing that is sent: not in events, not in refusals.
   The generator is PCG32, which is not made to withstand somebody who watches enough rolls: hence `sim_stir`.
 
+## Material from the chests
+Crafting, building, upgrading and repairing take from the bag, then from the chests around: storage within 40 m of the
+player, at most 32 chests, nearest first. `stock_chests` in `common/sim/stock.c` says which count, for the simulation, the
+server that tells a client of them and the screens alike. Online the chest stands in a base of theirs or their crew's and
+its lock lets them use it; the holder of a base may open a crew mate's private chest, but nothing is taken from it by
+itself. Chests are kept in squares of 40 m, so that finding those around does not depend on how many the world has.
+Orders are carried out one after another, so two crafters never get the same stack.
+
 ## Save
 Chunks with tag, size and checksum. Version 3 has one `PERS` chunk per person (the record, and the player in their slot
 or put away), a `CREW` chunk, holders of bases, locks of pieces, whose work a station holds, who threw a drop, who
@@ -199,7 +207,8 @@ Version 5 says which map the world is (`world_map`): four bytes at the end of th
 content hash and time, so `save_peek` knows what to make before anything is loaded. Files of versions 1 to 4 are
 `MAP_REGION`, the only map there was. The weather's fourth byte, a spare one until then, holds the same value: a copy
 of the state to save from has no terrain to ask. A file whose map is not the one of the world it is loaded into is
-refused like one with another seed.
+refused like one with another seed. Version 6: the header is 40 bytes and ends with `gen` (u32), which making of the map
+the world has (see World). Older files are gen 0.
 
 Trees and rocks: the `NODE` chunk holds only those that are not as the map makes them (felled, cleared, damaged), each
 with its number in the layout, its kind and its place; a record whose number no longer fits is found by its place.
@@ -236,11 +245,19 @@ and every place but the start is held by scavengers or scout drones from their d
 the whole basin on days 10 and 11 to hold it to that. A newcomer has a kit that the content names (`start COUNT` on an item): today a water
 bag, four clean water and three jerky beside the torch, which is still found by its rule.
 
-Two maps, both 4096 m and a pure function of seed and map (`world_map`, carried by `terrain.map`): `MAP_REGION`
+Two maps, both 4096 m and a pure function of seed, map (`world_map`, carried by `terrain.map`) and `gen`: `MAP_REGION`
 ("Five Lands": coast, desert, forest, highland, marsh, the sea in the south and east), which every world was before
 there were others and which must come out bit for bit as it always did (`tests/test_world.c` holds seed 3 to its
 hashes), and `MAP_DRY` ("Dry Basin"), where new games start: one biome, the savanna, no sea, an escarpment on all
 four sides, and a lake in the middle third that all water runs to. Its water is fresh.
+
+`gen` says which making of a map a world has: 0 up to version 0.4, 1 since (`WORLD_GEN`). It is saved with the world and
+never changes, so nobody's base is ever buried by a later version. In gen 1 the Dry Basin's land between carries downs of
+10 to 30 m, koppies in three grids (large ones 14 to 47 m) and, where there is room, a third ridge of 50 to 64 m.
+
+The height and lean of rocks, logs and outcrops follow from the ground (`node_up`): they lean with the slope up to 20
+degrees and are dug in until no lower edge shows. Saves know nodes by number, type, x and z only, so this holds in worlds
+of any age. `tests/test_rocks.c` holds twenty worlds of each gen to it.
 
 The dry country (`shape_dry` in `terrain.c`, parameters in `dry_land`, all by the seed): a lake of 200 to 350 m on a
 plain 1 to 6 m above the water that reaches out in a lobe along each main bed and leaves bays of dry ground between

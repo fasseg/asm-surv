@@ -133,7 +133,7 @@ flatpak install --user ./asm-surv-*.flatpak      # fetches the runtime from Flat
 2. In Steam choose *Games, Add a Non-Steam Game* and tick ASM Surv. It is then in the library in Game Mode too.
 3. The game knows no gamepads yet. In Game Mode open its controller settings and take the template
    *Keyboard (WASD) and Mouse*. Then give the keys you need most a button of their own, the ones on the back for
-   example: E use, Tab inventory, C crafting, B building, F eat, Ctrl crouch. Wheel up and down goes through the hotbar.
+   example: E use, Tab inventory, C crafting, B building, F eat, Ctrl crouch, T run on by itself. Wheel up and down goes through the hotbar.
 4. Steam + X opens the keyboard for names and chat.
 
 It takes the whole screen by itself in Game Mode. Medium, the default, uses about 2 GB of video memory at the Deck's
@@ -157,6 +157,7 @@ The [player manual](docs/manual.md) explains everything. In short:
 | Mouse left, right | hit or shoot, aim | 1 to 8, wheel | hotbar |
 | E, F, R, G | use, eat or apply, reload, drop | V, X | third person, wave (hold for more emotes) |
 | F5, F9 | save, load | F11, F12 | fullscreen, screenshot |
+| T | run on by itself | Middle click | split a stack |
 
 The key left of 1 opens the console. With others, **Enter** opens the chat holding **Tab** shows who is here, **O** opens your crew and **L** changes who may use the door or crate you look at.
 
@@ -216,6 +217,7 @@ whom the guard found (`LOAD_TIME=1800` for half an hour).
 - Cheats: `give spawn god noclip tp time weather season research insight heal kill raid climate build.free craft.free place connect crowd`
 - `ui.demo 1` fills the multiplayer screens with made-up people and servers; `ui.demo error 5`, `ui.demo key`, `ui.demo chat`, `ui.demo crowd 40`
 - Looking inside: `inspect net.dump prof mem stat show.model show.boxes show.nets show.ai show.cull freeze`
+- `--gen 0` with `--seed N` starts a world on the ground of versions up to 0.4
 - `new [seed] [dry|region]` starts a game on a map, `map` says which map and world this is
 - Settings: every `r.* ui.* in.* snd.*` variable, `find r.` shows them, `reset <name>` restores one
 - `exec <file>`, `bind <key> <command>`, `alias`, `defs.reload`, `screenshot [file]`

@@ -10,6 +10,7 @@ Only at game level: nothing scans, watches or runs on a player's machine. Four l
 | Fast clock | `guard_take_inputs`: one input tick per tick passed, a quarter second may arrive late |
 | Shooting into the past, faked delay | `guard_rewind_ms`: at most the delay the server measured itself, never above 250 ms |
 | Reaching through walls, foreign crates | Reach, line of sight and ownership checked for every command |
+| Crafting from chests out of reach | The server picks the chests itself (`stock_chests`). An order can only name a kind of thing, never a chest |
 | Opening, taking apart or wiring what is another's | `sim_may` in `check.c`: locks (private, crew, everybody), crews, base holders. `REFUSE_NOT_YOURS` is what no correct client sends; `REFUSE_LOCKED` is what a lock set a moment ago explains |
 | Griefing inside the rules (claims, floods, doorways, stations, traps, noise, holding somebody in the world) | See "Griefing" in `docs/design.md`: each has a rule in the simulation, tried in `tests/test_rules.c` |
 | Macro floods | `guard_take_command`: rates for actions, bags, building, chat, emotes |
@@ -29,7 +30,7 @@ Only at game level: nothing scans, watches or runs on a player's machine. Four l
 - One person per chair. Logging out, dying or losing the chair frees it.
 
 ## 2. Hide: what is not sent cannot be shown
-- Only what is near is sent. Crate contents only while open, other players' bags, health and research never.
+- Only what is near is sent. Contents of crates only while open, except the chests a player may craft from: those in a base of their own or their crew's, within 40 m, that their lock allows. Never a stranger's, somebody else's private one or the world's crates. Other players' bags, health and research never.
 - Players and creatures behind solid cover for a while are left out, with a margin so that nobody pops into view (N4, N5).
 - Remains visible to a cheater: whatever is about to come into view, and the map, ore and crate places, which follow from the seed.
 

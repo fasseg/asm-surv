@@ -30,12 +30,13 @@ The camp is a safe place. Within 60 m of it nothing hunts you except a raid, the
 
 That is 36 logs with the planks: two grown pines, or five or six young trees. You can carry all of it at once: 36 logs weigh 54 kg and you carry 200 kg (above 120 kg you get slower). Put the campfire inside: in a closed wooden room of this size it adds about 15 °C.
 
-The inventory, crafting and building windows do **not** pause the game. The Esc menu does.
+The inventory, crafting and building windows do **not** pause the game. The Esc menu does. You can walk, run and jump while the inventory, crafting, a chest, a station or research is open; more than 5 m away from a chest or station its window closes. The map, the build list, menus, chat and text fields hold you.
 
 ## The Dry Basin
 
 What a newcomer needs to know about the map new games start on:
 
+- **Land.** A lake on a low plain, and around it rolling downs, groups of rocky koppies, mesas, dunes, a range of hills and one or two lower ridges. Worlds begun with version 0.4 or older keep the flatter ground they were made with.
 - **Climate.** About 22 to 31 °C all year, 32 in a heat wave. A bare body holds that by itself: no cold or heat damage, nothing wakes you, you can sleep under the open sky, and rain or a swim does no more than cool you. Hard work in the midday sun of the Scorch makes you thirstier, nothing worse. The seasons are called **Bloom**, **Scorch**, **Rains** and **Cool** there.
 - **Weather.** Mostly clear or overcast. Rain falls in the Rains (about two hours in five) and a little in the Bloom, enough for Rain collectors. There are no blizzards, no acid rain and no floods; the lake never rises. A **dust storm** comes about once a season and is over in a minute or two: it costs a bare, fed body about a tenth of its health in the open, nothing under a roof with walls or behind a mask. A **heat wave** in the Scorch is a few warm hours.
 - **Water.** The lake and the waterholes of the dry riverbeds are fresh. Fill the Water bag there and boil it.
@@ -74,7 +75,7 @@ What a newcomer needs to know about the map new games start on:
 
 ## Crafting
 
-C shows what your hands can make. For the rest, build a station and open it with E. Ingredients come from the station's own slots first, then from your bag. What the station burns is only used when there is no more of it in the bag. The result lies in the station. The search field finds a recipe by its name and by what goes into it: "log" also lists everything made from logs. The amount slider ends at what your material is enough for.
+C shows what your hands can make. For the rest, build a station and open it with E. Ingredients come from the station's own slots first, then from your bag, then from the **chests of your base** within 40 m of you, the nearest first (chests, crates, lockers and shelves, up to 32 of them). What the station burns is used last. The result lies in the station. If you cancel, the material comes back to your bag. Building, upgrading and repairing take from the chests in the same way. On a server only chests in your own or your crew's bases count, and a private one only for its owner. The search field finds a recipe by its name and by what goes into it: "log" also lists everything made from logs. The amount slider ends at what your material is enough for.
 
 **Materials matter.** Many recipes accept a class, for example "any metal". The ingredient marked as setting the material decides what you get. Click a stack to choose it and compare the preview.
 
@@ -288,9 +289,11 @@ Type `cheats 1` first, then for example `give log 50`, `god`, `heal`, `time 8` o
 | F | Eat or use the held item | F11 | Fullscreen |
 | 1 to 8, wheel | Hotbar | F12 | Screenshot |
 | G | Drop one, with Shift all | Key left of 1 | Console |
-| X | Wave, hold for more emotes | | |
+| X | Wave, hold for more emotes | T | Run on by itself |
 | Hold Tab | Who is here (with others) | Enter | Chat (with others) |
 
-In the inventory: drag moves, Ctrl-drag takes half, Shift-click moves over, right click uses or wears, G drops the stack, 1 to 8 puts it on the hotbar.
+In the inventory: drag moves, Ctrl-drag takes half, a middle click splits off any amount with a slider or a number, Shift-click moves over, right click uses or wears, G drops the stack, 1 to 8 puts it on the hotbar.
+
+**Running on.** T runs on by itself. The mouse steers, A and D sidestep, Shift switches to walking and back (not with a window open). Out of breath you walk until half your stamina is back. It ends with T, W, S or E, when you sit, sleep, die or swim, and when the game loses the keyboard. It goes on with the inventory, the map or the chat open. `bind <key> autorun` in the console puts it on another key.
 
 In build mode: Q next tool, wheel and R turn, R cuts links with a line tool, right click leaves.
