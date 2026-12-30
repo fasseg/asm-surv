@@ -4,22 +4,26 @@
 static int category; static float scroll;
 
 const char *cost_lacks(const sim *s, const amount *cost, int count) {
-    static char text[64];
-    for (int i = 0; i < count && !me()->cheats.build_free; i++)
-        if (slots_count(me()->bag, BAG_SLOTS, cost[i].item) < cost[i].count) { snprintf(text, sizeof text, "Needs %u %s", cost[i].count, s->c->items[cost[i].item].name); return text; }
-    return 0;
+    static char text[96];
+    return !me()->cheats.build_free && stock_lacks(s, g.me, chests_around(s), cost, count, 1, text, sizeof text) ? text : 0;
 }
+static int in_bag(const amount *a) { return slots_count(me()->bag, BAG_SLOTS, a->item); }
+static int in_chests(const sim *s, const amount *a) { return stock_count(chests_around(s), a->item); }
 
 void cost_line(sim *s, float cx, float y, const amount *cost, int count, float size) {
-    char t[5][64];
+    char t[5][96];
     float w = 0;
-    for (int i = 0; i < count; i++) {
-        snprintf(t[i], sizeof t[i], "%s %d/%u", s->c->items[cost[i].item].name, slots_count(me()->bag, BAG_SLOTS, cost[i].item), cost[i].count);
-        w += ui_width(t[i], size) + 18;
+    for (int brief = 0; brief < 2 && (!brief || w > 790); brief++) {        /* wider than the box behind it: without what is where */
+        w = 0;
+        for (int i = 0; i < count; i++) {
+            const int stored = in_chests(s, &cost[i]), own = in_bag(&cost[i]) + stored;
+            snprintf(t[i], sizeof t[i], stored && !brief ? "%s %d/%u (%d in chests)" : "%s %d/%u", s->c->items[cost[i].item].name, own, cost[i].count, stored);
+            w += ui_width(t[i], size) + 18;
+        }
     }
     float x = cx - (w - 18) * 0.5f;
     for (int i = 0; i < count; i++) {
-        const int ok = slots_count(me()->bag, BAG_SLOTS, cost[i].item) >= cost[i].count || me()->cheats.build_free;
+        const int ok = in_bag(&cost[i]) + in_chests(s, &cost[i]) >= cost[i].count || me()->cheats.build_free;
         x += ui_text(x, y, size, ok ? C_GOOD : C_BAD, LEFT, t[i]) + 18;
     }
 }
@@ -42,7 +46,7 @@ void build_draw(sim *s, rect r) {
         if (q.y > view.y + view.h || q.y + h < view.y) continue;
         const int known = d->research == NONE16 || me()->known[d->research] == 1 || me()->cheats.build_free, over = ui_hover(q);
         int rich = 1;
-        for (int i = 0; i < d->cost_count; i++) rich &= slots_count(me()->bag, BAG_SLOTS, d->cost[i].item) >= d->cost[i].count;
+        for (int i = 0; i < d->cost_count; i++) rich &= in_bag(&d->cost[i]) + in_chests(s, &d->cost[i]) >= d->cost[i].count;
         ui_box(q, over && known ? C_HOVER : C_SLOT, 5);
         ui_border(q, over && known ? C_ACCENT : C_LINE, 5, 1);
         ui_model_icon((rect){ q.x + 34, q.y + 6, 108, 108 }, d->model, known ? 0xffffffff : 0x60808080);
@@ -54,7 +58,12 @@ void build_draw(sim *s, rect r) {
         char b[700];
         size_t m = (size_t)snprintf(b, sizeof b, "%s\n", d->desc);
         #define ADD(...) if (m < sizeof b) m += (size_t)snprintf(b + m, sizeof b - m, __VA_ARGS__)
-        for (int i = 0; i < d->cost_count; i++) ADD("\n%s  %d of %u", c->items[d->cost[i].item].name, slots_count(me()->bag, BAG_SLOTS, d->cost[i].item), d->cost[i].count);
+        for (int i = 0; i < d->cost_count; i++) {
+            char count[48];
+            const int stored = in_chests(s, &d->cost[i]);
+            have_text(count, sizeof count, in_bag(&d->cost[i]) + stored, d->cost[i].count, stored);
+            ADD("\n%s  %s", c->items[d->cost[i].item].name, count);
+        }
         ADD("\n\nCondition %.0f", (double)d->hp);
         if (d->power != 0) ADD("\n%s %.0f W", d->power > 0 ? "Makes" : "Uses", (double)fabsf(d->power));
         if (d->power_store > 0) ADD("\nStores %.0f Wh", (double)d->power_store);

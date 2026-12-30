@@ -823,6 +823,83 @@ static void test_stations(void) {
 static void heal(void) { for (int w = 0; w < S->player_top; w++) { S->players[w].life.dead = 0; S->players[w].life.health = 100; S->players[w].life.bleeding = 0; S->players[w].fight_until = 0; } }
 static float health(u32 who) { return S->players[who].life.dead ? 0 : S->players[who].life.health; }
 
+/* --- material from the chests --- */
+
+static int draws_on(u32 who, u32 index) {
+    u16 near[STOCK_CHESTS];
+    const int n = stock_chests(S, who, S->players[who].body.pos, near);
+    for (int i = 0; i < n; i++) if (near[i] == S->devices[S->pieces[index].device].container) return 1;
+    return 0;
+}
+static container *box_of(u32 index) { return &S->containers[S->devices[S->pieces[index].device].container]; }
+static int in_box(u32 index, const char *id) { return slots_count(box_of(index)->slot, box_of(index)->slots, item_of(id)); }
+
+static void test_stock(void) {
+    const vec3 at = world(4, 37);
+    pair(0, 1, "Chests");                                                   /* 2 and 3 are strangers, also to each other */
+    const home h = house(0, at);
+    const u32 mates = put(1, "crate_metal", v3_add(at, v3(-0.9f, 0, -0.6f)), 0);
+    CHECK(mates != NONE32);
+    if (mates == NONE32) { sim_destroy(S); return; }
+    const vec3 spot = v3_add(at, v3(1.5f, 0.05f, -0.4f));
+    for (u32 w = 0; w < 4; w++) stand(w, v3_add(spot, v3(0.6f * (float)w - 1, 0, 0)), at);
+    for (u32 w = 0; w < 4; w++) S->players[w].cheats.build_free = 0;
+    for (u32 w = 0; w < 4; w++) for (int i = 0; i < BAG_SLOTS; i++) S->players[w].bag[i] = EMPTY_STACK;
+    CHECK(draws_on(0, h.chest) && draws_on(0, mates) && draws_on(1, h.chest) && draws_on(1, mates) && !draws_on(2, h.chest) && !draws_on(3, mates), "the crew's, and nobody else's");
+    /* Open to all is not theirs: a stranger may open it and take, by hand */
+    CHECK(lock(0, h.chest, LOCK_ALL) == REFUSE_NONE && sim_may(S, 2, h.chest, RIGHT_USE) && !draws_on(2, h.chest) && draws_on(1, h.chest));
+    /* Private: its owner alone. Not even the holder of the base, who may open it */
+    CHECK(lock(0, h.chest, LOCK_PRIVATE) == REFUSE_NONE && draws_on(0, h.chest) && !draws_on(1, h.chest));
+    CHECK(lock(1, mates, LOCK_PRIVATE) == REFUSE_NONE && sim_may_open(S, 0, S->pieces[mates].device) && !draws_on(0, mates) && draws_on(1, mates));
+
+    /* And so it goes with orders. Planks take logs by hand */
+    const int plank = content_find_recipe(&C, "plank");
+    const sim_cmd saw_up = { .kind = CMD_CRAFT, .a = (u32)plank, .b = NONE32, .n = 1, .slots = NO_SLOTS };
+    box_of(h.chest)->slot[0] = stack_make(&C, item_of("log"), 10, 50);
+    box_of(mates)->slot[0] = stack_make(&C, item_of("plank"), 20, 50);
+    try(1, saw_up); CHECK(!S->players[1].craft[0].count, "from a private chest of the holder");
+    try(2, saw_up); CHECK(!S->players[2].craft[0].count, "from a stranger's");
+    try(0, saw_up); CHECK(S->players[0].craft[0].count == 1 && in_box(h.chest, "log") < 10, "%s", told(S, 0));
+    /* A wish for what one can't draw on is no way in */
+    CHECK(lock(0, h.chest, LOCK_CREW) == REFUSE_NONE);
+    sim_cmd asks = saw_up;
+    asks.slots[0] = stock_wish(&box_of(h.chest)->slot[0]);
+    const int logs = in_box(h.chest, "log");
+    CHECK(try(2, asks) == REFUSE_NONE && !S->players[2].craft[0].count && in_box(h.chest, "log") == logs);
+
+    /* Two want the last of it in one tick: it goes to one of them, and there is no more of it than there was */
+    const int need = C.recipes[plank].inputs[0].count;
+    box_of(h.chest)->slot[0].count = (u16)need;
+    order(&D, 1, saw_up);
+    S->players[0].craft[0].count = 0;
+    try(0, saw_up);
+    CHECK((S->players[0].craft[0].count != 0) + (S->players[1].craft[0].count != 0) == 1 && !in_box(h.chest, "log"), "%d and %d", S->players[0].craft[0].count, S->players[1].craft[0].count);
+
+    /* Walls: a stranger's own ground is out of the question here, but mending is for everybody, from their own */
+    S->pieces[h.wall].hp *= 0.3f;
+    stand(2, spot, piece_center(S, h.wall));
+    const float hurt = S->pieces[h.wall].hp;
+    CHECK(lock(1, mates, LOCK_CREW) == REFUSE_NONE);
+    CHECK(try(2, (sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = h.wall }) == REFUSE_NONE && S->pieces[h.wall].hp <= hurt && in_box(mates, "plank") == 20 && strstr(told(S, 2), "Needs "), "%s", told(S, 2));
+    stand(0, spot, piece_center(S, h.wall));
+    CHECK(try(0, (sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = h.wall }) == REFUSE_NONE, "%s", told(S, 0));
+    printf("  chests: %s\n", S->pieces[h.wall].hp > hurt ? "a wall was mended from a crew mate's" : told(S, 0));
+    CHECK(S->pieces[h.wall].hp > hurt || !in_box(mates, "plank") || strstr(told(S, 0), "Needs "));
+
+    /* Parted: at once nothing of the other's any more. The base is its holder's */
+    CHECK(draws_on(1, h.chest));
+    run(10 * SECOND);
+    crewdo(1, CREW_LEAVE, 0, 0);
+    CHECK(!draws_on(1, h.chest) && draws_on(0, h.chest));
+    /* The dead make nothing, and what lies in the world's crates is nobody's stock */
+    stand(3, v3_add(at, v3(60, 0, 60)), at);
+    u16 near[STOCK_CHESTS];
+    CHECK(!stock_chests(S, 3, S->players[3].body.pos, near) && !stock_chests(S, 0, S->players[3].body.pos, near));
+    for (int i = 0; i < S->layout->loot_count; i += 40) CHECK(!stock_chests(S, 0, S->layout->loot[i].pos, near) || v3_dist(S->layout->loot[i].pos, at) < 60);
+    sim_destroy(S);
+    printf("  material from chests: one's own and the crew's in their base, never a stranger's, a private one or the world's; the last of it goes to one\n");
+}
+
 static void test_harm(void) {
     const vec3 at = world(4, 37);
     const home h = house(0, at);
@@ -1593,6 +1670,7 @@ int main(void) {
     RUN(claims);
     RUN(builder);
     RUN(stations);
+    RUN(stock);
     RUN(harm);
     RUN(litter);
     RUN(logout);

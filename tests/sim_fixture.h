@@ -9,7 +9,7 @@ static int g_failed;
 
 enum { M_WOOD, M_IRON, M_STEEL, M_FUR };
 enum { I_LOG, I_IRON, I_STEEL, I_BLADE, I_HAFT, I_SPIKE, I_AXE, I_APPLE, I_COAT, I_MASK, I_PRINT, I_TORCH, I_RELIC, I_WATER, I_MOLD, I_PART1, I_ITEMS = I_PART1 + 5 };
-enum { P_BENCH, P_FIRE, P_FORGE, P_STUDY, P_CORE, P_BED, P_COUNT };
+enum { P_BENCH, P_FIRE, P_FORGE, P_STUDY, P_CORE, P_BED, P_CHEST, P_COUNT };
 enum { R_BLADE, R_HAFT, R_AXE, R_SMELT, R_GREEDY, R_COUNT };
 
 static content g_c;
@@ -99,6 +99,7 @@ static void fixture_content(void) {
     c->pieces[P_STUDY].station = STATION_RESEARCH; c->pieces[P_STUDY].station_tier = 1;
     c->pieces[P_CORE].device = DEVICE_CLIMATE_CORE; c->pieces[P_CORE].slots = 0; c->pieces[P_CORE].hp = 1e6f;
     c->pieces[P_BED].device = DEVICE_BED; c->pieces[P_BED].slots = 0;
+    c->pieces[P_CHEST].device = DEVICE_CONTAINER; c->pieces[P_CHEST].slots = 16;
 
     c->node_count = 2;
     c->nodes[0] = (node_def){ .id = "tree", .name = "tree", .tool = TOOL_CHOP, .min_power = 1, .stump_model = NONE16, .hp = 10, .respawn_hours = 1, .min_scale = 1, .max_scale = 1,

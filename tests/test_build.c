@@ -206,6 +206,44 @@ static void test_costs(void) {
 }
 
 /* Furniture beside walls and other furniture: pushed clear, not refused */
+/* Building, upgrading and mending with what lies in the chests around */
+static void test_costs_from_chests(void) {
+    sim *s = make_sim(flat);
+    const int near = put(s, "chest", v3(4, Y, 0), 0), far = put(s, "chest", v3(20, Y, 0), 0), out = put(s, "chest", v3(-45, Y, 0), 0);
+    container *const a = &s->containers[dev(s, near)->container], *const b = &s->containers[dev(s, far)->container], *const c = &s->containers[dev(s, out)->container];
+    s->players[0].cheats.build_free = 0;
+    c->slot[0] = stack_make(&C, I_WOOD, 100, 50);
+    stand(s, 0, 10, 2);
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) < 0 && !strcmp(last_message(s), "Needs 4 wood"), "%s", last_message(s));
+    s->players[0].bag[0] = stack_make(&C, I_WOOD, 1, 50); a->slot[2] = stack_make(&C, I_WOOD, 2, 50);
+    CHECK(put(s, "foundation_wood", v3(0, Y, 0), 0) < 0 && !strcmp(last_message(s), "Needs 4 wood, 1 missing"), "%s", last_message(s));
+    CHECK(s->players[0].bag[0].count == 1 && a->slot[2].count == 2, "all or nothing");
+    /* the bag first, then the nearest chest */
+    b->slot[0] = stack_make(&C, I_WOOD, 30, 50);
+    const int f = put(s, "foundation_wood", v3(0, Y, 0), 0);
+    CHECK(f >= 0 && stack_empty(&s->players[0].bag[0]) && stack_empty(&a->slot[2]) && b->slot[0].count == 29, "%s", last_message(s));
+    stand(s, 3, 10, 0);
+    if (f >= 0) {
+        s->pieces[f].hp = 100;
+        build_command(s, 0, &(sim_cmd){ .kind = CMD_REPAIR_PIECE, .a = (u32)f });
+        CHECK(s->pieces[f].hp == 200 && b->slot[0].count == 27, "%d", b->slot[0].count);
+        build_command(s, 0, &(sim_cmd){ .kind = CMD_UPGRADE_PIECE, .a = (u32)f });
+        CHECK(s->pieces[f].def == P("foundation_scrap") && b->slot[0].count == 23, "%d", b->slot[0].count);
+    }
+    /* A chest that is gone counts no more, one that comes does, wherever its number was before */
+    s->players[0].cheats.build_free = 1;
+    u16 near_by[STOCK_CHESTS];
+    CHECK(stock_chests(s, 0, s->players[0].body.pos, near_by) == 2);
+    piece_destroy(s, (u32)near, NOBODY);
+    CHECK(stock_chests(s, 0, s->players[0].body.pos, near_by) == 1 && &s->containers[near_by[0]] == b);
+    const int again = put(s, "chest", v3(-30, Y, 0), 0);
+    CHECK(again == near && stock_chests(s, 0, s->players[0].body.pos, near_by) == 2 && &s->containers[near_by[0]] == b && near_by[1] == dev(s, again)->container);
+    sim_rebuild(s);
+    CHECK(stock_chests(s, 0, s->players[0].body.pos, near_by) == 2);
+    CHECK(c->slot[0].count == 100, "out of reach");
+    free_sim(s);
+}
+
 static void test_furniture_slides(void) {
     for (int turn = 0; turn < 3; turn++) {
         sim *s = make_sim(flat);
@@ -708,6 +746,7 @@ int main(void) {
     test_wall_row();
     test_ground();
     test_costs();
+    test_costs_from_chests();
     test_furniture_slides();
     test_far_side();
     test_removal_warns();

@@ -768,11 +768,13 @@ static int device_create(sim *s, u32 pi, const piece_def *d) {
     }
     s->device_top = maxi(s->device_top, di + 1);
     s->network_dirty = 1;
+    stock_built(s, (u32)di);
     return di;
 }
 
 static void device_remove(sim *s, u32 di, vec3 pos) {
     device *v = &s->devices[di];
+    stock_gone(s, di, pos);
     if (v->container != NONE16) {
         container *c = &s->containers[v->container];
         for (int i = 0; i < c->slots; i++) drop_stack(s, &c->slot[i], pos);
@@ -1055,19 +1057,14 @@ static int in_reach(sim *s, u32 who, u32 i) {
     return piece_reach(s, who, i) < PIECE_REACH || refuse(s, who, "Too far away");
 }
 
-/* Takes `share` of the cost from the bag, all or nothing. */
+/* Takes `share` of the cost from the bag and then from the chests around, all or nothing. */
 static int pay(sim *s, u32 who, const piece_def *d, float share) {
-    item_stack *const bag = s->players[who].bag;
     if (s->players[who].cheats.build_free) return 1;
-    int need[COUNT(d->cost)];
-    for (int i = 0; i < d->cost_count; i++) {
-        need[i] = (int)ceilf(d->cost[i].count * share - 1e-4f);
-        if (slots_count(bag, BAG_SLOTS, d->cost[i].item) < need[i]) {
-            sim_message(s, who, "Needs %d %s", need[i], s->c->items[d->cost[i].item].name);
-            return 0;
-        }
-    }
-    for (int i = 0; i < d->cost_count; i++) slots_take(bag, BAG_SLOTS, d->cost[i].item, need[i]);
+    stock_list k;
+    char lacks[64];
+    stock_open(s, who, &k);
+    if (stock_lacks(s, who, &k, d->cost, d->cost_count, share, lacks, sizeof lacks)) return refuse(s, who, lacks);
+    stock_pay(s, who, &k, d->cost, d->cost_count, share);
     return 1;
 }
 

@@ -245,7 +245,7 @@ typedef enum cmd_kind {
     /* bag slots: 0..BAG_SLOTS-1 bag, 100+n worn, 200+n slot of the open container */
     CMD_MOVE_STACK /* a from, b to, n count (0 all) */, CMD_DROP_STACK /* a slot, n */, CMD_USE_ITEM /* a slot */, CMD_SELECT_HOTBAR /* a */,
     CMD_QUICK_MOVE /* a slot: bag <-> open container or worn */, CMD_SORT_BAG,
-    CMD_CRAFT /* a recipe, n count, b device or NONE32 for hand; slots[] optional bag slot per input */, CMD_CRAFT_CANCEL /* a queue index, b device */,
+    CMD_CRAFT /* a recipe, n count, b device or NONE32 for hand; slots[] optional wish per input: a bag slot, or a kind of thing in the chests (stock_wish) */, CMD_CRAFT_CANCEL /* a queue index, b device */,
     CMD_ATTACH_PART /* a weapon slot, b part slot in bag */, CMD_DETACH_PART /* a weapon slot, b index in parts */,
     CMD_REPAIR /* a slot */, CMD_DISMANTLE /* a slot */, CMD_RESEARCH /* a research */,
     CMD_BUILD /* a piece def, pos, yaw */, CMD_UPGRADE_PIECE /* a piece */, CMD_REPAIR_PIECE /* a */, CMD_REMOVE_PIECE /* a */,
@@ -317,6 +317,8 @@ typedef struct sim {
                                               needed, thrown away by sim_rebuild */
     struct rooms_work *rooms_work;
     struct near_work *near_work;
+    struct stock_work *stock_work;         /* stock.c's: where the chests stand */
+    struct stock_told *stock_told;         /* 0 on a host, which knows. A client's world: the chests it was told the contents of */
     struct sim_stamps *stamps;             /* 0 until sim_stamps_on: when each thing last changed for others to see (stamps.c) */
     int creature_top, drop_top, projectile_top;   /* one past the highest slot that may be used: loops stop here. Whoever fills
                                               a slot by hand (tests) raises them or calls sim_tops */
@@ -482,13 +484,40 @@ void items_command(sim *s, u32 who, const sim_cmd *cmd);
 void items_tick(sim *s);                                                     /* drops, carried weight, spoilage */
 
 /* --- craft.c, research.c --- */
+/* stock.c: material taken straight from the chests. A chest counts for a player who is within STOCK_RANGE of it, if it is
+ * for storing only, and online if it stands in a base of theirs or their crew's and is not private to another. */
+#define STOCK_RANGE 40.0f
+enum { STOCK_CHESTS = 32, STOCK_KINDS = 256 };
+typedef struct stock_kind { item_stack like; u32 count; } stock_kind;        /* like: the nearest such stack */
+/* The chests that count, nearest first, and what is in them by kinds. Good until anything in the world changes */
+typedef struct stock_list { int chests, kinds; u16 box[STOCK_CHESTS]; u8 slots[STOCK_CHESTS]; const item_stack *in[STOCK_CHESTS]; stock_kind kind[STOCK_KINDS]; } stock_list;
+/* What a client was told: containers, and what is in them. Kept apart from sim.containers, whose slots are true only while open */
+typedef struct stock_told { int count; u16 box[STOCK_CHESTS]; u8 slots[STOCK_CHESTS]; item_stack slot[STOCK_CHESTS][CONTAINER_SLOTS]; } stock_told;
+int stock_chests(const sim *s, u32 who, vec3 from, u16 out[STOCK_CHESTS]);   /* containers, nearest first. Returns how many */
+void stock_open(const sim *s, u32 who, stock_list *k);                            /* from where that player stands */
+int stock_alike(const item_stack *a, const item_stack *b);                   /* one kind of thing, whatever its quality and wear */
+int stock_count(const stock_list *k, int item);
+int stock_take(sim *s, const stock_list *k, const item_stack *like, int count);   /* from the nearest chest first, returns taken */
+/* Is a share of that cost missing in bag and chests together? 1: out says what, "Needs 4 Stone, 1 missing" */
+int stock_lacks(const sim *s, u32 who, const stock_list *k, const amount *cost, int count, float share, char *out, size_t size);
+void stock_pay(sim *s, u32 who, const stock_list *k, const amount *cost, int count, float share);   /* the bag first. Ask stock_lacks before */
+void stock_built(sim *s, u32 device);                                        /* build.c: a device came, or is about to go from pos */
+void stock_gone(sim *s, u32 device, vec3 pos);
+void stock_forget(sim *s);
+/* sim_cmd.slots: a kind of thing in the chests, by item and material. Chests have no numbers that stay the same as one walks */
+static inline u16 stock_wish(const item_stack *st) { return (u16)(BAG_SLOTS + st->item * (MAX_MATERIALS + 1) + (st->material < MAX_MATERIALS ? st->material : MAX_MATERIALS)); }
+static_assert(BAG_SLOTS + MAX_ITEMS * (MAX_MATERIALS + 1) < NONE16);
+static inline int stock_wished(u16 wish) { return wish >= BAG_SLOTS && wish < BAG_SLOTS + MAX_ITEMS * (MAX_MATERIALS + 1); }
+
+/* k in all of these: what the chests hold, from stock_open, or 0 to look now */
 int recipe_known(const sim *s, u32 who, int recipe);
 int ingredient_matches(const content *c, const ingredient *g, const item_stack *st);
-int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 device);  /* in the bag and in the station the recipe is made at */
+int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 device, const stock_list *k);  /* in the bag, the chests and the station the recipe is made at */
+int ingredient_stored(const content *c, const ingredient *g, const stock_list *k);   /* of those, in the chests. k is not 0 */
 u32 recipe_place(const sim *s, int recipe, u32 device);                      /* where it is made with that device open: a workbench also makes what hands make. NONE32: by hand */
-int recipe_can(const sim *s, u32 who, int recipe, u32 device, const char **why);      /* why: short reason, static text */
-int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, int most);     /* how many units the material is enough for, up to `most` */
-int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, item_stack *out); /* what crafting now would give */
+int recipe_can(const sim *s, u32 who, int recipe, u32 device, const stock_list *k, const char **why);      /* why: short reason, static text */
+int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, const stock_list *k, int most);     /* how many units the material is enough for, up to `most` */
+int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 device, const stock_list *k, item_stack *out); /* what crafting now would give */
 void craft_command(sim *s, u32 who, const sim_cmd *cmd);
 void craft_tick(sim *s);                                                     /* hand queues and station queues */
 int research_can(const sim *s, u32 who, int research, const char **why);

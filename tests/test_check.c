@@ -258,7 +258,15 @@ static void test_orders(void) {
     AWAY(1, cmd(CMD_CRAFT, 0, NONE32, 0), REFUSE_VALUE);
     AWAY(1, cmd(CMD_CRAFT, 0, NONE32, MAX_BATCH + 1), REFUSE_VALUE);
     AWAY(1, cmd(CMD_CRAFT, 0, MAX_DEVICES, 1), REFUSE_INDEX);
-    { sim_cmd c = cmd(CMD_CRAFT, 0, NONE32, 1); c.slots[3] = BAG_SLOTS; AWAY(1, c, REFUSE_INDEX); }
+    { sim_cmd c = cmd(CMD_CRAFT, 0, NONE32, 1); c.slots[3] = (u16)(BAG_SLOTS + C.item_count * (MAX_MATERIALS + 1)); AWAY(1, c, REFUSE_INDEX); }      /* a kind of thing there is not */
+    { sim_cmd c = cmd(CMD_CRAFT, 0, NONE32, 1); c.slots[0] = (u16)(BAG_SLOTS + C.material_count); AWAY(1, c, REFUSE_INDEX); }
+    { sim_cmd c = cmd(CMD_CRAFT, 0, NONE32, 1); c.slots[5] = NONE16 - 1; AWAY(1, c, REFUSE_INDEX); }
+    for (int i = 0; i < C.item_count; i++) {                                    /* and every one there is may be asked for */
+        sim_cmd c = cmd(CMD_CRAFT, 0, NONE32, 1);
+        item_stack st = stack_make(&C, i, 1, 50);
+        c.who = 1; c.slots[0] = stock_wish(&st); st.material = 0; c.slots[1] = stock_wish(&st);
+        CHECK(sim_cmd_check(s, &c) == REFUSE_NONE, "%s", C.items[i].id);
+    }
     AWAY(1, cmd(CMD_CRAFT_CANCEL, QUEUE_LEN, NONE32, 0), REFUSE_INDEX);
     AWAY(1, cmd(CMD_RESEARCH, (u32)C.research_count, 0, 0), REFUSE_INDEX);
     AWAY(1, cmd(CMD_BUILD, (u32)C.piece_count, 0, 0), REFUSE_INDEX);
@@ -392,7 +400,7 @@ static void garbage(driver *d, const sim *s) {
             if (rng_below(r, 2)) c.b = rng_below(r, 4) ? rng_below(r, 260) : NONE32;
             if (rng_below(r, 2)) c.n = rng_below(r, 120);
             if (rng_below(r, 2)) { c.pos = v3_add(s->players[w].body.pos, v3(rng_range(r, -9, 9), rng_range(r, -2, 3), rng_range(r, -9, 9))); c.yaw = rng_range(r, -4, 4); }
-            if (rng_below(r, 2)) for (int i = 0; i < 6; i++) c.slots[i] = rng_below(r, 2) ? NONE16 : (u16)rng_below(r, 50);
+            if (rng_below(r, 2)) for (int i = 0; i < 6; i++) c.slots[i] = rng_below(r, 2) ? NONE16 : (u16)rng_below(r, rng_below(r, 2) ? 50 : 65536);
             d->cmd[d->n++] = c;
         }
     }

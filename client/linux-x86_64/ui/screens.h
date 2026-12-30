@@ -49,7 +49,10 @@ void craft_closed(void);                                /* the window went: what
 int craft_best_source(const content *c, u16 item);                /* node index, -1 without: what gives by far the most of it */
 void craft_sources(const content *c, const ingredient *q, char *out, size_t size);     /* "Fallen branches, Dead tree" */
 const char *station_text(int station);                   /* what the player calls it: "arc furnace", "by hand" */
-int craft_have(const sim *s, const ingredient *q);      /* how many in the bag would do */
+int craft_have(const sim *s, const ingredient *q);      /* how many in the bag and the chests around would do */
+const stock_list *chests_around(const sim *s);          /* what lies in them, looked up once a frame */
+/* "12 of 8 (9 in chests)" */
+void have_text(char *out, size_t size, int own, int need, int stored);
 /* research.c */
 void research_draw(sim *s, rect r);
 void research_opened(void);                             /* the window came up: a table within reach is used, as E would */

@@ -373,17 +373,29 @@ static void repair(sim *s, u32 who, u32 slot) {
     if (st->quality < 5) { sim_message(s, who, "It is too worn out to repair"); return; }
     const float missing = 1 - (float)st->durability / (float)max;
     const int need = maxi(1, (int)ceilf(missing * REPAIR_UNITS));
-    int have = 0;
-    for (int i = 0; i < BAG_SLOTS; i++)
-        if (&p->bag[i] != st && repairs_with(c, st, &p->bag[i])) have += p->bag[i].count;
-    if (have < need && !p->cheats.craft_free) { sim_message(s, who, "Repairing needs %d %s", need, repair_name(c, st)); return; }
-    for (int i = 0, left = p->cheats.craft_free ? 0 : need; i < BAG_SLOTS && left; i++) {
-        item_stack *const m = &p->bag[i];
-        if (m == st || !repairs_with(c, st, m)) continue;
-        const int k = mini(left, m->count);
-        m->count = (u16)(m->count - k);
-        if (!m->count) *m = EMPTY_STACK;
-        left -= k;
+    if (!p->cheats.craft_free) {                                  /* the bag first, then the chests around */
+        const item_stack broken = *st;
+        *st = EMPTY_STACK;                                        /* not with itself */
+        stock_list near;
+        stock_open(s, who, &near);
+        int have = 0, left = need;
+        for (int i = 0; i < BAG_SLOTS; i++) if (repairs_with(c, &broken, &p->bag[i])) have += p->bag[i].count;
+        for (int i = 0; i < near.kinds; i++) if (repairs_with(c, &broken, &near.kind[i].like)) have += (int)near.kind[i].count;
+        for (int i = 0; i < BAG_SLOTS && left && have >= need; i++) {
+            item_stack *const m = &p->bag[i];
+            if (!repairs_with(c, &broken, m)) continue;
+            const int k = mini(left, m->count);
+            m->count = (u16)(m->count - k);
+            if (!m->count) *m = EMPTY_STACK;
+            left -= k;
+        }
+        for (int i = 0; i < near.kinds && left && have >= need; i++) if (repairs_with(c, &broken, &near.kind[i].like)) left -= stock_take(s, &near, &near.kind[i].like, left);
+        *st = broken;
+        if (have < need) {
+            if (have) sim_message(s, who, "Repairing needs %d %s, %d missing", need, repair_name(c, st), need - have);
+            else sim_message(s, who, "Repairing needs %d %s", need, repair_name(c, st));
+            return;
+        }
     }
     /* Lower quality is what lowers the maximum for good. Skilled hands lose less. */
     const float loss = missing * (6 - 0.04f * p->skill[SKILL_CRAFTING]);

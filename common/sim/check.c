@@ -170,7 +170,12 @@ refusal_reason sim_cmd_check(const sim *s, sim_cmd *cmd) {
     case CMD_CRAFT:
         if (cmd->a >= (u32)s->c->recipe_count) return REFUSE_INDEX;
         if (cmd->n < 1 || cmd->n > MAX_BATCH) return REFUSE_VALUE;
-        for (int i = 0; i < 6; i++) if (cmd->slots[i] != NONE16 && cmd->slots[i] >= BAG_SLOTS) return REFUSE_INDEX;
+        for (int i = 0; i < 6; i++) {
+            const u16 wish = cmd->slots[i];                   /* nothing, a slot of the bag, or a kind of thing there is */
+            if (wish == NONE16 || wish < BAG_SLOTS) continue;
+            const int item = (wish - BAG_SLOTS) / (MAX_MATERIALS + 1), material = (wish - BAG_SLOTS) % (MAX_MATERIALS + 1);
+            if (!stock_wished(wish) || item >= s->c->item_count || (material != MAX_MATERIALS && material >= s->c->material_count)) return REFUSE_INDEX;
+        }
         return station_check(s, who, cmd->b, 1);
     case CMD_CRAFT_CANCEL: return cmd->a < QUEUE_LEN ? station_check(s, who, cmd->b, 0) : REFUSE_INDEX;
     case CMD_RESEARCH: return cmd->a < (u32)s->c->research_count ? REFUSE_NONE : REFUSE_INDEX;

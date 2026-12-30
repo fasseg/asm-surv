@@ -27,8 +27,17 @@ static void ingredient_name(const content *c, const ingredient *q, char *out, si
     for (size_t i = 0; i < COUNT(need) && n < size; i++) if (need[i].v > 0) n += (size_t)snprintf(out + n, size - n, ", %s %.0f+", need[i].n, (double)need[i].v);
 }
 
-static int have(const sim *s, const ingredient *q) {
-    int n = 0;
+/* Everything on the screen asks for it, many times a frame */
+const stock_list *chests_around(const sim *s) {
+    static stock_list k;
+    static const sim *of; static u64 tick; static float at = -1;
+    if (of != s || tick != s->tick || at != g.time) { of = s; tick = s->tick; at = g.time; stock_open(s, g.me, &k); }
+    return &k;
+}
+void have_text(char *out, size_t size, int own, int need, int stored) { snprintf(out, size, stored ? "%d of %d (%d in chests)" : "%d of %d", own, need, stored); }
+
+int craft_have(const sim *s, const ingredient *q) {
+    int n = ingredient_stored(s->c, q, chests_around(s));
     for (int i = 0; i < BAG_SLOTS; i++) if (!stack_empty(&me()->bag[i]) && ingredient_matches(s->c, q, &me()->bag[i])) n += me()->bag[i].count;
     return n;
 }
@@ -76,7 +85,6 @@ void craft_sources(const content *c, const ingredient *q, char *out, size_t size
             n += (size_t)snprintf(out + n, size - n, "%s%s", listed++ ? ", " : "", d->name);
         }
 }
-int craft_have(const sim *s, const ingredient *q) { return have(s, q); }
 
 const char *station_text(int station) {
     static char text[32];
@@ -241,6 +249,46 @@ static void station_state(sim *s, float x, float y, float w, u32 dev) {
     queue_draw(s, x, y, w, dev);
 }
 
+/* What there is material for, worked out a few times a second: with full chests around it is a lot to ask in every frame */
+static const u8 *possible(const sim *s, u32 dev) {
+    static u8 can[MAX_RECIPES];
+    static const sim *of; static u32 where; static float at;
+    if (of == s && where == dev && g.time >= at && g.time < at + 0.2f) return can;
+    of = s; where = dev; at = g.time;
+    const char *why;
+    for (int i = 0; i < s->c->recipe_count; i++) can[i] = (u8)recipe_can(s, g.me, i, dev, chests_around(s), &why);
+    return can;
+}
+
+/* What could go in for one ingredient: stacks of the bag, then kinds of things in the chests. A wish says which (sim.h) */
+typedef struct choice { u16 wish; u32 stored; const item_stack *st; } choice;
+static int choices(const sim *s, const ingredient *q, choice *out, int max) {
+    const stock_list *const k = chests_around(s);
+    int kinds = 0, n = 0, all = 0;
+    choice in[16];
+    for (int i = 0; i < k->kinds; i++) {
+        const item_stack *const st = &k->kind[i].like;
+        if (!ingredient_matches(s->c, q, st)) continue;
+        const u16 wish = stock_wish(st);
+        int j = 0;
+        while (j < kinds && in[j].wish != wish) j++;
+        if (j == (int)COUNT(in)) continue;
+        if (j == kinds) in[kinds++] = (choice){ .wish = wish, .st = st };
+        in[j].stored += k->kind[i].count;
+    }
+    for (int b = 0; b < BAG_SLOTS; b++) all += !stack_empty(&me()->bag[b]) && ingredient_matches(s->c, q, &me()->bag[b]);
+    const int room = all + kinds > max ? maxi(max - mini(kinds, max / 2), 0) : all;      /* neither crowds the other out */
+    for (int b = 0; b < BAG_SLOTS && n < room; b++) if (!stack_empty(&me()->bag[b]) && ingredient_matches(s->c, q, &me()->bag[b])) out[n++] = (choice){ .wish = (u16)b, .st = &me()->bag[b] };
+    for (int j = 0; j < kinds && n < max; j++) out[n++] = in[j];
+    return n;
+}
+static int still_there(const sim *s, const ingredient *q, u16 wish) {
+    if (wish < BAG_SLOTS) return !stack_empty(&me()->bag[wish]) && ingredient_matches(s->c, q, &me()->bag[wish]);
+    const stock_list *const k = chests_around(s);
+    for (int i = 0; i < k->kinds; i++) if (stock_wish(&k->kind[i].like) == wish) return ingredient_matches(s->c, q, &k->kind[i].like);
+    return 0;
+}
+
 /* Which of its ingredients has that in its name, + 1 */
 static int uses_text(const content *c, const recipe_def *q, const char *needle) {
     char name[128];
@@ -269,6 +317,7 @@ void craft_draw(sim *s, rect r) {
     static int shown[MAX_RECIPES];
     /* First what is made here, by its name and then by what goes into it. Whoever looks for something by name also learns where else it is made */
     static u8 used[MAX_RECIPES];                                /* found by an ingredient: which, + 1 */
+    const u8 *const can_be = only_possible ? possible(s, dev) : 0;
     int n = 0, here = 0;
     for (int i = 0, pass = 0; i < c->recipe_count || pass < (!filter[0] ? 0 : only_possible ? 1 : 3); i++) {
         if (i == c->recipe_count) { i = 0; pass++; }
@@ -279,8 +328,7 @@ void craft_draw(sim *s, rect r) {
         if (tab >= 0 && c->items[q->outputs[0].item].kind != tab) continue;
         const int named = has_text(q->name, filter), part = named ? 0 : uses_text(c, q, filter);
         if (pass & 1 ? !part : !named) continue;
-        const char *why;
-        if (only_possible && !recipe_can(s, g.me, i, dev, &why)) continue;
+        if (can_be && !can_be[i]) continue;
         used[n] = (u8)part;
         shown[n++] = i;
         if (!away) here = n;
@@ -291,7 +339,7 @@ void craft_draw(sim *s, rect r) {
         const recipe_def *q = &c->recipes[shown[i]];
         const char *why = "";
         const u32 at = recipe_place(s, shown[i], dev);
-        const int can = recipe_can(s, g.me, shown[i], at, &why);
+        const int can = recipe_can(s, g.me, shown[i], at, chests_around(s), &why);
         char where[128];
         if (i >= here) { recipe_where(s, shown[i], where, sizeof where); why = where; }
         const rect row = { x, ly, left - 12, 42 };
@@ -337,36 +385,45 @@ void craft_draw(sim *s, rect r) {
         iy += 26;
         for (int i = 0; i < q->input_count; i++, iy += 58) {
             const ingredient *g_ = &q->inputs[i];
-            const int own = ingredient_have(s, g.me, recipe, g_, at), need = g_->count * many;
+            const int own = ingredient_have(s, g.me, recipe, g_, at, chests_around(s)), need = g_->count * many;
             char name[128];
             ingredient_name(c, g_, name, sizeof name);
             const rect row = { mx, iy, mw, 52 };
             ui_box(row, C_SLOT, 4);
             ui_text(mx + 12, iy + 6, 16, own >= need ? C_TEXT : C_BAD, LEFT, name);
-            char from[160] = "", line2[224];
+            char from[160] = "", count[48], line2[272];
             if (own < need) whence(s, g_, from, sizeof from);
-            snprintf(line2, sizeof line2, "%d of %d%s%s", own, need, g_->role == 1 ? ",  sets the material" : "", from);
-            int stacks = 0;
-            for (int b = 0; b < BAG_SLOTS; b++) stacks += !stack_empty(&me()->bag[b]) && ingredient_matches(c, g_, &me()->bag[b]);
+            have_text(count, sizeof count, own, need, ingredient_stored(c, g_, chests_around(s)));
+            snprintf(line2, sizeof line2, "%s%s%s", count, g_->role == 1 ? ",  sets the material" : "", from);
+            choice pick_of[24];
+            const int stacks = choices(s, g_, pick_of, clampi((int)((mw - 306) / 46), 0, COUNT(pick_of)));
             ui_fit(mx + 12, iy + 28, maxf(mw - 36 - 46 * (float)stacks, 284), 13, C_DIM, line2);
             /* Which stack to use, best first by default */
-            float bx = mx + mw - 6;
-            for (int b = BAG_SLOTS - 1; b >= 0; b--) {
-                const item_stack *st = &me()->bag[b];
-                if (stack_empty(st) || !ingredient_matches(c, g_, st)) continue;
-                bx -= 46;
-                if (bx < mx + 300) break;
-                const rect pick = { bx, iy + 4, 44, 44 };
-                ui_box(pick, chosen[i] == b ? RGBA(92, 66, 38, 255) : C_PANEL2, 4);
+            for (int b = 0; b < stacks; b++) {
+                const rect pick = { mx + mw - 6 - 46 * (float)(stacks - b), iy + 4, 44, 44 };
+                const u16 wish = pick_of[b].wish;
+                const u32 stored = pick_of[b].stored;
+                item_stack like = *pick_of[b].st;
+                if (stored) like.count = (u16)mini((int)stored, 0xffff);
+                const item_stack *const st = &like;
+                ui_box(pick, chosen[i] == wish ? RGBA(92, 66, 38, 255) : C_PANEL2, 4);
                 stack_icon(s, pick, st);
-                ui_border(pick, chosen[i] == b ? C_ACCENT : C_LINE, 4, 1);
-                if (ui_hover(pick)) { item_tooltip(s, st); if (ui.pressed & 1) { chosen[i] = chosen[i] == b ? NONE16 : (u16)b; ui_beep(1); } }
+                if (stored) ui_text(pick.x + 4, pick.y + 1, 11, C_ACCENT, LEFT, "chest");
+                ui_border(pick, chosen[i] == wish ? C_ACCENT : C_LINE, 4, 1);
+                if (!ui_hover(pick)) continue;
+                if (stored) {
+                    char title[96], text[128];
+                    snprintf(title, sizeof title, st->material != 0xff && c->items[st->item].material == 0xff ? "%s (%s)" : "%s", c->items[st->item].name, st->material != 0xff ? c->materials[st->material].name : "");
+                    snprintf(text, sizeof text, "%u in the chests around. The nearest chest is emptied first.", stored);
+                    ui_tooltip(title, C_TEXT, text);
+                } else item_tooltip(s, st);
+                if (ui.pressed & 1) { chosen[i] = chosen[i] == wish ? NONE16 : wish; ui_beep(1); }
             }
         }
-        for (int i = 0; i < 6; i++) if (chosen[i] != NONE16 && (i >= q->input_count || stack_empty(&me()->bag[chosen[i]]) || !ingredient_matches(c, &q->inputs[i], &me()->bag[chosen[i]]))) chosen[i] = NONE16;
+        for (int i = 0; i < 6; i++) if (chosen[i] != NONE16 && (i >= q->input_count || !still_there(s, &q->inputs[i], chosen[i]))) chosen[i] = NONE16;
         item_stack made;
         iy += 6;
-        if (recipe_preview(s, g.me, recipe, chosen, at, &made)) {
+        if (recipe_preview(s, g.me, recipe, chosen, at, chests_around(s), &made)) {
             const rect pr = { mx, iy, mw, 54 };
             ui_box(pr, C_PANEL2, 4);
             stack_icon(s, (rect){ mx + 4, iy + 3, 48, 48 }, &made);
@@ -376,10 +433,10 @@ void craft_draw(sim *s, rect r) {
             iy += 64;
         }
         const char *why = "";
-        const int can = recipe_can(s, g.me, recipe, at, &why), known = recipe_known(s, g.me, recipe);
+        const int can = recipe_can(s, g.me, recipe, at, chests_around(s), &why), known = recipe_known(s, g.me, recipe);
         /* No more than there is material for */
         static int most = 1, most_of = -1; static float most_at;
-        if (most_of != recipe || g.time < most_at || g.time >= most_at + 0.2f) { most_of = recipe; most_at = g.time; most = recipe_most(s, g.me, recipe, chosen, at, 50); }
+        if (most_of != recipe || g.time < most_at || g.time >= most_at + 0.2f) { most_of = recipe; most_at = g.time; most = recipe_most(s, g.me, recipe, chosen, at, chests_around(s), 50); }
         many = clampi(many, 1, maxi(most, 1));
         ui_textf(mx, iy + 8, 17, C_TEXT, LEFT, "x%d", many);
         float f = (float)many;
@@ -395,7 +452,7 @@ void craft_draw(sim *s, rect r) {
         if (!known || (!can && q->station != STATION_HAND && (!bench || bench->station != q->station))) { recipe_where(s, recipe, where, sizeof where); why = where; }
         if (!can) ui_text(mx + mw, iy + 44, 15, C_BAD, RIGHT, why);
         else if (waits) ui_textf(mx + mw, iy + 44, 15, C_ACCENT, RIGHT, "It will wait: %c%s", waits[0] | 32, waits + 1);
-    } else ui_wrap(mx, r.y + 30, mw, 17, C_DIM, "Pick a recipe. Many ask for a kind of material, not one item: harder metal makes better blades, springy wood better bows. Quality comes from the materials, the station and your skill.");
+    } else ui_wrap(mx, r.y + 30, mw, 17, C_DIM, "Pick a recipe. Many ask for a kind of material, not one item: harder metal makes better blades, springy wood better bows. Quality comes from the materials, the station and your skill.\n\nWhat lies in the chests of your base counts too, as far as 40 m around you: after the bag, the nearest chest first.");
 
     const float qx = r.x + r.w - 372;
     (void)side_scroll;

@@ -59,16 +59,19 @@ int ingredient_matches(const content *c, const ingredient *g, const item_stack *
 
 /* --- choosing ingredients --- */
 
-/* What may be used: the bag, then what lies in the station itself. That goes first, but the wood under a fire last */
-enum { SOURCES = BAG_SLOTS + CONTAINER_SLOTS };
+/* What may be used: the slots of the bag, those of the station itself, then what the chests hold, a kind of thing at a
+ * time. What lies ready in the station goes first, then the bag, then the chests, and the wood under a fire last. */
+enum { SOURCES = BAG_SLOTS + CONTAINER_SLOTS + STOCK_KINDS };
+enum { TURN_READY, TURN_BAG, TURN_CHESTS, TURN_FUEL, TURNS };
 typedef struct plan {
     const content *c;
     const recipe_def *r;
     const u16 *slots;                  /* wishes of the player, may be 0 */
+    const stock_list *k;
     int batch, steps, count;
-    u8 order[6], fuel[SOURCES];
-    const item_stack *at[SOURCES];
-    int left[SOURCES];
+    u8 order[6], turn[SOURCES];
+    const item_stack *at[SOURCES];     /* of the chests: one that is like all of them */
+    int has[SOURCES], left[SOURCES];
     u16 take[6][SOURCES];
 } plan;
 
@@ -90,18 +93,26 @@ static const container *station_slots(const sim *s, const recipe_def *r, u32 dev
     const u16 k = s->devices[dev].container;
     return k < MAX_CONTAINERS && s->containers[k].used ? &s->containers[k] : 0;
 }
-static void sources(plan *p, const sim *s, u32 who, const recipe_def *r, u32 dev) {
-    for (; p->count < BAG_SLOTS; p->count++) p->at[p->count] = &s->players[who].bag[p->count];
-    const container *const k = station_slots(s, r, dev);
-    if (!k) return;
-    const piece_def *const d = &s->c->pieces[device_piece(s, dev)->def];
-    for (int i = 0; i < k->slots && i < CONTAINER_SLOTS; i++) {
-        p->fuel[p->count] = d->power >= 0 && d->max_temperature > 0 && !stack_empty(&k->slot[i]) && s->c->items[k->slot[i].item].fuel > 0;
-        p->at[p->count++] = &k->slot[i];
+static void source(plan *p, const item_stack *st, u32 has, int turn) {
+    p->at[p->count] = st; p->has[p->count] = stack_empty(st) ? 0 : (int)has; p->turn[p->count++] = (u8)turn;
+}
+static void sources(plan *p, const sim *s, u32 who, const recipe_def *r, u32 dev, const stock_list *k) {
+    p->c = s->c; p->r = r; p->k = k; p->count = 0;
+    for (int i = 0; i < BAG_SLOTS; i++) source(p, &s->players[who].bag[i], s->players[who].bag[i].count, TURN_BAG);
+    const container *const in = station_slots(s, r, dev);
+    if (in) {
+        const piece_def *const d = &s->c->pieces[device_piece(s, dev)->def];
+        const int burns = d->power >= 0 && d->max_temperature > 0;
+        for (int i = 0; i < in->slots && i < CONTAINER_SLOTS; i++)
+            source(p, &in->slot[i], in->slot[i].count, burns && !stack_empty(&in->slot[i]) && s->c->items[in->slot[i].item].fuel > 0 ? TURN_FUEL : TURN_READY);
+    }
+    for (int i = 0; i < k->kinds; i++) {
+        int fits = 0;                            /* a base holds much that has nothing to do with this */
+        for (int g = 0; g < r->input_count && !fits; g++) fits = ingredient_matches(s->c, &r->inputs[g], &k->kind[i].like);
+        if (fits) source(p, &k->kind[i].like, k->kind[i].count, TURN_CHESTS);
     }
 }
-/* 0 what lies ready in the station, 1 the bag, 2 what the station burns */
-static int turn(const plan *p, int i) { return i < BAG_SLOTS ? 1 : p->fuel[i] ? 2 : 0; }
+static int wished(const plan *p, int i, u16 wish) { return wish < BAG_SLOTS ? i == wish : stock_wished(wish) && p->turn[i] == TURN_CHESTS && stock_wish(p->at[i]) == wish; }
 
 static float slot_cost(const content *c, const item_stack *st) {
     const int m = stack_material(c, st);
@@ -111,14 +122,6 @@ static float slot_cost(const content *c, const item_stack *st) {
         cost += 10 * (d->hardness + d->flexibility + d->conductivity + d->heat_resist + d->insulation);
     }
     return cost;
-}
-
-/* One ingredient is one kind of thing: only quality and wear may differ. They average out in the queue. */
-static int same_kind(const item_stack *a, const item_stack *b) {
-    if (a->item != b->item || a->material != b->material || a->flags != b->flags || a->charge != b->charge) return 0;
-    for (int i = 0; i < STACK_PARTS; i++)
-        if (a->parts[i].item != NONE16 || b->parts[i].item != NONE16) return stack_same(a, b);
-    return 1;
 }
 
 static int solve(plan *p, int depth) {
@@ -134,18 +137,18 @@ static int solve(plan *p, int depth) {
         float best = 0;
         for (int i = 0; i < p->count; i++) {
             if (tried[i] || p->left[i] <= 0 || !ingredient_matches(p->c, in, p->at[i])) continue;
-            const float cost = i == wish ? -1 : slot_cost(p->c, p->at[i]) + 1e5f * (float)turn(p, i);
+            const float cost = wished(p, i, wish) ? -1 : slot_cost(p->c, p->at[i]) + 1e5f * (float)p->turn[i];
             if (lead < 0 || cost < best) { lead = i; best = cost; }
         }
         if (lead < 0) return 0;
         int total = 0;
         for (int i = 0; i < p->count; i++)
-            if (p->left[i] > 0 && !stack_empty(p->at[i]) && same_kind(p->at[lead], p->at[i])) { total += p->left[i]; tried[i] = 1; }
+            if (p->left[i] > 0 && stock_alike(p->at[lead], p->at[i])) { total += p->left[i]; tried[i] = 1; }
         if (total < need) continue;
         int want = need;
-        for (int now = -1; now < 3; now++) for (int k = 0; k < p->count && want; k++) { /* the leader first, then the rest of its kind */
-            if (now < 0 ? k != lead : k == lead || turn(p, k) != now) continue;
-            if (p->left[k] <= 0 || stack_empty(p->at[k]) || !same_kind(p->at[lead], p->at[k])) continue;
+        for (int now = -1; now < TURNS; now++) for (int k = 0; k < p->count && want; k++) { /* the leader first, then the rest of its kind */
+            if (now < 0 ? k != lead : k == lead || p->turn[k] != now) continue;
+            if (p->left[k] <= 0 || !stock_alike(p->at[lead], p->at[k])) continue;
             const int n = mini(want, p->left[k]);
             p->take[g][k] = (u16)n;
             p->left[k] -= n;
@@ -156,44 +159,74 @@ static int solve(plan *p, int depth) {
     }
 }
 
-static int plan_make(plan *p, const sim *s, u32 who, const recipe_def *r, const u16 *slots, int batch, u32 dev) {
-    memset(p, 0, sizeof *p);
-    p->c = s->c; p->r = r; p->slots = slots; p->batch = batch; p->steps = SOLVE_STEPS;
-    sources(p, s, who, r, dev);
+/* sources() first. May be asked again for another batch */
+static int plan_make(plan *p, const u16 *slots, int batch) {
+    const recipe_def *const r = p->r;
+    p->slots = slots; p->batch = batch; p->steps = SOLVE_STEPS;
+    for (int g = 0; g < r->input_count; g++) memset(p->take[g], 0, sizeof p->take[g][0] * (size_t)p->count);
     int n = 0;
     for (int pass = 0; pass < 2; pass++) /* exact items first: they have no alternative */
         for (int i = 0; i < r->input_count; i++)
             if ((r->inputs[i].item == NONE16) == pass) p->order[n++] = (u8)i;
-    for (int i = 0; i < p->count; i++) p->left[i] = stack_empty(p->at[i]) ? 0 : p->at[i]->count;
+    memcpy(p->left, p->has, sizeof p->left[0] * (size_t)p->count);
     return solve(p, 0);
+}
+
+/* n of source i for ingredient g, added up. What the ingredients before it take of the same chests is not there any more */
+typedef struct sums { u32 count, quality, wear; } sums;
+static void sum_up(const plan *p, int g, int i, u32 n, sums *t) {
+    if (p->turn[i] != TURN_CHESTS) { t->count += n; t->quality += n * p->at[i]->quality; t->wear += n * p->at[i]->durability; return; }
+    u32 skip = 0;
+    for (int h = 0; h < g; h++) skip += p->take[h][i];
+    for (int c = 0; c < p->k->chests && n; c++)
+        for (int q = 0; q < p->k->slots[c] && n; q++) {
+            const item_stack *const st = &p->k->in[c][q];
+            if (stack_empty(st) || !stock_alike(p->at[i], st)) continue;
+            const u32 gone = skip < st->count ? skip : st->count, left = st->count - gone, m = n < left ? n : left;
+            skip -= gone; n -= m;
+            t->count += m; t->quality += m * st->quality; t->wear += m * st->durability;
+        }
 }
 
 /* What the plan takes for ingredient g, as one stack */
 static item_stack plan_stack(const plan *p, int g) {
     item_stack out = EMPTY_STACK;
-    u32 count = 0, quality = 0, wear = 0;
+    sums t = { 0 };
     for (int i = 0; i < p->count; i++) {
-        const u32 n = p->take[g][i];
-        if (!n) continue;
-        if (!count) out = *p->at[i];
-        count += n;
-        quality += n * p->at[i]->quality;
-        wear += n * p->at[i]->durability;
+        if (!p->take[g][i]) continue;
+        if (!t.count) out = *p->at[i];
+        sum_up(p, g, i, p->take[g][i], &t);
     }
-    if (!count) return EMPTY_STACK;
-    out.count = (u16)count;
-    out.quality = (u8)(quality / count);
-    out.durability = (u16)(wear / count);
+    if (!t.count) return EMPTY_STACK;
+    out.count = (u16)t.count;
+    out.quality = (u8)(t.quality / t.count);
+    out.durability = (u16)(t.wear / t.count);
     return out;
+}
+
+/* n of source i are used up: the one place that knows where a source lies */
+static void source_take(sim *s, u32 who, u32 dev, const plan *p, int i, int n) {
+    if (p->turn[i] == TURN_CHESTS) { stock_take(s, p->k, p->at[i], n); return; }
+    item_stack *const st = i < BAG_SLOTS ? &s->players[who].bag[i] : &s->containers[s->devices[dev].container].slot[i - BAG_SLOTS];
+    st->count = (u16)(st->count - n);
+    if (!st->count) *st = EMPTY_STACK;
 }
 
 /* --- rules --- */
 
-int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 dev) {
-    plan p = { 0 };
-    sources(&p, s, who, &s->c->recipes[recipe], dev);
-    int n = 0;
-    for (int i = 0; i < p.count; i++) n += ingredient_matches(s->c, g, p.at[i]) ? p.at[i]->count : 0;
+int ingredient_stored(const content *c, const ingredient *g, const stock_list *k) {
+    u32 n = 0;
+    for (int i = 0; i < k->kinds; i++) if (ingredient_matches(c, g, &k->kind[i].like)) n += k->kind[i].count;
+    return (int)n;
+}
+
+int ingredient_have(const sim *s, u32 who, int recipe, const ingredient *g, u32 dev, const stock_list *k) {
+    stock_list now;
+    if (!k) { stock_open(s, who, &now); k = &now; }
+    int n = ingredient_stored(s->c, g, k);
+    for (int i = 0; i < BAG_SLOTS; i++) if (ingredient_matches(s->c, g, &s->players[who].bag[i])) n += s->players[who].bag[i].count;
+    const container *const in = station_slots(s, &s->c->recipes[recipe], dev);
+    for (int i = 0; in && i < in->slots && i < CONTAINER_SLOTS; i++) if (ingredient_matches(s->c, g, &in->slot[i])) n += in->slot[i].count;
     return n;
 }
 
@@ -221,28 +254,34 @@ static const char *blocked(const sim *s, u32 who, int recipe, u32 dev) {
     return 0;
 }
 
-int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, int most) {
+int recipe_most(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, const stock_list *k, int most) {
     if (recipe < 0 || recipe >= s->c->recipe_count || s->players[who].cheats.craft_free) return most;
+    stock_list now;
+    plan p;
+    if (!k) { stock_open(s, who, &now); k = &now; }
+    sources(&p, s, who, &s->c->recipes[recipe], dev, k);
     int can = 0;
     for (int no = most + 1; no - can > 1;) {
-        plan p;
         const int half = (can + no) / 2;
-        if (plan_make(&p, s, who, &s->c->recipes[recipe], slots, half, dev)) can = half; else no = half;
+        if (plan_make(&p, slots, half)) can = half; else no = half;
     }
     return can;
 }
 
-int recipe_can(const sim *s, u32 who, int recipe, u32 dev, const char **why) {
+int recipe_can(const sim *s, u32 who, int recipe, u32 dev, const stock_list *k, const char **why) {
     const char *reason = blocked(s, who, recipe, dev);
     if (!reason && !s->players[who].cheats.craft_free) {
         const recipe_def *const r = &s->c->recipes[recipe];
+        stock_list now;
         plan p;
-        if (!plan_make(&p, s, who, r, 0, 1, dev)) {
+        if (!k) { stock_open(s, who, &now); k = &now; }
+        sources(&p, s, who, r, dev, k);
+        if (!plan_make(&p, 0, 1)) {
             reason = "Missing ingredients";
             for (int i = 0; i < r->input_count; i++) { /* tell "too few" from "not good enough" */
                 ingredient loose = r->inputs[i];
                 loose.min_hardness = loose.min_flexibility = loose.min_conductivity = loose.min_heat_resist = loose.min_insulation = 0;
-                if (ingredient_have(s, who, recipe, &r->inputs[i], dev) < r->inputs[i].count && ingredient_have(s, who, recipe, &loose, dev) >= r->inputs[i].count) reason = "A better material is needed";
+                if (ingredient_have(s, who, recipe, &r->inputs[i], dev, k) < r->inputs[i].count && ingredient_have(s, who, recipe, &loose, dev, k) >= r->inputs[i].count) reason = "A better material is needed";
             }
         }
     }
@@ -300,13 +339,16 @@ static void make_outputs(const content *c, const recipe_def *r, const item_stack
     }
 }
 
-int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, item_stack *out) {
+int recipe_preview(const sim *s, u32 who, int recipe, const u16 slots[6], u32 dev, const stock_list *k, item_stack *out) {
     *out = EMPTY_STACK;
     if (recipe < 0 || recipe >= s->c->recipe_count) return 0;
     const recipe_def *const r = &s->c->recipes[recipe];
     item_stack inputs[6], made[3];
+    stock_list now;
     plan p;
-    const int ok = plan_make(&p, s, who, r, slots, 1, dev);
+    if (!k) { stock_open(s, who, &now); k = &now; }
+    sources(&p, s, who, r, dev, k);
+    const int ok = plan_make(&p, slots, 1);
     for (int i = 0; i < 6; i++) inputs[i] = ok && i < r->input_count ? plan_stack(&p, i) : EMPTY_STACK;
     const piece *const station = device_piece(s, place_of(s, r, dev));
     make_outputs(s->c, r, inputs, expected_quality(s, who, r, station, inputs), made);
@@ -381,21 +423,19 @@ static void start(sim *s, u32 who, const sim_cmd *cmd) {
     item_stack inputs[6];
     clear_inputs(inputs);
     if (!me->cheats.craft_free) {
+        stock_list k;
         plan p;
-        while (batch > 0 && !plan_make(&p, s, who, r, cmd->slots, batch, cmd->b)) batch--;
+        stock_open(s, who, &k);
+        sources(&p, s, who, r, cmd->b, &k);
+        while (batch > 0 && !plan_make(&p, cmd->slots, batch)) batch--;
         if (!batch) {
-            recipe_can(s, who, recipe, cmd->b, &reason);
+            recipe_can(s, who, recipe, cmd->b, &k, &reason);
             fail(s, who, cmd->a, reason);
             return;
         }
         for (int i = 0; i < r->input_count; i++) inputs[i] = plan_stack(&p, i);
         for (int g = 0; g < r->input_count; g++)
-            for (int i = 0; i < p.count; i++) {
-                item_stack *const st = i < BAG_SLOTS ? &me->bag[i] : &s->containers[s->devices[cmd->b].container].slot[i - BAG_SLOTS];
-                if (!p.take[g][i]) continue;
-                st->count = (u16)(st->count - p.take[g][i]);
-                if (!st->count) *st = EMPTY_STACK;
-            }
+            for (int i = 0; i < p.count; i++) if (p.take[g][i]) source_take(s, who, cmd->b, &p, i, p.take[g][i]);
     }
     if (place_of(s, r, cmd->b) == NONE32) {
         for (int i = 0; i < QUEUE_LEN; i++) {

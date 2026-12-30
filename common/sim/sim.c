@@ -179,6 +179,7 @@ void sim_rebuild(sim *s) {
     build_forget(s);
     rooms_forget(s);
     near_forget(s);
+    stock_forget(s);
     stamps_all(s);
     people_recount(s);
     s->event_count = s->refusal_count = 0;
@@ -316,6 +317,8 @@ void sim_destroy(sim *s) {
     build_forget(s);
     rooms_forget(s);
     near_forget(s);
+    stock_forget(s);
+    free(s->stock_told);
     stamps_forget(s);
     free(s->layout);
     free(s->ground);
@@ -439,7 +442,7 @@ void sim_copy_state(const sim *s, sim *into) {
      * lies above people_top there is read by nobody either */
     memcpy(to + after_containers, from + after_containers, offsetof(sim, people) + sizeof(person) * (size_t)s->people_top - after_containers);
     into->phys = 0; into->ground = 0; into->base_cells = 0; into->lean_boxes = 0;
-    into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stamps = 0;
+    into->build_work = 0; into->rooms_work = 0; into->near_work = 0; into->stock_work = 0; into->stock_told = 0; into->stamps = 0;
 }
 
 /* --- hash --- */

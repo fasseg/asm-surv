@@ -188,7 +188,7 @@ static u32 any_slot(rng *r) { const u32 k = rng_below(r, 10); return k < 6 ? rng
             c.a = rng_below(r, (u32)C.recipe_count); c.n = 1 + rng_below(r, 3);
             c.b = p->open_device != NONE32 && s->devices[p->open_device].kind == DEVICE_STATION ? p->open_device : NONE32;
             const char *why;                     /* mostly something that can be made, as from the list on the screen */
-            for (u32 k = 0; k < (u32)C.recipe_count && rng_below(r, 4) && !recipe_can(s, w, (int)c.a, c.b, &why); k++) c.a = (c.a + 1) % (u32)C.recipe_count;
+            for (u32 k = 0; k < (u32)C.recipe_count && rng_below(r, 4) && !recipe_can(s, w, (int)c.a, c.b, 0, &why); k++) c.a = (c.a + 1) % (u32)C.recipe_count;
             break;
         }
         case CMD_CRAFT_CANCEL: c.a = rng_below(r, QUEUE_LEN); c.b = rng_below(r, 2) ? NONE32 : p->open_device; break;

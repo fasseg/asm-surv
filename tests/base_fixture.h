@@ -131,7 +131,7 @@ static sim *make_sim(float (*height)(float, float)) {
     s->players[0].cheats.build_free = 1;
     return s;
 }
-static void free_sim(sim *s) { phys_destroy(s->phys); build_forget(s); rooms_forget(s); near_forget(s); stamps_forget(s); free(s->base_cells); free(s->ground); free(s->layout); free(s); }
+static void free_sim(sim *s) { phys_destroy(s->phys); build_forget(s); rooms_forget(s); near_forget(s); stock_forget(s); stamps_forget(s); free(s->base_cells); free(s->ground); free(s->layout); free(s); }
 
 static void stand(sim *s, float x, float y, float z) { s->players[0].body.pos = v3(x, y, z); }
 static const char *last_message(const sim *s) { for (int i = s->event_count; i--;) if (s->events[i].kind == EV_MESSAGE) return s->events[i].text; return ""; }

@@ -621,9 +621,10 @@ static void add_line(char *out, size_t size, const char *fmt, ...) {
 }
 static int need_line(const sim *s, char *out, size_t size, const char *name, const ingredient *q) {
     const int own = craft_have(s, q);
-    char from[96];
+    char from[96], count[48];
     craft_sources(s->c, q, from, sizeof from);
-    add_line(out, size, own >= q->count ? "\n%s: %d of %d, enough" : "\n%s: %d of %d%s%s", name, own, q->count, from[0] ? ", from " : "", from);
+    have_text(count, sizeof count, own, q->count, ingredient_stored(s->c, q, chests_around(s)));
+    add_line(out, size, own >= q->count ? "\n%s: %s, enough" : "\n%s: %s%s%s", name, count, from[0] ? ", from " : "", from);
     return own >= q->count;
 }
 /* Where the plant stands that gives most of an item: the nearest one, else the land it grows in */
