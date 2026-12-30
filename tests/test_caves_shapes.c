@@ -129,6 +129,14 @@ int main(void) {
         float top = 0; for (int i = 0; i < s->volume_count; i++) top = maxf(top, s->volumes[i].hi.y);
         CHECK(top == s->top, "%s: top is %.2f, not %.2f", s->model, (double)top, (double)s->top);
         CHECK(in_air(s, v3(0, 0.1f, -0.01f), 0) && in_air(s, v3(s->mouth_half - 0.05f, 1, -0.01f), 0), "%s: no air in the mouth", s->model);
+        /* The engine takes 64 of the caves nearby, and looks at 8 over one place */
+        CHECK(s->volume_count <= 20, "%s: %d volumes", s->model, s->volume_count);
+        for (float z = -s->depth; z < 0; z += 0.1f) for (float x = -s->half; x < s->half; x += 0.1f) {
+            int over = 0;
+            for (int i = 0; i < s->volume_count; i++) { const cave_volume *v = &s->volumes[i]; over += x > v->lo.x - 0.3f && x < v->hi.x + 0.3f && z > v->lo.z - 0.3f && z < v->hi.z + 0.3f; }
+            if (over > 8) { CHECK(0, "%s: %d volumes over %.1f %.1f", s->model, over, (double)x, (double)z); z = 0; break; }
+        }
+        CHECK(hypotf(s->half, s->depth) < 48, "%s: too deep", s->model);
         phys *p = phys_create(&T);
         phys_add(p, BODY_PROP, 0, v3(0, 0, 0), 0, 1, &C.boxes[m->box_first], m->box_count);
         /* The floor is level with the mouth, and in front of it is a sill of up to a metre */
@@ -148,10 +156,12 @@ int main(void) {
             for (int j = 0; j < i; j++) CHECK(v3_dist(k->pos, s->spots[j].pos) > (k->use == CAVE_LIGHT || s->spots[j].use == CAVE_LIGHT ? 0.6f : 1.1f), "%s: spots %d and %d are close to each other", s->model, i, j);
         }
         CHECK(uses[CAVE_ORE] >= 4 && uses[CAVE_ORE] <= 10 && uses[CAVE_LOOT] >= 1 && uses[CAVE_LOOT] <= 3 && uses[CAVE_LAIR] >= 1 && uses[CAVE_LAIR] <= 2 && uses[CAVE_LIGHT] >= 1 && uses[CAVE_LIGHT] <= 3, "%s: spots %d %d %d %d %d", s->model, uses[0], uses[1], uses[2], uses[3], uses[4]);
-        /* A bear gets to its lair */
-        const int bear = content_find_creature(&C, "bear");
-        walk(s, p, C.creatures[bear].radius, C.creatures[bear].height);
-        for (int i = 0; i < s->spot_count; i++) if (s->spots[i].use == CAVE_LAIR) CHECK(reached(s->spots[i].pos) < 0.3f, "%s: no way for a bear to spot %d", s->model, i);
+        /* Creatures walk on cells of a metre and need a way of 3 m all along, 2.4 m high */
+        walk(s, p, 1.45f, 2.38f);
+        for (int i = 0; i < s->spot_count; i++) if (s->spots[i].use == CAVE_LAIR) {
+            float deep = 0; for (int z = 0; z < SIDE; z++) for (int x = 0; x < SIDE; x++) if (been[z][x]) deep = (float)z * PACE;
+            CHECK(reached(s->spots[i].pos) < 0.3f, "%s: too narrow a way to spot %d, one gets to z %.1f", s->model, i, (double)-deep);
+        }
         phys_destroy(p);
         printf("%s: %d boxes, %d volumes, %d spots\n", s->model, m->box_count, s->volume_count, s->spot_count);
     }

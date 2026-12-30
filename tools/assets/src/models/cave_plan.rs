@@ -73,8 +73,8 @@ pub const CAVES: [Design; 4] = [
     Design {
         name: "cave_den",
         seed: 11,
-        mouth: [1.4, 2.8],
-        ways: &[&[[0.0, 1.0, 1.4, 2.8], [0.0, -2.6, 1.4, 2.8], [0.4, -5.0, 1.7, 2.8]]],
+        mouth: [1.8, 2.8],
+        ways: &[&[[0.0, 1.0, 1.8, 2.8], [0.0, -2.6, 1.8, 2.8], [0.4, -5.0, 1.9, 2.8]]],
         rooms: &[Room { at: [0.6, -7.8], half: [3.7, 4.0], turn: 10.0, high: 4.0 }],
         blocks: &[[2.8, 0.0, -6.4, 4.4, 0.6, -5.4], [-3.4, 0.0, -8.6, -2.6, 0.6, -7.6]],
         drips: &[[-1.5, -10.4, 0.9, 0.16], [-1.15, -10.7, 0.4, 0.1], [4.0, -8.2, 0.6, 0.13]],
@@ -83,18 +83,18 @@ pub const CAVES: [Design; 4] = [
     Design {
         name: "cave_bend",
         seed: 23,
-        mouth: [1.4, 2.4],
-        ways: &[&[[0.0, 1.0, 1.4, 2.4], [0.0, -3.2, 1.3, 2.6], [-1.9, -6.6, 1.3, 2.8], [-2.4, -9.6, 1.4, 2.8], [-0.4, -12.4, 1.6, 2.8]]],
+        mouth: [1.8, 2.8],
+        ways: &[&[[0.0, 1.0, 1.8, 2.8], [0.0, -3.2, 1.9, 2.8], [-1.9, -6.6, 1.9, 2.8], [-2.4, -9.6, 1.9, 2.8], [-0.4, -12.4, 2.0, 2.8]]],
         rooms: &[Room { at: [1.2, -15.2], half: [4.4, 3.7], turn: -20.0, high: 4.6 }],
-        blocks: &[[4.2, 0.0, -17.0, 5.8, 0.6, -16.2], [-2.6, 0.0, -13.4, -1.8, 0.6, -12.6]],
-        drips: &[[2.9, -17.9, 1.1, 0.18], [2.5, -18.2, 0.5, 0.11], [-1.5, -13.4, 0.7, 0.14]],
-        spots: &[Spot(Ore, -3.1, -10.4), Spot(Ore, -2.2, -16.5), Spot(Ore, 5.0, -15.2), Spot(Ore, 2.7, -13.0), Spot(Ore, 3.9, -17.6), Spot(Ore, -2.3, -14.6), Spot(Loot, 1.6, -18.1), Spot(Loot, -1.2, -17.4), Spot(Lair, 1.6, -15.6), Spot(Prop, 0.3, -17.9), Spot(Prop, 3.6, -13.9), Spot(Light, -2.8, -15.6), Spot(Light, 4.9, -14.1), Spot(Light, -1.2, -9.4)],
+        blocks: &[[4.2, 0.0, -17.0, 5.8, 0.6, -16.2]],
+        drips: &[[2.9, -17.9, 1.1, 0.18], [2.5, -18.2, 0.5, 0.11], [-2.5, -13.5, 0.7, 0.14]],
+        spots: &[Spot(Ore, -2.2, -16.5), Spot(Ore, 5.0, -15.2), Spot(Ore, 2.7, -13.0), Spot(Ore, 3.9, -17.6), Spot(Ore, -2.3, -14.6), Spot(Loot, 1.6, -18.1), Spot(Loot, -1.2, -17.4), Spot(Lair, 1.6, -15.6), Spot(Prop, 0.3, -17.9), Spot(Prop, 3.6, -13.9), Spot(Light, -2.8, -15.6), Spot(Light, 4.9, -14.1), Spot(Light, -1.2, -9.4)],
     },
     Design {
         name: "cave_halls",
         seed: 37,
-        mouth: [1.6, 2.8],
-        ways: &[&[[0.0, 1.0, 1.6, 2.8], [0.0, -2.8, 1.5, 2.8], [-0.6, -5.4, 1.8, 2.8]], &[[-1.2, -9.0, 1.4, 2.8], [1.0, -12.6, 1.3, 2.8], [2.8, -15.4, 1.5, 2.8]]],
+        mouth: [2.0, 2.8],
+        ways: &[&[[0.0, 1.0, 2.0, 2.8], [0.0, -2.8, 1.85, 2.8], [-0.6, -5.4, 1.9, 2.8]], &[[-1.2, -9.0, 1.95, 2.8], [1.0, -12.6, 1.9, 2.8], [2.8, -15.4, 1.95, 2.8]]],
         rooms: &[Room { at: [-1.2, -8.2], half: [4.2, 3.7], turn: 25.0, high: 4.0 }, Room { at: [2.6, -18.8], half: [5.0, 4.3], turn: 0.0, high: 5.1 }],
         blocks: &[[0.0, 0.0, -18.2, 1.4, 0.6, -17.0], [-2.6, 0.0, -18.6, -1.4, 0.6, -17.6], [-2.6, 0.6, -18.6, -2.0, 1.4, -17.8], [-3.6, 0.0, -6.4, -2.4, 0.6, -5.6]],
         drips: &[[0.2, -20.5, 2.3, 0.3], [0.65, -20.9, 0.8, 0.14], [-0.3, -20.95, 0.45, 0.11], [5.4, -17.6, 0.7, 0.14], [-3.6, -10.4, 0.9, 0.16], [-3.25, -10.7, 0.4, 0.1]],
@@ -103,10 +103,10 @@ pub const CAVES: [Design; 4] = [
     Design {
         name: "cave_long",
         seed: 53,
-        mouth: [1.4, 2.4],
+        mouth: [1.8, 2.8],
         ways: &[
-            &[[0.0, 1.0, 1.4, 2.4], [0.0, -3.0, 1.3, 2.6], [1.4, -7.0, 1.3, 2.8], [0.4, -11.4, 1.4, 2.8], [-1.6, -15.4, 1.8, 3.0], [-0.6, -20.0, 1.3, 2.8], [1.8, -24.0, 1.3, 2.8], [1.4, -28.0, 1.5, 2.8]],
-            &[[-1.6, -15.4, 1.3, 2.8], [-5.0, -17.0, 1.2, 2.6], [-8.0, -19.2, 1.4, 2.8]],
+            &[[0.0, 1.0, 1.8, 2.8], [0.0, -3.0, 1.9, 2.8], [1.4, -7.0, 1.9, 2.8], [0.4, -11.4, 1.9, 2.8], [-1.6, -15.4, 1.95, 3.0], [-0.6, -20.0, 1.9, 2.8], [1.8, -24.0, 1.9, 2.8], [1.4, -28.0, 1.9, 2.8]],
+            &[[-1.6, -15.4, 1.9, 2.8], [-5.0, -17.0, 1.9, 2.8], [-8.0, -19.2, 1.9, 2.8]],
         ],
         rooms: &[
             Room { at: [-1.4, -15.0], half: [2.8, 2.6], turn: 0.0, high: 3.4 },
@@ -115,7 +115,7 @@ pub const CAVES: [Design; 4] = [
         ],
         blocks: &[[-2.4, 0.0, -31.8, -1.0, 0.6, -30.8], [-10.2, 0.0, -18.6, -9.0, 0.6, -18.0], [2.8, 0.0, -29.4, 4.2, 0.6, -28.6]],
         drips: &[[2.9, -32.7, 1.0, 0.17], [3.25, -32.3, 0.5, 0.1], [-2.0, -28.7, 0.8, 0.15], [-3.6, -13.7, 0.5, 0.11], [-8.3, -21.6, 0.7, 0.14]],
-        spots: &[Spot(Ore, -3.4, -14.8), Spot(Ore, -10.9, -20.0), Spot(Ore, -9.8, -21.6), Spot(Ore, -2.9, -31.9), Spot(Ore, -2.7, -29.8), Spot(Ore, 3.9, -31.6), Spot(Ore, 0.8, -33.4), Spot(Loot, -7.8, -20.8), Spot(Loot, -0.8, -33.3), Spot(Loot, 2.0, -33.0), Spot(Lair, 0.8, -30.8), Spot(Prop, 4.0, -30.2), Spot(Prop, -10.8, -18.9), Spot(Prop, -0.6, -13.2), Spot(Light, -2.1, -33.0), Spot(Light, 0.8, -14.2), Spot(Light, -7.3, -19.6)],
+        spots: &[Spot(Ore, -3.4, -14.8), Spot(Ore, -10.9, -20.0), Spot(Ore, -9.8, -21.6), Spot(Ore, -2.9, -31.9), Spot(Ore, -2.7, -29.8), Spot(Ore, 3.9, -31.6), Spot(Ore, 0.8, -33.4), Spot(Loot, -7.8, -20.8), Spot(Loot, -0.8, -33.3), Spot(Loot, 2.0, -33.0), Spot(Lair, 0.8, -30.8), Spot(Prop, 4.0, -30.2), Spot(Prop, -10.8, -18.9), Spot(Prop, -2.6, -13.6), Spot(Light, -2.1, -33.0), Spot(Light, 0.8, -14.2), Spot(Light, -7.3, -19.6)],
     },
 ];
 
@@ -269,11 +269,11 @@ impl Grid {
                 let bench = [0.4, 0.2, 0.0][(c.y - FLOOR) as usize] * wide;
                 let here = fbm(vec3(ground.x, ground.y, 9.0) * 0.4, 2, 0, d.seed + 31) > 0.12 && d.rooms.iter().any(|r| ground.distance(Vec2::from(r.at)) < r.half[0].max(r.half[1]) + 0.6);
                 // The opening is an arch rather than a door: its upper corners are filled, one more than the other
-                let lean = if (d.seed & 2 == 0) == (p.x > 0.0) { 0.5 } else { 0.3 };
+                let lean = if (d.seed & 2 == 0) == (p.x > 0.0) { 0.3 } else { 0.1 };
                 let arch = if c.y == ROOF - 1 { lean * smooth(-2.6, -1.0, p.z) } else { 0.0 };
                 // Further in one wall leans over, the other one has a foot
                 let uneven = fbm(vec3(ground.x, ground.y, 4.0) * 0.32, 1, 0, d.seed + 23) * if c.y == FLOOR { 1.0 } else { -1.0 };
-                let arch = if c.y != FLOOR + 1 && p.z < -1.6 { arch.max(if uneven > 0.04 { 0.3 } else { 0.0 }) } else { arch };
+                let arch = if c.y != FLOOR + 1 && p.z < -1.6 { arch.max(if uneven > 0.06 { 0.2 } else { 0.0 }) } else { arch };
                 open > if here { bench.max(arch) } else { arch }
             }
             _ => {
@@ -359,7 +359,7 @@ impl Grid {
     }
 
     /// Few boxes that hold every cell of `must` and none outside of `may`. They overlap, so no ray slips between them.
-    fn cover(&self, must: &[bool], may: &[bool]) -> Vec<(IVec3, IVec3)> {
+    fn cover(&self, must: &[bool], may: &[bool], tries: usize) -> Vec<(IVec3, IVec3)> {
         let s = self.size;
         let idx = |q: IVec3| ((q.y * s.z + q.z) * s.x + q.x) as usize;
         let mut left = must.to_vec();
@@ -376,12 +376,17 @@ impl Grid {
             }
             n
         };
-        while let Some(at) = left.iter().position(|l| *l) {
-            // Grown from several cells around the first one left, in every order of the axes
-            let at = at as i32;
-            let seed = ivec3(at % s.x, at / (s.x * s.z), at / s.x % s.z);
-            let mut best = (0usize, seed, seed);
-            for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        loop {
+            // Grown from the first cell left, or from many all over, in every order of the axes
+            let open: Vec<usize> = left.iter().enumerate().filter(|l| *l.1).map(|l| l.0).collect();
+            if open.is_empty() {
+                break;
+            }
+            let mut best = (0usize, IVec3::ZERO, IVec3::ZERO);
+            for (at, order) in open.iter().step_by(open.len().div_ceil(tries)).flat_map(|at| {
+                [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(|o| (*at as i32, o))
+            }) {
+                let seed = ivec3(at % s.x, at / (s.x * s.z), at / s.x % s.z);
                 for by in [1, 2, 4] {
                     let (mut lo, mut hi) = (seed, seed);
                     // Alternating growth gives blocks, one axis at a time gives long ones
@@ -457,7 +462,7 @@ impl Grid {
             .collect();
         // The hill lies around the cave: walls may be as thick as they like there, but not reach out of it
         let may: Vec<bool> = all.iter().map(|&c| self.at(c) == Cell::Rock && (c.z as f32 * CELL >= BACK || self.close(c, Cell::Air, 5, 1))).collect();
-        self.cover(&must, &may).into_iter().map(|b| self.bounds(b)).collect()
+        self.cover(&must, &may, 1).into_iter().map(|b| self.bounds(b)).collect()
     }
 
     /// The air as boxes that reach a little into the walls. The game leaves the ground out in them and 0.3 m around, so
@@ -466,13 +471,11 @@ impl Grid {
         let all = self.all();
         let top = all.iter().filter(|c| self.at(**c) == Cell::Air).map(|c| c.y).max().unwrap_or(ROOF);
         let inside = |c: IVec3| c.z < 0 && c.y >= FLOOR && c.y <= top && self.at(c) != Cell::Out;
-        let must: Vec<bool> = all.iter().map(|&c| inside(c) && self.close(c, Cell::Air, 1, 0)).collect();
-        let may: Vec<bool> = all
-            .iter()
-            .zip(&must)
-            .map(|(&c, must)| *must || inside(c) && self.close(c, Cell::Air, 6, 2) && !self.close(c, Cell::Out, 3, 1))
-            .collect();
-        self.cover(&must, &may).into_iter().map(|b| self.bounds(b)).collect()
+        let must: Vec<bool> = all.iter().map(|&c| self.at(c) == Cell::Air).collect();
+        // The grown box ends in the next cell but one and in the layer above: neither may be the open
+        let skin = |c: IVec3| self.close(c, Cell::Out, 2, 0) || self.at(c + IVec3::Y) == Cell::Out;
+        let may: Vec<bool> = all.iter().zip(&must).map(|(&c, must)| *must || inside(c) && self.close(c, Cell::Air, 7, 3) && !skin(c)).collect();
+        self.cover(&must, &may, 40).into_iter().map(|b| self.bounds(b)).collect()
     }
 }
 
