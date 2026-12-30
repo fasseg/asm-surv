@@ -17,12 +17,18 @@ extern const char *const map_ids[MAP_COUNT];           /* for options and the co
 /* Ground layers. splat holds eight 4-bit weights, layer n in bits 4n..4n+3, summing to 15. */
 typedef enum ground { GROUND_SAND, GROUND_DUST, GROUND_GRASS, GROUND_FOREST, GROUND_ROCK, GROUND_SNOW, GROUND_MUD, GROUND_RUBBLE, GROUND_COUNT } ground;
 
+/* A cave in a hillside. pos: the middle of the mouth, on the floor. As with buildings the way out is local +z, the cave lies towards -z. */
+enum { MAX_CAVES = 24, WORLD_GEN = 1 };                /* WORLD_GEN: what new worlds are made as */
+typedef struct cave { u8 shape; vec3 pos; float yaw; } cave;
+
 typedef struct terrain {
     u64 seed;
     float height[TERRAIN_N * TERRAIN_N];   /* row = z, column = x */
     u32 splat[TERRAIN_N * TERRAIN_N];
     u8 biome[TERRAIN_N * TERRAIN_N];
     u8 map;                                /* world_map */
+    u8 gen;                                /* which making of that map: 0 the ground every world had at first, 1 with more hills and with caves */
+    struct cave caves[MAX_CAVES]; int cave_count;   /* gen 1, see caves.h */
 } terrain;
 
 void terrain_generate(terrain *t, u64 seed, world_map map); /* under 3 s on one core, or use threads=... via terrain_rows */
