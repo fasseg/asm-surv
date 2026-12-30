@@ -240,7 +240,7 @@ void eng_terrain_set(const float *heights, const uint32_t *splat, uint32_t n, fl
  * All of this holds for what is inside the boxes: let them take in every side that is seen from inside.
  * Copied, 64 at most, the nearest ones are enough. 0 for none, the default. */
 typedef struct eng_hollow { float center[3], sin_yaw; float half[3], cos_yaw; } eng_hollow;
-enum { ENG_MAX_HOLLOWS = 64 };
+enum { ENG_MAX_HOLLOWS = 128 };
 void eng_hollows_set(const eng_hollow *boxes, uint32_t count);
 /* Tufts between the blades of grass, 8 columns of variants in rows: dry, green, undergrowth, wet ground.
  * Alpha masked, roots at the bottom. UINT32_MAX for none, the default. */

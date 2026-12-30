@@ -32,7 +32,7 @@
 %define MAX_QUADS       16384
 %define MAX_BONES       16384
 %define MAX_SKIN_JOBS   4096
-%define MAX_HOLLOWS     64
+%define MAX_HOLLOWS     128
 %define GI_W            96               ; cells of the indoor light, GI_SIZE in shaders/fx.glsl
 %define GI_H            32
 %define GI_BURST        48               ; sweeps after a cut
